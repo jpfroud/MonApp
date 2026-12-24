@@ -96,9 +96,27 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     }
     if (moved) publishDrafts();
   }, [publishDrafts]);
-  const receive = useCallback((next: PrivateState | null) => {
+  /** Une note déplacée ici mais écrite sur un autre appareil garde sa place et prend le contenu que le serveur garde. */
+  const adopt = useCallback((note: PrivateNote, stored: string | undefined): PrivateNote => {
+    const { object } = note;
+    if (!object || !stored || object.content === undefined || object.content === stored) return note;
+    return { ...note, object: { ...contents.current.get(stored), type: object.type, content: stored } };
+  }, []);
+  /** `own` : la note dont cet état suit l’envoi. */
+  const receive = useCallback((next: PrivateState | null, own?: string) => {
     const { current } = work;
     const previous = current.state?.round?.id;
+    if (previous && next?.round?.id === previous) for (const { id, object } of next.notes) {
+      const before = contentOf(current.state, id);
+      const draft = current.drafts.get(id);
+      const stored = object?.content;
+      // Un contenu changé ici attend encore sa réponse : lui seul compte.
+      if (!stored || draft?.note?.object && draft.note.object.content === undefined) continue;
+      if (draft?.note) current.drafts.set(id, { ...draft, note: adopt(draft.note, stored) });
+      if (before && before !== stored && id !== own) for (const way of ['undo', 'redo'] as const) {
+        current[way] = current[way].map(step => step.id === id && step.note?.object?.content === before ? { ...step, note: adopt(step.note, stored) } : step);
+      }
+    }
     // La manche s’est terminée avant un dernier envoi, ou avant que cette page la lise : le texte reste à copier, rien n’est publié à la place de son auteur.
     const waiting = next?.round ? [] : current.waiting.splice(0);
     const lost = waiting.map(note => note.text);
@@ -143,7 +161,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     current.state = next;
     setState(next);
     leavePlaces();
-  }, [giveBack, giveBackObjects, leavePlaces, publishDrafts]);
+  }, [adopt, giveBack, giveBackObjects, leavePlaces, publishDrafts]);
 
   useEffect(() => {
     const { current } = work;
@@ -189,7 +207,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
         lastWrite = performance.now();
         try {
           const stored = contentOf(current.state, id);
-          const known = stored !== undefined && missing.current.has(stored) ? undefined : stored;
+          // Un contenu pas encore relu ici ne peut pas partir en entier.
+          const known = note && awaitsContent(note) ? note.object!.content
+            : stored !== undefined && missing.current.has(stored) ? undefined : stored;
           const result = await requestPrivateMode(boardId, accountId, abort.signal, note
             ? { action: 'save-note', roundId: round.id, ...writtenNote(note, known) }
             : { action: 'delete-note', roundId: round.id, noteId: id });
@@ -210,7 +230,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
           failures = 0;
           setOffline(false);
           setError([...current.refused.values()].at(-1) ?? '');
-          receive(result);
+          receive(result, id);
           publishDrafts();
         } catch (failure) {
           if (abort.signal.aborted) return;
@@ -263,11 +283,19 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
         return;
       }
       if (failure.code === 'private_content_missing') {
-        // Un autre onglet a changé ce contenu : l’état relu dit ce que le serveur garde, et l’envoi suivant est complet.
+        // Changé sur un autre appareil, le contenu relu est adopté. Toujours annoncé mais perdu, il repart en entier d’ici.
         const stored = contentOf(current.state, id);
-        if (stored) missing.current.add(stored);
         failures = 1;
-        void requestPrivateMode(boardId, accountId, abort.signal).then(result => { if (!abort.signal.aborted) receive(result); }).catch(() => undefined);
+        void requestPrivateMode(boardId, accountId, abort.signal).then(result => {
+          if (abort.signal.aborted) return;
+          if (stored && contentOf(result, id) === stored) {
+            missing.current.add(stored);
+            const note = current.drafts.get(id)?.note;
+            if (note && awaitsContent(note)) { current.refused.set(id, failure.message); setError(failure.message); }
+          }
+          receive(result);
+          publishDrafts();
+        }).catch(() => undefined);
         return;
       }
       if (!latestWrite) return;
@@ -298,7 +326,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
 
   const notes = useMemo(() => {
     const shown = new Map(state?.round ? state.notes.map(note => [note.id, holdsContent(note) ? { ...note, object: { ...contents.current.get(note.object!.content ?? ''), ...note.object! } } : note]) : []);
-    for (const [id, { note }] of drafts) if (note) shown.set(id, note); else shown.delete(id);
+    for (const [id, { note }] of drafts) if (note) shown.set(id, awaitsContent(note) ? { ...note, object: { ...contents.current.get(note.object!.content ?? ''), ...note.object! } } : note); else shown.delete(id);
     return [...shown.values()];
   }, [state, drafts, readContents]);
   // Après un rechargement, ou depuis un autre onglet : les contenus se relisent un par un, puis se gardent jusqu’à la fin de la manche.
@@ -312,6 +340,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       if (signal.aborted || !work.current.state?.round) return;
       contents.current.set(content, object);
       missing.current.delete(content);
+      // Changé entre-temps : l’état suivant annonce le nouveau, sans redemander l’ancien aussitôt.
+      if (content !== next.object!.content) { unread.current.set(next.object!.content!, performance.now() + 10_000); work.current.refresh(); }
       reading.current = false;
       setReadContents(count => count + 1);
     }, failure => {
@@ -328,6 +358,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
 
   const write = useCallback((id: string, note: PrivateNote | null, typing = false) => {
     const { current } = work;
+    if (note) note = adopt(note, contentOf(current.state, id));
     // Une étape d’annulation a pu être prise avant la lecture du contenu.
     const loaded = note && awaitsContent(note) ? contents.current.get(note.object!.content ?? '') : undefined;
     if (note && loaded) note = { ...note, object: { ...loaded, ...note.object! } };
@@ -337,7 +368,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     if (note) { current.refused.delete(id); current.removed.delete(id); } else { current.refused.clear(); current.removed.add(id); }
     publishDrafts();
     current.pump();
-  }, [publishDrafts]);
+  }, [adopt, publishDrafts]);
   const remember = useCallback((step: Step) => {
     const { current } = work;
     current.undo = [...current.undo.slice(1 - historyLimit), step];
@@ -445,7 +476,14 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       current.redo = current.redo.map(rename);
     }
     current[to] = [...current[to], { id, note: present }];
-    write(id, step.note && { ...step.note, id });
+    let { note } = step;
+    const past = note?.object?.content;
+    if (note && past !== undefined && present && present.object?.content !== past) {
+      // Revenir à un contenu d’avant est un vrai changement : il part en entier.
+      const { content: _content, ...whole } = { ...contents.current.get(past), ...note.object! };
+      if (!awaitsContent({ ...note, object: whole })) note = { ...note, object: whole };
+    }
+    write(id, note && { ...note, id });
     if (step.note) setSelectedId(id); else setSelectedId(undefined);
     return true;
   }, [write]);

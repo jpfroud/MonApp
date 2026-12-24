@@ -62,6 +62,18 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - La base et ses sauvegardes contiennent les images privées pendant la manche, avec le compte de leur auteur.
 - Non mesuré : la mémoire du serveur quand une manche de 32 Mo se révèle devant une salle pleine.
 
+### Visiteurs et mode privé (ajout du pilotage)
+
+- **Frappe après la révélation.** Un visiteur dont le champ était ouvert au lancement ne se voyait plus écrire avant l’enregistrement. Son aperçu reprend dès sa première frappe après la manche. La révélation seule ne montre rien. Pour tous, un champ fermé puis aussitôt rouvert après la manche se montre aussi. Un membre dont le champ reste ouvert garde l’ancienne règle : son texte, qui a pu être écrit en privé, attend la fermeture.
+- **Ce que fait Mural.** L’[aide publique sur le mode privé](https://support.mural.co/s/article/private-mode) dit que chacun ne voit que ses ajouts et que les autres voient des contours, jusqu’à la fin. Elle ne parle ni des visiteurs ni des invités. Les deux autres pages lues, sur les invitations et sur l’animation, n’en disent rien non plus : leur droit de poser pendant la manche reste **inconnu**.
+- **Pour qu’un visiteur contributeur pose en privé, rien n’est construit.** Il faudrait un lot entier, avec relecture de sécurité obligatoire :
+  - une table neuve : `private_workshop_notes` exige un compte, qu’un visiteur n’a pas. C’est un accord de schéma à demander, et une version antérieure ignorerait ces notes ;
+  - ses routes de lecture et d’écriture, avec les plafonds, le retrait du lien, la fin de la visite et la reprise après rechargement ;
+  - la révélation sous son nom de visiteur ou sans auteur, et les contours, qu’il ne reçoit pas aujourd’hui ;
+  - la page du visiteur, qui n’a ni objets privés ni barre de manche ;
+  - les essais de fuite déjà écrits pour les membres, repris pour chaque sortie.
+  - Une première tranche limitée aux post-its et aux textes éviterait les images et les tableaux.
+
 ### Points 3, 4 et 6 à 9 (second relais)
 
 **Points 3, 6, 7, 8 et 9 livrés ; point 4 noté, sans construction.** Schéma SQLite inchangé.
@@ -103,4 +115,5 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - **Annonce sans refus** dans le contrôle préalable au retour : ces lignes n’abîment rien, et la personne qui exploite décide.
 - **Plafonds de 8 et 32 Mo**, la part de chacun comptée par paliers de 250 Ko : 120 personnes peuvent poser une petite image, sans qu’un refus mesure les fichiers des autres.
 - **Une image remplacée au moment où la manche commence** se pose à côté de l’objet commun, qui garde la sienne.
+- **Le visiteur retrouve son aperçu à sa première frappe**, sans fermer son champ : il n’écrit rien en privé, son champ refuse la saisie pendant la manche. Retour en arrière : retirer `resumes` dans `use-visitor-presence.ts`.
 - **L’essai de la taille du PNG fixe la mémoire annoncée** : il dépendait de la machine et échouait ici.

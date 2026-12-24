@@ -373,6 +373,50 @@ test('a failed reading or a content lost by the server never loses the image', a
   } finally { await close(); }
 });
 
+test('a table moved offline keeps the words written meanwhile on another device', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  const second = await member.context().newPage();
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await placeTable(member);
+    await expect(privateTable(member)).toHaveCount(1);
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    const write = text => second.evaluate(async ([path, text]) => {
+      const me = await (await fetch('/api/auth/me')).json();
+      const accountId = (me.user ?? me).id;
+      const headers = { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId };
+      const { round, notes: [note] } = await (await fetch(path, { headers })).json();
+      const { object } = await (await fetch(`${path}/${note.id}`, { headers })).json();
+      // Une cellule par tabulation, une ligne par retour : la première seule change.
+      const words = text + object.text.slice(object.text.search(/[\t\n]/u));
+      const answer = await fetch(path, { method: 'POST', headers, body: JSON.stringify({ action: 'save-note', roundId: round.id, noteId: note.id, text: '', x: note.x, y: note.y,
+        object: { ...object, w: note.object.w, h: note.object.h, text: words } }) });
+      return { status: answer.status, content: (await answer.json()).notes?.[0].object.content };
+    }, [path, text]);
+    const path = `/api/boards/${new URL(member.url()).searchParams.get('board')}/private-workshop`;
+    await second.goto('/');
+    const [{ x }] = await mineOf(read, member);
+    // Aucune lecture ni écriture ne passe chez la première page pendant ce temps.
+    await member.route('**/private-workshop', route => route.abort());
+    await privateTable(member).focus();
+    await member.keyboard.press('ArrowRight');
+    const { status, content } = await write('Écrit ailleurs');
+    expect(status).toBe(200);
+    await member.waitForTimeout(500);
+    await member.unroute('**/private-workshop');
+    await expect.poll(async () => (await mineOf(read, member))[0].x, { timeout: 20_000 }).toBe(x + 1);
+    expect((await mineOf(read, member))[0].object.content).toBe(content);
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs/u, { timeout: 15_000 });
+    // Annuler le déplacement ne ramène pas l’ancien texte.
+    await privateTable(member).focus();
+    await member.keyboard.press('Control+z');
+    await expect.poll(async () => (await mineOf(read, member))[0].x, { timeout: 15_000 }).toBe(x);
+    expect((await mineOf(read, member))[0].object.content).toBe(content);
+  } finally { await close(); }
+});
+
 test('an image brought while the network is down is sent when it returns', async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
