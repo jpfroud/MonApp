@@ -737,10 +737,13 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     const { board } = await imported.json();
     const path = '/api/boards/' + board.id;
     expect((await owner.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    // L’image enregistrée paraît d’abord, puis le tracé du serveur, un peu plus fin : c’est lui qui sert de repère.
+    const ownTracings = owner.waitForResponse('**/api/icons?*');
     await owner.goto('/?board=' + board.id);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
+    expect((await ownTracings).status()).toBe(200);
     await expect.poll(async () => (await inks(owner)).every(ink => ink.points > 500)).toBe(true);
-    const expected = await inks(owner);
+    let expected;
     const issued = await owner.request.post(path + '/visitor-link', { headers, data: { role: 'read', durationHours: 1 } });
     expect(issued.status()).toBe(201);
     const { token } = await issued.json();
@@ -755,8 +758,11 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     for (const viewport of [{ width: 1100, height: 820 }, { width: 390, height: 844 }]) {
       const visitor = await visit(viewport);
       // Le centre du canevas peut tomber entre deux points : le lissage change à peine.
-      await expect.poll(async () => (await inks(visitor)).every((ink, index) => Object.entries(expected[index])
-        .every(([measure, value]) => Math.abs(ink[measure] - value) < value * 0.03))).toBe(true);
+      await expect.poll(async () => {
+        expected = await inks(owner);
+        return (await inks(visitor)).every((ink, index) => Object.entries(expected[index])
+          .every(([measure, value]) => Math.abs(ink[measure] - value) < value * 0.03));
+      }).toBe(true);
       await expect(button(visitor, 'Icônes')).toHaveCount(0);
     }
     // De loin aussi, comme un téléphone montre souvent un tableau entier.
