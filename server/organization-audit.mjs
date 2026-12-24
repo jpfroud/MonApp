@@ -36,7 +36,7 @@ export const eventTypes = new Set([
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed', 'organization.visitor_sso.allowed', 'organization.visitor_sso.closed',
-  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.color_palette.changed',
+  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',

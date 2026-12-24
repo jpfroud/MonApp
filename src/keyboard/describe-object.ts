@@ -1,3 +1,4 @@
+import { isAiObject } from '../../server/ai/object-mark.mjs';
 import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from '../../server/board-document.mjs';
 import { objectBodyFill } from '../canvas-object-style';
@@ -83,6 +84,7 @@ export function describeObject(object: BoardObject, { type, label, contents, ran
     contents ? contentsOf(contents) : '',
     `Position ${Math.round(object.x)}, ${Math.round(object.y)}`,
     outside ? 'Hors du canevas' : '',
+    isAiObject(object.id) ? 'Créé avec l’IA' : '',
     object.locked ? 'Verrouillé' : '',
     rank ? `${rank.at} sur ${rank.of}` : '',
   ].filter(Boolean).map(part => /[.!?…;:]$/u.test(part) ? part : `${part}.`).join(' ');

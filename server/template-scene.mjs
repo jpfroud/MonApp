@@ -19,7 +19,7 @@ function personColumns({ type, points }) {
 }
 
 /** La colonne et son titre restent, les noms choisis dans ses cases partent. */
-function withoutPeople(object) {
+export function withoutPeople(object) {
   const people = personColumns(object);
   if (!people.size) return object;
   const rows = parseTableText(object.text).map((row, index) => index ? row.map((cell, column) => people.has(column) ? '' : cell) : row);

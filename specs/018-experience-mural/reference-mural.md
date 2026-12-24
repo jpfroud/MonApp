@@ -179,7 +179,7 @@ Mêmes conditions que la section 15. Les tailles sont mesurées à l’image, au
 - **Plusieurs objets** : ranger (ligne, colonne, grille, par type), aligner et répartir, thèmes de couleurs, afficher le dernier éditeur ; traits entre les objets pour régler l’écart.
 - **Commentaire** : avatar au coin de l’objet, texte au survol ; menu résolu, non lu, copier le lien, masquer les commentaires (Maj+C).
 - **Cadrer le contenu** : bouton en bas à droite, visible seulement quand rien n’est à l’écran.
-- **IA sur la sélection** : corriger, réécrire, traduire, idées, résumé, schéma, ton, titre. Demande un fournisseur : hors du travail en cours.
+- **IA sur la sélection** : corriger, réécrire, traduire, idées, résumé, schéma, ton, titre. Demandé par le propriétaire le 24 décembre 2026 : [lot 68](lots/68-ia.md).
 
 ## 17. Relevé d’une troisième vidéo du propriétaire, 23 décembre 2026
 

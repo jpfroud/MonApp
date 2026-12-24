@@ -159,7 +159,7 @@ Absents : contenu web vivant (198), GIF et photos (211), dupliquer le tableau d�
 | Changer de type, taille affichée, plusieurs objets | Tenu |
 | Commentaire | Pastille vue ; menu résolu, non lu, lien et Maj+C lus |
 | Cadrer le contenu | Tenu : le mot n’apparaît que si rien n’est à l’écran |
-| IA sur la sélection | Hors du travail en cours |
+| IA sur la sélection | Résumer, regrouper, corriger, réécrire, raccourcir, traduire, titrer, avec un LLM interne branché par l’exploitation ([lot 68](../../specs/018-experience-mural/lots/68-ia.md)) |
 
 **Troisième vidéo (section 17)**
 

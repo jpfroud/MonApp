@@ -71,4 +71,6 @@ Retour en arrière : rétablir la condition sur `mindMapParentId` dans `areaScen
 
 Relecture indépendante : aucun point bloquant, quatre importants sur les cartes incomplètes, tous corrigés avec un essai.
 
+**Contrôles**, 24 décembre 2026. Dix-sept parcours sur chaque moteur, membres et visiteurs, 1440 et 390 px : Chromium 144 essais, aucun échec ; Firefox un échec, WebKit sept, machine surchargée. Rejoués au calme, tous passent, sauf un pixel que l’essai lisait mal sur l’écran à densité double de WebKit, corrigé. Suite produit : les 19 fichiers qui dépassaient leur délai sous la même charge passent un à un. Après la fusion du lot 68 : types, construction, 72 essais produit et six parcours sous Chromium ; `area-mind-map` sous WebKit. La suite produit entière n’a pas été rejouée après cette fusion.
+
 **Limites.** Un nœud resté sans zone et qui dépasse se voit encore quand l’étape de sa zone est masquée, comme tout objet à cheval. Pour un visiteur, limité à 200 objets par geste, une carte plus grande n’a pas été essayée.

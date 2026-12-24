@@ -209,7 +209,7 @@ test('une étape masquée cache la carte de la zone, qui la suit et revient enti
   const plan = await openPlan(page, board.id);
   const curtain = page.getByRole('img', { name: 'Étape masquée', exact: true });
   // Le fond d’un nœud, à droite de son texte.
-  const uncovered = async () => await board.pixels({ x: -160, y: -40, w: 1, h: 1 }) === '223,248,245,255';
+  const uncovered = async () => (await board.pixels({ x: -160, y: -40, w: 1, h: 1 })).startsWith('223,248,245,255');
   await expect.poll(uncovered).toBe(true);
   await button(plan, 'Masquer Atelier').click();
   await expect(curtain).toHaveCount(1);

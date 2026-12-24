@@ -8,7 +8,7 @@ const every = [...read, 'POST', 'PUT', 'PATCH', 'DELETE'];
 const contents = [
   'appearance', 'area-layouts', 'attachment-pages', 'attachment-previews', 'attachment-transcripts', 'attachments', 'comment-follows', 'comments',
   'connector-attachments', 'connector-steps', 'cover', 'document-export', 'document-suggestions', 'favorite', 'frame-stages', 'grid-areas', 'history', 'image-crops',
-  'local-data-key', 'membership', 'note-author-clusters', 'note-clusters', 'note-color-clusters', 'note-keyword-clusters', 'note-last-editors', 'note-tag-clusters',
+  'local-data-key', 'membership', 'note-author-clusters', 'note-clusters', 'note-color-clusters', 'note-keyword-clusters', 'note-last-editors', 'note-tag-clusters', 'note-theme-clusters',
   'object-conversion', 'object-history', 'object-lock', 'presentation-outline', 'presentation-quiz', 'presentation-sequence', 'presenter-notes', 'preview',
   'private-workshop', 'room-chat', 'scene-placements', 'start-view', 'sticky-reactions', 'table-fields', 'table-shared-view', 'timeline-milestones', 'visitor-comments',
   'voting', 'workshop',
@@ -31,7 +31,7 @@ const allowed = new Map([
 ]);
 /** Écrites pour qu’une adresse nouvelle demande un choix : `tests/product/organization-guests.test.mjs` refuse celle qui n’est nulle part. */
 export const guestDeniedSections = [
-  'archive', 'data-discovery', 'duplicate', 'facilitators', 'group-grants', 'invite', 'live-embed', 'native-archive', 'note-grants', 'ownership', 'people', 'read-grants', 'restore',
+  'ai', 'archive', 'data-discovery', 'duplicate', 'facilitators', 'group-grants', 'invite', 'live-embed', 'native-archive', 'note-grants', 'ownership', 'people', 'read-grants', 'restore',
   'space-move', 'version-embed', 'visitor-link',
 ];
 export const guestAllowedSections = [...allowed.keys()].filter(Boolean);

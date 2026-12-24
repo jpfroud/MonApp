@@ -9,7 +9,7 @@
 5. **Planificateur** exporté en PowerPoint modifiable, avec le fond de ses colonnes.
 6. **Importer** : une recherche dans le panneau. Pas d’onglet ni de service relié.
 
-**Réservé au propriétaire** : lien sans date de fin, GIF et photos, courriels, IA, intégrations, autres modèles. Schéma SQLite inchangé.
+**Réservé au propriétaire** : lien sans date de fin, GIF et photos, courriels, IA (demandée depuis : [lot 68](68-ia.md)), intégrations, autres modèles. Schéma SQLite inchangé.
 
 ## Résultat
 

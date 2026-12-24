@@ -15,6 +15,9 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { createAssistant } from './ai/assistant.mjs';
+import { features as aiFeatures } from './ai/features.mjs';
+import { answerBoardAi } from './ai/board-ai-http.mjs';
 import { organizationVisitorOptionsInput } from './organization-visitor-options.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
@@ -348,7 +351,7 @@ async function serveStatic(request, response, url, root, memberPage, rollingAsse
 
 export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
-  secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, versionOptions, archiveOptions, deletedObjectOptions,
+  secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
@@ -419,6 +422,8 @@ export function createMonAppServer({
   if (allowsTranscription && hasPublicOrigin && !secureCookies) {
     throw new Error('Local transcription requires secure cookies at a public HTTPS origin');
   }
+  const assistant = createAssistant(aiOptions?.env ?? env, aiOptions);
+  if (assistant.config.problems.length) console.error('MonApp AI: incomplete settings, run node server/ai/check.mjs');
   const oidcConfig = oidcOptions(env, secureCookies, oidcTest);
   const organizationSsoNow = oidcConfig?.now ?? Date.now;
   function setSyncedCopyLease(response, lease) {
@@ -1191,10 +1196,11 @@ export function createMonAppServer({
         const organizations = store.organizations.list(user.id, libraryPrincipal(request, user, hash));
         // `boardsInSpace` : un tableau peut naître dans un espace sans salon. Un serveur plus ancien le rangerait dans les tableaux personnels.
         const boardsInSpace = true;
-        if (!store.administrationInstalled()) return json(response, 200, { organizations, boardsInSpace });
+        const ai = assistant.enabled && { ai: true };
+        if (!store.administrationInstalled()) return json(response, 200, { organizations: organizations.map(item => ({ ...item, ...ai })), boardsInSpace });
         // Liste à part : une page plus ancienne ne prend pas un espace fermé pour un espace ouvert.
         const suspended = store.organizationSuspensions.mine(libraryPrincipal(request, user, hash));
-        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), boardsInSpace, ...(suspended.length && { suspended }) });
+        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true, ...ai })), boardsInSpace, ...(suspended.length && { suspended }) });
       }
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
@@ -1206,7 +1212,7 @@ export function createMonAppServer({
     }
     if (path.startsWith('/api/application/')) {
       return answerApplicationAdministration({
-        request, response, url, administration: store.applicationAdministration, json, readJson, segment, failNotFound,
+        request, response, url, administration: store.applicationAdministration, assistant, json, readJson, segment, failNotFound,
         principal: () => departurePrincipal(request, user, hash), requirePrincipalSession,
         limit: kind => limitApplication(kind, user.id),
         endSessions,
@@ -1259,7 +1265,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1377,6 +1383,14 @@ export function createMonAppServer({
         const input = organizationActivityAudienceInput(await readJson(request, false, 512));
         requirePrincipalSession(request, principal);
         return json(response, 200, { policy: store.organizationActivityAudience.change(organizationId, principal, input) });
+      }
+      if (section === 'ai-policy') {
+        if (!assistant.enabled || target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { policy: store.boardAi.readPolicy(organizationId, principal) });
+        const input = await readJson(request, false, 4096);
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { policy: store.boardAi.changePolicy(organizationId, principal, input) });
       }
       if (section === 'file-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -1861,7 +1875,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|people|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements|space-colors)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|note-theme-clusters|ai|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|people|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements|space-colors)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2230,6 +2244,7 @@ export function createMonAppServer({
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
             boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
             ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}),
+            ...(assistant.enabled && store.boardAi.offered(boardId, user.id, assistant.personalBoards) && { ai: { features: Object.keys(aiFeatures), ...(Object.keys(assistant.labels).length && { labels: assistant.labels }) } }),
           });
         }
         if (method === 'PATCH') {
@@ -2646,7 +2661,8 @@ export function createMonAppServer({
       case 'note-color-clusters':
       case 'note-tag-clusters':
       case 'note-author-clusters':
-      case 'note-keyword-clusters': {
+      case 'note-keyword-clusters':
+      case 'note-theme-clusters': {
         if (method !== 'POST' || url.search || (itemId && itemId !== 'preview' && itemId !== 'history')) break;
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
@@ -2660,7 +2676,13 @@ export function createMonAppServer({
           'note-tag-clusters': { mode: 'tags', ...store.noteTagClusters },
           'note-author-clusters': { mode: 'authors', ...store.noteAuthorClusters },
           'note-keyword-clusters': { mode: 'keywords', ...store.noteKeywordClusters },
+          'note-theme-clusters': { mode: 'themes', ...store.noteThemeClusters },
         }[section];
+        if (options.mode === 'themes') {
+          // Une annulation reste possible quand l’IA a été débranchée depuis.
+          if (!assistant.enabled && action !== 'history') return failNotFound();
+          heavyReadRate(user.id);
+        }
         const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, options.mode);
         requirePrincipalSession(request, principal);
         let prepared;
@@ -2687,6 +2709,15 @@ export function createMonAppServer({
           if (result.parentArea) live.publishPresentationOutline(boardId);
         }
         return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
+      }
+      case 'ai': {
+        if (!assistant.enabled || method !== 'POST' || !itemId || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'ai_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
+        }
+        heavyReadRate(user.id);
+        return answerBoardAi({ request, response, feature: itemId, boardId, assistant, boardAi: store.boardAi, principal, readJson, requirePrincipalSession });
       }
       case 'versions': {
         const principal = organizationMemberPrincipal(request, user, hash);
@@ -3673,6 +3704,7 @@ export function createMonAppServer({
       clearInterval(batchImportCleanup);
       batchImportLifetime.abort(new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.'));
       transcriber.stop();
+      assistant.close();
       const quizShutdown = quizPublisher?.close();
       activityWrites.flush();
       chatHints.close();

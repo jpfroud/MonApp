@@ -1,0 +1,64 @@
+import { RequestError } from '../validation.mjs';
+import { aiRequestInput } from './board-ai.mjs';
+
+/** Une ligne au moins toutes les dix secondes : un routeur coupe une réponse muette, souvent après trente. */
+const pulse = 10_000;
+
+/**
+ * `POST /api/boards/:id/ai/:fonction`. La réponse arrive ligne par ligne, en JSON : `text` montre le texte qui s’écrit, `done` porte la
+ * proposition et `error` dit pourquoi il n’y en a pas. Fermer la page ou annuler arrête aussitôt la demande au modèle.
+ */
+export async function answerBoardAi({ request, response, feature, boardId, assistant, boardAi, principal, readJson, requirePrincipalSession }) {
+  const input = { ...aiRequestInput(feature, await readJson(request, false, 32 * 1024)), personalBoards: assistant.personalBoards };
+  requirePrincipalSession(request, principal);
+  const userId = principal.accountId;
+  const leave = assistant.enter(userId);
+  const lifetime = new AbortController();
+  const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+  let heart;
+  let watch;
+  try {
+    const { items, skipped, space } = boardAi.source(boardId, userId, input, principal);
+    response.once('close', disconnected);
+    if (response.destroyed) disconnected();
+    const check = sources => {
+      requirePrincipalSession(request, principal);
+      boardAi.check(boardId, userId, input, principal, sources);
+    };
+    const send = event => {
+      if (response.destroyed) return;
+      if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      response.write(`${JSON.stringify(event)}\n`);
+    };
+    heart = setInterval(() => send({ type: 'wait' }), pulse).unref();
+    watch = setInterval(() => { try { check(items); } catch (error) { lifetime.abort(error); } }, 1000).unref();
+    let shown = 0;
+    const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, items, person: userId, space, board: boardId, signal: lifetime.signal,
+      onText(written) {
+        // Le texte entier à chaque fois, quatre fois par seconde au plus : la page remplace, sans rien recoller.
+        const time = Date.now();
+        if (time - shown < 250) return;
+        shown = time;
+        const text = written();
+        if (!text) return;
+        check(items);
+        send({ type: 'text', text });
+      } });
+    lifetime.signal.throwIfAborted();
+    check(items);
+    send({ type: 'done', result: { ...result, ...(skipped && { skipped }) } });
+  } catch (error) {
+    if (response.destroyed) return;
+    // Rien n’est encore parti : l’erreur garde son code HTTP.
+    if (!response.headersSent) throw error;
+    const known = error instanceof RequestError;
+    if (!known) console.error('MonApp AI:', error?.name);
+    response.write(`${JSON.stringify({ type: 'error', code: known ? error.code : 'ai_unavailable', message: known ? error.message : 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.' })}\n`);
+  } finally {
+    leave();
+    clearInterval(heart);
+    clearInterval(watch);
+    response.off('close', disconnected);
+  }
+  response.end();
+}

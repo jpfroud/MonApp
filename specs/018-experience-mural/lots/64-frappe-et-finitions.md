@@ -35,7 +35,7 @@ Corrigé ici : le journal d’activité se coche dans le menu du titre ; « Ajou
 | 16 | Icônes | Chiffres en carré absents ; cinq colonnes par catégorie au lieu d’une grille unique |
 | 16 | Images | Ni GIF ni photos : fournisseur externe, réservé au propriétaire |
 | 16 | Plusieurs objets | Thèmes de couleurs et dernier éditeur pour les post-it seulement |
-| 16 | IA sur la sélection | Absente, écartée par écrit |
+| 16 | IA sur la sélection | Absente alors, demandée depuis : [lot 68](68-ia.md) |
 | 17 | Tableau dynamique, usage | Il faut un troisième clic, ou un double-clic, pour la petite barre de texte ; une seule autre vue |
 | 17 | Bibliothèque | Message d’enregistrement ardoise au lieu de bleu |
 | 17 | Importer | Ni recherche, ni onglets, ni services reliés |

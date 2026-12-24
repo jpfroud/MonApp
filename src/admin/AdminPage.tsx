@@ -14,6 +14,7 @@ import type { AdminSection } from './admin-place';
 import AdminMembers, { type AdminMember } from './AdminMembers';
 import AdminOverview, { type Overview } from './AdminOverview';
 import AuditLog from './AuditLog';
+import AiPolicy from './AiPolicy';
 import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
 import SpaceOpening from './SpaceOpening';
@@ -86,6 +87,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       }} request={request}/>
       <OrganizationDiscovery open={section === 'donnees'} path={`${path}/data-discovery`} catalogRevision={catalogRevision} request={request}/>
       <OrganizationClassificationAutomation path={`${path}/classification/automation`} request={request}/>
+      {organization.ai && <AiPolicy key={catalogRevision} path={`${path}/ai-policy`} accountId={accountId} open={section === 'donnees'}/>}
       {section === 'donnees' && <OrganizationRetention mayRelease={organization.role === 'owner'} path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
     </Kept>
     <Kept open={section === 'couleurs'}>

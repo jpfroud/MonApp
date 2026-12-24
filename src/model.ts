@@ -486,6 +486,8 @@ export interface Snapshot {
   liveBoardEmbeds?: boolean;
   boardNoteGrants?: boolean;
   recordingAvailable?: boolean;
+  /** Fonctions d’IA offertes à cette personne sur ce tableau. */
+  ai?: { features: string[]; labels?: Record<string, string> };
   draftScope?: string;
   privateRoundActive?: boolean;
   workshopTimer?: WorkshopTimerState;

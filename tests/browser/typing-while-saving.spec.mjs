@@ -49,7 +49,7 @@ async function open(page, objects) {
     },
     /** La note est partie vers le serveur, dont la réponse attend. */
     saving: async () => {
-      await expect.poll(network.waiting).toBeGreaterThan(0);
+      await expect.poll(() => network.waiting('op')).toBeGreaterThan(0);
       await expect(editor(page)).toHaveAttribute('readonly');
     },
   };
@@ -285,7 +285,7 @@ test('connexion coupée avant l’ouverture de la note suivante : la frappe gard
   await page.keyboard.type('suite');
   // La première note est confirmée ; la réponse qui apporte la suivante n’arrivera pas.
   network.confirm();
-  await expect.poll(network.waiting).toBeGreaterThan(0);
+  await expect.poll(() => network.waiting('op')).toBeGreaterThan(0);
   network.cut();
   await takeBack(page, 'suite');
   await expect(editor(page)).toHaveCount(0);
