@@ -7,9 +7,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase } from '../server/database.mjs';
 import { createStore } from '../server/store.mjs';
 
 export const fixtureDirectory = Object.freeze({
@@ -48,7 +48,7 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
   if (existsSync(path)) throw new Error(`La base existe déjà : ${path}`);
   const plan = fixturePlan(options);
   createStore(path).close();
-  const db = new DatabaseSync(path);
+  const db = openDatabase(path);
   const pick = random(43);
   const below = count => Math.floor(pick() * count);
   const words = Array.from({ length: 4000 }, () => Array.from({ length: 2 + below(3) }, () => syllables[below(syllables.length)]).join(''));
@@ -58,7 +58,8 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
   const users = Array.from({ length: plan.accounts }, (_, index) => fixtureId('compte', index));
   const totals = { boardMembers: 0, objects: 0, organizationMembers: 0 };
 
-  db.exec('PRAGMA foreign_keys = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -400000; BEGIN');
+  db.exec('PRAGMA foreign_keys = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -400000');
+  beginTransaction(db, 'DEFERRED');
   const insert = (table, columns) => db.prepare(`INSERT INTO ${table} (${columns}) VALUES (${columns.split(',').map(() => '?').join(', ')})`);
   const row = {
     user: insert('users', 'id, name, email, password_hash'),
@@ -165,7 +166,8 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
     const operationId = fixtureId('écriture', index);
     row.operation.run(id, plan.objects, owner, operationId, JSON.stringify({ id: operationId, kind: 'create', object: last }), updated);
   }
-  db.exec('COMMIT; PRAGMA wal_checkpoint(TRUNCATE)');
+  commitTransaction(db);
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('La base d’essai contient une référence orpheline.');
   db.close();
   return { path, ...plan, ...totals, bytes: statSync(path).size };

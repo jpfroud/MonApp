@@ -1,3 +1,4 @@
+import { runTransaction } from './database.mjs';
 import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { randomUUID } from 'node:crypto';
 import { commentPlaceSummary } from './comment-places.mjs';
@@ -107,8 +108,7 @@ export function migrateNotificationKinds(db) {
     return notificationKinds.some(kind => !sql.includes(`'${kind}'`));
   };
   if (!needsUpgrade()) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  runTransaction(db, () => {
     if (needsUpgrade()) {
       db.exec(`
         ${notificationTable('notifications_thread_upgrade')}
@@ -125,11 +125,7 @@ export function migrateNotificationKinds(db) {
         ${notificationIndexes}
       `);
     }
-    db.exec('COMMIT');
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 const maxDirectMentions = 20;

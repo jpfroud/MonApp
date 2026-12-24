@@ -1,9 +1,9 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { archiveRecoveryWindow } from '../server/board-archive.mjs';
+import { beginTransaction, openDatabase } from '../server/database.mjs';
 
 const scope = 'release-before-automatic-classification';
 const coreTables = {
@@ -32,9 +32,9 @@ export function checkClassificationRollback(path, now = Date.now()) {
     throw new Error('Base MonApp invalide.');
   }
 
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = openDatabase(path, { readOnly: true });
   try {
-    db.exec('BEGIN DEFERRED');
+    beginTransaction(db, 'DEFERRED');
     if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') {
       throw new Error('Contrôle SQLite en échec.');
     }

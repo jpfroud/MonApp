@@ -1,19 +1,20 @@
-import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
 import { createAutomaticBoardVersionReader, createBoardVersionReader } from './board-version-capture.mjs';
+import { beginTransaction, commitTransaction, openDatabase, rollbackTransaction } from './database.mjs';
 import { RequestError } from './validation.mjs';
 
 function capture(databasePath, { boardId, anchor, byteBudget, mode }) {
-  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const db = openDatabase(databasePath, { readOnly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 500; BEGIN DEFERRED');
+    db.exec('PRAGMA busy_timeout = 500');
+    beginTransaction(db, 'DEFERRED');
     const read = mode === 'automatic' ? createAutomaticBoardVersionReader(db) : createBoardVersionReader(db);
     const result = read(boardId, anchor, byteBudget);
-    db.exec('COMMIT');
+    commitTransaction(db);
     return result;
   } finally {
     try {
-      if (db.isTransaction) db.exec('ROLLBACK');
+      rollbackTransaction(db);
     } finally { db.close(); }
   }
 }

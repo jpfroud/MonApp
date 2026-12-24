@@ -1,8 +1,8 @@
 import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdtempSync, openSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase, rollbackTransaction } from '../server/database.mjs';
 import { restoreFacilitatorLocksV1 } from '../server/facilitator-locks.mjs';
 import { fileDigest, stoppedDatabase } from './managed-release-preflight.mjs';
 import { publishBackup } from './backup.mjs';
@@ -34,19 +34,19 @@ function requireUnused(file) {
 }
 
 function convert(candidate) {
-  using db = new DatabaseSync(candidate);
+  using db = openDatabase(candidate);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;');
   if (db.prepare('PRAGMA journal_mode = DELETE').get()?.journal_mode !== 'delete') throw denied('candidate_integrity_failed');
-  db.exec('BEGIN IMMEDIATE');
+  beginTransaction(db);
   try {
     if (db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN
       ('board_visitor_note_history_v13', 'board_visitor_history_v13_receipt_checked') LIMIT 1`).get()) throw denied('visitor_history_v13_unsupported');
     restoreFacilitatorLocksV1(db);
     if (db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok'
         || db.prepare('PRAGMA foreign_key_check').get()) throw denied('candidate_integrity_failed');
-    db.exec('COMMIT');
+    commitTransaction(db);
   } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
+    rollbackTransaction(db);
     throw error;
   }
 }

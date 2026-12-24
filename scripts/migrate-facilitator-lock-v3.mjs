@@ -1,21 +1,22 @@
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase } from '../server/database.mjs';
 import { inspectFacilitatorV3Migration, installFacilitatorV3Migration } from '../server/store.mjs';
 import { backupMonApp } from './backup.mjs';
 
 function verifyDatabase(path, requireWal) {
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = openDatabase(path, { readOnly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; BEGIN');
+    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON');
+    beginTransaction(db, 'DEFERRED');
     const { hasV3 } = inspectFacilitatorV3Migration(db, { requireWal });
     const integrity = db.prepare('PRAGMA quick_check').all();
     if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
       throw new Error('La base SQLite ne passe pas le contrôle d’intégrité.');
     }
-    db.exec('COMMIT');
+    commitTransaction(db);
     return hasV3;
   } finally { db.close(); }
 }
@@ -28,7 +29,7 @@ export async function migrateFacilitatorLockV3(database, backup, { legacyDrained
   if (verifyDatabase(source, true)) return { migrated: false };
   await backupMonApp(source, archive);
   verifyDatabase(archive, false);
-  const db = new DatabaseSync(source);
+  const db = openDatabase(source);
   try {
     db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;');
     return { migrated: installFacilitatorV3Migration(db) };

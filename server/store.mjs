@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { openDatabase, openScratchDatabase, runTransaction } from './database.mjs';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
@@ -534,18 +534,6 @@ function hasNamedSchemaObjects(db, objects) {
   return Boolean(db.prepare(`SELECT 1 FROM sqlite_schema WHERE lower(name) IN (${placeholders}) LIMIT 1`).get(...objects));
 }
 
-function runTransaction(db, work, mode = 'IMMEDIATE') {
-  db.exec(`BEGIN ${mode}`);
-  try {
-    const result = work();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
-}
-
 function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(schema + workshopSchema + versionSchema + versionReplaySchema + privateWorkshopSchema + noteAuthorAttributionSchema + notificationSchema
     + cardAssignmentNotificationSchema
@@ -609,7 +597,7 @@ const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
 const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings', 'hasApplicationAdministration'];
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
-  const reference = new DatabaseSync(':memory:');
+  const reference = openScratchDatabase();
   try {
     installSchema(reference, work => runTransaction(reference, work), audienceQuizRankingEnabled);
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
@@ -928,7 +916,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
   if (rolling && (dbPath === ':memory:' || !existsSync(dbPath))) throw rollingSchemaError();
   if (!rolling && dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
-  const db = new DatabaseSync(dbPath);
+  const db = openDatabase(dbPath);
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
   let importStaging;
