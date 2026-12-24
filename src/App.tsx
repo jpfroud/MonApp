@@ -15601,9 +15601,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           import('./board-pptx'),
           import('./board-pptx-editable-scene'),
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
-            textFormats?: EditablePowerPointTextFormat[] }>(
+            textFormats?: EditablePowerPointTextFormat[]; plannerColumnIds?: string[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
-            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1', 'X-MonApp-Text-Highlights': '1' }),
+            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1', 'X-MonApp-Pptx-Planners': '1', 'X-MonApp-Text-Highlights': '1' }),
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
@@ -15619,7 +15619,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         };
         requireConfirmedFormats();
         const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, snapshot.sequence,
-          new Set(snapshot.linkedCopyIds), snapshot.textFormats);
+          new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds));
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
@@ -20147,7 +20147,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
     const written = objects.every(object => object.type === 'sticky' || object.type === 'text' || isShape(object));
     const types = written && objects.length === groupSelection?.length && groupTypeControl(objects);
-    const filled = objects.every(object => object.type === 'sticky' || isShape(object));
+    const filled = objects.every(object => object.type === 'sticky' || isShape(object) || object.type === 'frame' && sync.frameAppearance && !privateRoundActive);
     const outlined = objects.every(isShape);
     const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
     const noted = objects.some(object => object.type === 'sticky');
@@ -20174,7 +20174,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           change={textAlign => formatObjects(() => ({ textAlign }))}/>}/>}
       <BarGroup>
         {filled && <ColorControl id="fill" label="Couleur de remplissage" kind="fill" opacity busy={groupBusy} value={common(object => canonicalFillColor(objectBodyFill(object)))}
-          choose={fill => formatObjects(object => ({ fill: common(item => canonicalFillColor(objectBodyFill(item))) === null ? keptOpacity(fill, objectBodyFill(object)) : fill }))}/>}
+          choose={fill => formatObjects(object => ({ fill: common(item => canonicalFillColor(objectBodyFill(item))) === null ? keptOpacity(fill, objectBodyFill(object)) : fill }))}>
+          <ColorThemes busy={groupBusy} choose={theme => {
+            const fills = new Map(themedFills(objects.map(objectBodyFill), theme).map((fill, index) => [objects[index].id, keptOpacity(fill, objectBodyFill(objects[index]))]));
+            formatObjects(object => canonicalFillColor(objectBodyFill(object)) === fills.get(object.id) ? undefined : { fill: fills.get(object.id) });
+          }}/>
+        </ColorControl>}
         {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity busy={groupBusy}
           value={common(object => canonicalFillColor(object.stroke ?? object.color ?? '#8065e9'))} choose={stroke => formatObjects(object => ({
             stroke: common(item => canonicalFillColor(item.stroke ?? item.color ?? '#8065e9')) === null ? keptOpacity(stroke, object.stroke ?? object.color ?? '') : stroke }))}/>}
@@ -20958,22 +20963,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       run();
     };
     return [
-      ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', icon: <Upload size={18}/>,
+      ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', words: 'docx xlsx pptx txt mp3 mp4 document audio', icon: <Upload size={18}/>,
         run: leaving(() => fileInput.current?.click()) }] : []),
-      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
+      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', words: 'photo jpg', icon: <ImageIcon size={18}/>,
         run: leaving(() => chooseLocalImage()) }] : []),
       { id: 'files', label: 'Fichiers du tableau', hint: 'Liste complète, téléchargement et pages d’un PDF', icon: <Paperclip size={18}/>, opensDialog: true,
         run: leaving(() => openAttachments(origin)) },
       ...(offered('tables') ? [
-        { id: 'excel', label: 'Classeur Excel', hint: 'Une feuille devient un tableau', icon: <Table2 size={18}/>, opensDialog: true,
+        { id: 'excel', label: 'Classeur Excel', hint: 'Une feuille devient un tableau', words: 'xlsx tableur', icon: <Table2 size={18}/>, opensDialog: true,
           run: leaving(() => setDialog('excel-grid')) },
-        { id: 'csv', label: 'Fichier CSV', hint: 'Les lignes deviennent un tableau', icon: <FileText size={18}/>, run: leaving(() => csvInput.current?.click()) },
+        { id: 'csv', label: 'Fichier CSV', hint: 'Les lignes deviennent un tableau', words: 'tableur', icon: <FileText size={18}/>, run: leaving(() => csvInput.current?.click()) },
       ] : []),
-      ...(canInsertWordDocument ? [{ id: 'word', label: 'Document Word', icon: <FileText size={18}/>, opensDialog: true,
+      ...(canInsertWordDocument ? [{ id: 'word', label: 'Document Word', words: 'docx texte', icon: <FileText size={18}/>, opensDialog: true,
         run: leaving(() => openWordImport(origin)) }] : []),
       ...(canInsertDiagram ? [
-        { id: 'mermaid', label: 'Diagramme Mermaid', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-mermaid', origin)) },
-        { id: 'drawio', label: 'Page Draw.io', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-drawio', origin)) },
+        { id: 'mermaid', label: 'Diagramme Mermaid', words: 'schéma', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-mermaid', origin)) },
+        { id: 'drawio', label: 'Page Draw.io', words: 'diagramme diagrams.net schéma', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-drawio', origin)) },
         { id: 'org-chart', label: 'Organigramme CSV', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('org-chart', origin)) },
       ] : []),
     ];
@@ -21453,7 +21458,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             drop={files => { setToolPanel(null); void dropLocalImages(files, landing.imported(getViewCenter())); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tablePanelOffers} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
-          {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
+          {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau."
+            search={{ label: 'Rechercher un type de fichier', placeholder: 'PDF, Excel, photo…', empty: 'Aucun type de fichier trouvé.' }} groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
           {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" groups={moreToolGroups()} close={leaveToolPanel}/>}
         </div>
       </div>}

@@ -37,7 +37,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
-import { columnTag, isPlanner, isPlannerColumn } from './planner.mjs';
+import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits, isVisitorEditable } from './visitor-board-edits.mjs';
@@ -7016,7 +7016,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     presentationQuizzes,
-    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false } = {}) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -7031,6 +7031,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const objects = [];
         const linkedCopyIds = [];
         const textFormats = [];
+        const plannerColumnIds = [];
+        let planners;
+        const plannerColumns = zoneId => {
+          if (!planners) {
+            const rows = new Map(statement.liveFrames.all(boardId).map(row => [row.id, row]));
+            const held = plannersOf(Array.from(rows.values(), ({ payload }) => JSON.parse(payload)));
+            planners = new Map(held.map(({ zone, columns }) => [zone.id, columns.map(({ id }) => rows.get(id))]));
+          }
+          return planners.get(zoneId);
+        };
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
@@ -7038,16 +7048,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
           const frame = JSON.parse(row.payload);
-          if (isPlanner(frame)) {
+          const planner = isPlanner(frame);
+          if (planner && !includePlanners) {
             throw new RequestError(409, 'editable_presentation_object', 'Le planificateur « ' + (frame.text?.trim().slice(0, 160) || 'sans titre')
               + ' » ne peut pas être exporté en PowerPoint modifiable. Choisissez « Exporter en PowerPoint ».');
           }
-          const members = frameHierarchy.publishedDescendants(boardId, frame).sort((a, b) =>
+          const columns = planner ? plannerColumns(id) : [];
+          const members = [frame, ...columns.map(column => JSON.parse(column.payload))].flatMap(area => frameHierarchy.publishedDescendants(boardId, area)).sort((a, b) =>
             a.generation - b.generation || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-          if (objects.length + members.length + 1 > objectLimit) {
+          if (objects.length + columns.length + members.length + 1 > objectLimit) {
             throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse ' + objectLimit + ' objets, zones comprises.');
           }
           add(row, frame);
+          // Ses colonnes ne lui sont pas rattachées sur le tableau ; sur la diapositive, il les porte.
+          for (const column of columns) {
+            plannerColumnIds.push(column.id);
+            add(column, { ...JSON.parse(column.payload), frameParentId: id });
+          }
           for (const member of members) {
             // Only native candidate objects can contribute content to this projection.
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
@@ -7061,7 +7078,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             add(statement.objectById.get(boardId, member.id));
           }
         }
-        return { sequence, objects, linkedCopyIds, ...(includeTextFormats && { textFormats }) };
+        return { sequence, objects, linkedCopyIds, ...(includeTextFormats && { textFormats }), ...(includePlanners && { plannerColumnIds }) };
 
         function charge(cost) {
           bytes += cost;

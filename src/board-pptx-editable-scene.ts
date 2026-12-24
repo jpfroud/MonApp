@@ -1,6 +1,6 @@
 import { shownFigure } from '../server/drawing-looks.mjs';
 import { normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { frameBox, frameTitleBox, frameTitleInside, frameTitleText } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameTitleBox, frameTitleInside, frameTitleText } from '../server/frame-appearance.mjs';
 import {
   editableBoardPresentationPptxLimits as limits,
   type EditableBoardPresentationParagraph,
@@ -16,7 +16,6 @@ import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-ap
 import { frameContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardObject } from './model';
-import { isPlanner } from '../server/planner.mjs';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
 
 const forbiddenXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
@@ -162,11 +161,21 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   };
 }
 
+/** Une colonne de planificateur : son fond, puis son titre en texte modifiable. */
+function projectColumn(column: BoardObject, slide: Slide, linkedCopyIds: ReadonlySet<string>,
+  formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined, refuse: Refuse): EditableBoardPresentationShape[] {
+  const { fill, stroke, strokeWidth } = frameAppearance(column);
+  const ground = projectShape({ ...column, type: 'rect', shape: 'rectangle', text: '', fill, stroke, strokeWidth }, slide, linkedCopyIds, formats, refuse);
+  const title = projectTitle(column, slide, formats, refuse);
+  return title ? [ground, { ...title, caption: true }] : [ground];
+}
+
 export function buildEditablePowerPointScene(
   objects: readonly BoardObject[],
   sequence: PresentationSequence | undefined,
   linkedCopyIds: ReadonlySet<string>,
   textFormats?: readonly EditablePowerPointTextFormat[],
+  plannerColumnIds?: ReadonlySet<string>,
 ): EditableBoardPresentationSlide[] {
   const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
   if (formats && formats.size !== textFormats?.length) throw new Error('Un format de texte est présent plusieurs fois.');
@@ -185,8 +194,6 @@ export function buildEditablePowerPointScene(
     };
     if (label !== title) refuse('son titre est trop long ou contient un caractère incompatible.');
     verifyObject(frame, linkedCopyIds, refuse);
-    // Ses colonnes ne lui sont pas rattachées : la diapositive serait vide.
-    if (isPlanner(frame)) refuse('un planificateur exige un export de présentation en image.');
     if (frame.fill !== undefined && normalizedColor(frame.fill, refuse) !== '#ffffff') {
       refuse('son arrière-plan n’est pas blanc.');
     }
@@ -196,7 +203,8 @@ export function buildEditablePowerPointScene(
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie de la zone est invalide.');
     const slide = frameBox(frame);
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
-      .map(object => projectShape(object, slide, linkedCopyIds, formats, refuse));
+      .flatMap(object => plannerColumnIds?.has(object.id) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+        : projectShape(object, slide, linkedCopyIds, formats, refuse));
     const heading = projectTitle(frame, slide, formats, refuse);
     return { title, width: slide.w, height: slide.h, ...(heading && { heading }), shapes };
   });
@@ -207,7 +215,8 @@ export async function prepareEditablePowerPointScene(
   sequence: PresentationSequence | undefined,
   linkedCopyIds: ReadonlySet<string>,
   textFormats?: readonly EditablePowerPointTextFormat[],
+  plannerColumnIds?: ReadonlySet<string>,
 ) {
   if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
-  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats);
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds);
 }
