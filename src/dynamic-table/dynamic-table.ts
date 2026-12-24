@@ -97,10 +97,10 @@ export function addLanes(table: BoardObject, rows: TableRows): TableContentChang
 
 export const removeLanes = (table: BoardObject) => changeDynamic(table, ({ lanes: _, ...dynamic }) => dynamic);
 
-/** Une liste dans la langue du tableau : celle dont il porte déjà le plus de mots, titre compris, sinon celle de la page. */
+/** Une liste dans la langue du tableau : celle dont il porte déjà le plus de mots, titre compris, sinon celle de la page. « Status » ne prouve rien : il s’écrit aussi en français. */
 function proposedWords(list: number, written: readonly string[] = []) {
   const words: Readonly<Record<string, readonly string[]>> = choiceLists[list] ?? {};
-  const known = (of: string) => written.filter(word => words[of].includes(word)).length;
+  const known = (of: string) => written.filter(word => word !== 'Status' && words[of].includes(word)).length;
   const [best] = Object.keys(words).sort((first, second) => known(second) - known(first) || Number(second === language) - Number(first === language));
   const [head = '', ...choices] = words[best] ?? [];
   return { head, choices };

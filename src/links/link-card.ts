@@ -5,6 +5,8 @@ import { addressEnd, siteOf, splitWebAddresses } from './web-address.ts';
 import { locale, t } from '../i18n/text.ts';
 
 export const canevifCardTitle = t('Tableau Canevif');
+// hors traduction : le même titre dans chaque langue, tel qu’une carte a pu l’enregistrer
+const canevifCardTitles = ['Tableau Canevif', 'Canevif board'];
 export const linkCardTitleLimit = 80;
 const cardWidth = 300;
 const lineHeight = 22;
@@ -122,7 +124,7 @@ export function readLinkCard(object: Pick<BoardObject, 'type' | 'text' | 'linkUr
 
 /** Texte d’une carte dont le lien change : un titre écrit à la main reste, un titre tiré de l’ancienne adresse suit la nouvelle. */
 export function relinkedCardText(card: { href: string; title: string }, href: string, origin: string) {
-  const automatic = !card.title || linkCardText(card.href, origin) === `${card.title}\n${siteOf(card.href)}`;
+  const automatic = !card.title || canevifLink(card.href, origin) && canevifCardTitles.includes(card.title) || linkCardText(card.href, origin) === `${card.title}\n${siteOf(card.href)}`;
   return linkCardText(href, origin, automatic || canevifLink(href, origin) ? undefined : card.title);
 }
 
