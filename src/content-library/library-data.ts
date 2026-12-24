@@ -4,6 +4,7 @@ import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
 import { withRichTextHighlights } from '../../server/board-rich-text.mjs';
 import type { LibraryScene } from './library-scene';
+import { t } from '../i18n/text.ts';
 
 /** `w` et `h` : la place que prendra le contenu sur le tableau. */
 export type LibraryItem = { id: string; name: string; createdAt: string; updatedAt: string; objects: number; bytes: number; w: number; h: number };
@@ -17,7 +18,7 @@ export const scenePatience = 90_000;
 const keptBytes = 32 * 1024 * 1024;
 
 export const libraryMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
-  ? error.message : 'La bibliothèque ne répond pas. Vérifiez votre connexion.';
+  ? error.message : t('La bibliothèque ne répond pas. Vérifiez votre connexion.');
 /** Le contenu n’est plus dans cette bibliothèque. Tout autre refus, comme un compte changé, le laisse en place. */
 export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'library_item_not_found';
 

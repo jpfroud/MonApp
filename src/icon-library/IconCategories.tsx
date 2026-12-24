@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { rich } from '../i18n/rich.tsx';
 import { iconCategories, type LibraryIcon } from './catalog';
 
 /** Une catégorie entre en page un peu avant qu’on la voie : son lot de tracés a le temps d’arriver. */
@@ -17,7 +18,7 @@ function Category({ label, icons, shown, near, entered, children }: { label: str
     return () => observer.disconnect();
   }, [shown]);
   return <section ref={section} className="tool-panel__group icons-panel__category" onFocus={entered}>
-    <h3>{label} <small>{icons.length}<span className="sr-only"> icônes</span></small></h3>
+    <h3>{label} <small>{rich('{count}<quiet> icônes</quiet>', { count: icons.length, quiet: text => <span className="sr-only">{text}</span> })}</small></h3>
     {/* La place des icônes est tenue d’avance : la barre de défilement ne saute pas. */}
     {shown ? children : <div className="icons-panel__reserve" style={{ '--rows-5': Math.ceil(icons.length / 5), '--rows-6': Math.ceil(icons.length / 6) } as CSSProperties}/>}
   </section>;

@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 anvil|Enclume|forge, forgeron, métal, fer, lourd, artisanat
 axe|Hache|couper, bûcheron, pompier, fendre, bois, outil

@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 tb-acrobatic|Acrobate|acrobatie, gymnastique, cirque, souplesse, équilibre, athlète
 tb-archery-arrow|Flèche de tir à l’arc|archerie, cible, viser, objectif, sport

@@ -7,4 +7,5 @@ La voie normale, sans développeur, est « Publier comme modèle » dans le menu
 1. Dessiner le tableau dans Canevif : contenu original, sans donnée réelle, 200 objets au plus.
 2. Menu du tableau › Exporter › JSON, puis déposer le fichier ici.
 3. Ajouter au premier niveau `"description"` (une phrase) et `"category"` (une clé de `server/template-categories.mjs`).
-4. Lancer `node --test tests/product/template-catalog.test.mjs`. Un fichier invalide empêche le serveur de démarrer : cet essai le dit avant.
+4. Écrire ses textes dans les autres langues : `<langue>/<même nom>.json`, avec `name`, `description` et `texts`, du français vers cette langue. Un texte oublié est refusé.
+5. Lancer `node --test tests/product/template-catalog.test.mjs`. Un fichier invalide empêche le serveur de démarrer : cet essai le dit avant.

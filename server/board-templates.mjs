@@ -75,7 +75,9 @@ export function createBoardTemplates(db, {
       ...((scope === 'mine' || row.owner_id === userId || administers(organizationId, userId)) && { manage: true }),
     };
   }
-  const deliveredSummary = ({ payload, background, ...template }) => ({ ...template, scope: 'canevif' });
+  const deliveredSummary = ({ payload, background, translations, ...template }) => ({ ...template, scope: 'canevif' });
+  /** Un modèle livré, dans la langue demandée s’il l’a ; son identifiant reste le même. */
+  const spoken = (template, language) => language && Object.hasOwn(template.translations ?? {}, language) ? template.translations[language] : template;
 
   /** Un invité ne voit, ne publie et ne retire aucun modèle de l’espace. */
   function requireSpaceMember(organizationId, userId, principal) {
@@ -83,9 +85,10 @@ export function createBoardTemplates(db, {
   }
 
   /** Le modèle désigné, si ce compte peut le lire. Un refus ne dit pas s’il existe. */
-  function readable(id, userId, principal, prove = true) {
+  function readable(id, userId, principal, { prove = true, language } = {}) {
     const text = identifier(id);
-    const known = delivered.get(text);
+    const found = delivered.get(text);
+    const known = found && spoken(found, language);
     if (known) return { scope: 'canevif', template: deliveredSummary(known), payload: () => known.payload, background: known.background };
     const [scope, ...path] = text.split('.');
     let row;
@@ -106,7 +109,7 @@ export function createBoardTemplates(db, {
   }
 
   function managed(id, userId, principal, prove) {
-    const found = readable(id, userId, principal, prove);
+    const found = readable(id, userId, principal, { prove });
     if (!found.template.manage) {
       throw forbidden('template_forbidden', found.row ? 'Seuls son auteur et les administrateurs de l’espace modifient ce modèle.' : 'Les modèles de Canevif ne se modifient pas.');
     }
@@ -164,10 +167,11 @@ export function createBoardTemplates(db, {
   }
 
   return {
-    list(userId, sessionHash, principal) {
+    /** `language` : langue de la page, pour les modèles livrés. */
+    list(userId, sessionHash, principal, language) {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const templates = [...delivered.values()].map(deliveredSummary);
+        const templates = [...delivered.values()].map(template => deliveredSummary(spoken(template, language)));
         let restricted = 0;
         for (const row of rows('mine', userId)) {
           const { organizationId: origin } = about(row);
@@ -185,10 +189,10 @@ export function createBoardTemplates(db, {
         return { templates, spaces: joined, favorites: favorites(userId).filter(id => shown.has(id)), ...(restricted && { restricted }) };
       }, 'DEFERRED');
     },
-    read(userId, sessionHash, id, principal) {
+    read(userId, sessionHash, id, principal, language) {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const { template, payload } = readable(id, userId, principal);
+        const { template, payload } = readable(id, userId, principal, { language });
         return { template, scene: payload() };
       }, 'DEFERRED');
     },
@@ -283,14 +287,14 @@ export function createBoardTemplates(db, {
       });
     },
     /** Un tableau neuf, propriété de ce compte, avec le contenu du modèle. `origin` : adresse des liens internes. */
-    createBoard(userId, sessionHash, id, input, principal, origin) {
+    createBoard(userId, sessionHash, id, input, principal, origin, language) {
       const { name, spaceId = null, organizationId = null, ...rest } = requireRecord(input);
       if (Object.keys(rest).length || spaceId !== null && organizationId !== null) throw invalid('Le tableau à créer est invalide.');
       const title = nameText(name, 'Le nom du tableau', 120);
       const place = { spaceId: spaceId === null ? undefined : identifier(spaceId), organizationId: organizationId === null ? undefined : identifier(organizationId) };
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const { payload, boardId, background, organizationId: from } = readable(id, userId, principal);
+        const { payload, boardId, background, organizationId: from } = readable(id, userId, principal, { language });
         const { version, ...scene } = JSON.parse(payload());
         const board = createBoard(userId, title, scene, { ...place, sourceId: boardId, background, origin, principal });
         // Le contenu quitte l’espace : comme pour la bibliothèque, son journal le dit.

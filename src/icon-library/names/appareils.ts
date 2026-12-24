@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 tb-augmented-reality|Réalité augmentée|3d, réalité mixte, virtuel, scanner, immersion
 cable|Câble|cordon, fil, branchement, connecteur, liaison

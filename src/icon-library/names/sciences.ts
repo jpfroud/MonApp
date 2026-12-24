@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 tb-abacus|Boulier|calcul, compter, mathématiques, arithmétique, comptabilité
 tb-alien|Extraterrestre|alien, ovni, martien, espace, science-fiction

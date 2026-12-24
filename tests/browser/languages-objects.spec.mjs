@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { english, fits, french, overdue, shoot } from './language-support.mjs';
+import { english, fits, french, overdue, shoot } from './languages-support.mjs';
 import { registerByApi } from './support.mjs';
 
 // 80 × 60 points, d’une seule couleur : assez pour le recadrage.

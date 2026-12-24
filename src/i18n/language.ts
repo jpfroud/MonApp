@@ -1,5 +1,6 @@
 import { french, pickLanguage, readCookie, regionalLocale, type OfferedLanguage } from './choose.ts';
 import { installTexts, type Catalogue } from './text.ts';
+import { installWords, type Words } from './words.ts';
 
 /**
  * Une langue est un dossier de `src/i18n/` : `language.json` et ses catalogues. En ajouter une ne touche à aucun code.
@@ -12,6 +13,7 @@ const folder = (path: string) => path.split('/')[1];
 
 const described = import.meta.glob<Omit<OfferedLanguage, 'code'>>('./*/language.json', { eager: true, import: 'default' });
 const files = import.meta.glob<Catalogue>(['./*/*.json', '!./*/language.json'], { import: 'default' });
+const wordLists = import.meta.glob<Words>('./*/words/*.json', { import: 'default' });
 
 export const offeredLanguages: readonly OfferedLanguage[] = [french,
   ...Object.entries(described).map(([path, language]) => ({ code: folder(path), ...language }))];
@@ -32,6 +34,12 @@ export async function startLanguage() {
     installTexts({ language: wanted.code, locale: regionalLocale(wanted, navigator.languages), catalogues });
     document.documentElement.lang = wanted.code;
   } catch { /* Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. */ }
+}
+
+/** À attendre avant de charger un module qui lit `words(list)`. En français, rien ne se charge. */
+export async function loadWords(list: string) {
+  const load = wordLists[`./${current.code}/words/${list}.json`];
+  if (load) installWords(list, await load());
 }
 
 /** La page repart : tout ce qui est déjà écrit à l’écran change de langue d’un coup. */
