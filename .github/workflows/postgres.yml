@@ -1,4 +1,4 @@
-# La suite du produit sur un vrai PostgreSQL (ADR 0007, encore « proposé »). Rien en service ne l’emploie :
+# La suite du produit sur un vrai PostgreSQL (ADR 0007). Rien en service ne l’emploie encore :
 # ce contrôle est visible, mais n’entre pas dans « CI Success » et ne tourne que si la traduction ou le pont changent.
 name: PostgreSQL
 on:

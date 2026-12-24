@@ -40,7 +40,7 @@ La mise à jour de PostgreSQL lui-même coupe tant qu’il n’a qu’un pod : l
 
 ## Étape 1 : la décision
 
-[ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md), proposée ; la fiche disait 0005, numéro déjà pris. Recommandation : chaque tableau ouvert appartient à un pod par un bail, avec un petit canal pour les droits et les comptes. [Maquette et mode d’emploi](44-maquette/README.md). **La suite attend l’accord du propriétaire.**
+[ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md), acceptée le 24 décembre ; la fiche disait 0005, numéro déjà pris. Recommandation : chaque tableau ouvert appartient à un pod par un bail, avec un petit canal pour les droits et les comptes. [Maquette et mode d’emploi](44-maquette/README.md). **La suite attend l’accord du propriétaire.**
 
 ## Tranches suivantes
 
@@ -96,7 +96,7 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Une seule base à la fin | Garder SQLite pour les petites installations | Deux dialectes et deux suites d’essais à entretenir | Avant la tranche 8, SQLite est toujours là |
 | Garder la maquette dans le dépôt jusqu’à la fin du lot | La laisser disparaître avec la session | Les mesures se rejouent | Supprimer `44-maquette/` |
 | Traduire le SQL à la volée, par un traducteur et une bibliothèque de fonctions | Réécrire 335 requêtes à la main, ou tenir deux jeux de requêtes | Un seul SQL à entretenir tant que les deux bases vivent ; les écarts se corrigent au même endroit | Supprimer `server/postgres/` ; rien ne l’emploie |
-| Contrôle PostgreSQL à part, hors de « CI Success », lancé quand la traduction ou le pont changent | Le rendre obligatoire, ou le jouer à chaque push | L’ADR est « proposé » : les autres lots n’ont pas à payer pour lui. Seul `postgres-dialect.test.mjs`, rapide, reste dans la suite requise et signale un SQL intraduisible | Ajouter le job à `product.yml` |
+| Contrôle PostgreSQL à part, hors de « CI Success », lancé quand la traduction ou le pont changent | Le rendre obligatoire, ou le jouer à chaque push | PostgreSQL n’est pas encore en service : les autres lots n’ont pas à payer pour lui. Seul `postgres-dialect.test.mjs`, rapide, reste dans la suite requise et signale un SQL intraduisible | Ajouter le job à `product.yml` |
 | Une base PostgreSQL par fichier de base, recopiée d’un modèle | Un schéma PostgreSQL par fichier | Les noms restent inchangés, la copie prend moins de 0,1 s | Dans `tests/postgres/` seulement |
 | Plein texte par mots normalisés et recherche de sous-chaîne | `tsvector` | Mêmes résultats que `fts5` ; un index trigramme reste possible | Dans `compatibility.sql` |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
@@ -177,6 +177,21 @@ Le nombre de requêtes pèse plus que leur durée : 600 objets ajoutés d’un g
 
 **Défaut du produit révélé, non corrigé.** `stickyReactionCompensationConsistent` (`server/sticky-reaction-compensation-schema.mjs`) donne le même alias `n` à deux tables : SQLite compare alors `n.board_id` et `n.created_revision` à elles-mêmes, et ce contrôle de démarrage est plus lâche qu’écrit. Le corriger peut refuser une base aujourd’hui acceptée : à décider à part.
 
+### Chemin raccourci proposé
+
+PostgreSQL est accepté, et aucune donnée de production n’est à protéger. On peut donc abandonner ce qui ne servait qu’à faire vivre deux bases : retour vers SQLite, corps à deux modes, livraison domaine par domaine sous SQLite, recette longue avant retrait.
+
+| Étape | Contenu | Taille estimée | Preuve |
+|---|---|---|---|
+| A. Moins d’appels | Tranche 4 telle quelle, sur les gros lots d’abord | un lot | La liste `slow` vide |
+| B. PostgreSQL en service, un seul pod | Schéma PostgreSQL figé dans un fichier et numéro de version, à la place de l’examen de `sqlite_schema` ; accès encore synchrone, repris du pont sans son témoin SQLite ; reprise à sens unique d’une base SQLite migrée ; sauvegarde et restauration ; `compose.yaml` et OpenShift. SQLite quitte le service, avec ses migrations, ses contrats de transition et les essais de fichier | deux lots | Suite obligatoire sur PostgreSQL seul ; base d’essai du propriétaire reprise et comparée ligne à ligne |
+| C. Accès asynchrone | 145 fichiers, 926 `prepare`, directement en `async`, le contexte de transaction d’abord. Verrou unique retiré à la fin | cinq ou six lots, l’essentiel du coût | Essais de concurrence entre tableaux |
+| D. Plusieurs pods | Tranches 6 et 7 : bail, relais, tâches de fond, montée et descente | trois lots | Épreuves de la maquette sur le vrai serveur |
+
+Le nombre de lots est une estimation, pas une mesure. Deux réserves sur l’étape B : une requête bloque le serveur, comme aujourd’hui, mais plus longtemps, ce qui convient à une installation d’essai et non à 120 éditeurs ; et une base passée à PostgreSQL ne revient pas à SQLite, donc la copie SQLite d’origine se garde. Le traducteur reste jusqu’à la fin de C, où chaque requête s’écrit alors directement pour PostgreSQL.
+
+**Recommandation : A, puis B, puis C et D.** B donne tôt un PostgreSQL réel à essayer, et supprime la seconde base avant le gros du travail.
+
 ## Relecture
 
 Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et l’état commun aux transactions, sept importants, un mineur. Tous repris, dans la maquette quand elle pouvait les éprouver : pod isolé de la base, onglets muets, compte suspendu, cession de tableaux. La maquette ainsi modifiée n’a pas été relue une seconde fois.
@@ -185,21 +200,19 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 
 ## Reste à faire
 
-- [ ] Accord du propriétaire sur l’ADR-0007, la fin de SQLite, le RPO et le RTO.
+- [x] Accord du propriétaire sur l’ADR-0007, 24 décembre. RPO et RTO restent des hypothèses.
 - [x] Tranche 1.
 - [x] Tranche 2, point d’arrêt atteint.
-- [ ] Décision du propriétaire : poursuivre ou non, d’après l’avis de la tranche 2.
+- [ ] Choix du chemin : raccourci proposé ci-dessus, ou tranches 3 à 8.
 - [ ] Tranches 3 à 8.
 
 ## Reprise
 
-État au 24 décembre : **tranche 2 finie, arrêt demandé ici.** Ne pas commencer la tranche 3 sans l’accord du propriétaire sur l’ADR-0007.
+État au 24 décembre : **tranche 2 finie, arrêt demandé ici.** Le pilotage choisit entre le chemin raccourci et les tranches 3 à 8 ; les deux commencent par la même étape.
 
-Si la réponse est oui, dans l’ordre :
-
-1. Tranche 4 avant la 3 : elle sert aussi SQLite. Compter les appels par geste avec `CANEVIF_TRACE=1` sur le pont, puis regrouper lecture des objets, reçus, plein texte et génération d’index. Partir de l’essai « a crowded area » de `area-batch`.
-2. Vider la liste `slow` de `ecarts.mjs` : c’est la preuve de la tranche 4.
-3. Tranche 3 : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
-4. Tranche 5 : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment.
+1. Moins d’appels (étape A, ou tranche 4). Compter les appels par geste avec `CANEVIF_TRACE=1` sur le pont, puis regrouper lecture des objets, reçus, plein texte et génération d’index. Partir de l’essai « a crowded area » de `area-batch`.
+2. Vider la liste `slow` de `ecarts.mjs` : c’en est la preuve.
+3. Reprise des données : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
+4. Accès asynchrone : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment.
 
 Déboguer un essai : `KEEP_POSTGRES=1 CANEVIF_TEST_POSTGRES=/dev/shm/x tests/postgres/run.sh <essai>`, puis `tests/postgres/stop.sh /dev/shm/x`.
