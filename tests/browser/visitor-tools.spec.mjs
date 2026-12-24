@@ -195,10 +195,10 @@ test('a table a guest duplicates sits on the right, or below when the board ends
     const places = async () => (await objects('table')).map(({ x, y, points }) => [x, y, points]).sort(([a, b], [c, d]) => a - c || b - d);
     await stage.click(table.x + 1, table.y + 1);
     await stage.canvas.press('Control+d');
-    await expect.poll(places).toEqual([[-420, -260, table.points], [60, -260, table.points], [60, -72, table.points]]);
+    await expect.poll(places).toEqual([[-420, -260, table.points], [60, -260, table.points], [60, -76, table.points]]);
     await stage.click(other.x + 1, other.y + 1);
     await stage.canvas.press('Control+d');
-    await expect.poll(async () => (await places()).map(([x, y]) => [x, y])).toEqual([[-420, -260], [-92, -260], [60, -260], [60, -72]]);
+    await expect.poll(async () => (await places()).map(([x, y]) => [x, y])).toEqual([[-420, -260], [-96, -260], [60, -260], [60, -76]]);
   });
 });
 

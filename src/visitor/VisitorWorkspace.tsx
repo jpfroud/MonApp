@@ -260,7 +260,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
   const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
+    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);

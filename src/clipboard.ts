@@ -13,6 +13,7 @@ import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
+import { besideSelection } from './copy-place.ts';
 import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
@@ -295,7 +296,8 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
   return { objects, textFormats };
 }
 
-type CopyOptions = { restoreExternalFrameParents?: boolean };
+/** `shift` : trajet de la copie quand aucun point n’est visé ; à défaut, elle se pose à droite. */
+type CopyOptions = { restoreExternalFrameParents?: boolean; shift?: Point };
 
 export { clipboardSelectionCenter };
 
@@ -349,7 +351,7 @@ function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[
   return objects.map(({ id }) => byId.get(id)!);
 }
 
-function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false }: CopyOptions = {}) {
+function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false, shift }: CopyOptions = {}) {
   if (!selection.length) return { objects: [], ids: new Map<string, string>() };
   const ranked = [...normalizeMindMapArchive(normalizeSelectionLinks(selection.map(staticGridArea)), { parentsFirst: true })]
     .sort((left, right) => Number(Boolean(left.cardDependency)) - Number(Boolean(right.cardDependency)));
@@ -363,8 +365,7 @@ function copySelectionObjects(selection: BoardObject[], point?: Point, { restore
   const cards = new Set(selection.filter(isPlanningCard).map(object => object.id));
   const groups = new Map<string, string>();
   const origin = point && clipboardSelectionCenter(selection);
-  const dx = point && origin ? point.x - origin.x : 28;
-  const dy = point && origin ? point.y - origin.y : 28;
+  const { x: dx, y: dy } = point && origin ? { x: point.x - origin.x, y: point.y - origin.y } : shift ?? besideSelection(selection);
   const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId,
     prototypeTargetId, prototypeBranch, ...object }) => {
     const from = fromId ? ids.get(fromId) : undefined;

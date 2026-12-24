@@ -27,7 +27,7 @@ import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createBoardAi } from './ai/board-ai.mjs';
 import { planNoteThemeClusters } from './note-theme-cluster-layout.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
-import { tableCopyShift } from './table-copy-place.mjs';
+import { copyShift } from './copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
 import { carryHighlights, hasRichTextLinks, isEditableRichTextLabelType, keepUnseenHighlights, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks, seesFormat } from './board-rich-text.mjs';
@@ -4831,6 +4831,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { op, revision, userId };
   }
 
+  /** Même place que dans la page : à droite de la sélection, et dans sa zone libre si elle y tient. */
+  function workshopCopyShift(boardId, sources) {
+    const [{ frameParentId }] = sources;
+    const row = frameParentId && sources.every(source => source.frameParentId === frameParentId) ? statement.objectById.get(boardId, frameParentId) : undefined;
+    const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    return copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds,
+      zone: area && !area.locked && !area.gridArea ? area : undefined });
+  }
+
   function duplicateWorkshopShape(boardId, userId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
@@ -4845,8 +4854,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { receipt: { requestId, objectId, revision: existing.revision } };
       }
       const { source, generation } = workshopCopySource(board, input);
+      const shift = workshopCopyShift(boardId, [source]);
       const { object, textFormat } = previousId ? restoreWorkshopCopy(boardId, userId, previousId, input, generation) : {
-        object: { ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false },
+        object: { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false },
         textFormat: boardRichText.read(boardId, sourceId, generation),
       };
       if (!previousId) releaseOutsideAreas(boardId, [object]);
@@ -4931,8 +4941,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const origins = workshopBatchSources(board, input);
       const bounds = paste && boardCanvasBounds.read(boardId).bounds;
-      let dx = 28;
-      let dy = 28;
+      let { x: dx, y: dy } = workshopCopyShift(boardId, origins.map(({ source }) => source));
       if (paste && !previous) {
         const proof = workshopPasteProof(boardId, userId, principal, input, origins);
         if (!timingSafeEqual(proof, Buffer.from(paste.proof, 'hex'))) throw pasteChanged();
@@ -5455,7 +5464,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
       const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
       requireTableCopyBounds(boardId, source);
-      const shift = group?.shift ?? tableCopyShift([source], boardCanvasBounds.read(boardId).bounds);
+      const shift = group?.shift ?? copyShift([rotatedShapeBounds(source)], { bounds: boardCanvasBounds.read(boardId).bounds });
       const copy = { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false };
       releaseOutsideAreas(boardId, [copy]);
       object = boardObjectInput(copy);
@@ -5578,7 +5587,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const row = statement.objectById.get(boardId, sourceId);
         return row && !row.deleted ? [JSON.parse(row.payload)] : [];
       });
-      const shift = sources?.length ? tableCopyShift(sources, boardCanvasBounds.read(boardId).bounds) : undefined;
+      const shift = sources?.length ? copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds }) : undefined;
       for (let index = 0; index < size; index++) {
         const itemId = tableCopyGroupMemberId(id, index);
         // A partial receipt can never be resumed as a new group.

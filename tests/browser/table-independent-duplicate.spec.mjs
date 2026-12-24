@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { chooseCellCommand, grantByApi, registerByApi } from './support.mjs';
+import { alwaysFirstVisit, chooseCellCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -81,7 +81,7 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     async function verifyCopy(receipt, originalText) {
       const scene = await readBoard();
       const copy = scene.objects.find(({ id }) => id === receipt.objectId);
-      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + source.w + 28, y: source.y, text: originalText, locked: false });
+      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + source.w + 24, y: source.y, text: originalText, locked: false });
       expect(await readFields(page, owner, copy.id)).toEqual({ generation: receipt.generation, fields, rowLayout });
       const formats = (await archive()).tableTextFormats;
       expect(formats.find(entry => entry.objectId === copy.id)?.format).toEqual(format);
@@ -252,7 +252,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
     expect(observed).toHaveLength(2);
     const copied = await readBoard();
     for (const [index, item] of created.objects.entries()) {
-      const expectedCopy = { ...grids[index], id: item.objectId, x: grids[index].x + 838, y: grids[index].y, locked: false };
+      const expectedCopy = { ...grids[index], id: item.objectId, x: grids[index].x + 834, y: grids[index].y, locked: false };
       expect(copied.objects.find(object => object.id === item.objectId)).toEqual(expectedCopy);
       expect(await json(page.request.get(path + '/table-fields/' + item.objectId, { headers: {
         'X-MonApp-Account': owner.id, 'X-MonApp-Table-Relations': '1',
@@ -281,9 +281,12 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
 
     // A compatible single-grid server that predates the new capability keeps
     // its original gesture. No group envelope is sent in that configuration.
+    // La vue a glissé pour montrer les copies : on rouvre comme à la première visite, à la vue de départ.
     legacy = true;
+    await alwaysFirstVisit(page);
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => view).toMatchObject(startView);
     await pick(grids[0]);
     await pick(grids[1], { modifiers: ['Shift'] });
     await canvas.press('Control+d');

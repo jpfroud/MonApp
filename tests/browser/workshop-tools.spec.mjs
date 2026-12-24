@@ -319,7 +319,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     await expect.poll(async () => (await scene()).objects.length).toBe(2);
     const copies = await scene();
     const first = copies.objects.find(item => item.id !== shape.id);
-    expect(first).toMatchObject({ type: shape.type, text: shape.text, fill: shape.fill, x: shape.x + 28, y: shape.y + 28, w: shape.w, h: shape.h });
+    expect(first).toMatchObject({ type: shape.type, text: shape.text, fill: shape.fill, x: shape.x + shape.w + 24, y: shape.y, w: shape.w, h: shape.h });
     expect(await readFormats()).toContainEqual({ objectId: first.id, format });
 
     await button(editor, 'Annuler (Ctrl+Z)').click();
@@ -585,7 +585,8 @@ for (const [scenario, shapesGrouped, textPlacement] of [
   ['a loose mixed selection', false, 'loose'],
   ['a group and loose text objects', true, 'loose'],
 ]) test(`a participant duplicates and undoes ${scenario} while the shape tool is withdrawn`, async ({ browser, baseURL, page }) => {
-  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  // Assez large pour que le volet des propriétés ne cache pas les copies, posées à droite : la vue ne glisse donc pas.
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block', viewport: { width: 1920, height: 900 } });
   try {
     const editor = await context.newPage();
     let holdRedoProjection = false;
@@ -648,7 +649,9 @@ for (const [scenario, shapesGrouped, textPlacement] of [
       const bounds = await canvas.boundingBox();
       return { x: bounds.width / 2 + x, y: bounds.height / 2 + y };
     };
-    const cloneOnly = { x: rectangle.x + rectangle.w + 14, y: rectangle.y + rectangle.h + 14 };
+    // Toute la sélection se décale ensemble, à droite de son cadre.
+    const across = Math.max(...sources.map(({ x, w }) => x + w)) - rectangle.x + 24;
+    const cloneOnly = { x: rectangle.x + across + 14, y: rectangle.y + rectangle.h - 14 };
     const copyPainted = () => canvas.evaluate((surface, point) => {
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const [r, g, b, a] = surface.getContext('2d').getImageData(
@@ -668,7 +671,7 @@ for (const [scenario, shapesGrouped, textPlacement] of [
       }
       for (const { groupId: originalGroup, ...source } of sources) {
         const copy = copies.find(item => item.type === source.type);
-        expect(copy).toMatchObject({ ...source, id: expect.any(String), x: source.x + 28, y: source.y + 28 });
+        expect(copy).toMatchObject({ ...source, id: expect.any(String), x: source.x + across, y: source.y });
         expect(copy.groupId).toBe(originalGroup ? groupId : undefined);
       }
       const archive = await readFormats();

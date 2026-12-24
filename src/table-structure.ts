@@ -1,5 +1,3 @@
-import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
-import { tableCopyShift } from '../server/table-copy-place.mjs';
 import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
@@ -111,10 +109,4 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
   const merges = [...change.style!.merges, ...style.merges.flatMap(merge => (row ? merge.row === source && merge.rows === 1 : merge.column === source && merge.columns === 1)
     ? [{ ...merge, ...(row ? { row: index } : { column: index }) }] : [])];
   return { ...change, rows, style: withFormats({ ...change.style!, fills, merges }, formats), copied: { axis, source, index } };
-}
-
-/** Centre d’une copie de tableaux posée à droite des originaux. */
-export function tableCopyPoint(tables: readonly BoardObject[], bounds?: { width: number; height: number } | null) {
-  const center = clipboardSelectionCenter(tables), shift = tableCopyShift(tables, bounds);
-  return { x: center.x + shift.x, y: center.y + shift.y };
 }
