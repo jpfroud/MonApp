@@ -47,7 +47,7 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 | `external-board-paste:271` | Une plage de tableur devient un tableau privé pendant une manche | Essai accordé ; il vérifie aussi que des lignes de texte restent refusées |
 | `table-view:60` | La barre du tableau, plus large, couvrait la cellule cliquée | L’essai clique dans la colonne voisine |
 | `canvas-position-publication:34` | Le texte des formes, affiché en entier, couvrait le pixel lu | L’essai lit sous le texte |
-| `facilitator-v3-release:29`, WebKit seul, une fois | Non reproduit en cinq passes ; cause inconnue | À surveiller sur la passe du commit figé |
+| `facilitator-v3-release:29`, WebKit seul, une fois | Essai en retard sur le verrou étendu | Trouvé à la passe suivante, ci-dessous |
 | Détection de secrets | Fausse alerte connue, commit `846f5af3` | Aucune exception ajoutée |
 
 À surveiller aussi : `menu-lock-press:8`, essai accordé, a échoué une fois sur cinq ici sous WebKit, machine chargée ; le menu ne s’était pas ouvert.
@@ -56,7 +56,8 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 
 - `pictogram-picker:46`, trois moteurs : il ouvrait une catégorie dépliable, retirée par le lot 66. Essai accordé.
 - `people-follow:452`, Chromium, une fois : un redimensionnement tardif fermait le menu, ce qui est voulu. Même échec reproduit en envoyant ce redimensionnement après la touche ; l’essai l’attend maintenant.
-- Détection de secrets : à relire dans le journal, une seule alerte.
+- `facilitator-v3-release:29`, WebKit, déjà vu sur `5ad53724` : l’essai voulait que le bouton « Verrouiller pour l’animation » manque après un retrait. Le verrou étendu le propose, à raison ; l’essai ne passait que s’il regardait pendant la vérification du verrou. Il vérifie maintenant la nouvelle protection, et que l’ancien contrat ne reçoit rien.
+- Détection de secrets : fausse alerte connue (`846f5af3`) et elle seule, contrôle rejoué ici avec le même outil.
 
 ### Retours essayés avant le gel
 
