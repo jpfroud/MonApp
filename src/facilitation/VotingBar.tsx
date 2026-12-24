@@ -41,7 +41,7 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
 export default function VotingBar({ voting, objects, touch, shown, steps, openResults, hideResults }: {
   voting: Voting; objects: readonly BoardObject[]; touch: boolean;
   /** Résultat affiché sur le tableau. */
-  shown?: { id: string; name: string; voters: number; withheld?: boolean };
+  shown?: { id: string; name: string; voters: number | null; withheld?: boolean };
   /** Passage d’une session terminée à l’autre. */
   steps?: ReactNode;
   openResults?: (id?: string) => void; hideResults: () => void;
@@ -107,7 +107,7 @@ export default function VotingBar({ voting, objects, touch, shown, steps, openRe
   const unconfirmed = ended?.unconfirmed && (!shown || shown.id === ended.id) && `. ${t('Vos derniers votes n’ont pas pu être confirmés.')}`;
   if (shown) return <section key="shown" ref={bar} tabIndex={-1} className="voting-bar" data-wide={(openResults || shown.withheld) && true} aria-label={t('Résultat du vote')}>
     <VoteIcon size={20} aria-hidden="true"/>
-    <p role="status"><strong>{shown.name}</strong><span>{shown.withheld ? t('Vote terminé · {voters} : trop peu pour un résultat anonyme', { voters: voterCount(shown.voters) }) : t('Vote terminé · {voters}', { voters: voterCount(shown.voters) })}{unconfirmed}</span></p>
+    <p role="status"><strong>{shown.name}</strong><span>{shown.voters === null ? t('Vote terminé') : shown.withheld ? t('Vote terminé · {voters} : trop peu pour un résultat anonyme', { voters: voterCount(shown.voters) }) : t('Vote terminé · {voters}', { voters: voterCount(shown.voters) })}{unconfirmed}</span></p>
     <div>{steps}{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>{t('Résultats')}</button>}
       <button type="button" className="voting-bar__main" onClick={hideResults}>{t('Masquer les votes')}</button></div>
   </section>;

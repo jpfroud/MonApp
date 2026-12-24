@@ -67,6 +67,7 @@ import { createAccountProfile } from './account-profile.mjs';
 import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
+import { createVisitorPresentation } from './visitor-presentation.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
   from './presentation-quiz.mjs';
@@ -5815,7 +5816,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
-    authorizeVisitor: visitorLinks.votingBoard, privateRoundActive: privateWorkshop.isActive });
+    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain,
+    privateRoundActive: privateWorkshop.isActive });
+  const visitorPresentation = createVisitorPresentation({ transaction: activityTransaction, authorize: visitorLinks.votingBoard, requireTurn: voting.requireVisitorTurn,
+    breakoutActive: visitorBreakoutActive, outline: presentationOutline, sequences: presentationSequences });
 
   function memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision) {
     if (principal?.kind !== 'member' || principal.accountId !== userId || !principal.sessionHash
@@ -7493,6 +7497,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshop,
     activities,
     voting,
+    visitorPresentation,
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,

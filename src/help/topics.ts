@@ -666,6 +666,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.'),
           t('Les flèches de la barre passent d’un vote terminé à l’autre. Dans les résultats, cochez plusieurs votes pour les supprimer ensemble.'),
           t('« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans les « Réglages du tableau », rubrique « Atelier ».'),
+          t('Sans animer, ouvrez « Vote », en haut du tableau : « Afficher la page de résultats » et « Afficher les votes ». Un visiteur y lit les mêmes totaux, sans l’export.'),
         ] },
         { title: t('Poser une question'), lines: [
           t('« Question à choix », dans « Animer » puis « Vote », demande de choisir une des réponses que vous proposez, sans passer par les objets. Les autres y répondent dans les « Réglages du tableau », rubrique « Atelier ».'),
