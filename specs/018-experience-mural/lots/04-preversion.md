@@ -20,7 +20,11 @@
 
 ### Contrôles de `c2e490e9`
 
-- *Passe complète* `51601129923` : à compléter à la fin de la passe.
+- *Passe complète* `51601129923` : Chromium 2 702 réussis, 0 échec, 3 non joués ; Firefox 2 664, 0 et 41 ; WebKit 2 669, 0 et 36. Serveur : 3 592, 0 et 67. `CI Success` est rouge, sans essai en échec :
+  - `security` : les deux alertes de l’exception à décider, plus bas ;
+  - `unit-integration` : coupé à 15 minutes, essais finis ; l’essai de charge, sauté, a réussi ici sur le même code ;
+  - `e2e (firefox, 6)` : coupé à 30 minutes, à trois essais de la fin, tous dans `zone-title-edit`. Ils réussissent sous Chromium et WebKit ; la passe `51607342166`, sur le même code de produit, doit les jouer sous Firefox.
+- *T22 reste ouvert* : la passe du commit figé est rouge.
 - *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
 - *Retours* : 103 essais sur sept versions, 99 conformes. Les quatre autres sont attendus : `retour-consignes` et `retour-verrous … terminee`, au départ de `7d206f30` et de `c0af0de1`, supposent une version qui ignore ces contenus. Après `21e63d8a`, une grille dont on a supprimé un post-it reste bloquée jusqu’à la suppression d’un autre : déjà dans le guide, et l’essai le vérifie maintenant.
 - *Bascules* : 74 remplacements, 21 996 demandes, **un refus**, coupure de la liaison en direct de 406 ms au plus.

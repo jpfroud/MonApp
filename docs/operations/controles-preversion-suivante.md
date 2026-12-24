@@ -1,6 +1,19 @@
 ## Contrôles de ce paquet
 
-@PASSE@
+**Parcours automatiques dans le navigateur**, 2 705 par moteur ([passe publique du commit](https://github.com/jpfroud/MonApp/actions/runs/51601129923)) :
+
+| Moteur | Réussis | Échecs | Non joués |
+|---|---|---|---|
+| Chromium, celui de Chrome et d’Edge | 2 702 | 0 | 3 |
+| Firefox | 2 664 | 0 | 41 |
+| WebKit, celui de Safari | 2 669 | 0 | 36 |
+
+**Essais du serveur** : 3 592 réussis, aucun échec, 67 non joués, faute de certificats ou d’outils dans cette suite.
+
+La passe est pourtant rouge, sans aucun essai en échec :
+
+- **Deux travaux coupés par leur limite de temps.** L’un a perdu les trois derniers essais de Firefox, sur la saisie du titre d’une zone et du libellé d’une ligne ; ces trois essais passent sous Chromium et WebKit. L’autre s’est arrêté après les essais du serveur, avant un essai de charge, joué ensuite à part avec succès. Les limites sont relevées pour les passes suivantes ;
+- **Détection de secrets, deux alertes.** Ce sont des mots de passe inventés, écrits dans deux essais, pour des bases créées puis effacées aussitôt. Ils n’ouvrent rien et ne sont pas dans l’image. Le code actuel n’en contient plus.
 
 **Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51602200317) :
 

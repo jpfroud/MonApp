@@ -113,7 +113,9 @@ Le guide donne les commandes à copier dans PowerShell : charger l’image, gard
 
 ## Vérifications
 
-@PASSE@
+- **Parcours automatiques** : 2 702 réussis avec Chromium, 2 664 avec Firefox, 2 669 avec WebKit, aucun échec. Trois essais de Firefox n’ont pas été joués, faute de temps.
+- **Essais du serveur** : 3 592 réussis, aucun échec.
+- **La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51601129923) est rouge** pour deux travaux coupés par leur limite de temps, et pour deux alertes de détection de secrets : des mots de passe inventés, dans des essais, qui n’ouvrent rien.
 - **Image** : mise à jour depuis `c0af0de`, `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
 - **Sécurité de l’image** : aucune alerte critique, une haute (CVE-2026-146838) sans correctif, acceptée par le propriétaire du projet pour la recette jusqu’au 21 janvier 2027.
 - **Deux langues** : une personne en français et l’autre en anglais sur le même tableau, sur grand écran et en largeur de téléphone.
