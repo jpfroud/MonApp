@@ -4,6 +4,7 @@ import type { ApiRequest, User } from '../model';
 import { Avatar, Dialog } from '../ui';
 import { accountHref } from './account-place';
 import './account.css';
+import { plural, t } from '../i18n/text.ts';
 
 interface Profile { name: string; email: string; canRename: boolean; canChangePassword: boolean }
 
@@ -35,7 +36,7 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
       const result = await request<{ user: User }>('/auth/profile', 'PATCH', { name }, AbortSignal.timeout(8000), headers);
       onUser(result.user);
       setName(result.user.name);
-      setStatus('Nom enregistré.');
+      setStatus(t('Nom enregistré.'));
     } catch (failure) { setError({ about: 'name', text: errorText(failure) }); }
     finally { setBusy(null); }
   }
@@ -46,13 +47,13 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
     const data = new FormData(event.currentTarget);
     const [currentPassword, newPassword, repeated] = ['current', 'next', 'again'].map(field => String(data.get(field) ?? ''));
     setStatus('');
-    if (newPassword.length < 8) { setError({ about: 'password', text: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' }); return; }
-    if (newPassword !== repeated) { setError({ about: 'password', text: 'Les deux saisies du nouveau mot de passe diffèrent.' }); return; }
+    if (newPassword.length < 8) { setError({ about: 'password', text: t('Le nouveau mot de passe doit contenir au moins 8 caractères.') }); return; }
+    if (newPassword !== repeated) { setError({ about: 'password', text: t('Les deux saisies du nouveau mot de passe diffèrent.') }); return; }
     setBusy('password'); setError(null);
     try {
       const { endedCount } = await request<{ endedCount: number }>('/auth/password', 'PUT', { currentPassword, newPassword }, AbortSignal.timeout(15_000), headers);
       form.current?.reset();
-      setStatus(`Mot de passe changé.${endedCount ? ` ${endedCount === 1 ? 'Votre autre session est fermée' : `Vos ${endedCount} autres sessions sont fermées`}.` : ''}`);
+      setStatus([t('Mot de passe changé.'), endedCount ? plural(endedCount, 'Votre autre session est fermée.', 'Vos {endedCount} autres sessions sont fermées.', { endedCount }) : ''].filter(Boolean).join(' '));
     } catch (failure) { setError({ about: 'password', text: errorText(failure) }); }
     finally { setBusy(null); }
   }
@@ -61,32 +62,32 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
   return <div className="account-profile">
     <div className="account-profile-card"><Avatar name={user.name} decorative/><div><strong>{user.name}</strong><span>{user.email}</span></div></div>
     {alert('load')}
-    {!profile && !error && <p className="muted" role="status">Chargement du profil…</p>}
-    {profile && !profile.canRename && <p className="field-hint">Votre compte est géré par l’annuaire de votre organisation : le nom et la connexion se changent là-bas.</p>}
+    {!profile && !error && <p className="muted" role="status">{t('Chargement du profil…')}</p>}
+    {profile && !profile.canRename && <p className="field-hint">{t('Votre compte est géré par l’annuaire de votre organisation : le nom et la connexion se changent là-bas.')}</p>}
     {profile?.canRename && <form className="stack-form" onSubmit={rename}>
-      <label>Nom<input value={name} maxLength={100} required autoComplete="name" readOnly={busy === 'name'} onChange={event => setName(event.currentTarget.value)}/></label>
-      <p className="field-hint">Vos collègues le voient sur les tableaux, dans Partager et dans les commentaires.</p>
+      <label>{t('Nom')}<input value={name} maxLength={100} required autoComplete="name" readOnly={busy === 'name'} onChange={event => setName(event.currentTarget.value)}/></label>
+      <p className="field-hint">{t('Vos collègues le voient sur les tableaux, dans Partager et dans les commentaires.')}</p>
       {alert('name')}
-      <button className="button button-primary" disabled={busy !== null || !name.trim() || name.trim() === user.name}>Enregistrer le nom</button>
+      <button className="button button-primary" disabled={busy !== null || !name.trim() || name.trim() === user.name}>{t('Enregistrer le nom')}</button>
     </form>}
     {profile?.canChangePassword ? <form ref={form} className="stack-form" onSubmit={changePassword} aria-labelledby="account-password">
-      <h3 id="account-password">Mot de passe</h3>
+      <h3 id="account-password">{t('Mot de passe')}</h3>
       <input type="text" autoComplete="username" value={user.email} readOnly hidden/>
-      <label>Mot de passe actuel<input name="current" type="password" required maxLength={256} autoComplete="current-password"/></label>
-      <label>Nouveau mot de passe<input name="next" type="password" required maxLength={256} autoComplete="new-password"/></label>
-      <label>Répétez le nouveau<input name="again" type="password" required maxLength={256} autoComplete="new-password"/></label>
-      <p className="field-hint">Au moins 8 caractères. Vos autres sessions se fermeront.</p>
+      <label>{t('Mot de passe actuel')}<input name="current" type="password" required maxLength={256} autoComplete="current-password"/></label>
+      <label>{t('Nouveau mot de passe')}<input name="next" type="password" required maxLength={256} autoComplete="new-password"/></label>
+      <label>{t('Répétez le nouveau')}<input name="again" type="password" required maxLength={256} autoComplete="new-password"/></label>
+      <p className="field-hint">{t('Au moins 8 caractères. Vos autres sessions se fermeront.')}</p>
       {alert('password')}
-      <button className="button button-secondary" disabled={busy !== null}>{busy === 'password' ? 'Vérification…' : 'Changer le mot de passe'}</button>
-    </form> : profile?.canRename && <p className="field-hint">Ce compte se connecte par votre organisation : il n’a pas de mot de passe Canevif.</p>}
+      <button className="button button-secondary" disabled={busy !== null}>{busy === 'password' ? t('Vérification…') : t('Changer le mot de passe')}</button>
+    </form> : profile?.canRename && <p className="field-hint">{t('Ce compte se connecte par votre organisation : il n’a pas de mot de passe Canevif.')}</p>}
     <p className={status ? 'field-hint' : 'sr-only'} role="status">{status}</p>
   </div>;
 }
 
 /** Le profil sans quitter le tableau ouvert ; les autres réglages ont leur page, dans un autre onglet. */
 export default function AccountProfile({ restoreFocus, close, ...profile }: ProfileProps & { restoreFocus?: HTMLElement | null; close: () => void }) {
-  return <Dialog title="Mon profil" icon="settings" restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={t('Mon profil')} icon="settings" restoreFocus={restoreFocus} onClose={close}>
     <ProfileSettings {...profile}/>
-    <p className="account-more"><a href={`/${accountHref()}`} target="_blank" rel="noopener">Tous les réglages du compte</a></p>
+    <p className="account-more"><a href={`/${accountHref()}`} target="_blank" rel="noopener">{t('Tous les réglages du compte')}</a></p>
   </Dialog>;
 }

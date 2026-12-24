@@ -1,0 +1,17 @@
+{
+ "name": "Ideas to try",
+ "description": "One question, plenty of ideas, then the smallest test you can run this week.",
+ "texts": {
+  "Des idées à l’essai": "Ideas to try",
+  "Partez d’une question précise, proposez sans juger, puis gardez ce qui peut se tester en une semaine.": "Start with a specific question, share ideas without judging, then keep what you can test in a week.",
+  "1. Notre question": "1. Our question",
+  "Comment pourrions-nous…": "How might we…",
+  "Pour qui ? Qu’est-ce qui ne va pas aujourd’hui ? À quoi verra-t-on que c’est mieux ?": "Who is it for? What isn’t working today? How will we know it’s better?",
+  "2. Toutes les idées": "2. All our ideas",
+  "Une idée par post-it": "One idea per sticky note",
+  "3. À essayer cette semaine": "3. To try this week",
+  "Le plus petit essai possible": "The smallest possible test",
+  "Qui le lance ?": "Who starts it?",
+  "Ce que l’on espère voir, et le jour où l’on regarde le résultat.": "What we hope to see, and the day we’ll look at the result."
+ }
+}

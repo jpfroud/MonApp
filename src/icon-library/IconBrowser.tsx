@@ -4,6 +4,7 @@ import { encodeIcon } from '../../server/icons/png.mjs';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import PlacementPreview from '../board-shell/PlacementPreview';
 import { colorContrast } from '../canvas-object-style';
+import { plural, t } from '../i18n/text.ts';
 import type { PlaceChoice } from '../use-placement-drag';
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog';
 import IconCategories from './IconCategories';
@@ -105,20 +106,20 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
   }
 
   const count = found?.icons.length;
-  const answer = !found ? '' : !count ? 'Aucune icône trouvée.' : found.near ? 'Aucune icône ne réunit tous ces mots. Voici les plus proches.'
-    : count === 1 ? '1 résultat' : count + ' résultats';
+  const answer = !found ? '' : !count ? t('Aucune icône trouvée.') : found.near ? t('Aucune icône ne réunit tous ces mots. Voici les plus proches.')
+    : plural(count, '1 résultat', '{count} résultats', { count });
   // Une couleur claire se voit mieux sur le fond foncé des boutons.
   const light = colorContrast(color, tiles.dark)! > colorContrast(color, tiles.light)!;
   return <>
-    {incomplete && <p className="icons-panel__missing" role="alert">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
+    {incomplete && <p className="icons-panel__missing" role="alert">{t('Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.')}</p>}
     <div ref={body} className="tool-panel__body" style={{ '--pigment': color, '--tile': light ? tiles.dark : tiles.light } as CSSProperties}>
       {/* Toujours présent : un lecteur d’écran n’annonce que ce qui change dans une zone déjà là. */}
       <p role="status" className={!found || count && !found.near ? 'sr-only' : count ? 'icons-panel__near' : 'tool-panel__empty'}>{answer}</p>
       {found ? <>
-        {shown!.length > 0 && <IconGrid label="Résultats" icons={shown!} held={held} handlers={handlers}/>}
-        {found.icons.length > limit && <button type="button" className="icons-panel__more" onClick={showMore}>Afficher plus d’icônes</button>}
+        {shown!.length > 0 && <IconGrid label={t('Résultats')} icons={shown!} held={held} handlers={handlers}/>}
+        {found.icons.length > limit && <button type="button" className="icons-panel__more" onClick={showMore}>{t('Afficher plus d’icônes')}</button>}
       </> : <>
-        <div className="tool-panel__group"><h3>Courantes</h3><IconGrid label="Courantes" icons={commonIcons} held={held} handlers={handlers}/></div>
+        <div className="tool-panel__group"><h3>{t('Courantes')}</h3><IconGrid label={t('Courantes')} icons={commonIcons} held={held} handlers={handlers}/></div>
         <IconCategories shown={open} show={(...asked) => setOpen(ids => asked.every(id => ids.includes(id)) ? ids : [...new Set([...ids, ...asked])])}
           grid={(label, icons) => <IconGrid label={label} icons={icons} held={held} handlers={handlers}/>}/>
       </>}

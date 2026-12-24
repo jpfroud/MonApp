@@ -1,6 +1,7 @@
 import { ConnectionState, ParticipantEvent, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
 import { createCallCameraDelivery } from './callCameraDelivery';
 import type { BoardCallMedia, BoardCallMediaState, CallInput, CallRoster, GroupScreenRequest } from './boardCallMedia';
+import { t } from './i18n/text.ts';
 
 type Options = {
   onChange: (state: BoardCallMediaState) => void;
@@ -23,12 +24,12 @@ type DisplayAttempt = {
 };
 
 const displayConfirmationMs = 10_000;
-const displayTimeoutMessage = 'Le partage d’écran a expiré. Réessayez.';
-const displayBusyMessage = 'Un autre participant utilise déjà le partage d’écran.';
+const displayTimeoutMessage = t('Le partage d’écran a expiré. Réessayez.');
+const displayBusyMessage = t('Un autre participant utilise déjà le partage d’écran.');
 
 const inputSettings = {
-  microphone: { source: Track.Source.Microphone, label: 'le microphone' },
-  camera: { source: Track.Source.Camera, label: 'la caméra' },
+  microphone: { source: Track.Source.Microphone, label: t('le microphone') },
+  camera: { source: Track.Source.Camera, label: t('la caméra') },
 } as const;
 
 function mediaStream(current: MediaStream | undefined, tracks: MediaStreamTrack[]) {
@@ -142,7 +143,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
       for (const { kind, deviceId, label } of inventory) {
         if (!deviceId || deviceId === 'default') continue;
         const source = kind === 'audioinput' ? 'microphone' : kind === 'videoinput' ? 'camera' : 'output';
-        devices[source].push({ id: deviceId, label: label || `Périphérique ${devices[source].length + 1}` });
+        devices[source].push({ id: deviceId, label: label || t('Périphérique {number}', { number: devices[source].length + 1 }) });
       }
       outputInventoryKnown = inventory.some(device => device.kind === 'audiooutput' && !!device.deviceId);
       publish();
@@ -198,7 +199,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
     } catch (error) {
       if (candidate) void unpublish(candidate);
       if (current()) options.onError(error instanceof DOMException && error.name === 'NotAllowedError'
-        ? `Autorisation refusée pour ${settings.label}.` : `Impossible d’activer ${settings.label}.`);
+        ? t('Autorisation refusée pour {label}.', { label: settings.label }) : t('Impossible d’activer {label}.', { label: settings.label }));
       return false;
     } finally {
       if (pendingTracks[source] === candidate) delete pendingTracks[source];
@@ -256,7 +257,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
         attempt.phase = 'sharing';
         publish();
       } catch {
-        finishDisplay(attempt, true, 'Impossible de publier le partage d’écran.');
+        finishDisplay(attempt, true, t('Impossible de publier le partage d’écran.'));
       }
     })();
   }
@@ -294,10 +295,10 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
       attempt.deadline = performance.now() + displayConfirmationMs;
       attempt.timer = window.setTimeout(() => finishDisplay(attempt, true, displayTimeoutMessage), displayConfirmationMs);
       if (sendDisplay(attempt, true)) return true;
-      finishDisplay(attempt, false, 'Le tableau est en cours de reconnexion.');
+      finishDisplay(attempt, false, t('Le tableau est en cours de reconnexion.'));
     } catch (error) {
       finishDisplay(attempt, false, error instanceof DOMException && error.name === 'NotAllowedError'
-        ? 'Autorisation refusée ou annulée pour le partage d’écran.' : 'Impossible d’ouvrir le partage d’écran.');
+        ? t('Autorisation refusée ou annulée pour le partage d’écran.') : t('Impossible d’ouvrir le partage d’écran.'));
     }
     return false;
   }
@@ -357,7 +358,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
         updateRoom();
         return connectedOnce;
       } catch {
-        if (!disposed) options.onError('Impossible de se connecter à l’appel de groupe.');
+        if (!disposed) options.onError(t('Impossible de se connecter à l’appel de groupe.'));
         return false;
       }
     },
@@ -398,7 +399,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
     async selectDevice(source, id) {
       if (disposed || (id && !devices[source].some(device => device.id === id))) return false;
       if (tracks[source] || pendingTracks[source]) {
-        options.onError('Coupez ce périphérique avant d’en sélectionner un autre.');
+        options.onError(t('Coupez ce périphérique avant d’en sélectionner un autre.'));
         return false;
       }
       selected[source] = id;

@@ -23,6 +23,7 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 1.4 | Glissez une image puis un PDF depuis votre ordinateur. | L’image se pose à l’endroit choisi, le PDF devient une tuile. Un double-clic l’ouvre. |
 | 1.5 | Écrivez dans un post-it, puis tirez un des quatre points qui l’entourent jusqu’à un autre. | Le texte est gardé et une flèche relie les deux. Déplacez l’un d’eux : elle suit. Sans points : **Formes et connecteurs**, tout en bas, allumez **Points de connexion**. |
 | 1.6 | **Carte mentale**, écrivez une idée, `Tab`, une autre, puis `Entrée`. | `Tab` ajoute une sous-idée, `Entrée` une idée voisine. |
+| 1.7 | `Échap`, puis `F` : dessinez une zone autour de toute la carte et déplacez la zone. | La carte entière suit. |
 
 ### 2. Organiser · 7 minutes
 
@@ -84,7 +85,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne dix-huit essais.
+**S’il vous reste du temps :** les **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne vingt-huit essais.
 
 ## À décider par vous
 
@@ -94,7 +95,7 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 
 | Option | Ce qu’elle apporte | À savoir | Conseil |
 |---|---|---|---|
-| Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image ordinaire, allumés par le guide de la préversion. Un lien se transmet. | Garder pour la recette |
+| Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image seule, permis par défaut dans le modèle OpenShift, à votre demande du 24 décembre. Rien ne s’ouvre avant la création d’un lien. Un lien se transmet. | Garder pour la recette |
 | Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, une version plus ancienne refuse de démarrer. [Détail](../operations/administration-avancee.md) | Après la recette |
 | Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette |
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
@@ -110,7 +111,7 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votre accord sur ce qui lui est envoyé.
 
 - **Recherche d’images et de GIF sur le web.** Aujourd’hui, on dépose ou on colle les siens.
-- **IA** : idées, résumés, cartes à partir d’une demande. Le contenu des tableaux partirait chez le fournisseur.
+- **IA** : livrée, absente tant qu’aucun serveur n’est branché. Idées, résumés, cartes, compte rendu. Le texte choisi, ou celui de tout le tableau, part vers le serveur que vous réglez. [Brancher une IA](../operations/ia-installation.md), ou [l’essayer sur un PC](../operations/guide-preversion.md#avec-une-ia-compatible-openai).
 - **Courriels** : invitations et rappels. Aujourd’hui, on envoie soi-même le lien.
 - **Aperçu des liens et des documents Word, Excel, PowerPoint.** Le serveur devrait lire des sites extérieurs ou installer un convertisseur.
 - **Intégrations** (messageries, suivi de tâches, fichiers en ligne) : mises de côté, comme vous l’avez demandé.

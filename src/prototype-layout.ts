@@ -2,6 +2,7 @@ import { shownFrame } from '../server/frame-appearance.mjs';
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
 import { isPrototypeBranch, normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
 
 type PrototypeReference = { id: string; incarnation: number };
 type BranchAction = { kind: 'branch'; checkbox: PrototypeReference; andCheckbox?: PrototypeReference;
@@ -60,7 +61,7 @@ function compactLabel(value: string) {
 
 function hotspotLabel(object: BoardObject, target?: BoardObject) {
   const content = structuredText.has(object.type) ? '' : compactLabel(object.text ?? '');
-  return content || (target ? compactLabel(`Ouvrir ${compactLabel(target.text ?? '') || 'la zone'}`) : 'Continuer');
+  return content || (target ? compactLabel(t('Ouvrir {name}', { name: compactLabel(target.text ?? '') || t('la zone') })) : t('Continuer'));
 }
 
 export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] {

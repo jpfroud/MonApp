@@ -9,6 +9,8 @@ export const isBoardTemplatesPath = path => route.test(path);
 export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReadRate, templateRate, json, readJson, segment }) {
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
+  // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne le français.
+  const language = request.headers['x-monapp-language'];
   if (url.search) throw notFound();
   // Comme pour la bibliothèque : un onglet resté ouvert après un changement de compte n’écrit pas chez l’autre.
   if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
@@ -22,7 +24,7 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
     return work(await readJson(request, false, 4096));
   });
   if (encoded === undefined) {
-    if (method === 'GET') return json(response, 200, templates.list(user.id, hash, principal));
+    if (method === 'GET') return json(response, 200, templates.list(user.id, hash, principal, language));
     if (method !== 'POST') throw notFound();
     const { created, ...answer } = await heavy(input => templates.publish(user.id, hash, input, principal, breakoutActive));
     return json(response, created ? 201 : 200, answer);
@@ -34,11 +36,11 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
   }
   if (action === 'boards') {
     if (method !== 'POST') throw notFound();
-    return json(response, 201, { board: await heavy(input => templates.createBoard(user.id, hash, id, input, principal, request.headers.origin)) });
+    return json(response, 201, { board: await heavy(input => templates.createBoard(user.id, hash, id, input, principal, request.headers.origin, language)) });
   }
   if (method === 'GET') {
     heavyReadRate(user.id);
-    const { template, scene } = templates.read(user.id, hash, id, principal);
+    const { template, scene } = templates.read(user.id, hash, id, principal, language);
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`{"template":${JSON.stringify(template)},"scene":${scene}}`);
     return;

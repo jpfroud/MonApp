@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { getApiError, type Role } from './model';
 import './access-requests.css';
+import { t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 const assignableRoles = ['viewer', 'commenter', 'editor'] as const;
 type AssignableRole = typeof assignableRoles[number];
-const roleLabels: Record<Role, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur', owner: 'Propriétaire' };
+const roleLabels: Record<Role, string> = { viewer: t('Lecteur'), commenter: t('Commentateur'), editor: t('Éditeur'), owner: t('Propriétaire') };
 const levels: Record<Role, number> = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
 type Decision = { action: 'approve'; role: AssignableRole } | { action: 'dismiss' };
 type PendingRequest = {
@@ -72,18 +74,18 @@ function RequestForm({ boardId, accountId, currentRole, options }: { boardId: st
   }
 
   return <section className="access-request-form" aria-labelledby={title}>
-    <Heading id={title}>{currentRole ? 'Demander des droits supplémentaires' : 'Demander un accès'}</Heading>
+    <Heading id={title}>{currentRole ? t('Demander des droits supplémentaires') : t('Demander un accès')}</Heading>
     <form className="access-request-fields" onSubmit={submit}>
-      <label>Rôle souhaité<select value={role} disabled={busy} onChange={event => {
+      <label>{t('Rôle souhaité')}<select value={role} disabled={busy} onChange={event => {
         setRole(event.target.value as AssignableRole);
         setError(false);
       }}>
         {options.map(option => <option key={option} value={option}>{roleLabels[option]}</option>)}
       </select></label>
-      <button className="button button-primary access-request-button" type="submit" disabled={busy || sent === role}>{busy ? 'Envoi…' : 'Envoyer la demande'}</button>
+      <button className="button button-primary access-request-button" type="submit" disabled={busy || sent === role}>{busy ? t('Envoi…') : t('Envoyer la demande')}</button>
     </form>
-    <p className="access-request-notice" role="status">{sent === role ? 'Si la demande peut être traitée, le propriétaire pourra l’examiner.' : ''}</p>
-    {error && <p className="access-request-error" role="alert">Envoi indisponible. Réessayez dans un instant.</p>}
+    <p className="access-request-notice" role="status">{sent === role ? t('Si la demande peut être traitée, le propriétaire pourra l’examiner.') : ''}</p>
+    {error && <p className="access-request-error" role="alert">{t('Envoi indisponible. Réessayez dans un instant.')}</p>}
   </section>;
 }
 
@@ -160,14 +162,14 @@ function useOwnerRequests(boardId: string, accountId: string, revision: number) 
         const data: unknown = await response.json().catch(() => null);
         if (current.controller.signal.aborted) return false;
         if (response.status === 403 || response.status === 404) setPending(null);
-        setDecisionError(response.status < 500 ? getApiError(data, 'Cette décision est indisponible.') : 'Réponse du serveur indisponible.');
+        setDecisionError(response.status < 500 ? getApiError(data, t('Cette décision est indisponible.')) : t('Réponse du serveur indisponible.'));
         return false;
       }
       setPending(previous => previous?.filter(item => item.id !== requestId) ?? null);
-      setNotice(decision.action === 'approve' ? 'Décision enregistrée.' : 'Demande écartée.');
+      setNotice(decision.action === 'approve' ? t('Décision enregistrée.') : t('Demande écartée.'));
       return true;
     } catch {
-      if (!current.controller.signal.aborted) setDecisionError('Réponse du serveur indisponible.');
+      if (!current.controller.signal.aborted) setDecisionError(t('Réponse du serveur indisponible.'));
       return false;
     } finally {
       current.writing = false;
@@ -203,25 +205,25 @@ function RequestRow({ item, busy, decide }: { item: PendingRequest; busy: boolea
     <div className="access-request-person">
       <strong id={nameId}>{item.requester.name}</strong>
       <span>{item.requester.email}</span>
-      <span>Rôle demandé · {roleLabels[item.requestedRole]}{item.currentRole && ` · Rôle actuel · ${roleLabels[item.currentRole]}`}</span>
+      <span>{t('Rôle demandé · {role}', { role: roleLabels[item.requestedRole] })}{item.currentRole && t(' · Rôle actuel · {role}', { role: roleLabels[item.currentRole] })}</span>
     </div>
     {options.length > 0 && <div className="access-request-fields">
-      <label>Rôle à accorder<select value={role} disabled={busy || Boolean(approval)} onChange={event => setSelected(event.target.value as AssignableRole | '')}>
-        <option value="" disabled>Choisir un rôle</option>
+      <label>{t('Rôle à accorder')}<select value={role} disabled={busy || Boolean(approval)} onChange={event => setSelected(event.target.value as AssignableRole | '')}>
+        <option value="" disabled>{t('Choisir un rôle')}</option>
         {options.map(option => <option key={option} value={option}>{roleLabels[option]}</option>)}
       </select></label>
-      <button ref={firstButton} className="button button-secondary access-request-button" type="button" disabled={busy || !role} aria-expanded={Boolean(approval)} onClick={() => { if (role) setConfirming(role); }}>Examiner l’approbation</button>
+      <button ref={firstButton} className="button button-secondary access-request-button" type="button" disabled={busy || !role} aria-expanded={Boolean(approval)} onClick={() => { if (role) setConfirming(role); }}>{t('Examiner l’approbation')}</button>
     </div>}
     {approval ? <div className="access-request-confirmation" role="group" aria-labelledby={promptId}>
-      <p id={promptId}>Accorder le rôle « {roleLabels[approval]} » à {item.requester.name} ({item.requester.email}) ?</p>
+      <p id={promptId}>{t('Accorder le rôle « {role} » à {name} ({email}) ?', { role: roleLabels[approval], name: item.requester.name, email: item.requester.email })}</p>
       <div className="access-request-actions">
-        <button ref={cancelButton} className="button button-secondary access-request-button" type="button" disabled={busy} onClick={cancel}>Annuler</button>
+        <button ref={cancelButton} className="button button-secondary access-request-button" type="button" disabled={busy} onClick={cancel}>{t('Annuler')}</button>
         <button className="button button-primary access-request-button" type="button" disabled={busy} onClick={() => {
           cancel();
           void decide(item.id, { action: 'approve', role: approval });
-        }}>Confirmer l’accès</button>
+        }}>{t('Confirmer l’accès')}</button>
       </div>
-    </div> : <button className="text-button access-request-dismiss" type="button" disabled={busy} onClick={() => void decide(item.id, { action: 'dismiss' })}>Écarter la demande</button>}
+    </div> : <button className="text-button access-request-dismiss" type="button" disabled={busy} onClick={() => void decide(item.id, { action: 'dismiss' })}>{t('Écarter la demande')}</button>}
   </li>;
 }
 
@@ -238,11 +240,11 @@ function OwnerRequestsPanel({ boardId, accountId, revision, onPending }: OwnerRe
   }
   if (!pending?.length && !loadError && !decisionError && !notice) return null;
   return <section className="owner-access-requests" aria-labelledby={title}>
-    <h3 id={title} ref={heading} tabIndex={-1}>Demandes d’accès</h3>
-    {loadError && <p className="access-request-error" role="alert">Demandes indisponibles. <button className="text-button" type="button" onClick={refresh}>Réessayer</button></p>}
+    <h3 id={title} ref={heading} tabIndex={-1}>{t('Demandes d’accès')}</h3>
+    {loadError && <p className="access-request-error" role="alert">{rich('Demandes indisponibles. <link>Réessayer</link>', { link: text => <button className="text-button" type="button" onClick={refresh}>{text}</button> })}</p>}
     {decisionError && <p className="access-request-error" role="alert">{decisionError}</p>}
     <p className="access-request-notice" role="status">{notice}</p>
-    {!!pending?.length && <ul className="access-request-list" aria-label="Demandes en attente">
+    {!!pending?.length && <ul className="access-request-list" aria-label={t('Demandes en attente')}>
       {pending.map(item => <RequestRow key={item.id} item={item} busy={busy} decide={decideAndFocus}/>)}
     </ul>}
   </section>;

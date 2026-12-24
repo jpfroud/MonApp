@@ -1,5 +1,6 @@
 import type { StickyLockTarget } from '../server/sticky-lock-batch.mjs';
 import { parseLockState } from './FacilitatorLock';
+import { t } from './i18n/text.ts';
 
 export type LockMode = 'open' | 'ordinary' | 'facilitator';
 /** Verrous d’une sélection avant et après une protection, dans l’ordre de `ids` ; `reached` : là où un rejeu s’est arrêté. */
@@ -20,7 +21,7 @@ type Steps = {
   confirm: (receipt: Receipt, items: StickyLockTarget[]) => void;
 };
 
-export const lockProtectionStale = 'Les verrous ont changé depuis. Cette étape ne peut plus être reprise.';
+export const lockProtectionStale = t('Les verrous ont changé depuis. Cette étape ne peut plus être reprise.');
 const locked = (mode: LockMode) => mode !== 'open';
 
 /** L’étape n’est plus rejouable telle quelle : un verrou ne correspond plus, ou une partie seulement a été rejouée. */
@@ -57,7 +58,7 @@ export async function replayLockProtection({ protection, direction, rectangles, 
     const { generation, token } = await read(objectId);
     const receipt = await each('/' + encodeURIComponent(objectId) + (!rectangles.has(objectId) ? '' : mode === 'open' ? '?v3-release=1' : '?v3=1'), 'PUT',
       { operationId: crypto.randomUUID(), draftScope, mode, expectedGeneration: generation, expectedToken: token }) as { revision?: number };
-    if (!Number.isSafeInteger(receipt?.revision)) throw new Error('Reçu du verrou illisible.');
+    if (!Number.isSafeInteger(receipt?.revision)) throw new Error(t('Reçu du verrou illisible.'));
     known = Math.max(known, receipt.revision!);
     confirm({ requestId: '', firstRevision: receipt.revision!, lastRevision: receipt.revision! },
       [{ objectId, locked: mode !== 'open', expectedLocked: mode === 'open' }]);
@@ -82,7 +83,7 @@ export async function replayLockProtection({ protection, direction, rectangles, 
   function acknowledge(receipt: Receipt, requestId: string, items: StickyLockTarget[]) {
     const count = items.filter(item => item.locked !== item.expectedLocked).length;
     if (receipt?.requestId !== requestId || !Number.isSafeInteger(receipt.firstRevision)
-      || receipt.lastRevision !== receipt.firstRevision + count - 1) throw new Error('Reçu incohérent.');
+      || receipt.lastRevision !== receipt.firstRevision + count - 1) throw new Error(t('Reçu incohérent.'));
     known = Math.max(known, receipt.lastRevision);
     confirm(receipt, items);
   }
@@ -123,6 +124,6 @@ export async function replayLockProtection({ protection, direction, rectangles, 
     return known;
   } catch (failure) {
     if (!written) throw failure;
-    throw new LockProtectionStale('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.', modes, known);
+    throw new LockProtectionStale(t('Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.'), modes, known);
   }
 }

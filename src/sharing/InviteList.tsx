@@ -8,10 +8,10 @@ import { largestAddressList, readAddressList, refusalLabel, type AddressLine } f
 import { addressInviter, onlyThisAddress } from './invite-address';
 import { DurationSelect, RoleSelect } from './InviteForm';
 import { invitationUrl, type InvitationHours, type InvitationsState } from './invitations';
+import { plural, t } from '../i18n/text.ts';
 
 type Outcome = { state: 'entered' | 'already' | 'link' | 'failed'; detail?: string; url?: string };
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-const outcomes = { entered: 'A maintenant accès', already: 'Avait déjà accès', link: 'Lien prêt', failed: 'Refusée' };
+const outcomes = { entered: t('A maintenant accès'), already: t('Avait déjà accès'), link: t('Lien prêt'), failed: t('Refusée') };
 
 /** Un fichier d’une colonne d’adresses, un droit pour toutes. Rien ne part avant l’aperçu ; chaque adresse a sa réponse. */
 export function InviteList({ boardId, accountId, request, directGrants, workspace, members, invitations, onMembers, onPrepared }: {
@@ -43,12 +43,12 @@ export function InviteList({ boardId, accountId, request, directGrants, workspac
     setStatus('');
     setCopied(false);
     setName(file.name);
-    if (file.size > largestAddressList) { setError('Ce fichier est trop lourd pour une liste d’adresses : 64 Ko au plus.'); return; }
+    if (file.size > largestAddressList) { setError(t('Ce fichier est trop lourd pour une liste d’adresses : 64 Ko au plus.')); return; }
     try {
       const found = readAddressList(await file.text(), { own: members?.find(({ userId }) => userId === accountId)?.email, present: members?.map(({ email }) => email).filter(Boolean) ?? [] });
       setLines(found);
-      setError(found.length ? '' : 'Ce fichier ne contient aucune adresse.');
-    } catch { setError('Ce fichier n’a pas pu être lu.'); }
+      setError(found.length ? '' : t('Ce fichier ne contient aucune adresse.'));
+    } catch { setError(t('Ce fichier n’a pas pu être lu.')); }
   }
 
   async function send() {
@@ -68,43 +68,44 @@ export function InviteList({ boardId, accountId, request, directGrants, workspac
         }
       } catch (failure) {
         next.set(line, { state: 'failed', detail: errorText(failure) });
-        if (!onlyThisAddress(failure)) { setError(`L’envoi s’est arrêté à ${address} : ${errorText(failure)} Les adresses qui restent peuvent repartir.`); break; }
+        if (!onlyThisAddress(failure)) { setError(t('L’envoi s’est arrêté à {address} : {errorText} Les adresses qui restent peuvent repartir.', { address, errorText: errorText(failure) })); break; }
       } finally { setAnswers(new Map(next)); }
     }
     const count = (state: Outcome['state']) => accepted.filter(({ line }) => next.get(line)?.state === state).length;
     const failed = count('failed');
-    setStatus([count('entered') && plural(count('entered'), 'personne a maintenant accès', 'personnes ont maintenant accès'),
-      count('already') && plural(count('already'), 'avait déjà accès', 'avaient déjà accès'),
-      count('link') && `${plural(count('link'), 'lien prêt', 'liens prêts')}, à envoyer vous-même`,
-      failed && plural(failed, 'adresse refusée', 'adresses refusées')].filter(Boolean).join(' · ') || 'Aucune adresse envoyée.');
+    const [entered, already, link] = [count('entered'), count('already'), count('link')];
+    setStatus([entered && plural(entered, '{entered} personne a maintenant accès', '{entered} personnes ont maintenant accès', { entered }),
+      already && plural(already, '{already} avait déjà accès', '{already} avaient déjà accès', { already }),
+      link && plural(link, '{link} lien prêt, à envoyer vous-même', '{link} liens prêts, à envoyer vous-même', { link }),
+      failed && plural(failed, '{failed} adresse refusée', '{failed} adresses refusées', { failed })].filter(Boolean).join(' · ') || t('Aucune adresse envoyée.'));
     setBusy(false);
   }
 
   async function copy() {
     try { await navigator.clipboard.writeText(links.join('\n')); setCopied(true); setError(''); }
-    catch { setError('La copie a été refusée par le navigateur. Chaque lien se copie aussi depuis « Invitations en attente ».'); }
+    catch { setError(t('La copie a été refusée par le navigateur. Chaque lien se copie aussi depuis « Invitations en attente ».')); }
   }
 
   const refused = lines.length - accepted.length;
-  return <section className="share-list" aria-label="Inviter une liste">
-    <h3>Inviter une liste</h3>
-    <p id={hint} className="field-hint">Un fichier CSV d’une seule colonne, une adresse par ligne, 50 au plus. {directGrants ? 'Chaque personne doit avoir un compte Canevif.'
-      : `${workspace ? 'Un membre de l’espace entre aussitôt ; pour toute autre adresse' : 'Pour chaque adresse'}, Canevif prépare un lien à envoyer vous-même.`}</p>
-    <input ref={input} type="file" accept=".csv,.txt,text/csv,text/plain" hidden aria-label="Fichier d’adresses" onChange={event => void read(event.currentTarget.files?.[0])}/>
-    <button ref={chooser} type="button" className="button button-secondary" aria-describedby={hint} aria-disabled={busy || undefined} onClick={() => { if (!busy) input.current?.click(); }}><FileUp size={15} aria-hidden="true"/> {lines.length ? 'Choisir un autre fichier' : 'Choisir un fichier CSV'}</button>
+  return <section className="share-list" aria-label={t('Inviter une liste')}>
+    <h3>{t('Inviter une liste')}</h3>
+    <p id={hint} className="field-hint">{t('Un fichier CSV d’une seule colonne, une adresse par ligne, 50 au plus.')}{' '}{directGrants ? t('Chaque personne doit avoir un compte Canevif.')
+      : workspace ? t('Un membre de l’espace entre aussitôt ; pour toute autre adresse, Canevif prépare un lien à envoyer vous-même.') : t('Pour chaque adresse, Canevif prépare un lien à envoyer vous-même.')}</p>
+    <input ref={input} type="file" accept=".csv,.txt,text/csv,text/plain" hidden aria-label={t('Fichier d’adresses')} onChange={event => void read(event.currentTarget.files?.[0])}/>
+    <button ref={chooser} type="button" className="button button-secondary" aria-describedby={hint} aria-disabled={busy || undefined} onClick={() => { if (!busy) input.current?.click(); }}><FileUp size={15} aria-hidden="true"/> {lines.length ? t('Choisir un autre fichier') : t('Choisir un fichier CSV')}</button>
     {lines.length > 0 && <>
-      <p className="share-list-count"><strong>{name}</strong> · {plural(accepted.length, 'adresse à inviter', 'adresses à inviter')}{refused > 0 && ` · ${plural(refused, 'ligne écartée', 'lignes écartées')}`}</p>
-      <div className="share-list-lines" role="group" aria-label="Adresses du fichier" tabIndex={0}><ul>{lines.map(({ line, address, refusal }) => {
+      <p className="share-list-count"><strong>{name}</strong> · {accepted.length ? plural(accepted.length, '{count} adresse à inviter', '{count} adresses à inviter', { count: accepted.length }) : t('0 adresses à inviter')}{refused > 0 && ` · ${plural(refused, '{refused} ligne écartée', '{refused} lignes écartées', { refused })}`}</p>
+      <div className="share-list-lines" role="group" aria-label={t('Adresses du fichier')} tabIndex={0}><ul>{lines.map(({ line, address, refusal }) => {
         const answer = answers.get(line);
         return <li key={line} className={refusal || answer?.state === 'failed' ? 'share-list-refused' : undefined}><span>{address}</span>
-          <small>{refusal ? `Ligne ${line} écartée : ${refusalLabel(refusal)}` : answer ? answer.detail ? `${outcomes[answer.state]} : ${answer.detail}` : outcomes[answer.state] : roleRights[role]}</small></li>;
+          <small>{refusal ? t('Ligne {line} écartée : {refusalLabel}', { line, refusalLabel: refusalLabel(refusal) }) : answer ? answer.detail ? `${outcomes[answer.state]} : ${answer.detail}` : outcomes[answer.state] : roleRights[role]}</small></li>;
       })}</ul></div>
       {waiting.length > 0 && <div className="share-link-options">
-        <label>Droit de la liste<RoleSelect aria-label="Droit de la liste" value={role} onChange={setRole} disabled={busy}/></label>
-        {!directGrants && <label>Durée des liens<DurationSelect value={hours} onChange={setHours} disabled={busy}/></label>}
-        <button type="button" className="button button-primary" aria-disabled={busy || undefined} onClick={() => void send()}>{busy ? 'Envoi en cours…' : `Inviter ${plural(waiting.length, 'personne', 'personnes')}`}</button>
+        <label>{t('Droit de la liste')}<RoleSelect aria-label={t('Droit de la liste')} value={role} onChange={setRole} disabled={busy}/></label>
+        {!directGrants && <label>{t('Durée des liens')}<DurationSelect value={hours} onChange={setHours} disabled={busy}/></label>}
+        <button type="button" className="button button-primary" aria-disabled={busy || undefined} onClick={() => void send()}>{busy ? t('Envoi en cours…') : plural(waiting.length, 'Inviter {count} personne', 'Inviter {count} personnes', { count: waiting.length })}</button>
       </div>}
-      {links.length > 0 && !busy && <button type="button" className="button button-secondary" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={15}/>{copied ? 'Adresses et liens copiés' : 'Copier les adresses et leurs liens'}</button>}
+      {links.length > 0 && !busy && <button type="button" className="button button-secondary" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={15}/>{copied ? t('Adresses et liens copiés') : t('Copier les adresses et leurs liens')}</button>}
     </>}
     <p className="field-hint" role="status">{status}</p>
     {error && <p className="form-error" role="alert">{error}</p>}

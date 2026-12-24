@@ -1,8 +1,13 @@
+import { t } from '../i18n/text.ts';
 import type { IconName } from '../ui';
 
 /** Catégories, dans l’ordre des boutons et de la liste. */
+// hors traduction : identifiants, affichés par `categoryLabels`.
 export const actionCategories = ['Créer', 'Ranger', 'Animer', 'Ouvrir', 'Exporter', 'Apprendre'] as const;
 export type ActionCategory = typeof actionCategories[number];
+export const categoryLabels: Record<ActionCategory, string> = {
+  Créer: t('Créer'), Ranger: t('Ranger'), Animer: t('Animer'), Ouvrir: t('Ouvrir'), Exporter: t('Exporter'), Apprendre: t('Apprendre'),
+};
 
 /** Nombre que la personne peut écrire dans sa demande : « ajouter 25 post-it », « minuteur 5 minutes ». */
 export type ActionAmount = {

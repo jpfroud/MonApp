@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Shield } from 'lucide-react';
+import { t } from './i18n/text.ts';
 
 type Claim = { id: string; generation: number; label: string; x: number; y: number; outside: boolean };
 type ClaimPage = { version: 1; items: Claim[]; nextAfter: string | null };
@@ -17,13 +18,13 @@ function parsePage(value: unknown): ClaimPage {
     || (page.nextAfter !== null && typeof page.nextAfter !== 'string') || page.items.some(item => !item
       || typeof item.id !== 'string' || !Number.isSafeInteger(item.generation) || typeof item.label !== 'string'
       || !Number.isFinite(item.x) || !Number.isFinite(item.y) || typeof item.outside !== 'boolean')) {
-    throw new Error('La liste des protections est illisible.');
+    throw new Error(t('La liste des protections est illisible.'));
   }
   return page as ClaimPage;
 }
 
 function claimName(claim: Claim) {
-  return `${claim.label || 'Forme sans texte'} · ${claim.x}, ${claim.y}`;
+  return `${claim.label || t('Forme sans texte')} · ${claim.x}, ${claim.y}`;
 }
 
 export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3ReleaseTransport }) {
@@ -57,7 +58,7 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
     void transport.list(after, controller.signal).then(input => {
       if (!controller.signal.aborted && transport.current()) setResult({ transport, after, reload, page: parsePage(input) });
     }).catch(failure => {
-      if (!controller.signal.aborted && transport.current()) setResult({ transport, after, reload, error: failure instanceof Error ? failure.message : 'La liste est indisponible.' });
+      if (!controller.signal.aborted && transport.current()) setResult({ transport, after, reload, error: failure instanceof Error ? failure.message : t('La liste est indisponible.') });
     });
     return () => controller.abort();
   }, [transport, open, after, reload]);
@@ -74,11 +75,11 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
       if (controller.signal.aborted || !transport.current()) return;
       if (!state || state.mode !== 'facilitator' || state.generation !== claim.generation || typeof state.token !== 'string' || !state.token) {
         setReload(value => value + 1);
-        throw new Error('La protection a changé. Relisez la liste.');
+        throw new Error(t('La protection a changé. Relisez la liste.'));
       }
       setConfirmation({ claim, command: { operationId: crypto.randomUUID(), expectedGeneration: claim.generation, expectedToken: state.token } });
     } catch (failure) {
-      if (!controller.signal.aborted && transport.current()) setActionError(failure instanceof Error ? failure.message : 'La protection est indisponible.');
+      if (!controller.signal.aborted && transport.current()) setActionError(failure instanceof Error ? failure.message : t('La protection est indisponible.'));
     } finally {
       if (action.current === controller) { action.current = null; setBusy(false); }
     }
@@ -99,7 +100,7 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
         requestAnimationFrame(() => refreshButton.current?.focus({ preventScroll: true }));
       }
     } catch (failure) {
-      if (!controller.signal.aborted && transport.current()) setActionError(failure instanceof Error ? failure.message : 'Le retrait n’a pas été confirmé.');
+      if (!controller.signal.aborted && transport.current()) setActionError(failure instanceof Error ? failure.message : t('Le retrait n’a pas été confirmé.'));
     } finally {
       if (action.current === controller) { action.current = null; setBusy(false); }
     }
@@ -116,33 +117,33 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
     setOpen(event.currentTarget.open);
     if (event.currentTarget.open) refresh();
   }}>
-    <summary>Protections d’animation des formes</summary>
+    <summary>{t('Protections d’animation des formes')}</summary>
     {open && <div className="stack-form">
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!page && !error && <p className="field-hint" role="status">Chargement des protections…</p>}
-      {page?.items.length === 0 && <p className="field-hint">Aucune protection de forme dans cette page.</p>}
+      {!page && !error && <p className="field-hint" role="status">{t('Chargement des protections…')}</p>}
+      {page?.items.length === 0 && <p className="field-hint">{t('Aucune protection de forme dans cette page.')}</p>}
       {page && <ul className="history-list">{page.items.map(claim => <li key={claim.id}>
         <Shield size={15} aria-hidden="true"/>
-        <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><strong>{claimName(claim)}</strong>{claim.outside && <small>Hors des limites du canevas</small>}</span>
+        <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><strong>{claimName(claim)}</strong>{claim.outside && <small>{t('Hors des limites du canevas')}</small>}</span>
         <button type="button" className="text-button" disabled={busy || Boolean(confirmation)}
-          aria-label={`Lever la protection de ${claimName(claim)}`} onClick={() => void prepare(claim)}>Lever</button>
+          aria-label={t('Lever la protection de {claimName}', { claimName: claimName(claim) })} onClick={() => void prepare(claim)}>{t('Lever')}</button>
       </li>)}</ul>}
       {confirmation && <fieldset className="arrangement-controls">
-        <legend>Lever la protection de {claimName(confirmation.claim)}</legend>
-        <p>Les personnes autorisées à modifier le tableau pourront à nouveau déplacer cette forme.</p>
+        <legend>{t('Lever la protection de {claimName}', { claimName: claimName(confirmation.claim) })}</legend>
+        <p>{t('Les personnes autorisées à modifier le tableau pourront à nouveau déplacer cette forme.')}</p>
         <div className="arrangement-buttons">
           <button ref={confirmButton} type="button" className="button button-primary" disabled={busy} onClick={() => void release()}>
-            {actionError ? 'Reprendre le retrait' : 'Confirmer le retrait'}
+            {actionError ? t('Reprendre le retrait') : t('Confirmer le retrait')}
           </button>
-          <button type="button" className="button button-secondary" disabled={busy} onClick={() => { setConfirmation(undefined); setActionError(''); }}>Annuler</button>
+          <button type="button" className="button button-secondary" disabled={busy} onClick={() => { setConfirmation(undefined); setActionError(''); }}>{t('Annuler')}</button>
         </div>
       </fieldset>}
-      {busy && <p className="field-hint" role="status">{confirmation ? 'Enregistrement du retrait…' : 'Vérification de la protection…'}</p>}
+      {busy && <p className="field-hint" role="status">{confirmation ? t('Enregistrement du retrait…') : t('Vérification de la protection…')}</p>}
       {actionError && <p className="form-error" role="alert">{actionError}</p>}
       <div className="arrangement-buttons">
-        <button ref={refreshButton} type="button" className="button button-secondary" disabled={busy} onClick={refresh}>Actualiser la liste</button>
+        <button ref={refreshButton} type="button" className="button button-secondary" disabled={busy} onClick={refresh}>{t('Actualiser la liste')}</button>
         {page?.nextAfter && <button type="button" className="button button-secondary" disabled={busy || Boolean(confirmation)}
-          onClick={() => setAfter(page.nextAfter ?? undefined)}>Protections suivantes</button>}
+          onClick={() => setAfter(page.nextAfter ?? undefined)}>{t('Protections suivantes')}</button>}
       </div>
     </div>}
   </details>;

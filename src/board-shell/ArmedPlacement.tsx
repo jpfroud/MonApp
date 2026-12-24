@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { PlacementBox } from '../use-placement-drag';
 import PlacementPreview from './PlacementPreview';
 import type { ToolDrag } from './quick-place';
+import { t } from '../i18n/text.ts';
 
 /** Barres, champs et menus posés sur le canevas gardent leurs propres clics. */
 const ownClicks = 'button, a, input, textarea, select, [role="toolbar"], [role="dialog"], [role="menu"]';
@@ -76,6 +77,6 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
 
   return <>
     {box && <PlacementPreview surface={surface} box={box} {...drag.silhouette(box)}/>}
-    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>Cliquez sur le tableau · Échap pour annuler</span></div>, surface)}
+    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>{t('Cliquez sur le tableau · Échap pour annuler')}</span></div>, surface)}
   </>;
 }

@@ -3,6 +3,7 @@ import { canRouteCallAudio, callAudioPicker, createCallAudioOutput, type CallAud
 import { createBoardCallMedia, type BoardCallMedia, type BoardCallMediaState, type CallDevice, type CallInput, type CallRoster } from './boardCallMedia';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus } from './model';
 import './board-call.css';
+import { locale, t } from './i18n/text.ts';
 
 const leaseDuration = 15_000;
 const joinDuration = 10_000;
@@ -30,8 +31,8 @@ function DeviceSelect({ label, devices, selected, disabled, onSelect }: {
     <span>{label}</span>
     <select value={selected} disabled={!selected && !devices.length} aria-disabled={disabled || undefined}
       onChange={event => { if (!disabled) onSelect(event.target.value); }}>
-      <option value="">Périphérique du système</option>
-      {selected && !devices.some(device => device.id === selected) && <option value={selected}>Périphérique sélectionné</option>}
+      <option value="">{t('Périphérique du système')}</option>
+      {selected && !devices.some(device => device.id === selected) && <option value={selected}>{t('Périphérique sélectionné')}</option>}
       {devices.map(device => <option key={device.id} value={device.id}>{device.label}</option>)}
     </select>
   </label>;
@@ -75,8 +76,8 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
 
   return <figure className="board-call-tile" data-screen={screen || undefined}>
     <div ref={cameraTile} className="board-call-media">
-      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={screen ? `Écran de ${name}` : `Vidéo de ${name}`}/>
-      {!hasVideo && <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase('fr') ?? '•'}</span>}
+      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={screen ? t('Écran de {name}', { name }) : t('Vidéo de {name}', { name })}/>
+      {!hasVideo && <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase(locale) ?? '•'}</span>}
     </div>
     {!local && <audio ref={audio} />}
     <figcaption><strong title={name}>{name}</strong>{label && <span>{label}</span>}</figcaption>
@@ -88,7 +89,7 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
         await player.play();
         if (audio.current === player) setNeedsPlayback(false);
       })().catch(() => {});
-    }}>Activer le son de {name}</button>}
+    }}>{t('Activer le son de {name}', { name })}</button>}
   </figure>;
 }
 
@@ -189,7 +190,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
       return;
     }
     send({ type: 'call-leave', callId: active.callId });
-    reset('L’appel a été interrompu. Vous pouvez le rejoindre à nouveau.');
+    reset(t('L’appel a été interrompu. Vous pouvez le rejoindre à nouveau.'));
   }, [reset, send]);
 
   const renewLease = useCallback((stamp: number) => {
@@ -247,7 +248,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
         const fail = () => {
           if (!stillCurrent()) return;
           send({ type: 'call-leave', callId: active.callId });
-          reset('La connexion à l’appel a été interrompue.');
+          reset(t('La connexion à l’appel a été interrompue.'));
         };
         void (async () => {
           if (window.location.protocol !== 'https:' || message.url !== address.href || message.expiresAt <= Date.now()) return fail();
@@ -272,7 +273,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
         if (message.turn) controller.current?.applyTurn(message.turn);
         renewLease(message.leaseStamp);
         break;
-      case 'call-ended': reset('L’appel est terminé.'); break;
+      case 'call-ended': reset(t('L’appel est terminé.')); break;
       case 'call-error': {
         const active = current.current;
         if (message.code.startsWith('call_screen_')) {
@@ -294,7 +295,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
 
   useLayoutEffect(() => {
     if (connected && (status.available || status.pending)) return;
-    if (current.current) reset('L’appel est terminé.');
+    if (current.current) reset(t('L’appel est terminé.'));
     else setJoining(false);
   }, [connected, reset, status.available, status.pending]);
 
@@ -305,7 +306,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
       if (active?.type === 'call-roster') return;
       if (active) send({ type: 'call-leave', callId: active.callId });
       else cancelJoin();
-      reset('La connexion à l’appel a expiré. Réessayez.');
+      reset(t('La connexion à l’appel a expiré. Réessayez.'));
     }, joinDuration);
     return () => window.clearTimeout(timer);
   }, [cancelJoin, joining, reset, send]);
@@ -341,7 +342,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
     setError('');
     setCapture(kind);
     void perform(active, isCurrent).catch(() => {
-      if (isCurrent()) setError('Impossible de modifier les périphériques de l’appel.');
+      if (isCurrent()) setError(t('Impossible de modifier les périphériques de l’appel.'));
     }).finally(() => {
       if (isCurrent()) stopCapture(kind);
     });
@@ -354,11 +355,11 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
         if (!isCurrent()) return;
         const changed = await audioOutput.select(next?.id ?? '');
         if (!isCurrent()) return;
-        if (!changed) throw new DOMException('Output switch failed', 'NotAllowedError');
+        if (!changed) throw new DOMException('Output switch failed', 'NotAllowedError'); // hors traduction : erreur interne, jamais affichée
         setSelectedOutput(next);
         void active.refreshDevices();
       } catch {
-        if (isCurrent()) setError('Cette sortie audio est indisponible ou son accès a été refusé.');
+        if (isCurrent()) setError(t('Cette sortie audio est indisponible ou son accès a été refusé.'));
       }
     });
   }, [audioOutput, runCapture]);
@@ -377,7 +378,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
     setError('');
     setEnded('');
     if (send({ type: status.active ? 'call-join' : 'call-start' })) setJoining(true);
-    else setError('Le tableau est en cours de reconnexion.');
+    else setError(t('Le tableau est en cours de reconnexion.'));
   }
 
   function setSource(source: CallInput) {
@@ -433,62 +434,62 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
   const host = roster?.selfPeerId === roster?.hostPeerId;
   return <section className="board-call-panel" aria-labelledby="board-call-title">
     <header>
-      <h2 id="board-call-title" ref={title} tabIndex={-1}>Appel du tableau</h2>
-      <button type="button" className="icon-button" aria-label={roster ? 'Quitter et fermer l’appel' : 'Fermer l’appel'} onClick={close}>
+      <h2 id="board-call-title" ref={title} tabIndex={-1}>{t('Appel du tableau')}</h2>
+      <button type="button" className="icon-button" aria-label={roster ? t('Quitter et fermer l’appel') : t('Fermer l’appel')} onClick={close}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </header>
     {error && <p className="board-call-notice" role="alert">{error}</p>}
     {ended && <p className="board-call-notice" role="status">{ended}</p>}
     {!roster ? <div className="board-call-lobby">
-      {!supported ? <p>L’appel nécessite un navigateur compatible et une connexion sécurisée.</p>
-        : status.pending ? <p role="status">Préparation de l’appel…</p>
+      {!supported ? <p>{t('L’appel nécessite un navigateur compatible et une connexion sécurisée.')}</p>
+        : status.pending ? <p role="status">{t('Préparation de l’appel…')}</p>
           : !status.available ? <p role="status">{privateRoundActive
-            ? 'L’appel est indisponible pendant un atelier privé.'
-            : 'L’appel est temporairement indisponible.'}</p>
-          : !status.active && !canStart ? <p>Un propriétaire ou un éditeur peut ouvrir un appel.</p>
-            : <><p>Le micro et la caméra restent coupés jusqu’à leur activation.</p>
+            ? t('L’appel est indisponible pendant un atelier privé.')
+            : t('L’appel est temporairement indisponible.')}</p>
+          : !status.active && !canStart ? <p>{t('Un propriétaire ou un éditeur peut ouvrir un appel.')}</p>
+            : <><p>{t('Le micro et la caméra restent coupés jusqu’à leur activation.')}</p>
               <button type="button" className="button button-primary" disabled={!connected || joining} onClick={join}>
-                {joining ? 'Connexion à l’appel…' : status.active ? 'Rejoindre l’appel' : 'Ouvrir un appel'}
+                {joining ? t('Connexion à l’appel…') : status.active ? t('Rejoindre l’appel') : t('Ouvrir un appel')}
               </button></>}
     </div> : <>
-      {!mediaReady && <p className="board-call-notice" role="status">Connexion à l’appel…</p>}
-      {groupCall && media.display === 'pending' && <p className="board-call-notice" role="status">Préparation du partage d’écran…</p>}
+      {!mediaReady && <p className="board-call-notice" role="status">{t('Connexion à l’appel…')}</p>}
+      {groupCall && media.display === 'pending' && <p className="board-call-notice" role="status">{t('Préparation du partage d’écran…')}</p>}
       <div className="board-call-tiles">
         <CallTile name="Vous" stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
-          screen={media.display === 'sharing'} label={media.display === 'sharing' ? 'Écran partagé' : host ? 'Hôte' : undefined}/>
+          screen={media.display === 'sharing'} label={media.display === 'sharing' ? t('Écran partagé') : host ? t('Hôte') : undefined}/>
         {media.peers.map(peer => {
           const screen = groupCall ? peer.hasScreen : roster.screenPeerId === peer.peerId;
           return <CallTile key={peer.peerId} name={peer.name} stream={peer.stream} hasAudio={peer.hasAudio} hasVideo={peer.hasVideo} output={audioOutput}
             cameraPeerId={groupMedia ? peer.peerId : undefined} observeCameraTile={groupMedia ? observeCameraTile : undefined}
-            screen={screen} label={screen ? 'Écran partagé' : peer.status === 'connected' ? peer.peerId === roster.hostPeerId ? 'Hôte' : undefined :
-              peer.status === 'failed' || peer.status === 'disconnected' ? 'Connexion interrompue' : 'Connexion en cours'}/>;
+            screen={screen} label={screen ? t('Écran partagé') : peer.status === 'connected' ? peer.peerId === roster.hostPeerId ? t('Hôte') : undefined :
+              peer.status === 'failed' || peer.status === 'disconnected' ? t('Connexion interrompue') : t('Connexion en cours')}/>;
         })}
       </div>
       <div className="board-call-controls">
-        <button type="button" className="button button-secondary" aria-pressed={media.microphone} disabled={!mediaReady || !media.microphone && (Boolean(capture) || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('microphone')}>Micro</button>
-        <button type="button" className="button button-secondary" aria-pressed={media.camera} disabled={!mediaReady || !media.camera && (Boolean(capture) || media.display !== 'off' || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('camera')}>Caméra</button>
+        <button type="button" className="button button-secondary" aria-pressed={media.microphone} disabled={!mediaReady || !media.microphone && (Boolean(capture) || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('microphone')}>{t('Micro')}</button>
+        <button type="button" className="button button-secondary" aria-pressed={media.camera} disabled={!mediaReady || !media.camera && (Boolean(capture) || media.display !== 'off' || !navigator.mediaDevices?.getUserMedia)} onClick={() => setSource('camera')}>{t('Caméra')}</button>
         {showShareControl && <button type="button" className="button button-secondary"
           aria-pressed={groupCall && media.display === 'pending' ? undefined : media.display === 'sharing'} disabled={shareControlDisabled} onClick={shareScreen}>
-          {media.display === 'off' ? 'Partager l’écran' : groupCall && media.display === 'pending' ? 'Annuler le partage' : 'Arrêter le partage'}
+          {media.display === 'off' ? t('Partager l’écran') : groupCall && media.display === 'pending' ? t('Annuler le partage') : t('Arrêter le partage')}
         </button>}
         <button type="button" className="button board-call-leave" onClick={() => {
           send({ type: 'call-leave', callId: roster.callId });
           reset();
           title.current?.focus();
-        }}>Quitter l’appel</button>
+        }}>{t('Quitter l’appel')}</button>
       </div>
       {mediaReady && typeof navigator.mediaDevices?.enumerateDevices === 'function' && <details className="board-call-devices" onToggle={event => {
         if (event.currentTarget.open) void controller.current?.refreshDevices();
       }}>
-        <summary>Périphériques</summary>
+        <summary>{t('Périphériques')}</summary>
         <div>
-          <DeviceSelect label="Microphone" devices={media.devices.microphone} selected={media.selected.microphone}
+          <DeviceSelect label={t('Microphone')} devices={media.devices.microphone} selected={media.selected.microphone}
             disabled={Boolean(capture)} onSelect={id => selectInput('microphone', id)}/>
-          <DeviceSelect label="Caméra" devices={media.devices.camera} selected={media.selected.camera}
+          <DeviceSelect label={t('Caméra')} devices={media.devices.camera} selected={media.selected.camera}
             disabled={Boolean(capture) || media.display === 'pending'} onSelect={id => selectInput('camera', id)}/>
           {outputRouting && (selectedOutput || media.devices.output.length > 0) && <DeviceSelect
-            label="Sortie audio" devices={media.devices.output} selected={selectedOutput?.id ?? ''}
+            label={t('Sortie audio')} devices={media.devices.output} selected={selectedOutput?.id ?? ''}
             disabled={Boolean(capture)} onSelect={id => {
               const next = media.devices.output.find(device => device.id === id);
               if (!id || next) applyOutput(async () => next ?? null);
@@ -497,9 +498,9 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
             applyOutput(async () => {
               const picked = await pickAudio();
               return picked.deviceId && picked.deviceId !== 'default'
-                ? { id: picked.deviceId, label: picked.label || 'Sortie audio sélectionnée' } : null;
+                ? { id: picked.deviceId, label: picked.label || t('Sortie audio sélectionnée') } : null;
             });
-          }}>Choisir une autre sortie audio</button>}
+          }}>{t('Choisir une autre sortie audio')}</button>}
         </div>
       </details>}
     </>}

@@ -5,6 +5,8 @@ import { commentPlace } from './comment-threads';
 import CommentForm from './CommentForm';
 import CommentMessages from './CommentMessages';
 import { newComment, type BoardComments } from './use-board-comments';
+import { t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 const clickDistance = 4;
 /** Ce qui prolonge la carte ou agit sur la vue ne la ferme pas. */
@@ -95,25 +97,26 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
     closeCard(true);
   }
 
-  const close = <IconButton icon="close" label="Fermer" onClick={() => closeCard(true)}/>;
+  const close = <IconButton icon="close" label={t('Fermer')} onClick={() => closeCard(true)}/>;
   const rank = neighbours.findIndex(({ root }) => root.id === id) + 1;
   const place = card?.kind === 'new' ? card.place : openThread && commentPlace(openThread.root);
   const object = place && 'objectId' in place && objectName(place.objectId)?.replace(/\s+/gu, ' ').trim().slice(0, 60);
+  const title = openThread ? t('Fil de {authorName}', { authorName: openThread.root.authorName }) : t('Nouveau commentaire');
   return <div ref={element} className="comment-card" role="dialog" tabIndex={-1} data-block-canvas-shortcuts="plain" data-sheet={sheet ? '' : undefined}
-    aria-label={(openThread ? `Fil de ${openThread.root.authorName}` : 'Nouveau commentaire') + (object ? ` sur « ${object} »` : '')} onKeyDown={keyDown}>
+    aria-label={object ? t('{thread} sur « {object} »', { thread: title, object }) : title} onKeyDown={keyDown}>
     {openThread ? <>
       {neighbours.length > 1 && <div className="comment-card__steps">
-        <IconButton icon="chevron" label="Fil précédent" className="comment-card__previous" onClick={() => step(-1)}/>
-        <span role="status">{rank} sur {neighbours.length}<span className="sr-only"> : fil de {openThread.root.authorName}</span></span>
-        <IconButton icon="chevron" label="Fil suivant" onClick={() => step(1)}/>
+        <IconButton icon="chevron" label={t('Fil précédent')} className="comment-card__previous" onClick={() => step(-1)}/>
+        <span role="status">{rich('{rank} sur {count}<hidden> : fil de {name}</hidden>', { rank, count: neighbours.length, name: openThread.root.authorName, hidden: text => <span className="sr-only">{text}</span> })}</span>
+        <IconButton icon="chevron" label={t('Fil suivant')} onClick={() => step(1)}/>
         {close}
       </div>}
       <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: neighbours.length > 1 ? undefined : close, list }}/>
-      {canComment && <CommentForm key={`reply:${id}`} name={id} comments={comments} label="Votre réponse" placeholder="Répondre…" members={members}
+      {canComment && <CommentForm key={`reply:${id}`} name={id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
         focus={!touch} send={async draft => { await comments.send(id, { parentId: id }, draft); }}/>}
     </> : <>
-      <div className="comment-card__title"><h2>Nouveau commentaire</h2>{close}</div>
-      <CommentForm key={card?.opening} name={newComment} comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members}
+      <div className="comment-card__title"><h2>{t('Nouveau commentaire')}</h2>{close}</div>
+      <CommentForm key={card?.opening} name={newComment} comments={comments} label={t('Commentaire')} placeholder={t('Écrivez un commentaire…')} members={members}
         focus send={comments.sendNew}/>
     </>}
   </div>;

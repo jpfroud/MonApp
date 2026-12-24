@@ -4,6 +4,7 @@ import type { WorkshopTimerState } from '../model';
 import { clockLabel } from './clock';
 import { playTimerEnd, type TimerSound } from './timer-sound';
 import './live-timer.css';
+import { t } from '../i18n/text.ts';
 
 export type WorkshopLiveDeadline = ({ endsAt: number; deadline: number } | { pausedRemainingMs: number }) & { sound?: TimerSound };
 const finishDisplayMs = 10_000;
@@ -94,13 +95,13 @@ export default function LiveTimer({ timer, shared, open = false, toggle, onHide,
   }, [shown, onShown]);
 
   if (!shown) return idle;
-  const label = finished ? 'Masquer le minuteur' : 'Régler le minuteur';
+  const label = finished ? t('Masquer le minuteur') : t('Régler le minuteur');
   return <div className="workshop-live-timer" data-finished={finished} data-paused={paused} data-open={open || undefined}>
     {paused ? <Pause size={18} aria-hidden="true"/> : <Timer size={18} aria-hidden="true"/>}
-    <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label="Temps restant de l’atelier">{clockLabel(seconds)}</time>
-    {(paused || finished) && <span aria-hidden="true">{paused ? 'En pause' : 'Temps écoulé'}</span>}
+    <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label={t('Temps restant de l’atelier')}>{clockLabel(seconds)}</time>
+    {(paused || finished) && <span aria-hidden="true">{paused ? t('En pause') : t('Temps écoulé')}</span>}
     {finished && !open && <X size={16} aria-hidden="true"/>}
-    <span role="status" className="sr-only">{paused ? 'Minuteur de l’atelier en pause' : finished ? 'Minuteur de l’atelier terminé' : ''}</span>
+    <span role="status" className="sr-only">{paused ? t('Minuteur de l’atelier en pause') : finished ? t('Minuteur de l’atelier terminé') : ''}</span>
     {(finished || toggle) && <button type="button" className="workshop-live-timer__open" aria-label={label} data-tooltip={label}
       aria-haspopup={finished ? undefined : 'dialog'} aria-expanded={finished ? undefined : open}
       onClick={event => {

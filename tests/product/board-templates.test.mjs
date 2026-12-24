@@ -297,6 +297,25 @@ test('mise en forme, grilles, tableaux et liens reviennent dans le tableau cré�
   assert.equal((await f.call(f.outsider, '/api/templates/canevif.bilan-equipe/boards', 'POST', { name: 'Vu', spaceId: f.space.id })).status, 404);
 });
 
+test('un modèle livré arrive dans la langue de qui le pose, et le tableau créé la garde', async t => {
+  const f = await workspace(t);
+  const english = { 'X-MonApp-Language': 'en' };
+  const path = '/api/templates/canevif.bilan-equipe';
+  const named = async headers => (await f.ok(f.owner, '/api/templates', 'GET', undefined, headers)).templates.find(({ id }) => id === 'canevif.bilan-equipe');
+  assert.equal((await named()).name, 'Bilan d’équipe');
+  assert.equal((await named(english)).name, 'Team retrospective');
+  assert.equal('translations' in await named(english), false);
+  // Une langue inconnue, ou un nom hérité, donne le français.
+  for (const language of ['xx', 'constructor', '__proto__']) assert.equal((await named({ 'X-MonApp-Language': language })).name, 'Bilan d’équipe', language);
+  const texts = ({ objects }) => objects.map(({ text }) => text).filter(Boolean);
+  assert.ok(texts((await f.ok(f.owner, path, 'GET', undefined, english)).scene).includes('What we learned'));
+  assert.ok(texts((await f.ok(f.owner, path)).scene).includes('Ce que nous avons appris'));
+  const { board } = await f.ok(f.owner, `${path}/boards`, 'POST', { name: 'Retro' }, english);
+  const { live, snapshot } = await f.open(f.owner, board.id);
+  await live.close();
+  assert.ok(JSON.stringify(snapshot).includes('What we learned') && !JSON.stringify(snapshot).includes('Ce que nous avons appris'));
+});
+
 test('fond de texte, liens internes et travail en groupes', async t => {
   const f = await workspace(t);
   const title = { id: randomUUID(), type: 'text', x: 0, y: -80, w: 300, h: 40, text: 'Titre', fontSize: 28 };

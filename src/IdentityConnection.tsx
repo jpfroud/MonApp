@@ -3,6 +3,8 @@ import { getApiError, type User } from './model';
 import { identityVerificationLifetime, isVerificationBoardId, readIdentityInvitationIntent, readIdentityVerificationIntent,
   type IdentityInvitationIntent, type IdentityVerificationIntent } from './identity-verification-intent';
 import './identity-connection.css';
+import { t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 const requestBudget = 8_000;
 const retryFallback = 5_000;
@@ -17,7 +19,7 @@ export function forgetIdentityVerification() {
 }
 
 function rememberIdentityVerification(accountId: string, boardId?: string) {
-  if (boardId !== undefined && !isVerificationBoardId(boardId)) throw new Error('Tableau invalide.');
+  if (boardId !== undefined && !isVerificationBoardId(boardId)) throw new Error(t('Tableau invalide.'));
   try {
     window.sessionStorage.setItem(verificationIntentKey, JSON.stringify({ accountId, boardId, expiresAt: Date.now() + identityVerificationLifetime }));
     return forgetIdentityVerification;
@@ -172,8 +174,8 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
       if (controller.signal.aborted) return;
       if (signal.aborted) throw signal.reason;
       if (!response.ok) {
-        const fallback = response.status === 429 ? 'Trop de tentatives. Réessayez dans un instant.'
-          : 'La connexion avec votre organisation est indisponible.';
+        const fallback = response.status === 429 ? t('Trop de tentatives. Réessayez dans un instant.')
+          : t('La connexion avec votre organisation est indisponible.');
         setError(action !== 'verify' && response.status < 500 ? getApiError(data, fallback) : fallback);
         if (response.status === 429) {
           const delay = retryDelay(response);
@@ -186,7 +188,7 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
       }
       const target = authorizationTarget(data && typeof data === 'object' && 'authorizationUrl' in data ? data.authorizationUrl : undefined);
       if (!target) {
-        setError('L’adresse de connexion est indisponible.');
+        setError(t('L’adresse de connexion est indisponible.'));
         return;
       }
       const undoPreparation = beforeRedirect?.();
@@ -195,7 +197,7 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
       redirecting.current = true;
       setNavigating(true);
     } catch {
-      if (!controller.signal.aborted) setError(signal.aborted ? 'Le délai de connexion est dépassé. Réessayez.' : 'La connexion avec votre organisation est indisponible.');
+      if (!controller.signal.aborted) setError(signal.aborted ? t('Le délai de connexion est dépassé. Réessayez.') : t('La connexion avec votre organisation est indisponible.'));
     } finally {
       if (request.current === controller && !redirecting.current) {
         request.current = null;
@@ -225,7 +227,7 @@ export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boole
   const start = useEffectEvent(() => {
     if (!canStartAutomaticLogin()) return onReturn(false);
     void flow.begin('start', '{}', () => {
-      if (window.location.href !== new URL('/', window.location.origin).href) throw new Error('Navigation annulée.');
+      if (window.location.href !== new URL('/', window.location.origin).href) throw new Error(t('Navigation annulée.'));
       return undefined;
     });
   });
@@ -238,9 +240,9 @@ export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boole
   useEffect(() => { if (flow.error) onReturn(true); }, [flow.error, onReturn]);
 
   return <>
-    <p role="status">Connexion avec votre organisation…</p>
+    <p role="status">{t('Connexion avec votre organisation…')}</p>
     <button type="button" className="button button-secondary" disabled={flow.navigating}
-      onClick={() => { if (flow.cancel()) onReturn(false); }}>Utiliser mon mot de passe</button>
+      onClick={() => { if (flow.cancel()) onReturn(false); }}>{t('Utiliser mon mot de passe')}</button>
   </>;
 }
 
@@ -304,16 +306,16 @@ export function IdentityAssociation({ association, onUser, onReturn }: {
   }
 
   return <>
-    <h1 id="auth-title">Associer mon compte</h1>
-    <p style={{ overflowWrap: 'anywhere' }}>Vous êtes connecté chez <bdi>{provider}</bdi> en tant que <strong><bdi>{displayName}</bdi></strong> (<bdi>{address}</bdi>).</p>
-    <p>Cette adresse correspond à un compte Canevif. Pour retrouver ses tableaux, confirmez l’association avec ses identifiants. Si cette identité d’organisation n’est pas la vôtre, annulez.</p>
+    <h1 id="auth-title">{t('Associer mon compte')}</h1>
+    <p style={{ overflowWrap: 'anywhere' }}>{rich('Vous êtes connecté chez {provider} en tant que {displayName} ({address}).', { provider: <bdi>{provider}</bdi>, displayName: <strong><bdi>{displayName}</bdi></strong>, address: <bdi>{address}</bdi> })}</p>
+    <p>{t('Cette adresse correspond à un compte Canevif. Pour retrouver ses tableaux, confirmez l’association avec ses identifiants. Si cette identité d’organisation n’est pas la vôtre, annulez.')}</p>
     <form className="stack-form" method="post" aria-busy={!!pending}
       onSubmit={event => { event.preventDefault(); void finish('associate'); }}>
-      <label>Adresse e-mail<input ref={email} type="email" autoComplete="username" required maxLength={254} disabled={!!pending}/></label>
-      <label>Mot de passe<input ref={password} type="password" autoComplete="current-password" required maxLength={256} disabled={!!pending}/></label>
-      {retry && <p className="form-error" role="alert">Adresse e-mail ou mot de passe incorrect.</p>}
-      <button className="button button-primary" type="submit" disabled={!!pending}>{pending === 'associate' ? 'Association en cours…' : 'Associer et se connecter'}</button>
-      <button className="button button-secondary" type="button" disabled={!!pending} onClick={() => void finish('cancel')}>{pending === 'cancel' ? 'Annulation en cours…' : 'Annuler'}</button>
+      <label>{t('Adresse e-mail')}<input ref={email} type="email" autoComplete="username" required maxLength={254} disabled={!!pending}/></label>
+      <label>{t('Mot de passe')}<input ref={password} type="password" autoComplete="current-password" required maxLength={256} disabled={!!pending}/></label>
+      {retry && <p className="form-error" role="alert">{t('Adresse e-mail ou mot de passe incorrect.')}</p>}
+      <button className="button button-primary" type="submit" disabled={!!pending}>{pending === 'associate' ? t('Association en cours…') : t('Associer et se connecter')}</button>
+      <button className="button button-secondary" type="button" disabled={!!pending} onClick={() => void finish('cancel')}>{pending === 'cancel' ? t('Annulation en cours…') : t('Annuler')}</button>
     </form>
   </>;
 }
@@ -329,9 +331,9 @@ export function IdentitySignIn({ disabled = false, invitationPending, onBusyChan
     <button type="button" className="button button-secondary" disabled={disabled || flow.busy || flow.throttled}
       aria-describedby={invitationPending ? 'invitation-sign-in-hint' : undefined}
       onClick={() => void flow.begin('start', '{}', beforeRedirect)}>
-      {flow.busy ? 'Redirection en cours…' : 'Se connecter avec mon organisation'}
+      {flow.busy ? t('Redirection en cours…') : t('Se connecter avec mon organisation')}
     </button>
-    {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">Après la connexion, vous reviendrez à cette invitation pour la confirmer.</p>}
+    {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">{t('Après la connexion, vous reviendrez à cette invitation pour la confirmer.')}</p>}
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
   </div>;
 }
@@ -354,15 +356,15 @@ export function IdentityLinkForm({ onCancel, beforeRedirect, accountId }: { onCa
   }
 
   return <form className="stack-form identity-link-form" aria-busy={flow.busy} onSubmit={submit}>
-    <p className="dialog-subtitle">Confirmez votre mot de passe Canevif pour continuer vers votre organisation.</p>
-    <label>Mot de passe actuel<input ref={password} autoComplete="current-password" type="password" required maxLength={256} disabled={flow.busy}/></label>
+    <p className="dialog-subtitle">{t('Confirmez votre mot de passe Canevif pour continuer vers votre organisation.')}</p>
+    <label>{t('Mot de passe actuel')}<input ref={password} autoComplete="current-password" type="password" required maxLength={256} disabled={flow.busy}/></label>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={flow.navigating} onClick={() => {
         if (password.current) password.current.value = '';
         if (flow.cancel()) onCancel();
-      }}>Annuler</button>
-      <button className="button button-primary" type="submit" disabled={flow.busy || flow.throttled}>{flow.busy ? 'Redirection en cours…' : 'Associer mon identité'}</button>
+      }}>{t('Annuler')}</button>
+      <button className="button button-primary" type="submit" disabled={flow.busy || flow.throttled}>{flow.busy ? t('Redirection en cours…') : t('Associer mon identité')}</button>
     </div>
   </form>;
 }
@@ -376,19 +378,19 @@ export function IdentityVerificationForm({ accountId, boardId, canRedirect, onCa
     event.preventDefault();
     if (!canRedirect()) return;
     void flow.begin('verify', '{}', () => {
-      if (!canRedirect()) throw new Error('Navigation annulée.');
+      if (!canRedirect()) throw new Error(t('Navigation annulée.'));
       return beforeRedirect ? beforeRedirect() : rememberIdentityVerification(accountId, boardId);
     }, accountId);
   }
 
   return <form className="stack-form identity-link-form" aria-busy={flow.busy} onSubmit={submit}>
-    <p className="dialog-subtitle">Confirmez auprès de votre organisation l’identité associée à ce compte Canevif.</p>
+    <p className="dialog-subtitle">{t('Confirmez auprès de votre organisation l’identité associée à ce compte Canevif.')}</p>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={flow.navigating}
-        onClick={() => { if (flow.cancel()) onCancel(); }}>{boardId ? 'Mes tableaux' : 'Annuler'}</button>
+        onClick={() => { if (flow.cancel()) onCancel(); }}>{boardId ? t('Mes tableaux') : t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={flow.busy || flow.throttled}>
-        {flow.busy ? 'Redirection en cours…' : 'Continuer vers mon organisation'}
+        {flow.busy ? t('Redirection en cours…') : t('Continuer vers mon organisation')}
       </button>
     </div>
   </form>;

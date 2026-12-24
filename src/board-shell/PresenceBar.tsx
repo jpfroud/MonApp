@@ -6,6 +6,7 @@ import type { LiveReactionKind } from '../model';
 import { markedName, PersonAvatar, type VisitorAnimal } from '../visitor/identity';
 import BarButton from './BarButton';
 import Popover from './Popover';
+import { plural, t } from '../i18n/text.ts';
 
 export type PresencePerson = {
   id: string;
@@ -56,7 +57,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   const more = total - shown.length;
   const person = shown.find(({ id }) => id === menu?.id);
   if (menu && !person) setMenu(undefined);
-  const onlineLabel = `${total} participants en ligne`;
+  const onlineLabel = t('{total} participants en ligne', { total });
   const closeMenu = useCallback((restoreFocus: boolean) => {
     if (restoreFocus) menu?.anchor.focus({ preventScroll: true });
     setMenu(undefined);
@@ -165,22 +166,22 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
 
   return <div ref={bar} onFocus={event => { focused.current = event.target; }}
     onBlur={event => { if (event.relatedTarget) focused.current = null; }}
-    className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
+    className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={plural(total, 'Présence : 1 personne', 'Présence : {total} personnes', { total })}>
     {reactions && <span className="presence-reactions" onPointerEnter={event => hoverReactions(event, event.currentTarget.querySelector('button'))} onPointerLeave={leaveReactions}
-      onPointerDownCapture={event => { if (!event.currentTarget.contains(event.target as Node)) setReactingHovered(false); }}><BarButton label="Réagir" icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
+      onPointerDownCapture={event => { if (!event.currentTarget.contains(event.target as Node)) setReactingHovered(false); }}><BarButton label={t('Réagir')} icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
       disabled={reactions.disabled} onClick={event => toggleReactions(event.currentTarget)}/>
-    {reacting && <Popover anchor={reacting} label="Réagir" className="reaction-popover" passive={reactingHovered} close={closeReactions}>
+    {reacting && <Popover anchor={reacting} label={t('Réagir')} className="reaction-popover" passive={reactingHovered} close={closeReactions}>
       <ReactionsPicker onSend={reactions.send}/>
       {reactions.error && <p className="form-error" role="alert">{reactions.error}</p>}
     </Popover>}</span>}
     {shown.map(shownPerson => {
       const { id, name, color, animal, own, animator, following, toggleFollow } = shownPerson;
-      const label = own ? `${name} (vous)` : markedName(shownPerson);
+      const label = own ? `${name} ${t('(vous)')}` : markedName(shownPerson);
       return <span key={id} className="presence-person" onPointerEnter={event => enterPerson(id, event)}
         onPointerMove={event => moveOverPerson(id, event)} onPointerLeave={leavePerson}>
         <button type="button" className="presence-avatar" aria-label={label} data-tooltip={label}
           data-following={following || undefined} aria-pressed={own ? undefined : Boolean(following)}
-          aria-description={toggleFollow ? `${following ? 'Arrêter de suivre' : 'Suivre'} sa vue. Flèche haut pour les autres options.` : undefined}
+          aria-description={toggleFollow ? following ? t('Arrêter de suivre sa vue. Flèche haut pour les autres options.') : t('Suivre sa vue. Flèche haut pour les autres options.') : undefined}
           aria-haspopup="menu" aria-expanded={menu?.id === id}
           onPointerDown={event => pressPerson(id, event)} onPointerUp={releasePerson} onPointerCancel={releasePerson}
           onClick={event => activatePerson(shownPerson, event.currentTarget)}
@@ -194,17 +195,17 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
           <PersonAvatar name={name} color={color} animal={animal}/>
           {animator && <span className="presence-role" aria-hidden="true"><Star size={10} fill="currentColor"/></span>}
         </button>
-        {menu && person?.id === id && <BoardContextMenu anchor={menu.anchor} label={own ? 'Vos options de présence' : `Options pour ${label}`}
+        {menu && person?.id === id && <BoardContextMenu anchor={menu.anchor} label={own ? t('Vos options de présence') : t('Options pour {label}', { label })}
           header={<div className="presence-card"><PersonAvatar name={name} color={color} animal={animal}/>
-            <span><strong>{name}{own && ' (vous)'}</strong><small>{person.role}</small></span></div>}
+            <span><strong>{name}{own && ` ${t('(vous)')}`}</strong><small>{person.role}</small></span></div>}
           actions={person.actions} passive={menu.hovered} close={closeMenu}/>}
       </span>;
     })}
     {showAll && more > 0 && <BarButton label={onlineLabel} className="presence-more" active={allShown} text={`+${more}`}
       icon={null} onClick={showAll}/>}
-    {invite && <BarButton label="Inviter des personnes" icon={<Plus size={20} aria-hidden="true"/>} popup="dialog" onClick={invite}/>}
-    {call && <BarButton ref={call.ref} className="board-call-trigger" label="Appel du tableau" icon={<Phone size={18} aria-hidden="true"/>} expanded={call.open}
-      badge={call.active && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only">Appel en cours</span></>} onClick={call.toggle}/>}
+    {invite && <BarButton label={t('Inviter des personnes')} icon={<Plus size={20} aria-hidden="true"/>} popup="dialog" onClick={invite}/>}
+    {call && <BarButton ref={call.ref} className="board-call-trigger" label={t('Appel du tableau')} icon={<Phone size={18} aria-hidden="true"/>} expanded={call.open}
+      badge={call.active && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only">{t('Appel en cours')}</span></>} onClick={call.toggle}/>}
     {children}
   </div>;
 }

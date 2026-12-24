@@ -2,6 +2,7 @@ import { FileText, MessageSquareText, StickyNote } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { boardStatusLabels } from '../board-status';
 import type { ApiRequest, BoardStatus } from '../model';
+import { t } from '../i18n/text.ts';
 
 export interface SearchResult {
   kind: 'board' | 'object' | 'comment';
@@ -12,7 +13,7 @@ export interface SearchResult {
   excerpt: string;
 }
 
-const kinds = { board: { label: 'Tableau', Icon: FileText }, object: { label: 'Objet', Icon: StickyNote }, comment: { label: 'Commentaire', Icon: MessageSquareText } };
+const kinds = { board: { label: t('Tableau'), Icon: FileText }, object: { label: t('Objet'), Icon: StickyNote }, comment: { label: t('Commentaire'), Icon: MessageSquareText } };
 
 /** Textes et commentaires trouvés à l’intérieur des tableaux accessibles. */
 export default function ContentResults({ accountId, query, request, open }: {
@@ -30,19 +31,19 @@ export default function ContentResults({ accountId, query, request, open }: {
       if (!controller.signal.aborted) setReading({ query, results });
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) setReading({ query, error: failure instanceof Error && failure.name !== 'TimeoutError'
-        ? failure.message : 'La recherche est indisponible. Réessayez.' });
+        ? failure.message : t('La recherche est indisponible. Réessayez.') });
     });
     return () => controller.abort();
   }, [accountId, attempt, query, request, short]);
   const { results, error } = reading?.query === query ? reading : {};
 
-  return <section className="home-section library-content-search" aria-label="Dans les contenus">
-    <h2>Dans les contenus</h2>
-    {short ? <p className="muted">Écrivez au moins deux caractères pour chercher dans les contenus.</p>
-      : error ? <p className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></p>
-        : !results ? <p className="muted" role="status">Recherche en cours…</p>
-          : !results.length ? <p className="muted" role="status">Aucun résultat dans les tableaux accessibles.</p>
-            : <ul className="library-content-results" aria-label="Résultats de recherche">{results.map(result => {
+  return <section className="home-section library-content-search" aria-label={t('Dans les contenus')}>
+    <h2>{t('Dans les contenus')}</h2>
+    {short ? <p className="muted">{t('Écrivez au moins deux caractères pour chercher dans les contenus.')}</p>
+      : error ? <p className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Réessayer')}</button></p>
+        : !results ? <p className="muted" role="status">{t('Recherche en cours…')}</p>
+          : !results.length ? <p className="muted" role="status">{t('Aucun résultat dans les tableaux accessibles.')}</p>
+            : <ul className="library-content-results" aria-label={t('Résultats de recherche')}>{results.map(result => {
               const { label, Icon } = kinds[result.kind];
               return <li key={`${result.boardId}/${result.kind}/${result.sourceId}`}><button type="button" onClick={() => open(result)}>
                 <Icon size={18} aria-hidden="true"/>

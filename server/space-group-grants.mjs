@@ -1,3 +1,4 @@
+import { phrase } from './phrase.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 export const spaceGroupGrantsSchema = `
@@ -20,7 +21,7 @@ const availableRoles = new Set(['viewer', 'commenter', 'editor']);
 const missing = () => new RequestError(404, 'space_group_not_found', 'Groupe d’annuaire indisponible dans ce salon.');
 const changedGrant = () => new RequestError(409, 'space_group_changed', 'L’accès de ce groupe a changé. Actualisez la liste avant de réessayer.');
 const unavailable = () => new RequestError(403, 'space_group_unavailable', 'L’annuaire actif ne permet pas de modifier cet accès de groupe.');
-const limit = () => new RequestError(409, 'space_group_limit', `Un salon accepte jusqu’à ${spaceGrantLimit} groupes d’annuaire.`);
+const limit = () => new RequestError(409, 'space_group_limit', phrase('Un salon accepte jusqu’à {count} groupes d’annuaire.', { count: spaceGrantLimit }));
 
 function roleSources(oneMember) {
   return `SELECT m.user_id AS userId, m.role FROM private_space_members m

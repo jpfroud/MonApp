@@ -4,9 +4,10 @@ import { flushSync } from 'react-dom';
 import { Mark } from '../ui';
 import { useCompactBoard } from '../use-compact-board';
 import './home.css';
+import { t } from '../i18n/text.ts';
 
 /** Coquille de l’accueil : barre du haut, colonne de gauche et contenu. Sur un écran étroit, la colonne s’ouvre par-dessus. */
-export default function HomeShell({ place, search, actions, sidebar, navigation = 'Navigation de l’accueil', compactCreate, goHome, onKeyDown, children }: {
+export default function HomeShell({ place, search, actions, sidebar, navigation = t('Navigation de l’accueil'), compactCreate, goHome, onKeyDown, children }: {
   /** Page affichée : le focus suit son titre quand la commande utilisée a disparu, ou est cachée, avec la précédente. */ place: string;
   search: ReactNode; actions: ReactNode; /** Nom de la colonne pour les lecteurs d’écran. */ navigation?: string; sidebar: (close: () => void) => ReactNode; compactCreate: ReactNode;
   goHome: () => void; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; children: ReactNode;
@@ -41,15 +42,15 @@ export default function HomeShell({ place, search, actions, sidebar, navigation 
     onKeyDown?.(event);
   }}>
     <header className="home-bar" inert={drawer}>
-      {compact && <button ref={opener} type="button" className="home-icon" aria-label="Ouvrir la navigation" aria-expanded={open}
+      {compact && <button ref={opener} type="button" className="home-icon" aria-label={t('Ouvrir la navigation')} aria-expanded={open}
         onClick={() => setOpen(true)}><Menu size={20} aria-hidden="true"/></button>}
-      <button type="button" className="home-brand" aria-label="Canevif, retour à l’accueil" onClick={goHome}><Mark/><strong>Canevif</strong></button>
+      <button type="button" className="home-brand" aria-label={t('Canevif, retour à l’accueil')} onClick={goHome}><Mark/><strong>Canevif</strong></button>
       <div className="home-bar-search">{search}</div>
       <div className="home-bar-actions">{actions}</div>
     </header>
     {drawer && <div className="home-veil" onClick={close}/>}
     <nav ref={side} className="home-side" aria-label={navigation} data-open={drawer || undefined} inert={compact && !open}>
-      {compact && <button type="button" className="home-icon home-side-close" aria-label="Fermer la navigation" onClick={close}><X size={20} aria-hidden="true"/></button>}
+      {compact && <button type="button" className="home-icon home-side-close" aria-label={t('Fermer la navigation')} onClick={close}><X size={20} aria-hidden="true"/></button>}
       {sidebar(close)}
     </nav>
     <main ref={main} className="library-main home-main" inert={drawer}>{children}</main>

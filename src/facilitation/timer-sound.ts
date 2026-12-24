@@ -1,8 +1,9 @@
+import { t } from '../i18n/text.ts';
 /** Sons de fin du minuteur. L’animation en choisit un pour tous ; chacun peut couper le son sur son appareil. */
 export const timerSounds = {
-  chime: { label: 'Carillon', notes: [[0, 659], [.22, 784], [.44, 1047]], length: 1.1, wave: 'sine' },
-  bell: { label: 'Cloche', notes: [[0, 523], [0, 1318], [.9, 523], [.9, 1318]], length: 1.6, wave: 'sine' },
-  marimba: { label: 'Marimba', notes: [[0, 392], [.14, 494], [.28, 587], [.42, 784]], length: .45, wave: 'triangle' },
+  chime: { label: t('Carillon'), notes: [[0, 659], [.22, 784], [.44, 1047]], length: 1.1, wave: 'sine' },
+  bell: { label: t('Cloche'), notes: [[0, 523], [0, 1318], [.9, 523], [.9, 1318]], length: 1.6, wave: 'sine' },
+  marimba: { label: t('Marimba'), notes: [[0, 392], [.14, 494], [.28, 587], [.42, 784]], length: .45, wave: 'triangle' },
 } as const;
 export type TimerSound = keyof typeof timerSounds | 'none';
 

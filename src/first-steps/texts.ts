@@ -1,4 +1,5 @@
 import type { StepId, StepPlace } from './first-steps';
+import { t } from '../i18n/text.ts';
 
 /** Ce que la personne voit et peut faire : une phrase ne promet jamais un bouton absent. */
 export type StepContext = {
@@ -12,46 +13,50 @@ export type StepContext = {
 
 export function stepTitle(step: StepPlace, { shapes, images }: Pick<StepContext, 'shapes' | 'images'>) {
   switch (step) {
-    case 'name': return 'Nommez le tableau';
-    case 'note': return 'Posez un post-it';
-    case 'shape': return shapes && images ? 'Ajoutez une forme ou une image' : shapes ? 'Ajoutez une forme' : 'Ajoutez une image';
-    case 'move': return 'Déplacez-vous, zoomez';
-    case 'share': return 'Invitez les autres';
-    case 'end': return 'À vous de jouer';
+    case 'name': return t('Nommez le tableau');
+    case 'note': return t('Posez un post-it');
+    case 'shape': return shapes && images ? t('Ajoutez une forme ou une image') : shapes ? t('Ajoutez une forme') : t('Ajoutez une image');
+    case 'move': return t('Déplacez-vous, zoomez');
+    case 'share': return t('Invitez les autres');
+    case 'end': return t('À vous de jouer');
   }
 }
 
 export const praises: Record<StepId, string> = {
-  name: 'Le tableau a son nom',
-  note: 'Premier post-it posé',
-  shape: 'Le tableau prend forme',
-  move: 'Vous savez vous repérer',
-  share: 'Le partage, c’est ici',
+  name: t('Le tableau a son nom'),
+  note: t('Premier post-it posé'),
+  shape: t('Le tableau prend forme'),
+  move: t('Vous savez vous repérer'),
+  share: t('Le partage, c’est ici'),
 };
-
-const live = 'Chacun voit le tableau changer en direct.';
 
 function sentence(step: StepPlace, { owner, shapes, images, icons, touch, compact }: StepContext, panel?: string | null) {
   switch (step) {
-    case 'name': return `${touch ? 'Touchez le nom, écrivez, puis validez' : 'Cliquez sur le nom, écrivez, puis Entrée'} : c’est lui que vous chercherez dans vos tableaux.`;
+    case 'name': return touch ? t('Touchez le nom, écrivez, puis validez : c’est lui que vous chercherez dans vos tableaux.')
+      : t('Cliquez sur le nom, écrivez, puis Entrée : c’est lui que vous chercherez dans vos tableaux.');
     case 'note':
-      if (panel === 'sticky') return `Faites glisser une couleur sur le tableau, ou ${touch ? 'touchez-la' : 'cliquez dessus'} : la note se pose au milieu, prête à écrire.`;
-      if (compact) return `${touch ? 'Touchez' : 'Cliquez sur'} ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.`;
-      return `Faites glisser ce bouton sur le tableau, ou ${touch ? 'touchez-le' : 'cliquez dessus'} pour choisir une couleur. ${
-        touch ? 'Une idée par post-it : ils se rangent mieux ensuite.' : 'Plus vite encore : un double-clic dans le vide.'}`;
+      if (panel === 'sticky') return touch ? t('Faites glisser une couleur sur le tableau, ou touchez-la : la note se pose au milieu, prête à écrire.')
+        : t('Faites glisser une couleur sur le tableau, ou cliquez dessus : la note se pose au milieu, prête à écrire.');
+      if (compact) return touch ? t('Touchez ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.')
+        : t('Cliquez sur ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.');
+      return touch ? t('Faites glisser ce bouton sur le tableau, ou touchez-le pour choisir une couleur. Une idée par post-it : ils se rangent mieux ensuite.')
+        : t('Faites glisser ce bouton sur le tableau, ou cliquez dessus pour choisir une couleur. Plus vite encore : un double-clic dans le vide.');
     case 'shape': {
-      if (panel === 'shapes') return `Faites glisser une forme sur le tableau, ou ${touch ? 'touchez-la' : 'cliquez dessus'}. Une flèche se trace ensuite d’un objet à l’autre.`;
-      const drop = touch ? '' : ' Une image se dépose aussi depuis votre ordinateur.';
-      if (!images) return 'Les formes et les flèches sont ici. Une flèche relie deux objets et les suit quand ils bougent.';
-      if (compact) return `${shapes ? 'Les formes et les flèches sont ici. L’appareil photo ajoute' : 'Ce bouton ajoute'} une image, les trois points ouvrent le reste.`;
-      return `${shapes ? `Les formes et les flèches sont ici, ${icons ? 'les icônes et ' : ''}les images juste à côté.`
-        : `Les images sont ici${icons ? ', les icônes juste à côté' : ''}.`}${drop}`;
+      if (panel === 'shapes') return touch ? t('Faites glisser une forme sur le tableau, ou touchez-la. Une flèche se trace ensuite d’un objet à l’autre.')
+        : t('Faites glisser une forme sur le tableau, ou cliquez dessus. Une flèche se trace ensuite d’un objet à l’autre.');
+      if (!images) return t('Les formes et les flèches sont ici. Une flèche relie deux objets et les suit quand ils bougent.');
+      if (compact) return shapes ? t('Les formes et les flèches sont ici. L’appareil photo ajoute une image, les trois points ouvrent le reste.')
+        : t('Ce bouton ajoute une image, les trois points ouvrent le reste.');
+      const places = shapes ? icons ? t('Les formes et les flèches sont ici, les icônes et les images juste à côté.') : t('Les formes et les flèches sont ici, les images juste à côté.')
+        : icons ? t('Les images sont ici, les icônes juste à côté.') : t('Les images sont ici.');
+      return touch ? places : `${places} ${t('Une image se dépose aussi depuis votre ordinateur.')}`;
     }
-    case 'move': return touch ? 'Deux doigts font glisser le tableau et règlent le zoom. Le premier bouton montre tout d’un coup.'
-      : 'Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.';
-    case 'share': return owner ? `Donnez une adresse et choisissez ce que la personne pourra faire. ${live}`
-      : `Copiez le lien du tableau et voyez qui y a accès. ${live}`;
-    case 'end': return `Ce guide, la documentation et les raccourcis vous attendent ici, dans ${compact ? 'la rubrique Aide' : 'l’Aide'}.`;
+    case 'move': return touch ? t('Deux doigts font glisser le tableau et règlent le zoom. Le premier bouton montre tout d’un coup.')
+      : t('Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.');
+    case 'share': return owner ? t('Donnez une adresse et choisissez ce que la personne pourra faire. Chacun voit le tableau changer en direct.')
+      : t('Copiez le lien du tableau et voyez qui y a accès. Chacun voit le tableau changer en direct.');
+    case 'end': return compact ? t('Ce guide, la documentation et les raccourcis vous attendent ici, dans la rubrique Aide.')
+      : t('Ce guide, la documentation et les raccourcis vous attendent ici, dans l’Aide.');
   }
 }
 

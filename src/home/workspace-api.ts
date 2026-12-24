@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getApiError } from '../model';
 import { administers, type Organization, type Room, type RoomRecord } from './home-data';
+import { locale, t } from '../i18n/text.ts';
 
 export const organizationsPath = '/api/organizations';
 
@@ -18,7 +19,7 @@ export async function request<T>(path: string, signal: AbortSignal, method = 'GE
   if (!response.ok || (response.status !== 204 && !data)) {
     const code = data !== null && typeof data === 'object' && 'code' in data && typeof data.code === 'string' ? data.code : undefined;
     throw new ApiError(response.status, response.status < 500 && !response.ok
-      ? getApiError(data, 'Cette action est indisponible.') : 'Le service est indisponible pour le moment.', code);
+      ? getApiError(data, t('Cette action est indisponible.')) : t('Le service est indisponible pour le moment.'), code);
   }
   return data as T;
 }
@@ -47,7 +48,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
     const read = new AbortController();
     reading.current = read;
     void request<Record<string, T[]>>(path, read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(data => {
-      if (!Array.isArray(data[key])) throw new Error('La liste est indisponible.');
+      if (!Array.isArray(data[key])) throw new Error(t('La liste est indisponible.'));
       if (!read.signal.aborted) setState({ path, accountId, items: data[key], answer: data as Record<string, unknown[]>, error: '', denied: false });
     }).catch((error: unknown) => {
       if (read.signal.aborted) return;
@@ -56,7 +57,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
       setState(previous => ({ path, accountId, denied,
         items: !denied && previous?.path === path && previous.accountId === accountId ? previous.items : null,
         answer: !denied && previous?.path === path && previous.accountId === accountId ? previous.answer : undefined,
-        error: error instanceof Error ? error.message : 'La liste est indisponible.', code: error instanceof ApiError ? error.code : undefined }));
+        error: error instanceof Error ? error.message : t('La liste est indisponible.'), code: error instanceof ApiError ? error.code : undefined }));
     });
   }, [path, key, accountId]);
 
@@ -111,7 +112,7 @@ export function useWorkspaces(accountId: string) {
           // Un accès retiré vide la liste ; une panne garde la dernière connue.
           if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) { rooms.set(id, []); return; }
           rooms.set(id, previous?.rooms.get(id) ?? []);
-          errors.set(id, failure instanceof ApiError ? failure.message : 'Certains salons n’ont pas pu être chargés.');
+          errors.set(id, failure instanceof ApiError ? failure.message : t('Certains salons n’ont pas pu être chargés.'));
         });
         return { rooms, errors };
       });
@@ -125,7 +126,7 @@ export function useWorkspaces(accountId: string) {
   useRevalidation(refreshRooms);
 
   const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
-    [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true })).map(room => ({
+    [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, locale, { sensitivity: 'base', numeric: true })).map(room => ({
       ...room, organizationName: organization.name, canCreate: administers(organization) || organization.role !== 'guest' && room.role === 'editor',
     }))) : null, [items, reading]);
 

@@ -5,6 +5,7 @@ import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDra
 import { commentPlace, commentThreads, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 import { useCommentReads } from './comment-reads';
+import { t } from '../i18n/text.ts';
 
 /** Nom du brouillon, de la carte et de la pastille du commentaire qui s’écrit sur le canevas. */
 export const newComment = 'new';
@@ -130,9 +131,9 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
 
   const keepDraft = useCallback((id = cardId) => {
     if (!id || !drafts.get(id)?.text.trim()) return;
-    notify(id === newComment ? 'Brouillon gardé : il revient au prochain commentaire.'
-      : comments.some(comment => comment.id === id && comment.deletedAt) ? 'Ce fil a été supprimé. Votre réponse n’est pas partie.'
-        : 'Réponse gardée en brouillon dans ce fil.');
+    notify(id === newComment ? t('Brouillon gardé : il revient au prochain commentaire.')
+      : comments.some(comment => comment.id === id && comment.deletedAt) ? t('Ce fil a été supprimé. Votre réponse n’est pas partie.')
+        : t('Réponse gardée en brouillon dans ce fil.'));
   }, [cardId, comments, drafts, notify]);
 
   const focusPin = useCallback((id: string) => {
@@ -256,7 +257,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
       setCard(null);
     }
     setHidden(!hidden);
-    notify(hidden ? 'Commentaires affichés.' : 'Commentaires masqués pour vous. Maj+C les affiche de nouveau.');
+    notify(hidden ? t('Commentaires affichés.') : t('Commentaires masqués pour vous. Maj+C les affiche de nouveau.'));
     if (!hidden) focusCanvas();
   }
 
@@ -308,7 +309,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
     } catch (failure) {
       const latest = failure instanceof Error && 'details' in failure ? (failure.details as { comment?: Comment } | null)?.comment : undefined;
       if (latest?.id === comment.id) accept(latest);
-      notify(refusal(failure) ?? 'Le commentaire n’a pas pu être modifié. Réessayez.');
+      notify(refusal(failure) ?? t('Le commentaire n’a pas pu être modifié. Réessayez.'));
       return false;
     }
   }
@@ -320,7 +321,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
     if (!await revise(root, { resolved: !root.resolved })) return false;
     if (!root.resolved && opening !== undefined && shownCard.current?.opening === opening) {
       if (drafts.get(root.id)) keepDraft();
-      else notify('Fil résolu : il reste dans le volet Commentaires.');
+      else notify(t('Fil résolu : il reste dans le volet Commentaires.'));
       setCard(null);
       if (fromCard) focusCanvas();
     }

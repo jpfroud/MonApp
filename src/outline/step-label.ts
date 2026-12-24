@@ -1,15 +1,16 @@
 import type { BoardObject } from '../model';
 import { readableText } from '../object-text';
 import { hiddenStepLabel } from '../../server/outline-covered-view.mjs';
+import { t } from '../i18n/text.ts';
 
 export { hiddenStepLabel };
 
-const untitled: Partial<Record<BoardObject['type'], string>> = { frame: 'Zone sans titre', text: 'Paragraphe sans texte', sticky: 'Post-it sans texte',
-  card: 'Carte sans titre', image: 'Image', table: 'Grille', pen: 'Dessin',
-  code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo' };
+const untitled: Partial<Record<BoardObject['type'], string>> = { frame: t('Zone sans titre'), text: t('Paragraphe sans texte'), sticky: t('Post-it sans texte'),
+  card: t('Carte sans titre'), image: t('Image'), table: t('Grille'), pen: t('Dessin'),
+  code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo') };
 
 export function sourceLabel(note: BoardObject) {
-  const label = readableText(note) || untitled[note.type] || 'Forme sans texte';
+  const label = readableText(note) || untitled[note.type] || t('Forme sans texte');
   const excerpt = label.match(/^.{1,112}/u)?.[0] ?? label;
   return excerpt === label ? label : `${excerpt.trimEnd()}…`;
 }

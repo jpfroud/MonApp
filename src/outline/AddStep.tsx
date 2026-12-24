@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Frame, Layers, Plus } from 'lucide-react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
+import { t } from '../i18n/text.ts';
 
 export type OutlineAdditions = {
   /** Ce qui est sélectionné sur le tableau et peut devenir une étape. */
@@ -25,8 +26,8 @@ export function AddStep({ additions, busy }: { additions: OutlineAdditions; busy
     return { id, label: count > 1 ? `${label} (${count})` : label };
   });
   const actions: BoardContextAction[] = [
-    ...(zones.length > 1 ? [{ label: `Toutes les zones (${zones.length})`, icon: <Layers size={16}/>, run: () => add(zones.map(({ id }) => id)) }] : []),
-    ...named.map(({ id, label }) => ({ label, group: 'Zones', icon: <Frame size={16}/>, run: () => add([id]) })),
+    ...(zones.length > 1 ? [{ label: t('Toutes les zones ({count})', { count: zones.length }), icon: <Layers size={16}/>, run: () => add(zones.map(({ id }) => id)) }] : []),
+    ...named.map(({ id, label }) => ({ label, group: t('Zones'), icon: <Frame size={16}/>, run: () => add([id]) })),
   ];
   return <>
     <button ref={trigger} type="button" className="button button-secondary" aria-disabled={busy} aria-haspopup={selection || !zones.length ? undefined : 'menu'}
@@ -35,9 +36,9 @@ export function AddStep({ additions, busy }: { additions: OutlineAdditions; busy
         if (selection) selection();
         else if (zones.length) setOpen(value => !value);
         else setHint(true);
-      }}><Plus size={16} aria-hidden="true"/>{selection ? 'Ajouter la sélection' : 'Ajouter une étape'}</button>
-    <p className="outline-add-hint" role="status">{hint && 'Choisissez d’abord une zone ou un objet sur le tableau.'}</p>
-    {open && !selection && zones.length > 0 && trigger.current && <BoardContextMenu anchor={trigger.current} label="Ajouter une étape" actions={actions} close={restoreFocus => {
+      }}><Plus size={16} aria-hidden="true"/>{selection ? t('Ajouter la sélection') : t('Ajouter une étape')}</button>
+    <p className="outline-add-hint" role="status">{hint && t('Choisissez d’abord une zone ou un objet sur le tableau.')}</p>
+    {open && !selection && zones.length > 0 && trigger.current && <BoardContextMenu anchor={trigger.current} label={t('Ajouter une étape')} actions={actions} close={restoreFocus => {
       setOpen(false);
       if (restoreFocus) trigger.current?.focus({ preventScroll: true });
     }}/>}

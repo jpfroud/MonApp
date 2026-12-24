@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { t } from './i18n/text.ts';
 
 export interface CommentFollowPreferences {
   followAll: boolean;
@@ -34,7 +35,7 @@ export default function CommentNotificationPreferences({ boardId, accountId, rev
       })
       .catch(error => {
         if (controller.signal.aborted || started !== generation.current) return;
-        setFailure(error instanceof Error ? error.message : 'Les préférences sont indisponibles.');
+        setFailure(error instanceof Error ? error.message : t('Les préférences sont indisponibles.'));
       });
     return () => controller.abort();
   }, [accountId, path, request, retry, revision]);
@@ -50,7 +51,7 @@ export default function CommentNotificationPreferences({ boardId, accountId, rev
       const result = await request<CommentFollowPreferences>(path, 'PATCH', { followAll }, controller.signal, { 'X-MonApp-Account': accountId });
       if (!controller.signal.aborted) setPreferences(result);
     } catch (error) {
-      if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : 'Le suivi n’a pas pu être modifié.');
+      if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : t('Le suivi n’a pas pu être modifié.'));
     } finally {
       writing.current = null;
       if (!controller.signal.aborted) {
@@ -63,11 +64,11 @@ export default function CommentNotificationPreferences({ boardId, accountId, rev
   return <div className="comment-notification-preferences">
     {preferences && <label className="checkbox-field">
       <input type="checkbox" checked={preferences.followAll} disabled={saving} onChange={event => void update(event.target.checked)}/>
-      Suivre tous les fils du tableau
+      {t('Suivre tous les fils du tableau')}
     </label>}
-    {preferences && <p className="muted">Recevez une notification quand un membre ouvre un fil ou y répond. Vous pouvez arrêter de suivre un fil depuis les commentaires.</p>}
-    {saving && <p className="muted" role="status">Enregistrement…</p>}
-    {!preferences && !failure && <p className="muted" role="status">Chargement des préférences…</p>}
-    {failure && <p className="form-error" role="alert">{failure} <button type="button" className="text-button" onClick={() => { setFailure(''); setRetry(value => value + 1); }}>Réessayer</button></p>}
+    {preferences && <p className="muted">{t('Recevez une notification quand un membre ouvre un fil ou y répond. Vous pouvez arrêter de suivre un fil depuis les commentaires.')}</p>}
+    {saving && <p className="muted" role="status">{t('Enregistrement…')}</p>}
+    {!preferences && !failure && <p className="muted" role="status">{t('Chargement des préférences…')}</p>}
+    {failure && <p className="form-error" role="alert">{failure} <button type="button" className="text-button" onClick={() => { setFailure(''); setRetry(value => value + 1); }}>{t('Réessayer')}</button></p>}
   </div>;
 }

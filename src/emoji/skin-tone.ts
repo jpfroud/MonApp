@@ -1,8 +1,10 @@
+import { t } from '../i18n/text.ts';
+
 /** Teintes d’Unicode, de la plus claire à la plus foncée ; 0 garde le jaune. */
 export const skinTones = [0, 1, 2, 3, 4, 5] as const;
 export type SkinTone = typeof skinTones[number];
 export const skinToneLabels: Record<SkinTone, string> = {
-  0: 'Sans teinte', 1: 'Peau claire', 2: 'Peau moyennement claire', 3: 'Peau légèrement mate', 4: 'Peau mate', 5: 'Peau foncée',
+  0: t('Sans teinte'), 1: t('Peau claire'), 2: t('Peau moyennement claire'), 3: t('Peau légèrement mate'), 4: t('Peau mate'), 5: t('Peau foncée'),
 };
 
 const joiner = '\u200d';

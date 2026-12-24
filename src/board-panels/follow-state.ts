@@ -1,4 +1,5 @@
 import { markedName, type AvatarPerson } from '../visitor/identity';
+import { t } from '../i18n/text.ts';
 
 /** Quitter une vue retenue se demande deux fois dans ce délai, en millisecondes : la première prévient. */
 export const heldLeaveDelay = 5_000;
@@ -41,13 +42,13 @@ export function updateFollowControls(state: FollowControls, message: FollowContr
 /** Ce que lit la personne dont le suivi s’arrête sans qu’elle l’ait demandé. */
 export function followEndedNotice(person: AvatarPerson, reason?: string) {
   const name = markedName(person, 40);
-  if (reason === 'released') return `${name} vous a rendu votre navigation.`;
-  if (reason === 'cycle') return `${name} suit déjà votre vue.`;
-  return reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.';
+  if (reason === 'released') return t('{name} vous a rendu votre navigation.', { name });
+  if (reason === 'cycle') return t('{name} suit déjà votre vue.', { name });
+  return reason === 'paused' ? t('Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.') : t('Cette vue n’est plus disponible.');
 }
 
 export function followersLabel(people: readonly Follower[], count: number) {
-  if (count === 1) return `${people[0] ? markedName(people[0], 40) : 'Une personne'} suit votre vue`;
-  if (count === 2 && people.length === 2) return `${markedName(people[0], 28)} et ${markedName(people[1], 28)} suivent votre vue`;
-  return `${count} personnes suivent votre vue`;
+  if (count === 1) return t('{name} suit votre vue', { name: people[0] ? markedName(people[0], 40) : t('Une personne') });
+  if (count === 2 && people.length === 2) return t('{first} et {second} suivent votre vue', { first: markedName(people[0], 28), second: markedName(people[1], 28) });
+  return t('{count} personnes suivent votre vue', { count });
 }

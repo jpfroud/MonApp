@@ -1,10 +1,16 @@
-import type { templateCategories } from '../../server/template-categories.mjs';
+import { templateCategories } from '../../server/template-categories.mjs';
 import { drawScene, scenePatience } from '../content-library/library-data';
 import type { LibraryScene } from '../content-library/library-scene';
 import { ApiError, request } from '../home/workspace-api';
+import { language, t } from '../i18n/text.ts';
 import type { BoardSummary } from '../model';
 
 export type TemplateCategory = typeof templateCategories[number]['id'];
+const categoryNames: Record<string, string> = {
+  meetings: t('Réunions'), ideas: t('Idées et ateliers'), planning: t('Organisation et suivi'), strategy: t('Stratégie'),
+  research: t('Recherche et design'), learning: t('Formation'), other: t('Autres'),
+};
+export const categories = templateCategories.map(({ id }) => ({ id, name: categoryNames[id] }));
 export type TemplateScope = 'canevif' | 'mine' | 'space';
 /** `w` et `h` : la place que prend le modèle sur un tableau. `manage` : cette personne peut le modifier et le retirer. */
 export type BoardTemplate = {
@@ -16,10 +22,11 @@ export type TemplateDetails = Pick<BoardTemplate, 'name' | 'description' | 'cate
 
 const path = '/api/templates';
 const templatePath = (id: string, action = '') => `${path}/${encodeURIComponent(id)}${action}`;
-const access = (accountId: string) => ({ 'X-MonApp-Account': accountId });
+/** Les modèles livrés avec Canevif arrivent dans la langue de la page ; le contenu posé, lui, ne change plus. */
+const access = (accountId: string) => ({ 'X-MonApp-Account': accountId, ...(language !== 'fr' && { 'X-MonApp-Language': language }) });
 
 export const templateMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
-  ? error.message : 'Les modèles ne répondent pas. Vérifiez votre connexion.';
+  ? error.message : t('Les modèles ne répondent pas. Vérifiez votre connexion.');
 /** Retiré, ou plus accessible à cette personne. */
 export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'template_not_found';
 

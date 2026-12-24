@@ -1,11 +1,12 @@
 import { isConnectionLine } from './connection-line';
 import { isMindMapNode } from './mind-map';
 import type { BoardObject } from './model';
+import { t, tc } from './i18n/text.ts';
 
 /** Familles d’objets présentées aux personnes : filtre d’une sélection, verrouillage par type. */
 export const objectKindLabels = {
-  sticky: 'Post-it', text: 'Textes', shape: 'Formes', connector: 'Lignes et connecteurs', mindMap: 'Cartes mentales', frame: 'Zones',
-  table: 'Tableaux', image: 'Images et icônes', pen: 'Dessins', card: 'Cartes', other: 'Documents et fichiers',
+  sticky: t('Post-it'), text: t('Textes'), shape: t('Formes'), connector: t('Lignes et connecteurs'), mindMap: t('Cartes mentales'), frame: t('Zones'),
+  table: tc('à cases', 'Tableaux'), image: t('Images et icônes'), pen: t('Dessins'), card: t('Cartes'), other: t('Documents et fichiers'),
 } as const;
 export type ObjectKind = keyof typeof objectKindLabels;
 

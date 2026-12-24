@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 type AudioSinkElement = HTMLAudioElement & {
   sinkId?: string;
   setSinkId?: (id: string) => Promise<void>;
@@ -26,7 +27,7 @@ export function createCallAudioOutput() {
     const previous = queues.get(player) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(async () => {
       if (version !== generation || (player.sinkId ?? '') === id) return;
-      if (!player.setSinkId) throw new DOMException('Output routing is unavailable', 'NotSupportedError');
+      if (!player.setSinkId) throw new DOMException('Output routing is unavailable', 'NotSupportedError'); // hors traduction : erreur interne, jamais affichée
       await player.setSinkId(id);
     });
     queues.set(player, next);

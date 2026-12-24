@@ -2,14 +2,15 @@ import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, LayoutTemplat
 import type { ReactNode } from 'react';
 import { administers, favoriteRoomsFirst, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
 import SpaceMenu from './SpaceMenu';
+import { t } from '../i18n/text.ts';
 
 /** « Nouveau tableau » et la flèche de ses autres créations. */
 export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   disabled: boolean; menuOpen: boolean; create: () => void; toggleMenu: (trigger: HTMLButtonElement) => void;
 }) {
   return <div className="home-create">
-    <button type="button" id="create-board" disabled={disabled} onClick={create}><Plus size={18} aria-hidden="true"/> Nouveau tableau</button>
-    <button type="button" id="create-more" aria-label="Autres créations" title="Autres créations" aria-haspopup="menu" aria-expanded={menuOpen}
+    <button type="button" id="create-board" disabled={disabled} onClick={create}><Plus size={18} aria-hidden="true"/>{' '}{t('Nouveau tableau')}</button>
+    <button type="button" id="create-more" aria-label={t('Autres créations')} title={t('Autres créations')} aria-haspopup="menu" aria-expanded={menuOpen}
       onClick={event => toggleMenu(event.currentTarget)}><ChevronDown size={17} aria-hidden="true"/></button>
   </div>;
 }
@@ -31,28 +32,28 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
   return <>
     {create}
     <ul>
-      {entry('home', 'Accueil', House)}
-      {entry('recent', 'Récents', Clock)}
-      {entry('favorites', 'Favoris', Star, counts.favorites)}
+      {entry('home', t('Accueil'), House)}
+      {entry('recent', t('Récents'), Clock)}
+      {entry('favorites', t('Favoris'), Star, counts.favorites)}
       {openTemplates && <li><button type="button" className="home-entry" aria-haspopup="dialog" onClick={event => openTemplates(event.currentTarget)}>
-        <LayoutTemplate size={18} aria-hidden="true"/><span>Modèles</span></button></li>}
+        <LayoutTemplate size={18} aria-hidden="true"/><span>{t('Modèles')}</span></button></li>}
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} suspended={suspended} organization={organization} choose={chooseOrganization} create={createOrganization}
         invite={invite} leave={leave} administerAll={administerAll} showAll={() => go('spaces')} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
-        {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
-        {entry('rooms', 'Salons', DoorOpen, rooms?.length)}
+        {entry('boards', t('Tableaux'), LayoutGrid, counts.boards)}
+        {entry('rooms', t('Salons'), DoorOpen, rooms?.length)}
       </ul>
-      {!!rooms?.length && <ul className="home-side-rooms" aria-label="Accès rapide aux salons">{favoriteRoomsFirst(rooms).slice(0, 8).map(item => <li key={item.id}>
+      {!!rooms?.length && <ul className="home-side-rooms" aria-label={t('Accès rapide aux salons')}>{favoriteRoomsFirst(rooms).slice(0, 8).map(item => <li key={item.id}>
         <button type="button" className="home-entry" aria-current={room?.id === item.id ? 'true' : undefined} title={item.name} onClick={() => openRoom(item)}
           data-droppable={canDrop(item) || undefined} onDragOver={event => { if (canDrop(item)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
           onDrop={event => { if (canDrop(item)) { event.preventDefault(); drop(item); } }}>
           <i data-tone={roomTone(item.id)} aria-hidden="true"/><span>{item.name}</span></button></li>)}</ul>}
-      {administers(organization) && <ul>{entry('organization', 'Administration', Settings)}</ul>}
+      {administers(organization) && <ul>{entry('organization', t('Administration'), Settings)}</ul>}
     </div>
     <button type="button" className="home-entry home-side-archives" onClick={event => openArchives(event.currentTarget)}>
-      <Archive size={18} aria-hidden="true"/><span>Tableaux archivés</span></button>
+      <Archive size={18} aria-hidden="true"/><span>{t('Tableaux archivés')}</span></button>
   </>;
 }
 

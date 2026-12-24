@@ -1,4 +1,5 @@
 import type { BoardSummary } from '../model';
+import { locale, plural, t } from '../i18n/text.ts';
 
 export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'spaces' | 'account' | 'people' | 'person' | 'organization' | 'application';
 export type RoomRole = 'viewer' | 'commenter' | 'editor';
@@ -7,7 +8,7 @@ export type SpaceRole = 'owner' | 'administrator' | 'member' | 'guest';
 export type Organization = { id: string; name: string; role: SpaceRole; administrators?: true; ai?: true };
 /** Un espace où ce compte est désactivé, et l’état de sa demande d’y revenir. */
 export type SuspendedSpace = { id: string; name: string; request: 'none' | 'pending' | 'declined' };
-export const spaceRoleLabels: Record<SpaceRole, string> = { owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre', guest: 'Invité' };
+export const spaceRoleLabels: Record<SpaceRole, string> = { owner: t('Propriétaire'), administrator: t('Administrateur'), member: t('Membre'), guest: t('Invité') };
 /** Seul endroit de l’interface qui décide qui administre un espace ; le serveur le vérifie à chaque demande. */
 export const administers = (organization: Pick<Organization, 'role'> | undefined) => organization?.role === 'owner' || organization?.role === 'administrator';
 /** `favorite` et `description` sont absents quand le serveur ne sait pas les garder. */
@@ -15,16 +16,16 @@ export type RoomRecord = { id: string; name: string; organizationId: string; rol
 export type Room = RoomRecord & { canCreate: boolean; organizationName: string };
 export type RoomFilter = 'all' | 'create' | 'read' | 'favorites';
 
-export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
-export const untitledBoard = 'Tableau sans titre';
-export const proposedSpaceName = (userName: string) => `Espace de ${userName}`.slice(0, 120);
+export const roomRoleLabels: Record<RoomRole, string> = { viewer: t('Lecteur'), commenter: t('Commentateur'), editor: t('Éditeur') };
+export const untitledBoard = t('Tableau sans titre');
+export const proposedSpaceName = (userName: string) => t('Espace de {userName}', { userName }).slice(0, 120);
 /** Première lettre d’un nom d’espace, entière même quand c’est un émoji. */
-export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase('fr');
+export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase(locale);
 
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
-const longDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const longDate = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** « il y a 5 min », « hier », puis la date au-delà d’une semaine ; vide si la date est illisible. */
 export function relativeDate(value: string | number, now = Date.now()) {
@@ -32,23 +33,23 @@ export function relativeDate(value: string | number, now = Date.now()) {
   const time = date.valueOf();
   if (Number.isNaN(time)) return '';
   const age = Math.max(0, now - time);
-  if (age < minute) return 'à l’instant';
-  if (age < hour) return `il y a ${Math.floor(age / minute)} min`;
+  if (age < minute) return t('à l’instant');
+  if (age < hour) return t('il y a {count} min', { count: Math.floor(age / minute) });
   const today = new Date(now);
   const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
     - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / day);
-  if (days < 1) return `il y a ${Math.floor(age / hour)} h`;
-  if (days === 1) return 'hier';
-  return days < 7 ? `il y a ${days} jours` : `le ${longDate.format(date)}`;
+  if (days < 1) return t('il y a {count} h', { count: Math.floor(age / hour) });
+  if (days === 1) return t('hier');
+  return days < 7 ? t('il y a {days} jours', { days }) : t('le {date}', { date: longDate.format(date) });
 }
 
 export function countBoards(count: number) {
-  return count === 0 ? 'Aucun tableau' : count === 1 ? '1 tableau' : `${count} tableaux`;
+  return count === 0 ? t('Aucun tableau') : plural(count, '1 tableau', '{count} tableaux', { count });
 }
 
 /** Texte comparable sans accents ni casse. */
 export function foldText(value: string) {
-  return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr');
+  return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase(locale);
 }
 
 /** Chaque mot cherché, même incomplet, doit se trouver dans le texte ; leur ordre et la ponctuation ne comptent pas. */
