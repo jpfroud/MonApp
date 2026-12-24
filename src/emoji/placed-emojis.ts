@@ -91,7 +91,7 @@ async function recognize(item: Placed, sameEmoji?: (url: string, drawing: HTMLIm
   try {
     const drawing = emojiDrawing(id);
     if (withoutDrawing(id)) item.refused = true;
-    else if (!drawing || !sameEmoji) throw new Error('Dessin d’émoji absent.');
+    else if (!drawing || !sameEmoji) throw new Error('Dessin d’émoji absent.'); // hors traduction : jamais affiché.
     else {
       const emoji = await draw(id, drawing);
       if (await sameEmoji(url, emoji.image)) item.emoji = emoji;

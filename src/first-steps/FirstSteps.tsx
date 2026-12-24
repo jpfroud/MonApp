@@ -6,6 +6,7 @@ import StepArt from './StepArt';
 import { praises, stepText, stepTitle, type StepContext } from './texts';
 import type { FirstStepsGuide } from './use-first-steps';
 import './first-steps.css';
+import { t } from '../i18n/text.ts';
 
 const edge = 8;
 const dragStart = 5;
@@ -148,14 +149,15 @@ export default function FirstSteps({ guide, compact, panel, minimap, ...rights }
 
   // Une région d’annonce doit exister avant son texte pour être lue.
   const announcement = praised && step !== 'end' ? `${praises[step]}.`
-    : step === 'end' ? `Guide de démarrage terminé. ${text}` : `Guide de démarrage, étape ${number} sur ${steps.length} : ${title}. ${text}`;
+    : step === 'end' ? t('Guide de démarrage terminé. {text}', { text })
+      : t('Guide de démarrage, étape {number} sur {total} : {title}. {text}', { number, total: steps.length, title, text });
   const introduced = useRef(false);
   useEffect(() => {
     if (!shown) return;
     const timer = window.setTimeout(() => {
       const reached = introduced.current || bubble.current?.contains(document.activeElement);
       introduced.current = true;
-      setSpoken(reached ? announcement : `${announcement} Maj + Tab mène au guide depuis le tableau, Échap le ferme.`);
+      setSpoken(reached ? announcement : t('{announcement} Maj + Tab mène au guide depuis le tableau, Échap le ferme.', { announcement }));
     }, 120);
     return () => window.clearTimeout(timer);
   }, [announcement, shown]);
@@ -164,7 +166,7 @@ export default function FirstSteps({ guide, compact, panel, minimap, ...rights }
   const leave = (event: MouseEvent) => close(event.detail === 0);
   return <>
     <p className="sr-only" role="status">{spoken}</p>
-    <section ref={bubble} className="first-steps" aria-label="Guide de démarrage" hidden={!shown} data-praised={praised || undefined}
+    <section ref={bubble} className="first-steps" aria-label={t('Guide de démarrage')} hidden={!shown} data-praised={praised || undefined}
       onFocus={event => { held.current = event.target; }}
       onBlur={event => { if (event.relatedTarget) held.current = null; }}
       onClick={event => { if (event.detail > 0 && event.target instanceof Element && event.target.closest('button')) focusBoard(); }}
@@ -184,12 +186,12 @@ export default function FirstSteps({ guide, compact, panel, minimap, ...rights }
           <p>{panel ? stepText(step, context, panel) : text}</p>
         </div>
         <div className="first-steps__footer">
-          <ol aria-label="Étapes du guide">{steps.map((id, index) => <li key={id}>
-            <button type="button" aria-label={`Étape ${index + 1} : ${stepTitle(id, context)}${done.includes(id) ? ', faite' : ''}`} aria-current={step === id ? 'step' : undefined}
+          <ol aria-label={t('Étapes du guide')}>{steps.map((id, index) => <li key={id}>
+            <button type="button" aria-label={done.includes(id) ? t('Étape {number} : {title}, faite', { number: index + 1, title: stepTitle(id, context) }) : t('Étape {number} : {title}', { number: index + 1, title: stepTitle(id, context) })} aria-current={step === id ? 'step' : undefined}
               data-done={done.includes(id) || undefined} onClick={() => go(id)}><i aria-hidden="true">{done.includes(id) && <Check size={10} strokeWidth={4}/>}</i></button>
           </li>)}</ol>
-          {step !== 'end' && <button type="button" className="text-button" onClick={leave}>Passer</button>}
-          <button ref={primary} type="button" className="button button-primary" onClick={step === 'end' ? leave : next}>{step === 'end' ? 'Terminer' : 'Suivant'}</button>
+          {step !== 'end' && <button type="button" className="text-button" onClick={leave}>{t('Passer')}</button>}
+          <button ref={primary} type="button" className="button button-primary" onClick={step === 'end' ? leave : next}>{step === 'end' ? t('Terminer') : t('Suivant')}</button>
         </div>
       </div>
     </section>

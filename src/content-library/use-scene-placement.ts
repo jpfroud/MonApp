@@ -4,6 +4,7 @@ import type { BoardObject } from '../model';
 import { libraryMessage, scenePatience } from './library-data';
 import { repeatedLibraryScene, type LibraryScene } from './library-scene';
 import { followPlacement, type ReturnedContent } from './placement-history';
+import { t } from '../i18n/text.ts';
 
 /** Une pose confirmée : l’historique garde de quoi la désigner et la refaire. */
 export type PlacedScene = { id: string; draftScope: string; scene: LibraryScene };
@@ -27,20 +28,20 @@ type Attempt<History, Selection> = {
 type Hold = 'unanswered' | 'unsettled' | 'busy';
 
 const texts = {
-  place: { sending: 'Pose du contenu…', offline: 'La pose attend le retour de la connexion.', private: 'La pose attend la fin du mode privé.',
-    busy: 'La pose attend que le tableau soit de nouveau modifiable.', unanswered: 'Le serveur n’a pas confirmé la pose.',
-    dropped: 'Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau.', written: 'Ce contenu est déjà posé. Annulez pour le retirer.' },
-  undo: { sending: 'Retrait du contenu…', offline: 'Le retrait attend le retour de la connexion.', private: 'Le retrait attend la fin du mode privé.',
-    busy: 'Le retrait attend que le tableau soit de nouveau modifiable.', unanswered: 'Le serveur n’a pas confirmé le retrait.',
-    dropped: 'Retrait abandonné. Si le contenu disparaît quand même, posez-le de nouveau.', written: 'Ce contenu est déjà retiré.' },
+  place: { sending: t('Pose du contenu…'), offline: t('La pose attend le retour de la connexion.'), private: t('La pose attend la fin du mode privé.'),
+    busy: t('La pose attend que le tableau soit de nouveau modifiable.'), unanswered: t('Le serveur n’a pas confirmé la pose.'),
+    dropped: t('Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau.'), written: t('Ce contenu est déjà posé. Annulez pour le retirer.') },
+  undo: { sending: t('Retrait du contenu…'), offline: t('Le retrait attend le retour de la connexion.'), private: t('Le retrait attend la fin du mode privé.'),
+    busy: t('Le retrait attend que le tableau soit de nouveau modifiable.'), unanswered: t('Le serveur n’a pas confirmé le retrait.'),
+    dropped: t('Retrait abandonné. Si le contenu disparaît quand même, posez-le de nouveau.'), written: t('Ce contenu est déjà retiré.') },
 };
-const unsettled = 'Vos dernières modifications de ce contenu ne sont pas encore enregistrées.';
+const unsettled = t('Vos dernières modifications de ce contenu ne sont pas encore enregistrées.');
 const refusals = {
-  ready: 'Rouvrez le tableau pour poser ou retirer ce contenu.',
-  offline: 'Attendez le retour de la connexion pour poser ou retirer un contenu.',
-  private: 'Attendez la fin du mode privé pour poser ou retirer un contenu.',
-  busy: 'Ce tableau n’est pas modifiable pour l’instant. Réessayez ensuite.',
-  revoked: 'Vous ne pouvez plus modifier ce tableau.',
+  ready: t('Rouvrez le tableau pour poser ou retirer ce contenu.'),
+  offline: t('Attendez le retour de la connexion pour poser ou retirer un contenu.'),
+  private: t('Attendez la fin du mode privé pour poser ou retirer un contenu.'),
+  busy: t('Ce tableau n’est pas modifiable pour l’instant. Réessayez ensuite.'),
+  revoked: t('Vous ne pouvez plus modifier ce tableau.'),
 };
 const actionOf = ({ previousId }: { previousId?: string }) => previousId ? 'undo' : 'place';
 /** Refus qui passeront : session à rouvrir, trop d’envois, mode privé, outil retiré pour un temps. Le geste reste alors dans l’historique. */
@@ -138,7 +139,7 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     if (written !== undefined && typeof first.scene !== 'function') settle(first, first.scene, written);
     forget([...written === undefined ? [first] : [], ...others].filter(({ previousId }) => !previousId));
     const outcome = texts[actionOf(first)][written === undefined ? 'dropped' : 'written'];
-    host.current.notify(reason ?? (others.length ? `${outcome} Les gestes suivants sont abandonnés aussi.` : outcome));
+    host.current.notify(reason ?? (others.length ? t('{outcome} Les gestes suivants sont abandonnés aussi.', { outcome }) : outcome));
   }, [forget, mark, settle]);
 
   /** Rend ce qui retient encore la demande, ou rien quand elle est réglée. */
@@ -161,8 +162,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     if (!allowed) return 'busy';
     if (allowed !== draftScope) {
       // Retirés puis rendus, les droits ne valent plus pour une demande faite avant.
-      notify(current.uncertain ? 'Vos droits sur ce tableau ont changé. Regardez si ce geste est déjà fait avant de le recommencer.'
-        : 'Vos droits sur ce tableau ont changé. Recommencez ce geste.');
+      notify(current.uncertain ? t('Vos droits sur ce tableau ont changé. Regardez si ce geste est déjà fait avant de le recommencer.')
+        : t('Vos droits sur ce tableau ont changé. Recommencez ce geste.'));
       return;
     }
     const body = previousId ? { action: 'undo', id, draftScope, previousId, restored: host.current.restored(scene.objects) }

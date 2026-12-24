@@ -8,6 +8,7 @@ import { prepareEmoji } from './emoji-image';
 import EmojiSign, { loadEmojiSigns } from './EmojiSign';
 import { emojiFamilies, findEmojis, type Emoji } from './emojis';
 import { skinToneLabels, skinTones, tonedEmoji } from './skin-tone';
+import { plural, t } from '../i18n/text.ts';
 import './emoji-browser.css';
 
 const emojiSize = 72;
@@ -53,20 +54,20 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
   if (extract) {
     const shown = found?.slice(0, 12) ?? pick([...new Set([...recent, ...popular])]).slice(0, 12);
     if (!shown.length) return null;
-    return <section className="tool-panel__group" aria-label="Émojis">
-      <button type="button" className="images-panel__more" onClick={extract} aria-label="Voir tous les émojis"><h3>Émojis</h3><ArrowRight size={16} aria-hidden="true"/></button>
-      <EmojiGrid emojis={shown} tone={tone} handlers={handlers} label="Émojis"/>
+    return <section className="tool-panel__group" aria-label={t('Émojis')}>
+      <button type="button" className="images-panel__more" onClick={extract} aria-label={t('Voir tous les émojis')}><h3>{t('Émojis')}</h3><ArrowRight size={16} aria-hidden="true"/></button>
+      <EmojiGrid emojis={shown} tone={tone} handlers={handlers} label={t('Émojis')}/>
     </section>;
   }
   return <>
     <div className="tool-panel__body">
       {found ? found.length ? <>
-        <p className="sr-only" role="status">{found.length === 1 ? 'Un émoji trouvé.' : `${found.length} émojis trouvés.`}</p>
-        <EmojiGrid emojis={found.slice(0, shownResults)} tone={tone} handlers={handlers} label="Résultats"/>
-        {found.length > shownResults && <p className="tool-panel__empty">Précisez la recherche pour voir les autres.</p>}
-      </> : <p className="tool-panel__empty" role="status">Aucun émoji trouvé.</p> : <>
-        {recent.length > 0 && <section className="tool-panel__group" aria-label="Récents"><h3>Récents</h3>
-          <EmojiGrid emojis={pick(recent)} tone={tone} handlers={handlers} label="Récents"/></section>}
+        <p className="sr-only" role="status">{plural(found.length, 'Un émoji trouvé.', '{count} émojis trouvés.', { count: found.length })}</p>
+        <EmojiGrid emojis={found.slice(0, shownResults)} tone={tone} handlers={handlers} label={t('Résultats')}/>
+        {found.length > shownResults && <p className="tool-panel__empty">{t('Précisez la recherche pour voir les autres.')}</p>}
+      </> : <p className="tool-panel__empty" role="status">{t('Aucun émoji trouvé.')}</p> : <>
+        {recent.length > 0 && <section className="tool-panel__group" aria-label={t('Récents')}><h3>{t('Récents')}</h3>
+          <EmojiGrid emojis={pick(recent)} tone={tone} handlers={handlers} label={t('Récents')}/></section>}
         {families.map(({ id, label, emojis }) => <details key={id} className="tool-panel__section" open={open.has(id)}
           onToggle={event => {
             const shown = event.currentTarget.open;
@@ -82,7 +83,7 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
         </details>)}
       </>}
     </div>
-    <div className="emoji-tones" role="group" aria-label="Teinte de peau">
+    <div className="emoji-tones" role="group" aria-label={t('Teinte de peau')}>
       {skinTones.map(choice => <button key={choice} type="button" aria-label={skinToneLabels[choice]} title={skinToneLabels[choice]}
         aria-pressed={choice === tone} onClick={() => changeTone(choice)}><EmojiSign emoji={tonedEmoji('✋', choice)}/></button>)}
     </div>

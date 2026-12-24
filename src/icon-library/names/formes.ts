@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 tb-ai-agent|Triangle de points|agent ia, intelligence artificielle, assistant, pyramide, quilles
 tb-ai-agents|Grille de neuf points|agents ia, intelligence artificielle, multi-agent, matrice, points

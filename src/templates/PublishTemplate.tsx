@@ -3,6 +3,8 @@ import { ApiError } from '../home/workspace-api';
 import { Dialog } from '../ui';
 import TemplateFields, { readTemplateFields } from './TemplateFields';
 import { listTemplates, publishTemplate, templateMessage, type TemplateDetails } from './template-data';
+import { plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 /** Publie le tableau ouvert comme modèle. Le serveur le relève lui-même : rien de ce qui est affiché ici ne lui est envoyé. */
 export default function PublishTemplate({ accountId, board, settled, restoreFocus, published, close }: {
@@ -46,8 +48,11 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
     try {
       const { template, omitted } = await publishTemplate(accountId, { ...details, requestId: attempt.current.requestId, boardId: board.id, organizationId }, signal);
       if (signal.aborted) return;
-      const left = omitted === 0 ? '' : omitted === 1 ? ' Un objet masqué, lié ou vidéo est resté sur ce tableau.' : ` ${omitted} objets masqués, liés ou vidéos sont restés sur ce tableau.`;
-      published(`Modèle « ${template.name} » publié ${organizationId ? `pour ${offered.find(({ id }) => id === organizationId)?.name ?? 'l’espace'}` : 'dans Mes modèles'}.${left}`);
+      const { name } = template;
+      const space = offered.find(({ id }) => id === organizationId)?.name;
+      const done = !organizationId ? t('Modèle « {name} » publié dans Mes modèles.', { name })
+        : space ? t('Modèle « {name} » publié pour {space}.', { name, space }) : t('Modèle « {name} » publié pour l’espace.', { name });
+      published(!omitted ? done : `${done} ${plural(omitted, 'Un objet masqué, lié ou vidéo est resté sur ce tableau.', '{count} objets masqués, liés ou vidéos sont restés sur ce tableau.', { count: omitted })}`);
     } catch (failure) {
       if (signal.aborted) return;
       // Un refus assure que rien n’est écrit ; une panne, non.
@@ -59,21 +64,21 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
 
   const cancel = () => close(busy || attempt.current !== undefined);
 
-  return <Dialog title="Publier comme modèle" initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
+  return <Dialog title={t('Publier comme modèle')} initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
     <form className="stack-form" onSubmit={publish}>
       <TemplateFields field={field} values={{ name: board.name.slice(0, 80), description: board.description?.replace(/\s+/gu, ' ').slice(0, 240) }}/>
-      <label>Visible par<select name="audience" defaultValue="">
-        <option value="">Moi</option>
-        {offered.map(({ id, name }) => <option key={id} value={id}>Les membres de {name}</option>)}
+      <label>{t('Visible par')}<select name="audience" defaultValue="">
+        <option value="">{t('Moi')}</option>
+        {offered.map(({ id, name }) => <option key={id} value={id}>{t('Les membres de {name}', { name })}</option>)}
       </select></label>
       <div className="template-privacy" role="note">
-        <p><strong>Restent sur ce tableau :</strong> commentaires, votes, réactions, noms des participants, personnes choisies sur les cartes et dans les tableaux, contenu masqué ou privé, vidéos et copies liées.</p>
-        <p><strong>Vérifiez vos textes et vos images :</strong> un nom ou une information confidentielle écrits sur le tableau, eux, sont repris.</p>
+        <p>{rich('<strong>Restent sur ce tableau :</strong> commentaires, votes, réactions, noms des participants, personnes choisies sur les cartes et dans les tableaux, contenu masqué ou privé, vidéos et copies liées.', { strong: text => <strong>{text}</strong> })}</p>
+        <p>{rich('<strong>Vérifiez vos textes et vos images :</strong> un nom ou une information confidentielle écrits sur le tableau, eux, sont repris.', { strong: text => <strong>{text}</strong> })}</p>
       </div>
-      {!settled && !busy && <p className="field-hint" role="status">Vos dernières modifications s’enregistrent. Vous pourrez publier ensuite.</p>}
+      {!settled && !busy && <p className="field-hint" role="status">{t('Vos dernières modifications s’enregistrent. Vous pourrez publier ensuite.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
-        <button className="button button-primary" disabled={busy || !settled}>{busy ? 'Publication…' : 'Publier'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy || !settled}>{busy ? t('Publication…') : t('Publier')}</button></div>
     </form>
   </Dialog>;
 }

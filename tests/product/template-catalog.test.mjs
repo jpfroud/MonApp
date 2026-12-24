@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { readTemplateCatalog, readTemplateFile, templateFolder } from '../../server/template-catalog.mjs';
+import { readTemplateCatalog, readTemplateFile, templateFolder, translateTemplate } from '../../server/template-catalog.mjs';
 import { frameContentTop, frameTitleInside } from '../../server/frame-appearance.mjs';
 import { templateCategories, templateLimits } from '../../server/template-categories.mjs';
 
@@ -31,6 +31,27 @@ test('chaque modèle livré se lit, reste léger et ne désigne personne', () =>
     // Les textes de départ guident sans rien reprendre d’un autre produit.
     assert.doesNotMatch(payload + name + description, /mural|miro|figma/iu, id);
   }
+});
+
+test('chaque modèle livré existe dans chaque langue, avec le même dessin et tous ses textes traduits', () => {
+  const languages = readdirSync(templateFolder, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(({ name }) => name);
+  assert.ok(languages.includes('en'));
+  for (const { id, payload, translations } of readTemplateCatalog()) {
+    assert.deepEqual(Object.keys(translations), languages, id);
+    for (const language of languages) {
+      const other = translations[language];
+      assert.equal(other.id, id);
+      const drawing = text => JSON.parse(text).objects.map(({ text: _text, ...rest }) => rest);
+      assert.deepEqual(drawing(other.payload), drawing(payload), id);
+      if (language === 'en') assert.doesNotMatch(other.payload + other.name + other.description, /[À-ÿ«»]/u, id);
+      // Un texte retiré du modèle ne garde pas sa traduction.
+      const file = `${id.slice('canevif.'.length)}.json`;
+      const { texts } = JSON.parse(readFileSync(new URL(`${language}/${file}`, templateFolder), 'utf8'));
+      for (const french of Object.keys(texts)) assert.ok(payload.includes(JSON.stringify(JSON.stringify(french)).slice(3, -3)) || payload.includes(JSON.stringify(french)), `${id} : ${french}`);
+    }
+  }
+  const [file] = readdirSync(templateFolder).filter(name => name.endsWith('.json'));
+  assert.throws(() => translateTemplate(readFileSync(new URL(file, templateFolder), 'utf8'), { name: 'A', description: 'B', texts: {} }), /n’est pas traduit/u);
 });
 
 test('un fichier invalide est refusé avec son nom', async t => {

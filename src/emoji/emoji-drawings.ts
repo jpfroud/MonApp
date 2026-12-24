@@ -16,7 +16,7 @@ export const emojiSource = (drawing: string) => 'data:image/svg+xml,' + encodeUR
 
 async function ask(ids: readonly string[]) {
   const response = await fetch('/api/emojis?ids=' + ids.join(','), { redirect: 'error', signal: AbortSignal.timeout(20_000) });
-  if (!response.ok) throw new Error('Dessins d’émojis indisponibles.');
+  if (!response.ok) throw new Error('Dessins d’émojis indisponibles.'); // hors traduction : jamais affiché.
   const { drawings: received } = await response.json() as { drawings: Record<string, unknown> };
   for (const id of ids) {
     const drawing = Object.hasOwn(received, id) ? received[id] : undefined;
@@ -36,5 +36,5 @@ export async function loadEmojiDrawings(ids: Iterable<string>, arrived?: () => v
   }
   // Un lot en échec n’empêche pas d’attendre les autres.
   const answers = await Promise.allSettled([...new Set(missing.flatMap(id => awaited.get(id) ?? []))].map(answer => answer.then(arrived)));
-  if (answers.some(({ status }) => status === 'rejected')) throw new Error('Dessins d’émojis indisponibles.');
+  if (answers.some(({ status }) => status === 'rejected')) throw new Error('Dessins d’émojis indisponibles.'); // hors traduction : jamais affiché.
 }

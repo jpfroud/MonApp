@@ -8,6 +8,7 @@ import { isConnectionLine } from '../connection-line.ts';
 import { frameContentSelection } from '../frame-layout.ts';
 import { isMindMapNode } from '../mind-map.ts';
 import type { BoardObject, Point } from '../model';
+import { t } from '../i18n/text.ts';
 
 /** Les bornes du serveur, vérifiées ici pour répondre avant l’envoi. */
 export const librarySceneLimits = { objects: 200, bytes: 6 * 1024 * 1024, name: 80 };
@@ -60,9 +61,9 @@ export async function captureScene(read: () => BoardObject[], board: {
 }): Promise<LibraryScene> {
   for (let left = 3; left > 0; left -= 1) {
     const chosen = read();
-    if (!chosen.length) throw new Error('Ce contenu n’est plus sur le tableau.');
+    if (!chosen.length) throw new Error(t('Ce contenu n’est plus sur le tableau.'));
     if (chosen.length > librarySceneLimits.objects) {
-      throw new Error(`La sélection réunit ${chosen.length} objets. Un contenu de la bibliothèque en garde jusqu’à ${librarySceneLimits.objects}.`);
+      throw new Error(t('La sélection réunit {count} objets. Un contenu de la bibliothèque en garde jusqu’à {objects}.', { count: chosen.length, objects: librarySceneLimits.objects }));
     }
     const settled = await Promise.all(chosen.map(({ id }) => board.settled(id)));
     if (settled.includes(false)) break;
@@ -87,10 +88,10 @@ export async function captureScene(read: () => BoardObject[], board: {
       ...(stickyTags.length && { stickyTags }),
       ...(textBackgrounds.length && { textBackgrounds }),
     };
-    if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error('Un contenu de la bibliothèque ne peut pas dépasser 6 Mo.');
+    if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error(t('Un contenu de la bibliothèque ne peut pas dépasser 6 Mo.'));
     return scene;
   }
-  throw new Error('Ce contenu change encore. Réessayez dans un instant.');
+  throw new Error(t('Ce contenu change encore. Réessayez dans un instant.'));
 }
 
 type CopyPlacement = {

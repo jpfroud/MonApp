@@ -1,0 +1,24 @@
+{
+ "name": "Team week",
+ "description": "Priorities, a plan for each day, what’s stuck, and what to remember on Friday.",
+ "texts": {
+  "Semaine de l’équipe": "Team week",
+  "À remplir le lundi en quinze minutes, à relire le vendredi.": "Fill it in on Monday in fifteen minutes, then read it again on Friday.",
+  "Ce qui compte cette semaine": "What matters this week",
+  "Priorité 1": "Priority 1",
+  "Priorité 2": "Priority 2",
+  "Priorité 3": "Priority 3",
+  "Jour": "Day",
+  "À faire": "To do",
+  "À livrer": "To deliver",
+  "Lundi": "Monday",
+  "Mardi": "Tuesday",
+  "Mercredi": "Wednesday",
+  "Jeudi": "Thursday",
+  "Vendredi": "Friday",
+  "Ce qui bloque": "What’s blocking us",
+  "Un point à lever": "Something to sort out",
+  "Vendredi, on retient": "Friday takeaways",
+  "Une réussite": "A win"
+ }
+}

@@ -15,7 +15,7 @@ export function iconSteps(d: string): Step[] {
     if (/[a-z]/iu.test(tokens[at])) command = tokens[at++];
     const kind = command.toLowerCase(), count = operands[kind];
     const values = tokens.slice(at, at + count).map(Number);
-    if (count === undefined || values.length < count || !values.every(Number.isFinite) || !count && steps.at(-1)?.[0] === 'Z') throw new Error('Tracé d’icône illisible.');
+    if (count === undefined || values.length < count || !values.every(Number.isFinite) || !count && steps.at(-1)?.[0] === 'Z') throw new Error('Tracé d’icône illisible.'); // hors traduction : jamais affiché.
     at += count;
     const relative = command === kind, baseX = relative ? x : 0, baseY = relative ? y : 0;
     if (kind === 'z') {
