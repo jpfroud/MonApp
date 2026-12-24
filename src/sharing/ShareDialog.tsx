@@ -20,6 +20,8 @@ import { useVisitorLink } from './use-visitor-link';
 import { LinkAddress, LostLinkPrompt, VisitorAccessRow, VisitorLinkSettings } from './VisitorAccess';
 import { installationRefusal, opensInAdministration, refusalText, shortRefusal, type VisitorRefusals } from './visitor-refusal';
 import './sharing.css';
+import { plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 const loadBoardGroupGrants = () => import('../BoardGroupGrants');
 const noMembers: Member[] = [];
@@ -74,15 +76,14 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
   }, [accountId, board.id, organization, request, scope]);
   if (!board.organizationId) return { links: canShare && allowVisitorLinks, contribution: allowVisitorContribution,
     unavailable: allowVisitorLinks ? undefined : installationRefusal, noContribution: shortRefusal('installation') };
-  if (policy?.scope !== scope) return { links: false, contribution: false, checking: true, unavailable: 'Vérification de l’accès sans compte…' };
-  if ('failed' in policy) return { links: false, contribution: false, unavailable: 'Impossible de vérifier l’accès sans compte.' };
+  if (policy?.scope !== scope) return { links: false, contribution: false, checking: true, unavailable: t('Vérification de l’accès sans compte…') };
+  if ('failed' in policy) return { links: false, contribution: false, unavailable: t('Impossible de vérifier l’accès sans compte.') };
   return { links: canShare && policy.links, contribution: policy.contribution,
     unavailable: policy.links ? undefined : refusalText(policy.refusals?.links), noContribution: shortRefusal(policy.refusals?.contribution),
     settings: policy.refusals?.manages && opensInAdministration(policy.refusals.links ?? policy.refusals.contribution) ? `/${adminHref(board.organizationId, 'partage')}` : undefined };
 }
 
 type View = 'share' | 'people' | 'advanced';
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** Partager, d’un coup d’œil : inviter, deux droits à choisir, un lien à copier. Les personnes et les réglages ont chacun leur vue, derrière. */
 export default function ShareDialog(props: ShareDialogProps) {
@@ -117,7 +118,7 @@ export default function ShareDialog(props: ShareDialogProps) {
     if (canShare) { openedAsOwner.current = true; return; }
     if (!openedAsOwner.current) return;
     openedAsOwner.current = false;
-    notify('Propriété transférée. Vous avez le rôle éditeur.');
+    notify(t('Propriété transférée. Vous avez le rôle éditeur.'));
     close();
   }, [canShare, close, notify]);
 
@@ -156,7 +157,7 @@ export default function ShareDialog(props: ShareDialogProps) {
     try {
       await navigator.clipboard.writeText(url);
       if (url === address) setCopied(true);
-      else setFeedback('Lien des membres copié : il n’ouvre rien sans compte.');
+      else setFeedback(t('Lien des membres copié : il n’ouvre rien sans compte.'));
     } catch { setRefused(url); }
   }
   function askToCopy() {
@@ -166,16 +167,16 @@ export default function ShareDialog(props: ShareDialogProps) {
     setChoosing(true);
   }
 
-  const place = general.state?.organizationName ?? (board.organizationId ? 'l’espace de travail' : undefined);
-  const waiting = [requests > 0 && plural(requests, 'demande d’accès', 'demandes d’accès'),
-    invitations.invitations.length > 0 && plural(invitations.invitations.length, 'invitation en attente', 'invitations en attente')].filter(Boolean).join(' · ');
+  const place = general.state?.organizationName ?? (board.organizationId ? t('l’espace de travail') : undefined);
+  const waiting = [requests > 0 && plural(requests, '{requests} demande d’accès', '{requests} demandes d’accès', { requests }),
+    invitations.invitations.length > 0 && plural(invitations.invitations.length, '{count} invitation en attente', '{count} invitations en attente', { count: invitations.invitations.length })].filter(Boolean).join(' · ');
   const feedbackLine = feedback && <p className="field-hint" role="status">{feedback}</p>;
   const heading = (title?: string) => <div className="share-view-heading">
-    <button ref={back} type="button" className="text-button share-back" onClick={() => show('share')}><ArrowLeft size={16} aria-hidden="true"/> Retour</button>
+    <button ref={back} type="button" className="text-button share-back" onClick={() => show('share')}><ArrowLeft size={16} aria-hidden="true"/>{' '}{t('Retour')}</button>
     {title && <h3>{title}</h3>}
   </div>;
 
-  return <Dialog title={`Partager « ${board.name} »`} onClose={close}><div className="share-dialog">
+  return <Dialog title={t('Partager « {name} »', { name: board.name })} onClose={close}><div className="share-dialog">
     <div className="share-view" hidden={view !== 'share'}>
       {canShare && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers}
         onPrepared={onPrepared} notify={setFeedback}/>}
@@ -183,15 +184,15 @@ export default function ShareDialog(props: ShareDialogProps) {
       {canShare && <PendingInvitations state={invitations} only={prepared} boardName={board.name} notify={setFeedback}/>}
       <button type="button" className="share-who" onClick={() => show('people')}>
         <span className="share-faces" aria-hidden="true">{members?.slice(0, 4).map(member => <Avatar key={member.userId} name={member.name} small decorative/>)}</span>
-        <span><strong>{members ? plural(members.length, 'personne a accès', 'personnes ont accès') : memberReadFailed ? 'Liste des accès indisponible' : 'Personnes ayant accès'}</strong>
-          <small>{place ? `Tableau de ${place}` : 'Tableau personnel'}</small>
+        <span><strong>{members ? plural(members.length, '{count} personne a accès', '{count} personnes ont accès', { count: members.length }) : memberReadFailed ? t('Liste des accès indisponible') : t('Personnes ayant accès')}</strong>
+          <small>{place ? t('Tableau de {place}', { place }) : t('Tableau personnel')}</small>
           {waiting && <small className="share-waiting">{waiting}</small>}</span>
         <ChevronRight size={17} aria-hidden="true"/>
       </button>
-      {!canShare && <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
+      {!canShare && <p className="share-active-role">{rich('Votre rôle {roleOf}', { roleOf: <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong> })}</p>}
       {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
       <section className="share-link" aria-labelledby={`${peopleHint}-title`}>
-        <h3 id={`${peopleHint}-title`}>Accès par le lien</h3>
+        <h3 id={`${peopleHint}-title`}>{t('Accès par le lien')}</h3>
         <div className="share-link-card">
           {canShare && generalAccess ? <GeneralAccessRow access={general} classification={board.classification} hintId={peopleHint}/>
             : <p id={peopleHint} className="field-hint">{linkEffect(general)}</p>}
@@ -199,12 +200,12 @@ export default function ShareDialog(props: ShareDialogProps) {
         </div>
       </section>
       {choosing && lost && !visitor.replacement && <LostLinkPrompt visitor={visitor} copyBoardLink={() => { void copy(boardUrl); copyButton.current?.focus(); }} cancel={() => { setChoosing(false); copyButton.current?.focus(); }}/>}
-      {refused && <div role="alert"><LinkAddress label="La copie a été refusée par le navigateur. Sélectionnez ce lien :" address={refused}/></div>}
+      {refused && <div role="alert"><LinkAddress label={t('La copie a été refusée par le navigateur. Sélectionnez ce lien :')} address={refused}/></div>}
       <div className="share-actions">
-        {canShare && <button type="button" className="text-button" onClick={() => show('advanced')}><SlidersHorizontal size={16} aria-hidden="true"/> Réglages avancés</button>}
+        {canShare && <button type="button" className="text-button" onClick={() => show('advanced')}><SlidersHorizontal size={16} aria-hidden="true"/>{' '}{t('Réglages avancés')}</button>}
         <button ref={copyButton} type="button" className="button button-primary" aria-disabled={checking || undefined}
           aria-describedby={visitorOpen ? `${peopleHint} ${visitorHint}` : peopleHint} onClick={askToCopy}>
-          <Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
+          <Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? t('Lien copié') : t('Copier le lien')}</span></button>
       </div>
     </div>
     <div className="share-view" hidden={view !== 'people'}>
@@ -215,24 +216,24 @@ export default function ShareDialog(props: ShareDialogProps) {
       <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={() => void general.refresh()} onEntryClosed={general.closed} onMembers={onMembers}/>
     </div>
     {canShare && <div className="share-view" hidden={view !== 'advanced'}>
-      {view === 'advanced' && heading('Réglages avancés')}
+      {view === 'advanced' && heading(t('Réglages avancés'))}
       <AdvancedSettings tab={tab} choose={setTab}>{{ link: policy.links ? <VisitorLinkSettings visitor={visitor}/>
-        : <section className="share-link-settings"><h3>Réglages du lien visiteur</h3><p className="field-hint">{policy.unavailable}</p></section>,
+        : <section className="share-link-settings"><h3>{t('Réglages du lien visiteur')}</h3><p className="field-hint">{policy.unavailable}</p></section>,
       invitations: <>
         <SingleUseInvitation invitations={invitations}/>
         <InviteList boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers} onPrepared={onPrepared}/>
         {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
-          : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
-            : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
+          : groupLoadError ? <p className="form-error" role="alert">{t('Les accès par groupe n’ont pas pu être chargés.')}</p>
+            : <p className="field-hint" role="status">{t('Chargement des accès par groupe…')}</p>)}
       </>,
       board: <>
-        {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
-          <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
-          <button type="button" className="button button-secondary" onClick={embed}>Intégrer le tableau</button></section>}
+        {embed && <section className="share-embed" aria-label={t('Intégrer dans une page')}><h3>{t('Intégrer dans une page')}</h3>
+          <p className="field-hint">{t('Un cadre en lecture seule, toujours à jour, sur le site de votre choix.')}</p>
+          <button type="button" className="button button-secondary" onClick={embed}>{t('Intégrer le tableau')}</button></section>}
         <BoardOwnership boardId={board.id} accountId={accountId} members={members ?? noMembers} onTransferred={result => {
           onBoard(result.board);
           onMembers(result.members);
-          notify('Propriété transférée. Vous avez le rôle éditeur.');
+          notify(t('Propriété transférée. Vous avez le rôle éditeur.'));
           close();
         }}/>
       </> }}</AdvancedSettings>

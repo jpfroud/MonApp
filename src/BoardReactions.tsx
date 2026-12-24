@@ -2,31 +2,32 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { BoardReaction, LiveReactionKind, ReactionKind } from './model';
 import { admitReactions, type Admission } from './reaction-flight';
 import './board-reactions.css';
+import { t } from './i18n/text.ts';
 
 export const reactionChoices = [
-  { kind: 'approve', emoji: '👍', label: 'Approuver' },
-  { kind: 'love', emoji: '❤️', label: 'J’adore' },
-  { kind: 'laugh', emoji: '😄', label: 'Rire' },
-  { kind: 'surprise', emoji: '😮', label: 'Surprise' },
-  { kind: 'think', emoji: '🤔', label: 'Réfléchir' },
-  { kind: 'celebrate', emoji: '🎉', label: 'Célébrer' },
+  { kind: 'approve', emoji: '👍', label: t('Approuver') },
+  { kind: 'love', emoji: '❤️', label: t('J’adore') },
+  { kind: 'laugh', emoji: '😄', label: t('Rire') },
+  { kind: 'surprise', emoji: '😮', label: t('Surprise') },
+  { kind: 'think', emoji: '🤔', label: t('Réfléchir') },
+  { kind: 'celebrate', emoji: '🎉', label: t('Célébrer') },
 ] as const satisfies readonly { kind: ReactionKind; emoji: string; label: string }[];
 
 /** Réactions en direct, dans l’ordre de Mural ; 🤔, déjà utilisé, les suit. */
 export const liveReactionChoices = [
-  { kind: 'laugh', emoji: '😂', label: 'Rire' },
-  { kind: 'surprise', emoji: '😮', label: 'Surprise' },
-  { kind: 'approve', emoji: '👍', label: 'Approuver' },
-  { kind: 'applaud', emoji: '👏', label: 'Applaudir' },
-  { kind: 'love', emoji: '❤️', label: 'J’adore' },
-  { kind: 'celebrate', emoji: '🎉', label: 'Célébrer' },
-  { kind: 'sad', emoji: '😢', label: 'Tristesse' },
-  { kind: 'disapprove', emoji: '👎', label: 'Désapprouver' },
-  { kind: 'think', emoji: '🤔', label: 'Réfléchir' },
+  { kind: 'laugh', emoji: '😂', label: t('Rire') },
+  { kind: 'surprise', emoji: '😮', label: t('Surprise') },
+  { kind: 'approve', emoji: '👍', label: t('Approuver') },
+  { kind: 'applaud', emoji: '👏', label: t('Applaudir') },
+  { kind: 'love', emoji: '❤️', label: t('J’adore') },
+  { kind: 'celebrate', emoji: '🎉', label: t('Célébrer') },
+  { kind: 'sad', emoji: '😢', label: t('Tristesse') },
+  { kind: 'disapprove', emoji: '👎', label: t('Désapprouver') },
+  { kind: 'think', emoji: '🤔', label: t('Réfléchir') },
 ] as const satisfies readonly { kind: LiveReactionKind; emoji: string; label: string }[];
 
 const byKind = new Map<LiveReactionKind, { emoji: string; label: string }>([...liveReactionChoices.map(choice => [choice.kind, choice] as const),
-  ['confetti', { emoji: '🎊', label: 'Confettis' }]]);
+  ['confetti', { emoji: '🎊', label: t('Confettis') }]]);
 const visibleLimit = 3;
 type Flying = { key: string; kind: LiveReactionKind; name?: string; style: React.CSSProperties };
 function flyingEmojis(reactions: readonly BoardReaction[], admitted: ReadonlyMap<string, Admission>) {
@@ -97,8 +98,8 @@ export default memo(function BoardReactions({ reactions }: { reactions: readonly
       if (!batch) return;
       const choice = byKind.get(batch.latest.kind);
       if (!choice) return;
-      const detail = `${batch.latest.name} a réagi avec « ${choice.label} ».`;
-      setAnnouncement({ id: batch.latest.id, text: batch.total === 1 ? detail : `${batch.total} réactions. ${detail}` });
+      const detail = t('{name} a réagi avec « {label} ».', { name: batch.latest.name, label: choice.label });
+      setAnnouncement({ id: batch.latest.id, text: batch.total === 1 ? detail : t('{total} réactions. {detail}', { total: batch.total, detail }) });
     }, announceDelayMs);
   }, [reactions]);
 

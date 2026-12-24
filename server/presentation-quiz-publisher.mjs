@@ -1,7 +1,7 @@
 import { once } from 'node:events';
-import { resolve } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
+import { databaseAddress } from './database.mjs';
 import { RequestError } from './validation.mjs';
 import { quizPublicationBatch, quizScoreLimit, quizScoreUnavailable } from './presentation-quiz-publication-store.mjs';
 
@@ -37,7 +37,7 @@ async function* captureScores(databasePath, scope, signal) {
 }
 
 export function createPresentationQuizPublisher({ databasePath, store, queue, capture = captureScores, report }) {
-  const database = resolve(databasePath);
+  const database = databaseAddress(databasePath);
   const active = new Map();
   const lifetime = new AbortController();
   let cleanup;

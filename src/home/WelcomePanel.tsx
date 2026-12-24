@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { User } from '../model';
 import { proposedSpaceName, type Organization } from './home-data';
 import { organizationsPath, request } from './workspace-api';
+import { t } from '../i18n/text.ts';
 
 const pendingKey = (accountId: string) => `monapp:welcome:${accountId}`;
 
@@ -40,14 +41,14 @@ export default function WelcomePanel({ user, created, later, join }: {
       const { organization } = await request<{ organization: Organization }>(organizationsPath, new AbortController().signal, 'POST', { name }, { 'X-MonApp-Account': user.id });
       created(organization);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Une erreur est survenue.');
+      setError(failure instanceof Error ? failure.message : t('Une erreur est survenue.'));
       setBusy(false);
     }
   }
 
   return <section className="home-welcome" aria-labelledby="home-welcome-title">
-    <h2 id="home-welcome-title">Votre espace de travail</h2>
-    <p>{joining ? 'Collez le lien d’invitation que vous avez reçu.' : 'Il réunit vos salons, vos tableaux et les personnes avec qui vous travaillez.'}</p>
+    <h2 id="home-welcome-title">{t('Votre espace de travail')}</h2>
+    <p>{joining ? t('Collez le lien d’invitation que vous avez reçu.') : t('Il réunit vos salons, vos tableaux et les personnes avec qui vous travaillez.')}</p>
     <form key={String(joining)} className="stack-form" onSubmit={event => {
       event.preventDefault();
       const value = field.current?.value.trim() ?? '';
@@ -55,17 +56,17 @@ export default function WelcomePanel({ user, created, later, join }: {
       if (!joining) { void create(value); return; }
       const address = invitationAddress(value, window.location.origin);
       if (address) join(address);
-      else setError('Ce lien n’est pas une invitation de ce site.');
+      else setError(t('Ce lien n’est pas une invitation de ce site.'));
     }}>
-      {joining ? <label>Lien d’invitation<input ref={field} type="url" required maxLength={2048} autoComplete="off" autoFocus/></label>
-        : <label>Nom de l’espace de travail<input ref={field} required maxLength={120} defaultValue={proposedSpaceName(user.name)} autoComplete="off" readOnly={busy}/></label>}
+      {joining ? <label>{t('Lien d’invitation')}<input ref={field} type="url" required maxLength={2048} autoComplete="off" autoFocus/></label>
+        : <label>{t('Nom de l’espace de travail')}<input ref={field} required maxLength={120} defaultValue={proposedSpaceName(user.name)} autoComplete="off" readOnly={busy}/></label>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="button button-primary" disabled={busy}>{joining ? 'Rejoindre' : busy ? 'Création…' : 'Créer mon espace de travail'}</button>
+      <button className="button button-primary" disabled={busy}>{joining ? t('Rejoindre') : busy ? t('Création…') : t('Créer mon espace de travail')}</button>
     </form>
     <div className="home-welcome-other">
       <button type="button" className="text-button" disabled={busy} onClick={() => { setError(''); setJoining(value => !value); }}>
-        {joining ? 'Créer mon espace de travail' : 'Rejoindre avec un lien'}</button>
-      <button type="button" className="text-button" disabled={busy} onClick={later}>Plus tard</button>
+        {joining ? t('Créer mon espace de travail') : t('Rejoindre avec un lien')}</button>
+      <button type="button" className="text-button" disabled={busy} onClick={later}>{t('Plus tard')}</button>
     </div>
   </section>;
 }

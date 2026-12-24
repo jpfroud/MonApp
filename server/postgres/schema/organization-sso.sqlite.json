@@ -1,0 +1,5 @@
+{
+ "statements": [
+  "CREATE TABLE organization_sso_policies (\n    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,\n    enforced INTEGER NOT NULL DEFAULT 0 CHECK (enforced IN (0, 1)),\n    version INTEGER NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),\n    issuer TEXT CHECK (length(issuer) BETWEEN 9 AND 2048 AND substr(issuer, 1, 8) = 'https://'),\n    profile_fingerprint TEXT CHECK (length(profile_fingerprint) = 64 AND profile_fingerprint NOT GLOB '*[^0-9a-f]*'),\n    minimum_auth_time INTEGER CHECK (minimum_auth_time BETWEEN 0 AND 9007199254740),\n    max_auth_age_seconds INTEGER CHECK (max_auth_age_seconds BETWEEN 1 AND 604800),\n    CHECK (enforced = 0 OR (issuer IS NOT NULL AND profile_fingerprint IS NOT NULL\n      AND minimum_auth_time IS NOT NULL AND max_auth_age_seconds IS NOT NULL))\n  ) STRICT, WITHOUT ROWID"
+ ]
+}

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { announcedTo, openDatabase, openScratchDatabase, runTransaction } from './database.mjs';
+import { announcedTo, isPostgres, openDatabase, openScratchDatabase, runTransaction } from './database.mjs';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
@@ -914,12 +914,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
-  if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
+  if (organizationSsoRuntime && !isPostgres(dbPath) && (dbPath === ':memory:' || !existsSync(dbPath))) {
     throw organizationSsoStartupError('organization_sso_active_registry_required');
   }
   if (rolling && (dbPath === ':memory:' || !existsSync(dbPath))) throw rollingSchemaError();
-  if (!rolling && dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
-  const db = openDatabase(dbPath);
+  if (!rolling && dbPath !== ':memory:' && !isPostgres(dbPath)) mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+  const db = openDatabase(dbPath, { serves: true });
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
   let importStaging;
@@ -7017,6 +7017,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
 
   return announcedTo(db, {
+    /** Une base distante peut se couper ou passer à un autre processus ; un fichier SQLite, jamais. */
+    onDatabaseLost(listener) { if ('onLost' in db) db.onLost = listener; },
     isDatabaseReady() {
       try {
         return runTransaction(db, () => {

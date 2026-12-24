@@ -1,0 +1,20 @@
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+
+/** Réglages de chaque session. Un plan générique évite de calculer d’avance les extractions JSON des déclencheurs. */
+const settings = {
+  client_min_messages: 'error', plan_cache_mode: 'force_generic_plan', jit: 'off', search_path: 'public', timezone: 'UTC',
+  // Un pod disparu sans prévenir rend ainsi son verrou en 25 s environ.
+  tcp_keepalives_idle: '10', tcp_keepalives_interval: '5', tcp_keepalives_count: '3',
+};
+
+export function clientOf(location, extra = {}) {
+  const { user, database, host, port, passwordFile, ca, encrypted } = location;
+  const options = Object.entries({ ...settings, ...extra }).map(([name, value]) => `-c ${name}=${value}`).join(' ');
+  return new pg.Client({
+    user, database, host, port, options, application_name: 'canevif', connectionTimeoutMillis: 5000, keepAlive: true, keepAliveInitialDelayMillis: 10_000,
+    // Relu à chaque connexion : un Secret renouvelé sert sans redémarrage.
+    ...(passwordFile && { password: () => readFileSync(passwordFile, 'utf8').replace(/\r?\n$/u, '') }),
+    ssl: encrypted ? { rejectUnauthorized: true, minVersion: 'TLSv1.2', ...(ca && { ca: readFileSync(ca, 'utf8') }) } : false,
+  });
+}

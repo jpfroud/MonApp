@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { t } from '../i18n/text.ts';
 
 /** Nom du tableau, modifiable sur place : Entrée ou un clic ailleurs enregistre, Échap annule. */
 export default function BoardTitle({ name, rename }: { name: string; rename?: (name: string) => Promise<boolean> }) {
@@ -45,7 +46,7 @@ export default function BoardTitle({ name, rename }: { name: string; rename?: (n
     : name}</h1>;
   return <>
     <h1 className="sr-only">{name}</h1>
-    <input ref={input} className="board-title-input" aria-label="Nom du tableau" value={draft} maxLength={120} readOnly={busy} autoFocus
+    <input ref={input} className="board-title-input" aria-label={t('Nom du tableau')} value={draft} maxLength={120} readOnly={busy} autoFocus
       style={{ width: `${Math.min(34, Math.max(10, (draft ?? '').length + 2))}ch` }}
       onChange={event => setDraft(event.target.value)} onBlur={() => void save(false)} onKeyDown={event => {
         event.stopPropagation();

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 import { usePressAction } from './use-press-action';
 import './board-context-menu.css';
+import { locale, t } from './i18n/text.ts';
 
 type MenuItem = {
   label: string;
@@ -24,15 +25,15 @@ type BoardContextMenuPosition = { x: number; y: number; anchor?: undefined }
 
 const margin = 8;
 const PressContext = createContext<RefObject<{ button: HTMLButtonElement; interrupted: () => void } | null> | null>(null);
-const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr').at(0);
+const menuInitial = (label: string) => label.trimStart().normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase(locale).at(0);
 const clamp = (value: number, size: number, limit: number) => Math.max(margin, Math.min(value, limit - size - margin));
 
 function shortcutLabel(shortcut: string) {
   const alternatives = shortcut.split(' ');
   const mac = /mac|iphone|ipad/iu.test(navigator.platform);
   const selected = alternatives.find(value => value.startsWith(mac ? 'Meta' : 'Control')) ?? alternatives[0];
-  return selected.replace('Control', 'Ctrl').replace('Meta', '⌘').replace('Shift', 'Maj')
-    .replace('Delete', 'Suppr').replace('Backspace', '⌫');
+  return selected.replace('Control', 'Ctrl').replace('Meta', '⌘').replace('Shift', t('Maj'))
+    .replace('Delete', t('Suppr')).replace('Backspace', '⌫');
 }
 
 /** `plain` : un volet posé à côté du tableau retient les touches seules et laisse passer Annuler, Copier ou Rechercher. */

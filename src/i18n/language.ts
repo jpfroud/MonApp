@@ -1,0 +1,41 @@
+import { french, pickLanguage, readCookie, regionalLocale, type OfferedLanguage } from './choose.ts';
+import { installTexts, type Catalogue } from './text.ts';
+
+/**
+ * Une langue est un dossier de `src/i18n/` : `language.json` et ses catalogues. En ajouter une ne touche à aucun code.
+ * Une seule se charge. Le choix tient dans un cookie, par navigateur, pour valoir avant la connexion et sans compte,
+ * et pour que le serveur puisse le lire.
+ */
+const chosenCookie = 'canevif_language';
+const fallbackCookie = 'canevif_fallback_language';
+const folder = (path: string) => path.split('/')[1];
+
+const described = import.meta.glob<Omit<OfferedLanguage, 'code'>>('./*/language.json', { eager: true, import: 'default' });
+const files = import.meta.glob<Catalogue>(['./*/*.json', '!./*/language.json'], { import: 'default' });
+
+export const offeredLanguages: readonly OfferedLanguage[] = [french,
+  ...Object.entries(described).map(([path, language]) => ({ code: folder(path), ...language }))];
+
+let current = french;
+export const currentLanguage = () => current;
+
+/** À attendre avant de charger l’application : ses modules lisent la langue en se chargeant. */
+export async function startLanguage() {
+  const wanted = pickLanguage({
+    chosen: readCookie(document.cookie, chosenCookie), fallback: readCookie(document.cookie, fallbackCookie),
+    preferred: navigator.languages, offered: offeredLanguages,
+  });
+  if (wanted.code === french.code) return;
+  try {
+    const catalogues = await Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, load]) => load()));
+    current = wanted;
+    installTexts({ language: wanted.code, locale: regionalLocale(wanted, navigator.languages), catalogues });
+    document.documentElement.lang = wanted.code;
+  } catch { /* Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. */ }
+}
+
+/** La page repart : tout ce qui est déjà écrit à l’écran change de langue d’un coup. */
+export function changeLanguage(code: string) {
+  document.cookie = `${chosenCookie}=${code}; Path=/; Max-Age=31536000; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
+  window.location.reload();
+}

@@ -1,8 +1,9 @@
+import { t } from '../i18n/text.ts';
 export type EraserMode = 'touch' | 'stroke';
 export interface EraserSettings { mode: EraserMode; size: number }
 
 /** Diamètres à l’écran : la gomme garde la même taille sous le pointeur, quel que soit le zoom. */
-export const eraserSizes = [{ size: 14, label: 'Fine' }, { size: 28, label: 'Moyenne' }, { size: 56, label: 'Large' }] as const;
+export const eraserSizes = [{ size: 14, label: t('Fine') }, { size: 28, label: t('Moyenne') }, { size: 56, label: t('Large') }] as const;
 export const defaultEraser: EraserSettings = { mode: 'touch', size: 14 };
 
 const key = (userId: string) => `monapp.eraser.v1:${userId}`;

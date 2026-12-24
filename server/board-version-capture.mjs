@@ -1,5 +1,5 @@
-import { resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { databaseAddress } from './database.mjs';
 import { boardBackgroundInput, defaultBoardBackground } from './board-appearance.mjs';
 import { prepareActiveRichTextRows } from './board-rich-text-store.mjs';
 import { prepareActiveHighlights, versionHighlights } from './board-text-highlights.mjs';
@@ -237,7 +237,7 @@ export function createBoardVersionCaptureExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
     throw new TypeError('La capture de version en parallèle exige une base SQLite persistante.');
   }
-  const absolutePath = resolve(databasePath);
+  const absolutePath = databaseAddress(databasePath);
   const queue = [];
   let reader;
   let closing;

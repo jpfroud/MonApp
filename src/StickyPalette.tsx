@@ -10,11 +10,12 @@ import ToolPanel from './board-shell/ToolPanel';
 import { navigateChoiceGrid } from './board-shell/grid-navigation';
 import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
 import './sticky-palette.css';
+import { t } from './i18n/text.ts';
 
 const formats = [
-  { id: 'square', label: 'Carré', Icon: Square },
-  { id: 'rectangle', label: 'Rectangle', Icon: RectangleHorizontal },
-  { id: 'round', label: 'Rond', Icon: Circle },
+  { id: 'square', label: t('Carré'), Icon: Square },
+  { id: 'rectangle', label: t('Rectangle'), Icon: RectangleHorizontal },
+  { id: 'round', label: t('Rond'), Icon: Circle },
 ] as const;
 
 // Chauds, frais, tendres puis neutres : une ligne par famille.
@@ -83,21 +84,21 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   }
 
   const colorButton = (value: string, name: string, ref?: Ref<HTMLButtonElement>) =>
-    <button key={value} type="button" ref={ref} aria-label={`Post-it ${name}`} title={name} {...handlers({ color: value, ...dimensions })}>
+    <button key={value} type="button" ref={ref} aria-label={t('Post-it {name}', { name })} title={name} {...handlers({ color: value, ...dimensions })}>
       <span style={{ backgroundColor: value }}/>
     </button>;
 
   if (suspended) return null;
   return <>
-    {createPortal(<ToolPanel title="Post-it" label="Créer un post-it" className="sticky-palette" closeLabel="Quitter l’outil Post-it" close={close}
-      hint="Notez vos idées, puis rangez-les par forme ou par couleur."
+    {createPortal(<ToolPanel title={t('Post-it')} label={t('Créer un post-it')} className="sticky-palette" closeLabel={t('Quitter l’outil Post-it')} close={close}
+      hint={t('Notez vos idées, puis rangez-les par forme ou par couleur.')}
       onKeyDown={event => {
         if (event.key !== 'Escape' || !more) return;
         event.preventDefault();
         event.stopPropagation();
         closeMore();
       }}>
-      <div className="tool-panel__tabs" role="group" aria-label="Format du post-it">
+      <div className="tool-panel__tabs" role="group" aria-label={t('Format du post-it')}>
         {formats.filter(({ id }) => roundNotes || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
           ref={id === 'round' ? roundButton : undefined} aria-pressed={format === id}
           onClick={() => setFormat(id)}><Icon aria-hidden="true" size={18}/><span aria-hidden="true">{label}</span></button>)}
@@ -106,24 +107,24 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
         <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateChoiceGrid}>
           {mainSwatches.map(({ value, label }, index) => colorButton(value, label, index === 0 ? firstColor : undefined))}
         </div>
-        {spaceColors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Couleurs de l’espace">
-          <strong>Couleurs de l’espace</strong>
+        {spaceColors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label={t('Couleurs de l’espace')}>
+          <strong>{t('Couleurs de l’espace')}</strong>
           <div className="sticky-palette-colors sticky-palette-colors--small" data-format={format} onKeyDown={navigateChoiceGrid}>
             {spaceColors.map(value => colorButton(value, value))}
           </div>
         </div>}
-        {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
-          <strong>Mes couleurs</strong>
+        {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label={t('Mes couleurs')}>
+          <strong>{t('Mes couleurs')}</strong>
           <div className="sticky-palette-colors sticky-palette-colors--small" data-format={format} onKeyDown={navigateChoiceGrid}>
             {palette.colors.map(value => colorButton(value, value))}
           </div>
         </div>}
         <button ref={moreButton} type="button" className="tool-panel__disclosure" aria-expanded={more}
           aria-controls={more ? moreId : undefined} onClick={() => more ? closeMore() : setMore(true)}>
-          Plus de couleurs <ChevronDown aria-hidden="true" size={14}/>
+          {t('Plus de couleurs')}{' '}<ChevronDown aria-hidden="true" size={14}/>
         </button>
         {more && <div id={moreId} className="sticky-palette-colors sticky-palette-colors--small" data-format={format}
-          role="group" aria-label="Couleurs supplémentaires" onKeyDown={navigateChoiceGrid}>
+          role="group" aria-label={t('Couleurs supplémentaires')} onKeyDown={navigateChoiceGrid}>
           {extraSwatches.map(({ value, label }, index) => colorButton(value, label, index === 0 ? firstExtra : undefined))}
         </div>}
         {footer}

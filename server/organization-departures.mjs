@@ -1,3 +1,4 @@
+import { phrase, spokenReason } from './phrase.mjs';
 import { archiveRecoveryWindow } from './board-archive.mjs';
 import { boardSpaceMoveImpact } from './board-space-move.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
@@ -9,7 +10,9 @@ const listed = boards => boards.slice(0, 5).map(({ name }) => `« ${name} »`).j
 // Une archive ne se modifie pas : ses préparations ne s’effacent qu’une fois le tableau restauré.
 const stagedBoards = boards => {
   const archived = boards.filter(board => board.archived);
-  return `Révélez ou effacez d’abord les préparations privées de ${listed(boards)}.${archived.length ? ` Pour cela, restaurez ${listed(archived)}.` : ''}`;
+  return archived.length
+    ? phrase('Révélez ou effacez d’abord les préparations privées de {boards}. Pour cela, restaurez {archived}.', { boards: listed(boards), archived: listed(archived) })
+    : phrase('Révélez ou effacez d’abord les préparations privées de {boards}.', { boards: listed(boards) });
 };
 
 /** Renommer, quitter ou supprimer un salon ; quitter un espace de travail. Aucun de ces gestes n’efface un tableau. */
@@ -178,7 +181,7 @@ export function createOrganizationDepartures(db, {
     spaceMembership(spaceId, userId, principal) {
       return transaction(() => {
         const { space, reason, impact, notes, basis } = inspectSpaceExit(spaceId, userId, principal);
-        if (reason) return { role: space.role, canLeave: false, reason };
+        if (reason) return { role: space.role, canLeave: false, ...spokenReason(reason) };
         return { role: space.role, canLeave: true, owned: impact.owned.length, kept: impact.kept.length, lost: impact.lost.length, notes,
           ...receipts.issue(Date.now(), basis) };
       }, 'DEFERRED');
@@ -198,7 +201,7 @@ export function createOrganizationDepartures(db, {
     membership(organizationId, userId, principal) {
       return transaction(() => {
         const { organization, heir, owned, shared, rooms, notes, reason, basis } = inspectExit(organizationId, userId, principal);
-        if (reason) return { role: organization.role, canLeave: false, reason };
+        if (reason) return { role: organization.role, canLeave: false, ...spokenReason(reason) };
         return { role: organization.role, canLeave: true, ...(owned.length && { heir: heir.name }), notes, rooms: rooms.map(({ name }) => name),
           transferred: owned.map(({ name, archived }) => ({ name, ...(archived && { archived: true }) })), shared: shared.length,
           ...receipts.issue(Date.now(), basis) };

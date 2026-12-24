@@ -432,6 +432,8 @@ import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllRecei
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
+import { LanguageMenu } from './i18n/LanguageChoice';
+import { locale, plural, serverText, t, tc } from './i18n/text.ts';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -449,6 +451,7 @@ import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
 import { defaultMindMapBranchStyle, mindMapBranchStyles, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
+import { rich } from './i18n/rich';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
 /** Objets sur lesquels un menu s’est ouvert, et révision reçue à ce moment. */
@@ -532,16 +535,16 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
     ...(body === undefined ? {} : { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    const messages: Record<number, string> = { 400: 'Vérifiez les informations saisies.', 401: 'Adresse e-mail ou mot de passe incorrect.', 403: 'Vous n’avez pas accès à cette action.', 404: 'Cet élément est introuvable.', 409: 'Cet élément existe déjà.', 429: 'Trop de tentatives. Réessayez dans un instant.' };
-    const serverMessage = typeof data?.message === 'string' ? data.message : '';
-    throw new ApiRequestError(response.status, (response.status < 500 ? serverMessage : '') || messages[response.status] || 'Le serveur n’a pas pu traiter la demande.', response.status < 500 ? data : undefined);
+    const messages: Record<number, string> = { 400: t('Vérifiez les informations saisies.'), 401: t('Adresse e-mail ou mot de passe incorrect.'), 403: t('Vous n’avez pas accès à cette action.'), 404: t('Cet élément est introuvable.'), 409: t('Cet élément existe déjà.'), 429: t('Trop de tentatives. Réessayez dans un instant.') };
+    const serverMessage = serverText(data) ?? '';
+    throw new ApiRequestError(response.status, (response.status < 500 ? serverMessage : '') || messages[response.status] || t('Le serveur n’a pas pu traiter la demande.'), response.status < 500 ? data : undefined);
   }
   inspectHeaders?.(response.headers);
   return response.status === 204 ? undefined as T : await response.json() as T;
 }
 
 function errorText(error: unknown) {
-  return error instanceof Error ? error.message : 'Une erreur est survenue.';
+  return error instanceof Error ? error.message : t('Une erreur est survenue.');
 }
 
 function errorCode(error: unknown) {
@@ -551,22 +554,22 @@ function errorCode(error: unknown) {
 
 function AuthPreview() {
   return <div className="auth-preview" aria-hidden="true">
-    <div className="auth-preview-top"><div><span className="preview-app-icon"><Icon name="boards" size={14}/></span> Atelier produit</div><span className="preview-online"><i/> En direct</span></div>
+    <div className="auth-preview-top"><div><span className="preview-app-icon"><Icon name="boards" size={14}/></span> {t('Atelier produit')}</div><span className="preview-online"><i/> {t('En direct')}</span></div>
     <div className="preview-surface">
-      <div className="preview-stage preview-stage-one"><span>01</span> À explorer</div>
-      <div className="preview-stage preview-stage-two"><span>02</span> À décider</div>
-      <div className="preview-stage preview-stage-three"><span>03</span> À lancer</div>
-      <div className="preview-sticky preview-sticky-one">Cartographier les premiers pas d’un nouveau membre</div>
-      <div className="preview-sticky preview-sticky-two">Tester la prise en main à deux</div>
-      <div className="preview-sticky preview-sticky-three">Retenir un seul parcours prioritaire</div>
-      <div className="preview-sticky preview-sticky-four">Préparer l’atelier de vendredi</div>
-      <span className="preview-pointer"><Icon name="select" size={19}/> Camille</span>
+      <div className="preview-stage preview-stage-one"><span>01</span> {t('À explorer')}</div>
+      <div className="preview-stage preview-stage-two"><span>02</span> {t('À décider')}</div>
+      <div className="preview-stage preview-stage-three"><span>03</span> {t('À lancer')}</div>
+      <div className="preview-sticky preview-sticky-one">{t('Cartographier les premiers pas d’un nouveau membre')}</div>
+      <div className="preview-sticky preview-sticky-two">{t('Tester la prise en main à deux')}</div>
+      <div className="preview-sticky preview-sticky-three">{t('Retenir un seul parcours prioritaire')}</div>
+      <div className="preview-sticky preview-sticky-four">{t('Préparer l’atelier de vendredi')}</div>
+      <span className="preview-pointer"><Icon name="select" size={19}/>{' '}{t('Camille')}</span>
       <div className="preview-dock"><Icon name="select" size={14}/><Icon name="hand" size={14}/><Icon name="note" size={14}/><Icon name="text" size={14}/><Icon name="rectangle" size={14}/><Icon name="comment" size={14}/></div>
     </div>
   </div>;
 }
 
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -576,7 +579,7 @@ function formatDate(value: string) {
 type IdentityOutcome = 'linked' | 'error' | null;
 type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
-const identityError = 'La connexion avec votre organisation n’a pas pu être confirmée.';
+const identityError = t('La connexion avec votre organisation n’a pas pu être confirmée.');
 
 function identityFromUrl(): IdentityOutcome {
   const state = new URLSearchParams(window.location.search).get('oidc');
@@ -587,9 +590,9 @@ function AuthShell({ children }: { children: ReactNode }) {
   return <main className="auth-shell">
     <section className="auth-main" aria-labelledby="auth-title">
       <div className="auth-brand"><Mark large/><strong>Canevif</strong></div>
-      <div className="auth-form-wrap">{children}</div>
+      <div className="auth-form-wrap">{children}<LanguageMenu/></div>
     </section>
-    <section className="auth-showcase" aria-label="Aperçu du tableau d’exemple"><AuthPreview/><span className="showcase-caption">Aperçu du tableau d’exemple</span></section>
+    <section className="auth-showcase" aria-label={t('Aperçu du tableau d’exemple')}><AuthPreview/><span className="showcase-caption">{t('Aperçu du tableau d’exemple')}</span></section>
   </main>;
 }
 
@@ -638,10 +641,10 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
     let demoUser: User | null = null;
     try {
       const token = crypto.randomUUID();
-      const credentials = { name: 'Démo Canevif', email: `demo-${token}@example.test`, password: `Demo-${token}!` };
+      const credentials = { name: t('Démo Canevif'), email: `demo-${token}@example.test`, password: `Demo-${token}!` };
       const { user } = await request<{ user: User }>('/auth/register', 'POST', credentials);
       demoUser = user;
-      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: 'Atelier produit' });
+      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: t('Atelier produit') });
       onDemo(user, board.id);
     } catch (error) {
       if (demoUser) onUser(demoUser);
@@ -651,17 +654,17 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
   }
 
   return <AuthShell>
-    <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
-    {sessionLost && mode === 'login' && <p className="auth-notice" role="status">Votre session est terminée. Reconnectez-vous pour continuer.</p>}
-    <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : boardPending ? 'Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
+    <h1 id="auth-title">{mode === 'login' ? t('Ouvrez votre espace') : t('Créez votre compte')}</h1>
+    {sessionLost && mode === 'login' && <p className="auth-notice" role="status">{t('Votre session est terminée. Reconnectez-vous pour continuer.')}</p>}
+    <p>{participationId ? t('Identifiez-vous pour participer à l’atelier.') : replayDestination ? t('Identifiez-vous pour lire le parcours partagé.') : invitationPending ? t('Identifiez-vous pour accepter l’invitation.') : boardPending ? t('Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.') : mode === 'login' ? t('Retrouvez vos tableaux et votre équipe.') : t('Créez un tableau et invitez votre équipe.')}</p>
     <form className="stack-form" onSubmit={submit} key={mode}>
-      {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
-      <label>Adresse e-mail<input name="email" type="email" placeholder="vous@exemple.fr" autoComplete="email" required maxLength={254}/></label>
-      <label>Mot de passe<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">Au moins 8 caractères.</span>}</label>
+      {mode === 'register' && <label>{t('Nom')}<input name="name" placeholder={t('Camille Martin')} autoComplete="name" required maxLength={100}/></label>}
+      <label>{t('Adresse e-mail')}<input name="email" type="email" placeholder={t('vous@exemple.fr')} autoComplete="email" required maxLength={254}/></label>
+      <label>{t('Mot de passe')}<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">{t('Au moins 8 caractères.')}</span>}</label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
+      <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? t('Connexion en cours…') : mode === 'login' ? t('Se connecter') : t('Créer mon compte')}<Icon name="arrow" size={17}/></button>
     </form>
-    {mode === 'login' && <p className="auth-hint">Mot de passe oublié&#8239;? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.</p>}
+    {mode === 'login' && <p className="auth-hint">{t('Mot de passe oublié\u202f? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.')}</p>}
     {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
     {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={invitation ? () => {
@@ -681,10 +684,10 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
         return rememberBoardIntent(boardPending);
       } : undefined}/>}
     {registration && <div className="auth-switch">
-      {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
-      <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
+      {mode === 'login' ? t('Vous découvrez Canevif ? ') : t('Déjà un compte ? ')}
+      <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? t('Créer un compte') : t('Se connecter')}</button>
     </div>}
-    {registration && !invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
+    {registration && !invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? t('Création du tableau…') : t('Essayer avec un tableau exemple')}</button>}
   </AuthShell>;
 }
 
@@ -930,7 +933,7 @@ export default function App() {
       } else if (failedSignIn && mayResume && window.location.href === landing.href) {
         forgetIdentityVerification();
       }
-      if (invitationIntent && !returningInvitation) setInvitationError('Rouvrez l’invitation avec le compte utilisé pour la vérification.');
+      if (invitationIntent && !returningInvitation) setInvitationError(t('Rouvrez l’invitation avec le compte utilisé pour la vérification.'));
       const intent = takeParticipationIntent();
       const replay = takeReplayIntent();
       const board = takeBoardIntent();
@@ -1093,7 +1096,7 @@ export default function App() {
       holdInvitationForConsent();
       window.location.reload();
     } else finishInvitation(undefined, null, code === 'invite_unavailable' || code === 'organization_invite_unavailable'
-      ? `${error.message} Demandez-en une nouvelle à la personne qui vous a invité.` : error.message);
+      ? t('{message} Demandez-en une nouvelle à la personne qui vous a invité.', { message: error.message }) : error.message);
     return true;
   }
   const refuseInvitation = useEffectEvent(invitationRefused);
@@ -1111,7 +1114,7 @@ export default function App() {
       let organizationId: string | null = null;
       try {
         if (!isIdentityInvitation(invitation)) {
-          if (current()) finishInvitation(undefined, null, 'Ce lien d’invitation est invalide.');
+          if (current()) finishInvitation(undefined, null, t('Ce lien d’invitation est invalide.'));
           return;
         }
         const { kind, token } = invitation;
@@ -1149,7 +1152,7 @@ export default function App() {
       }
       throw error;
     });
-    const renderer = import('./Canvas').catch(() => { throw new Error('Le moteur de dessin n’a pas pu être chargé.'); });
+    const renderer = import('./Canvas').catch(() => { throw new Error(t('Le moteur de dessin n’a pas pu être chargé.')); });
     void Promise.all([metadata, renderer]).then(([{ opening: data, arrived }, module]) => {
       if (controller.signal.aborted) return;
       setArrived(arrived);
@@ -1309,12 +1312,12 @@ export default function App() {
     setIdentityOutcome(failed ? 'error' : null);
   }
 
-  if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">Ouverture de Canevif…</p></main>;
+  if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture de Canevif…')}</p></main>;
   if (!user && automaticLogin === 'start') return <main className="loading-page"><Mark large/><AutomaticIdentitySignIn onReturn={returnToLogin}/></main>;
   if (!user && association) return <AuthShell><IdentityAssociation association={association} onReturn={returnToLogin}
     onUser={account => { setAssociation(undefined); setUser(account); }}/></AuthShell>;
-  if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
-    <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
+  if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">{t('Ce lien de participation est invalide.')}</p>
+    <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button></main>;
   if (!user) return <AuthScreen invitation={invitationToken} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
     sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
@@ -1322,8 +1325,8 @@ export default function App() {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
     return <main className="loading-page"><Mark large/>
-      {participationLoadError ? <p role="alert">L’atelier n’a pas pu être chargé.</p> : <p role="status">Ouverture de l’atelier…</p>}
-      <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button>
+      {participationLoadError ? <p role="alert">{t('L’atelier n’a pas pu être chargé.')}</p> : <p role="status">{t('Ouverture de l’atelier…')}</p>}
+      <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button>
     </main>;
   }
   if (invitationToken !== null) {
@@ -1332,44 +1335,44 @@ export default function App() {
       ? <AuthShell><InvitationConsent key={`${user.id}:${invitationToken.token}`} invitation={invitationToken} user={user} request={request}
         refused={error => invitationRefused(error, user.id, invitationToken)} onAccept={() => setInvitationHeld(false)} onCancel={cancel}
         onSwitchAccount={() => switchInvitationAccount(invitationToken)}/></AuthShell>
-      : <main className="loading-page"><Mark large/><p role="status">Ouverture de l’invitation…</p></main>;
+      : <main className="loading-page"><Mark large/><p role="status">{t('Ouverture de l’invitation…')}</p></main>;
     if (invitationRecovery.reason === 'interrupted') return <main className="loading-page"><Mark large/>
-      <h1>Invitation en attente</h1>
-      <p role="alert">L’ouverture de l’invitation n’a pas pu être confirmée.</p>
+      <h1>{t('Invitation en attente')}</h1>
+      <p role="alert">{t('L’ouverture de l’invitation n’a pas pu être confirmée.')}</p>
       <div className="button-row">
-        <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
-        <button type="button" className="button button-primary" onClick={() => setPendingInvitation(undefined)}>Réessayer l’invitation</button>
+        <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
+        <button type="button" className="button button-primary" onClick={() => setPendingInvitation(undefined)}>{t('Réessayer l’invitation')}</button>
       </div>
     </main>;
     const accountId = user.id;
     const invitation = invitationToken;
     const canRedirect = () => canResumeInvitation(accountId, invitation);
     const prepare = (action: IdentityInvitationIntent['action']) => {
-      if (!canRedirect()) throw new Error('Navigation annulée.');
+      if (!canRedirect()) throw new Error(t('Navigation annulée.'));
       return rememberIdentityInvitation({ accountId, invitation, action, ...(invitationHeld && { confirm: true }) });
     };
     return <main className="loading-page"><Mark large/>
-      <h1>Vérifier l’identité pour cette invitation</h1>
-      <p>Cette invitation nécessite une vérification d’identité.</p>
-      {invitationRecovery.identityFailed && <p role="alert">La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.</p>}
+      <h1>{t('Vérifier l’identité pour cette invitation')}</h1>
+      <p>{t('Cette invitation nécessite une vérification d’identité.')}</p>
+      {invitationRecovery.identityFailed && <p role="alert">{t('La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.')}</p>}
       {identity?.enabled ? identity.linked
         ? <IdentityVerificationForm accountId={user.id} canRedirect={canRedirect} onCancel={cancel} beforeRedirect={() => prepare('verify')}/>
         : <IdentityLinkForm accountId={user.id} onCancel={cancel} beforeRedirect={() => prepare('link')}/>
-        : <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>}
+        : <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>}
     </main>;
   }
   if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} identity={identity} identityOutcome={identityOutcome}
     identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
     canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
   if (verificationBlocked) return <main className="loading-page"><Mark large/>
-    <h1>Vérifier l’identité d’organisation</h1>
-    <p role="alert">Vérifiez votre identité d’organisation pour accéder à ce tableau.</p>
+    <h1>{t('Vérifier l’identité d’organisation')}</h1>
+    <p role="alert">{t('Vérifiez votre identité d’organisation pour accéder à ce tableau.')}</p>
     {identity?.enabled && identity.linked && isVerificationBoardId(boardId)
       ? <IdentityVerificationForm key={`${user.id}:${boardId}`} accountId={user.id} boardId={boardId} canRedirect={() => {
         const current = currentBoardIdentity.current;
         return !current.loggingOut && current.accountId === user.id && current.boardId === boardId && boardFromUrl() === boardId;
       }} onCancel={() => openBoard(null)}/>
-      : <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button>}
+      : <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button>}
   </main>;
   if (archivedScene?.accountId === user.id && archivedScene.scene.id === boardId && canvasModule) return <ArchivedBoardView key={boardId} Canvas={canvasModule.default} archive={archivedScene.scene} accountId={user.id} request={request}
     close={() => openBoard(null)} restored={outcome => {
@@ -1379,8 +1382,8 @@ export default function App() {
     }}/>;
   if (boardError) return <main className="loading-page"><Mark large/><p role="alert">{boardError.message}</p>
     {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
-    <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
-  if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
+    <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div></main>;
+  if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture du tableau…')}</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
     <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={loseSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
       onOrganizationVerificationRequired={requireBoardVerification}/></SpaceColorsProvider>
@@ -1394,7 +1397,7 @@ function boardCoverUrl(board: Pick<BoardSummary, 'id' | 'coverTag'>) {
 
 function ClassificationBadge({ label, inHeader = false }: { label: ClassificationLabel; inHeader?: boolean }) {
   return <span className={`board-classification${inHeader ? ' board-classification-identity' : ''}`} data-color={label.color}
-    aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
+    aria-label={t('Niveau de classification {name}', { name: label.name })} title={label.description || undefined}>{label.name}</span>;
 }
 
 type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; boardId?: string; personId?: string };
@@ -1426,30 +1429,30 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
     return () => controller.abort();
   }, [path, user.id]);
   const headers = { 'X-MonApp-Account': user.id };
-  const title = { share: 'Partager', details: 'Informations du tableau', move: data?.board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon', archive: 'Archiver le tableau' }[kind];
+  const title = { share: t('Partager'), details: t('Informations du tableau'), move: data?.board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon'), archive: t('Archiver le tableau') }[kind];
   if (!data) return <Dialog title={title} icon="boards" restoreFocus={trigger} onClose={close}>
-    {error ? <p className="form-error" role="alert">{error}</p> : <p className="field-hint" role="status">Chargement…</p>}
+    {error ? <p className="form-error" role="alert">{error}</p> : <p className="field-hint" role="status">{t('Chargement…')}</p>}
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
   if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} memberInvitations={data.memberInvitations === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
-      directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
+      directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? t('Propriété transférée. Vous avez le rôle éditeur.') : ''); trigger.focus({ preventScroll: true }); }}
       onMembers={next => setData(current => current && { ...current, members: next })} notify={() => {}}
       onBoard={next => { transferred.current ||= board.role === 'owner' && next.role !== 'owner'; setBoard(next); }}/>;
   if (kind === 'details') return <BoardDetailsDialog board={board} accountId={user.id} ownerName={members.find(member => member.userId === board.ownerId)?.name}
-    canEdit={board.role === 'owner' || board.role === 'editor'} trigger={trigger} close={close} onSaved={() => changed('Informations du tableau enregistrées.')}/>;
+    canEdit={board.role === 'owner' || board.role === 'editor'} trigger={trigger} close={close} onSaved={() => changed(t('Informations du tableau enregistrées.'))}/>;
   if (kind === 'archive') return <ArchiveDialog board={board} accountId={user.id} close={() => { close(); trigger.focus({ preventScroll: true }); }}
-    onArchive={() => { close(); changed('Tableau archivé.'); }} canArchive={() => true}/>;
+    onArchive={() => { close(); changed(t('Tableau archivé.')); }} canArchive={() => true}/>;
   const Move = moveModule?.default;
   return <Dialog title={title} icon="boards" restoreFocus={trigger} dismissible={!moving} onClose={close}>
     {Move ? <Move boardId={boardId} accountId={user.id} draftScope={data.draftScope ?? null} destinationId={destinationId} connected onMoving={setMoving} onClose={close}
       load={signal => request<BoardSpaceMoveOptions>(`${path}/space-move`, 'GET', undefined, signal, headers)}
       preview={(input, signal) => request<{ preview: BoardSpaceMovePreview }>(`${path}/space-move/preview`, 'POST', input, signal, headers)}
       move={(input, signal) => request<BoardSpaceMoveResult>(`${path}/space-move`, 'POST', input, signal, headers)}
-      onMoved={() => { close(); changed('Tableau déplacé.'); }}/>
-      : moveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
-        : <p className="field-hint" role="status">Chargement des salons…</p>}
+      onMoved={() => { close(); changed(t('Tableau déplacé.')); }}/>
+      : moveLoadError ? <p className="form-error" role="alert">{t('Le déplacement du tableau est indisponible.')}</p>
+        : <p className="field-hint" role="status">{t('Chargement des salons…')}</p>}
   </Dialog>;
 }
 
@@ -1628,7 +1631,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (administered) setRefusedSpace(place.organizationId);
     } else if (lostRoom || lostSettings) {
       go('rooms');
-      if (lostSettings) setNotice(`L’administration de cet espace est réservée à son propriétaire${organization?.administrators ? ' et à ses administrateurs' : ''}.`);
+      if (lostSettings) setNotice(organization?.administrators ? t('L’administration de cet espace est réservée à son propriétaire et à ses administrateurs.') : t('L’administration de cet espace est réservée à son propriétaire.'));
     }
   }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.accountSection, place.applicationSection, place.boardId, place.organizationId, place.personId, place.view]);
   // L’adresse de l’administration générale, ouverte par une personne qui n’en est pas, ramène à l’accueil.
@@ -1636,7 +1639,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     if (place.view !== 'application' || applicationRole !== false) return;
     forgetAdminAddress();
     go('home');
-    setNotice('L’administration générale est réservée aux personnes désignées sur le serveur.');
+    setNotice(t('L’administration générale est réservée aux personnes désignées sur le serveur.'));
   }, [applicationRole, go, place.view]);
   useEffect(() => {
     const controller = new AbortController();
@@ -1718,7 +1721,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const href = boardLink(board.id).href;
     try {
       await navigator.clipboard.writeText(href);
-      if (trigger.isConnected) setNotice('Lien copié. « Partager » indique qui peut entrer avec ce lien.');
+      if (trigger.isConnected) setNotice(t('Lien copié. « Partager » indique qui peut entrer avec ce lien.'));
     } catch {
       if (trigger.isConnected) setCardAction(current => current ?? { kind: 'link', boardId: board.id, trigger });
     }
@@ -1729,7 +1732,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     setCardAction(null);
     setBoards(previous => previous && [copy, ...previous.filter(item => item.id !== copy.id)]);
     setLoadAttempt(value => value + 1);
-    setNotice(`« ${copy.name} » est créé.`);
+    setNotice(t('« {name} » est créé.', { name: copy.name }));
   }
 
   async function changeFavorite(board: BoardSummary, desired: boolean, signal?: AbortSignal) {
@@ -1768,8 +1771,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }
 
   function requireDiagramBatchAccount(spaceId: string | undefined) {
-    if (!diagramBatch || diagramBatch.accountId !== user.id) throw new ApiRequestError(403, 'Le compte de cet import a changé. Rouvrez le dialogue.');
-    if (spaceId !== diagramBatch.destination.spaceId) throw new ApiRequestError(409, 'La destination de cet import a changé. Rouvrez le dialogue.');
+    if (!diagramBatch || diagramBatch.accountId !== user.id) throw new ApiRequestError(403, t('Le compte de cet import a changé. Rouvrez le dialogue.'));
+    if (spaceId !== diagramBatch.destination.spaceId) throw new ApiRequestError(409, t('La destination de cet import a changé. Rouvrez le dialogue.'));
     return diagramBatch.accountId;
   }
 
@@ -1778,7 +1781,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const receipt = await request<{ abandoned: boolean }>('/boards/import-batch', 'DELETE', { importId: input.importId },
       AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
     signal.throwIfAborted();
-    if (typeof receipt?.abandoned !== 'boolean') throw new Error('La confirmation de l’abandon est incomplète.');
+    if (typeof receipt?.abandoned !== 'boolean') throw new Error(t('La confirmation de l’abandon est incomplète.'));
     if (!receipt.abandoned) setLoadAttempt(value => value + 1);
   }
 
@@ -1788,25 +1791,25 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
     signal.throwIfAborted();
     if (!Array.isArray(boards) || boards.length !== input.boards.length || boards.some(board =>
-      typeof board?.id !== 'string' || !board.id || typeof board.name !== 'string')) throw new Error('La confirmation de l’import est incomplète.');
+      typeof board?.id !== 'string' || !board.id || typeof board.name !== 'string')) throw new Error(t('La confirmation de l’import est incomplète.'));
     const imported = new Set(boards.map(board => board.id));
-    if (imported.size !== boards.length) throw new Error('La confirmation de l’import contient des doublons.');
+    if (imported.size !== boards.length) throw new Error(t('La confirmation de l’import contient des doublons.'));
     setBoards(previous => [...boards, ...(previous ?? []).filter(board => !imported.has(board.id))]);
     setLoadAttempt(value => value + 1);
     return boards;
   }
 
   const importChoices: { label: string; icon: IconName; disabled?: boolean; open: (trigger: HTMLButtonElement) => void }[] = [
-    { label: 'Tableau Canevif (JSON)', icon: 'upload', open: () => setImportOpen(true) },
+    { label: t('Tableau Canevif (JSON)'), icon: 'upload', open: () => setImportOpen(true) },
     { label: 'Mermaid', icon: 'connector', open: setMermaidTrigger },
     { label: 'PowerPoint', icon: 'play', open: trigger => setOfficeImport({ format: 'powerpoint', trigger }) },
     { label: 'Visio', icon: 'connector', open: trigger => setOfficeImport({ format: 'visio', trigger }) },
-    { label: 'Draw.io', icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
+    { label: t('Draw.io'), icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
     { label: 'PDF', icon: 'document', open: setPdfImportTrigger },
-    { label: 'Depuis Mural', icon: 'boards', open: setMuralImportTrigger },
-    { label: 'Diagrammes en lot', icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
+    { label: t('Depuis Mural'), icon: 'boards', open: setMuralImportTrigger },
+    { label: t('Diagrammes en lot'), icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
       setDiagramBatch({ trigger, accountId: user.id,
-        destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
+        destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: t('Mes tableaux personnels') } });
     } },
   ];
 
@@ -1825,7 +1828,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const selectingBoards = selectedBoardIds !== null;
   const roomNames = new Map(allRooms?.map(room => [room.id, room.name]));
   const placeOf = (board: BoardSummary) => (board.spaceId && roomNames.get(board.spaceId))
-    || (board.ownerId === user.id ? board.spaceId ? 'Salon' : board.organizationId ? 'Sans salon' : 'Personnel' : 'Partagé avec vous');
+    || (board.ownerId === user.id ? board.spaceId ? t('Salon') : board.organizationId ? t('Sans salon') : t('Personnel') : t('Partagé avec vous'));
   const matchingRooms = place.view === 'search' ? filterRooms(allRooms ?? [], 'all', query) : [];
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
   const selectionBusy = favoriteBatchBusy || archiveProgress !== null;
@@ -1894,7 +1897,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       }
       if (batch.signal.aborted) return;
       if (firstError) setError(errorText(firstError));
-      setFavoriteBatchNotice(updated === 1 ? '1 tableau mis à jour.' : `${updated} tableaux mis à jour.`);
+      setFavoriteBatchNotice(plural(updated, '1 tableau mis à jour.', '{updated} tableaux mis à jour.', { updated }));
     } finally {
       if (favoriteBatch.current === batch) favoriteBatch.current = undefined;
       if (!batch.signal.aborted) setFavoriteBatchBusy(false);
@@ -1913,10 +1916,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       await downloadLibraryNativeArchives(selectedBoards.map(({ id }) => id), user.id, signal, value => {
         if (archiveBatch.current === batch) setArchiveProgress(previous => previous?.value === value ? previous : { value });
       });
-      if (archiveBatch.current === batch) setArchiveNotice(`${selectedBoards.length} sauvegardes prêtes.`);
+      if (archiveBatch.current === batch) setArchiveNotice(t('{count} sauvegardes prêtes.', { count: selectedBoards.length }));
     } catch (error) {
-      if (archiveBatch.current === batch) setArchiveNotice(batch.signal.aborted ? 'Téléchargement annulé.'
-        : signal.aborted ? 'Le téléchargement a expiré. Réessayez.' : errorText(error));
+      if (archiveBatch.current === batch) setArchiveNotice(batch.signal.aborted ? t('Téléchargement annulé.')
+        : signal.aborted ? t('Le téléchargement a expiré. Réessayez.') : errorText(error));
     } finally {
       if (archiveBatch.current === batch) {
         archiveBatch.current = undefined;
@@ -1941,20 +1944,20 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const owner = board.role === 'owner';
     const openDialog = (kind: CardDialogKind) => () => setCardAction({ kind, boardId: board.id, trigger });
     return [
-      { group: 'Ouvrir', label: 'Ouvrir dans un onglet', icon: <ExternalLink size={16}/>, run: () => { window.open(boardLink(board.id).href, '_blank', 'noopener'); } },
-      { group: 'Accès', label: board.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: <Star size={16}/>,
+      { group: t('Ouvrir'), label: t('Ouvrir dans un onglet'), icon: <ExternalLink size={16}/>, run: () => { window.open(boardLink(board.id).href, '_blank', 'noopener'); } },
+      { group: t('Accès'), label: board.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris'), icon: <Star size={16}/>,
         disabled: favoriteRequests.has(board.id), run: () => void toggleFavorite(board) },
-      { group: 'Accès', label: 'Partager', icon: <UserRoundPlus size={16}/>, run: openDialog('share') },
-      { group: 'Accès', label: 'Copier le lien du tableau', icon: <Link2 size={16}/>, run: () => void copyBoardAddress(board, trigger) },
-      { group: 'Tableau', label: 'Informations', icon: <Info size={16}/>, run: openDialog('details') },
+      { group: t('Accès'), label: t('Partager'), icon: <UserRoundPlus size={16}/>, run: openDialog('share') },
+      { group: t('Accès'), label: t('Copier le lien du tableau'), icon: <Link2 size={16}/>, run: () => void copyBoardAddress(board, trigger) },
+      { group: t('Tableau'), label: t('Informations'), icon: <Info size={16}/>, run: openDialog('details') },
       ...(owner ? [
-        { group: 'Tableau', label: 'Renommer', icon: <Pencil size={16}/>, run: () => setCardAction({ kind: 'rename', boardId: board.id, board, trigger }) },
-        { group: 'Tableau', label: 'Dupliquer', icon: <CopyPlus size={16}/>, run: () => setCardAction({ kind: 'copy', boardId: board.id, board, trigger }) },
-        ...(board.organizationId || allRooms?.length ? [{ group: 'Tableau', label: board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon',
+        { group: t('Tableau'), label: t('Renommer'), icon: <Pencil size={16}/>, run: () => setCardAction({ kind: 'rename', boardId: board.id, board, trigger }) },
+        { group: t('Tableau'), label: t('Dupliquer'), icon: <CopyPlus size={16}/>, run: () => setCardAction({ kind: 'copy', boardId: board.id, board, trigger }) },
+        ...(board.organizationId || allRooms?.length ? [{ group: t('Tableau'), label: board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon'),
           icon: <FolderInput size={16}/>, run: openDialog('move') }] : []),
-        { group: 'Retrait', label: 'Archiver', icon: <Archive size={16}/>, danger: true, run: openDialog('archive') },
+        { group: t('Retrait'), label: t('Archiver'), icon: <Archive size={16}/>, danger: true, run: openDialog('archive') },
       ] : !canLeaveBoards ? [] : [
-        { group: 'Retrait', label: 'Quitter le tableau', icon: <UserRoundMinus size={16}/>, danger: true, run: () => setCardAction({ kind: 'leave', boardId: board.id, board, trigger }) },
+        { group: t('Retrait'), label: t('Quitter le tableau'), icon: <UserRoundMinus size={16}/>, danger: true, run: () => setCardAction({ kind: 'leave', boardId: board.id, board, trigger }) },
       ]),
     ];
   };
@@ -1971,7 +1974,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       menuOpen={cardMenu?.boardId === board.id} open={event => activateBoard(event, board.id)} toggleFavorite={() => void toggleFavorite(board)}
       toggleMenu={trigger => setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
         ? null : { kind: 'menu', boardId: board.id, trigger })} select={() => chooseBoard(board.id)}/>
-    {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} align="end" downward label={`Actions de « ${board.name} »`} close={closeCardMenu}
+    {cardMenu?.boardId === board.id && <BoardContextMenu anchor={cardMenu.trigger} align="end" downward label={t('Actions de « {name} »', { name: board.name })} close={closeCardMenu}
       actions={cardActions(board, cardMenu.trigger)}/>}
   </li>)}</ul>;
 
@@ -1980,21 +1983,21 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     toggleMenu={trigger => setHomeMenu(current => current?.kind === 'create' ? null : { kind: 'create', trigger })}/>;
   const administerAll = () => go('application', { applicationSection: 'visiteurs' });
   const menuActions: BoardContextAction[] = homeMenu?.kind === 'create' ? [
-    { label: 'Tableau vierge', icon: <Square size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
+    { label: t('Tableau vierge'), icon: <Square size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
       run: () => { setError(''); setCreateOpen('blank'); } },
-    ...(templatesOffered ? [{ label: 'Partir d’un modèle', icon: <LayoutTemplate size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
+    ...(templatesOffered ? [{ label: t('Partir d’un modèle'), icon: <LayoutTemplate size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
       run: () => { setError(''); templatesTrigger.current = homeMenu.trigger as HTMLButtonElement; setCreateOpen('templates'); } }] : []),
-    { label: 'Nouveau salon', icon: <DoorOpen size={16}/>, run: () => newRoom(homeMenu.trigger) },
-    { group: 'Import', label: 'Importer', icon: <Upload size={16}/>, run: () => { importButton.current = homeMenu.trigger; setImportChoicesOpen(true); } },
+    { label: t('Nouveau salon'), icon: <DoorOpen size={16}/>, run: () => newRoom(homeMenu.trigger) },
+    { group: t('Import'), label: t('Importer'), icon: <Upload size={16}/>, run: () => { importButton.current = homeMenu.trigger; setImportChoicesOpen(true); } },
   ] : homeMenu ? [
     ...(identity?.enabled ? [identity.linked
-      ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
-      : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
-    { label: 'Réglages du compte', icon: <UserRound size={16}/>, run: () => go('account', { accountSection: 'profil' }) },
-    ...(applicationRole ? [{ label: 'Administration générale', icon: <Settings2 size={16}/>, run: administerAll }] : []),
-    { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
-    ...(compact ? [{ label: 'Aide (nouvel onglet)', icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
-    { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
+      ? { label: t('Vérifier mon identité d’organisation'), icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
+      : { label: t('Associer une identité d’organisation'), icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
+    { label: t('Réglages du compte'), icon: <UserRound size={16}/>, run: () => go('account', { accountSection: 'profil' }) },
+    ...(applicationRole ? [{ label: t('Administration générale'), icon: <Settings2 size={16}/>, run: administerAll }] : []),
+    { label: t('Gérer mes sessions'), icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
+    ...(compact ? [{ label: t('Aide (nouvel onglet)'), icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
+    { group: t('Session'), label: t('Se déconnecter'), icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
       void logout().catch(error => setError(errorText(error)));
     } },
@@ -2004,11 +2007,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const roomOwned = administers(organizations.items?.find(item => item.id === selectedSpace?.organizationId));
   const roomAction = (kind: 'rename' | 'remove' | 'leave-room') => () => { if (selectedSpace && roomMenu) setDeparture({ kind, room: selectedSpace, trigger: roomMenu }); };
   const roomActions: BoardContextAction[] = place.view !== 'room' || !selectedSpace ? [] : [
-    ...(selectedSpace.favorite === undefined ? [] : [{ group: 'Salon', label: selectedSpace.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris',
+    ...(selectedSpace.favorite === undefined ? [] : [{ group: t('Salon'), label: selectedSpace.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris'),
       icon: <Star size={16}/>, run: () => void toggleRoom(selectedSpace) }]),
-    ...(roomOwned ? [{ group: 'Salon', label: selectedSpace.description === undefined ? 'Renommer le salon' : 'Nom et description', icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
-    ...(selectedSpace.role ? [{ group: 'Retrait', label: 'Quitter le salon', icon: <LogOut size={16}/>, danger: true, run: roomAction('leave-room') }] : []),
-    ...(roomOwned ? [{ group: 'Retrait', label: 'Supprimer le salon', icon: <Trash2 size={16}/>, danger: true, run: roomAction('remove') }] : []),
+    ...(roomOwned ? [{ group: t('Salon'), label: selectedSpace.description === undefined ? t('Renommer le salon') : t('Nom et description'), icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
+    ...(selectedSpace.role ? [{ group: t('Retrait'), label: t('Quitter le salon'), icon: <LogOut size={16}/>, danger: true, run: roomAction('leave-room') }] : []),
+    ...(roomOwned ? [{ group: t('Retrait'), label: t('Supprimer le salon'), icon: <Trash2 size={16}/>, danger: true, run: roomAction('remove') }] : []),
   ];
   /** Le salon ou l’espace n’est plus là : la page des salons, et les tableaux relus. */
   function departed(message: string) {
@@ -2021,16 +2024,16 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const administration = adminSections.find(({ id }) => id === place.section) ?? adminSections[0];
   const accountPage = accountSections.find(({ id }) => id === (place.view === 'spaces' ? 'espaces' : place.accountSection)) ?? accountSections[0];
   const applicationPage = applicationSections.find(({ id }) => id === place.applicationSection) ?? applicationSections[0];
-  const titles: Record<HomeView, string> = { application: applicationPage.label, home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces', account: accountPage.label,
-    people: `Personnes${boards?.find(({ id }) => id === place.boardId) ? ` de «\u00a0${boards.find(({ id }) => id === place.boardId)?.name}\u00a0»` : ' du tableau'}`, person: 'Personne',
-    room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
+  const titles: Record<HomeView, string> = { application: applicationPage.label, home: t('Accueil'), recent: t('Récents'), favorites: t('Favoris'), boards: t('Tableaux'), rooms: t('Salons'), spaces: t('Mes espaces'), account: accountPage.label,
+    people: boards?.some(({ id }) => id === place.boardId) ? t('Personnes de «\u00a0{name}\u00a0»', { name: boards.find(({ id }) => id === place.boardId)!.name }) : t('Personnes du tableau'), person: t('Personne'),
+    room: selectedSpace?.name ?? t('Salon'), search: t('Résultats pour « {query} »', { query }), organization: administration.label };
   const roomNotes = Boolean(rooms?.some(room => room.favorite !== undefined));
   const favoriteRooms = rooms?.filter(room => room.favorite) ?? [];
   const hints: Partial<Record<HomeView, string>> = {
-    recent: 'Tableaux ouverts depuis ce navigateur.',
-    boards: organization ? `Tableaux accessibles dans ${organization.name}.` : 'Tous vos tableaux et ceux partagés avec vous.',
-    favorites: roomNotes ? 'Les salons et les tableaux marqués d’une étoile.' : 'Les tableaux marqués d’une étoile.',
-    spaces: 'Les espaces de travail dont vous êtes membre.',
+    recent: t('Tableaux ouverts depuis ce navigateur.'),
+    boards: organization ? t('Tableaux accessibles dans {name}.', { name: organization.name }) : t('Tous vos tableaux et ceux partagés avec vous.'),
+    favorites: roomNotes ? t('Les salons et les tableaux marqués d’une étoile.') : t('Les tableaux marqués d’une étoile.'),
+    spaces: t('Les espaces de travail dont vous êtes membre.'),
     room: selectedSpace && [selectedSpace.organizationName, countBoards(inSpace.length), selectedSpace.description].filter(Boolean).join(' · '),
     application: applicationPage.hint, organization: administration.hint, account: accountPage.hint,
   };
@@ -2041,8 +2044,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const AdminPage = administrationModule?.default;
   const ApplicationPage = applicationModule?.default;
   const PeoplePage = peopleModule?.default;
-  const settingsFallback = workspaceLoadError || administrationLoadError || applicationLoadError || peopleLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
-    : <p className="muted" role="status">Chargement des réglages…</p>;
+  const settingsFallback = workspaceLoadError || administrationLoadError || applicationLoadError || peopleLoadError ? <p className="error-banner" role="alert">{t('Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.')}</p>
+    : <p className="muted" role="status">{t('Chargement des réglages…')}</p>;
   const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
   const welcoming = welcome && place.view === 'home' && organizations.items?.length === 0 && boards?.length === 0;
   const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'account' && place.view !== 'people' && place.view !== 'person' && place.view !== 'organization' && place.view !== 'application';
@@ -2065,14 +2068,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (!value && place.view === 'search') go('home');
     }} boards={boards ?? []} openings={openings} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text })}/>}
     actions={<>
-      {!compact && <a className="home-icon" href={helpAddress()} target="_blank" rel="noopener" aria-label="Aide" title="Aide, dans un nouvel onglet">
+      {!compact && <a className="home-icon" href={helpAddress()} target="_blank" rel="noopener" aria-label={t('Aide')} title={t('Aide, dans un nouvel onglet')}>
         <CircleQuestionMark size={20} aria-hidden="true"/></a>}
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/>
-      <button type="button" className="home-account" aria-label="Mon compte" title={user.name} aria-haspopup="menu" aria-expanded={homeMenu?.kind === 'account'}
+      <button type="button" className="home-account" aria-label={t('Mon compte')} title={user.name} aria-haspopup="menu" aria-expanded={homeMenu?.kind === 'account'}
         onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
         <Avatar name={user.name} decorative/></button>
     </>}
-    navigation={place.view === 'application' ? 'Navigation de l’administration générale' : place.view === 'organization' ? 'Navigation de l’administration' : inAccount ? 'Réglages du compte' : undefined}
+    navigation={place.view === 'application' ? t('Navigation de l’administration générale') : place.view === 'organization' ? t('Navigation de l’administration') : inAccount ? t('Réglages du compte') : undefined}
     sidebar={close => place.view === 'application' ? <ApplicationSidebar section={applicationPage.id} leave={() => { close(); go('home'); }} close={close}/> : inAccount ? <AccountSidebar user={user} section={accountPage.id} leave={() => { close(); go('home'); }} close={close}/> : place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} colors={Boolean(organization?.administrators)} section={administration.id}
       menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }} administerAll={applicationRole ? () => { close(); administerAll(); } : undefined}
         choose={id => { close(); if (administers(organizations.items?.find(item => item.id === id))) go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
@@ -2095,83 +2098,83 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <div><h1>{titles[place.view]}</h1>{hints[place.view] && <p>{hints[place.view]}</p>}</div>
         <div className="library-actions">
           {place.view === 'rooms' && !!rooms?.length && <button type="button" className="button button-secondary" onClick={event => newRoom(event.currentTarget)}>
-            <Icon name="plus" size={17}/> Nouveau salon</button>}
+            <Icon name="plus" size={17}/>{' '}{t('Nouveau salon')}</button>}
           {place.view === 'room' && selectedSpace && administers(organizations.items?.find(item => item.id === selectedSpace.organizationId))
             && <button type="button" className="button button-secondary" aria-expanded={roomSettingsOpen} onClick={() => setRoomSettingsOpen(value => !value)}>
-              <Icon name="people" size={17}/> Accès et réglages</button>}
-          {roomActions.length > 0 && <button type="button" className="button button-secondary room-menu-button" aria-label="Actions du salon" title="Actions du salon" aria-haspopup="menu" aria-expanded={!!roomMenu}
+              <Icon name="people" size={17}/>{' '}{t('Accès et réglages')}</button>}
+          {roomActions.length > 0 && <button type="button" className="button button-secondary room-menu-button" aria-label={t('Actions du salon')} title={t('Actions du salon')} aria-haspopup="menu" aria-expanded={!!roomMenu}
             onClick={event => { const trigger = event.currentTarget; setRoomMenu(current => current ? null : trigger); }}><Ellipsis size={18} aria-hidden="true"/></button>}
-          {roomMenu && <BoardContextMenu anchor={roomMenu} align="end" downward label="Actions du salon" actions={roomActions}
+          {roomMenu && <BoardContextMenu anchor={roomMenu} align="end" downward label={t('Actions du salon')} actions={roomActions}
             close={restoreFocus => { setRoomMenu(null); if (restoreFocus) roomMenu.focus({ preventScroll: true }); }}/>}
         </div>
       </div>
-      {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">Votre identité d’organisation est associée à ce compte.</p>}
+      {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">{t('Votre identité d’organisation est associée à ce compte.')}</p>}
       {identityOutcome === 'error' && <p className="error-banner" role="alert">{identityError}</p>}
-      {identityVerified === true && <p className="identity-feedback" role="status">Votre identité d’organisation a été vérifiée pour cette session.</p>}
-      {identityVerified === false && <p className="error-banner" role="alert">La vérification de votre identité d’organisation n’a pas pu être confirmée.</p>}
+      {identityVerified === true && <p className="identity-feedback" role="status">{t('Votre identité d’organisation a été vérifiée pour cette session.')}</p>}
+      {identityVerified === false && <p className="error-banner" role="alert">{t('La vérification de votre identité d’organisation n’a pas pu être confirmée.')}</p>}
       {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
-      {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>Réessayer</button></div>}
-      {spaceRefused && <div className="error-banner" role="alert">Cet espace n’est pas accessible avec cette session.{verifyIdentity && <> <button type="button"
-        className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button></>}</div>}
+      {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => { setError(''); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div>}
+      {spaceRefused && <div className="error-banner" role="alert">{t('Cet espace n’est pas accessible avec cette session.')}{verifyIdentity && <> <button type="button"
+        className="text-button" onClick={event => verifyIdentity(event.currentTarget)}>{t('Vérifier mon identité')}</button></>}</div>}
       {(organizations.error || roomFailure) && <div className="error-banner" role="alert">{organizations.error || roomFailure} <button type="button" className="text-button"
-        onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
+        onClick={() => { organizations.refresh(); refreshRooms(); }}>{t('Réessayer')}</button></div>}
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
-      {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
+      {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">{t('Chargement de l’espace…')}</p>}
       {place.view === 'organization' && organization && administers(organization) && (AdminPage
         ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {place.view === 'application' && applicationRole !== false && (applicationRole && ApplicationPage ? <ApplicationPage accountId={user.id} section={applicationPage.id} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
-        <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
-          <option value="all">Tous les statuts</option><option value="unset">Sans statut</option>
+        <label className="library-select"><span>{t('Filtrer par statut')}</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
+          <option value="all">{t('Tous les statuts')}</option><option value="unset">{t('Sans statut')}</option>
           {boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}
         </select></label>
-        <label className="library-select"><span>Propriétaire</span><select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
-          <option value="all">Tous les propriétaires</option><option value="owned">Mes tableaux</option><option value="others">Tableaux d’autres personnes</option>
+        <label className="library-select"><span>{t('Propriétaire')}</span><select value={ownership} onChange={event => setOwnership(event.currentTarget.value as BoardLibraryOwnership)}>
+          <option value="all">{t('Tous les propriétaires')}</option><option value="owned">{t('Mes tableaux')}</option><option value="others">{t('Tableaux d’autres personnes')}</option>
         </select></label>
-        <label className="library-select"><span>Trier par</span><select value={sort} onChange={event => (place.view === 'search' ? setSearchSort : setLibrarySort)(event.currentTarget.value as BoardLibrarySort)}>
-          {place.view === 'search' && <option value="opened">Dernière ouverture</option>}
-          <option value="modified">Dernière modification</option><option value="created">Création la plus récente</option><option value="name">Nom (A à Z)</option>
+        <label className="library-select"><span>{t('Trier par')}</span><select value={sort} onChange={event => (place.view === 'search' ? setSearchSort : setLibrarySort)(event.currentTarget.value as BoardLibrarySort)}>
+          {place.view === 'search' && <option value="opened">{t('Dernière ouverture')}</option>}
+          <option value="modified">{t('Dernière modification')}</option><option value="created">{t('Création la plus récente')}</option><option value="name">{t('Nom (A à Z)')}</option>
         </select></label>
         <button ref={selectionToggle} type="button" className="button button-secondary" aria-pressed={selectingBoards} disabled={selectionBusy}
-          onClick={() => resetBoardSelection(!selectingBoards)}>Sélectionner des tableaux</button>
+          onClick={() => resetBoardSelection(!selectingBoards)}>{t('Sélectionner des tableaux')}</button>
       </div>}
-      {!boards && !error && <p className="muted" role="status">Chargement des tableaux…</p>}
-      {selectingBoards && <div className="library-bulk-favorites" role="group" aria-label="Favoris des tableaux sélectionnés">
-        <span aria-live="polite">{selectedBoards.length === 1 ? '1 tableau sélectionné' : `${selectedBoards.length} tableaux sélectionnés`}</span>
+      {!boards && !error && <p className="muted" role="status">{t('Chargement des tableaux…')}</p>}
+      {selectingBoards && <div className="library-bulk-favorites" role="group" aria-label={t('Favoris des tableaux sélectionnés')}>
+        <span aria-live="polite">{plural(selectedBoards.length, '1 tableau sélectionné', '{count} tableaux sélectionnés', { count: selectedBoards.length })}</span>
         <button type="button" className="button button-secondary" disabled={selectionBusy || !selectedBoards.some(board => !board.favorite)}
-          onClick={() => void changeSelectedFavorites(true)}>Ajouter aux favoris</button>
+          onClick={() => void changeSelectedFavorites(true)}>{t('Ajouter aux favoris')}</button>
         <button type="button" className="button button-secondary" disabled={selectionBusy || !selectedBoards.some(board => board.favorite)}
-          onClick={() => void changeSelectedFavorites(false)}>Retirer des favoris</button>
-        {(favoriteBatchBusy || favoriteBatchNotice) && <span role="status">{favoriteBatchBusy ? 'Mise à jour des favoris…' : favoriteBatchNotice}</span>}
+          onClick={() => void changeSelectedFavorites(false)}>{t('Retirer des favoris')}</button>
+        {(favoriteBatchBusy || favoriteBatchNotice) && <span role="status">{favoriteBatchBusy ? t('Mise à jour des favoris…') : favoriteBatchNotice}</span>}
       </div>}
-      {selectingBoards && canDownloadArchiveBatch && <div className="library-bulk-favorites" role="group" aria-label="Sauvegarder les tableaux sélectionnés">
+      {selectingBoards && canDownloadArchiveBatch && <div className="library-bulk-favorites" role="group" aria-label={t('Sauvegarder les tableaux sélectionnés')}>
         <button type="button" className="button button-secondary" disabled={selectionBusy || selectedBoards.length < 2
           || selectedBoards.length > libraryArchiveSelectionLimit} onClick={() => void downloadSelectedArchives()}>
-          <Icon name="download" size={16}/> Télécharger les sauvegardes
+          <Icon name="download" size={16}/>{' '}{t('Télécharger les sauvegardes')}
         </button>
-        {selectedBoards.length > libraryArchiveSelectionLimit && <span>Sélectionnez au plus {libraryArchiveSelectionLimit} tableaux.</span>}
+        {selectedBoards.length > libraryArchiveSelectionLimit && <span>{t('Sélectionnez au plus {libraryArchiveSelectionLimit} tableaux.', { libraryArchiveSelectionLimit })}</span>}
         {archiveProgress && <>
-          <progress aria-label="Téléchargement des sauvegardes" max={100} value={archiveProgress.value}/>
-          <button type="button" className="button button-secondary" onClick={() => archiveBatch.current?.abort()}>Annuler le téléchargement</button>
+          <progress aria-label={t('Téléchargement des sauvegardes')} max={100} value={archiveProgress.value}/>
+          <button type="button" className="button button-secondary" onClick={() => archiveBatch.current?.abort()}>{t('Annuler le téléchargement')}</button>
         </>}
         {archiveNotice && <span role="status">{archiveNotice}</span>}
       </div>}
       {place.view === 'home' && boards && inSpace.length > 0 && <>
-        {sections.opened.length > 0 && <section className="home-section" aria-label="Ouverts récemment"><h2>Ouverts récemment</h2>{tiles(sections.opened)}</section>}
-        {sections.changed.length > 0 && <section className="home-section" aria-label="Modifiés récemment"><h2>Modifiés récemment</h2>{tiles(sections.changed)}</section>}
-        {inSpace.length > results.length && <button type="button" className="button button-secondary home-all" onClick={() => go('boards')}>Voir les {inSpace.length} tableaux</button>}
+        {sections.opened.length > 0 && <section className="home-section" aria-label={t('Ouverts récemment')}><h2>{t('Ouverts récemment')}</h2>{tiles(sections.opened)}</section>}
+        {sections.changed.length > 0 && <section className="home-section" aria-label={t('Modifiés récemment')}><h2>{t('Modifiés récemment')}</h2>{tiles(sections.changed)}</section>}
+        {inSpace.length > results.length && <button type="button" className="button button-secondary home-all" onClick={() => go('boards')}>{t('Voir les {count} tableaux', { count: inSpace.length })}</button>}
       </>}
-      {place.view === 'search' && matchingRooms.length > 0 && <section className="home-section" aria-label="Salons trouvés"><h2>Salons</h2>
+      {place.view === 'search' && matchingRooms.length > 0 && <section className="home-section" aria-label={t('Salons trouvés')}><h2>{t('Salons')}</h2>
         <RoomGrid rooms={matchingRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
-      {place.view === 'favorites' && favoriteRooms.length > 0 && <section className="home-section" aria-label="Salons favoris"><h2>Salons</h2>
+      {place.view === 'favorites' && favoriteRooms.length > 0 && <section className="home-section" aria-label={t('Salons favoris')}><h2>{t('Salons')}</h2>
         <RoomGrid rooms={favoriteRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
       {place.view !== 'home' && results.length > 0 && (place.view === 'favorites' && favoriteRooms.length > 0
-        ? <section className="home-section" aria-label="Tableaux favoris"><h2>Tableaux</h2>{tiles(results)}</section> : place.view === 'search'
-        ? <section className="home-section" aria-label="Tableaux trouvés"><h2>Tableaux</h2>{tiles(results)}</section> : tiles(results))}
-      {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
-      {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
+        ? <section className="home-section" aria-label={t('Tableaux favoris')}><h2>{t('Tableaux')}</h2>{tiles(results)}</section> : place.view === 'search'
+        ? <section className="home-section" aria-label={t('Tableaux trouvés')}><h2>{t('Tableaux')}</h2>{tiles(results)}</section> : tiles(results))}
+      {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">{t('Aucun tableau ne correspond aux filtres.')}</p>}
+      {place.view === 'search' && nothing && <p className="muted" role="status">{t('Aucun tableau ne porte ce nom.')}</p>}
       {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
       {place.view === 'people' && place.boardId && (PeoplePage ? <PeoplePage key={place.boardId} boardId={place.boardId} accountId={user.id} request={request} openBoard={() => openBoard(place.boardId!)}/> : settingsFallback)}
       {place.view === 'person' && place.personId && <PersonPage key={place.personId} personId={place.personId} accountId={user.id} request={request} boards={boards} tiles={tiles} editProfile={() => go('account', { accountSection: 'profil' })}/>}
@@ -2179,34 +2182,34 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {place.view === 'spaces' && (organizations.items ? <SpacesView organizations={organizations.items} suspended={suspendedSpaces} accountId={user.id} verifyIdentity={verifyIdentity}
         create={trigger => setCreation({ kind: 'organization', trigger })} open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
         leave={(target, trigger) => setDeparture({ kind: 'leave-space', organization: target, trigger })} changed={refreshOrganizations}/>
-        : !organizations.error && <p className="muted" role="status">Chargement de vos espaces…</p>)}
-      {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">Chargement des salons…</p>
-        : !rooms.length ? <HomeEmpty icon={<DoorOpen size={30}/>} title="Aucun salon pour l’instant"
-          text="Un salon réunit les tableaux d’une équipe et les accès de ses membres."
-          action={<button type="button" className="button button-primary" onClick={event => newRoom(event.currentTarget)}><Icon name="plus" size={17}/> Nouveau salon</button>}/>
+        : !organizations.error && <p className="muted" role="status">{t('Chargement de vos espaces…')}</p>)}
+      {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">{t('Chargement des salons…')}</p>
+        : !rooms.length ? <HomeEmpty icon={<DoorOpen size={30}/>} title={t('Aucun salon pour l’instant')}
+          text={t('Un salon réunit les tableaux d’une équipe et les accès de ses membres.')}
+          action={<button type="button" className="button button-primary" onClick={event => newRoom(event.currentTarget)}><Icon name="plus" size={17}/>{' '}{t('Nouveau salon')}</button>}/>
           : <>
-            <div className="home-chips" role="group" aria-label="Filtrer les salons">
-              {([['all', 'Tous'], ['create', 'J’y crée'], ['read', 'Je consulte'], ...(roomNotes ? [['favorites', 'Favoris'] as const] : [])] as const).map(([value, label]) => <button key={value} type="button"
+            <div className="home-chips" role="group" aria-label={t('Filtrer les salons')}>
+              {([['all', t('Tous')], ['create', t('J’y crée')], ['read', t('Je consulte')], ...(roomNotes ? [['favorites', t('Favoris')] as const] : [])] as const).map(([value, label]) => <button key={value} type="button"
                 aria-pressed={shownFilter === value} onClick={() => setRoomFilter(value)}>{label}</button>)}
             </div>
             {shownRooms.length ? <RoomGrid rooms={shownRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/>
-              : <p className="muted" role="status">Aucun salon dans ce filtre.</p>}
+              : <p className="muted" role="status">{t('Aucun salon dans ce filtre.')}</p>}
           </>)}
       {welcoming && <WelcomePanel user={user} later={endWelcome} join={address => { endWelcome(); window.location.assign(address); }}
         created={created => {
           endWelcome();
           addOrganization(created);
-          setNotice(`« ${created.name} » est prêt.`);
+          setNotice(t('« {name} » est prêt.', { name: created.name }));
         }}/>}
       {nothing && !welcoming && place.view !== 'search' && (place.view === 'favorites'
-        ? !favoriteRooms.length && <HomeEmpty icon={<Star size={30}/>} title="Aucun favori pour l’instant" text={roomNotes ? 'L’étoile d’un tableau ou d’un salon le garde ici, à portée de main.' : 'L’étoile d’un tableau le garde ici, à portée de main.'}/>
+        ? !favoriteRooms.length && <HomeEmpty icon={<Star size={30}/>} title={t('Aucun favori pour l’instant')} text={roomNotes ? t('L’étoile d’un tableau ou d’un salon le garde ici, à portée de main.') : t('L’étoile d’un tableau le garde ici, à portée de main.')}/>
         : place.view === 'recent' && inOrganization.length > 0
-          ? <HomeEmpty icon={<Clock size={30}/>} title="Rien d’ouvert récemment" text="Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici."/>
-          : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? 'Ce salon est vide' : organization && inOrganization.length !== boards.length ? 'Aucun tableau accessible' : 'Votre espace est prêt'}
-            text={place.view === 'room' && selectedSpace?.canCreate === false ? 'Ses membres n’y ont pas encore créé de tableau.' : 'Créez un tableau pour commencer à poser vos idées.'}
+          ? <HomeEmpty icon={<Clock size={30}/>} title={t('Rien d’ouvert récemment')} text={t('Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici.')}/>
+          : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? t('Ce salon est vide') : organization && inOrganization.length !== boards.length ? t('Aucun tableau accessible') : t('Votre espace est prêt')}
+            text={place.view === 'room' && selectedSpace?.canCreate === false ? t('Ses membres n’y ont pas encore créé de tableau.') : t('Créez un tableau pour commencer à poser vos idées.')}
             action={!(place.view === 'room' && selectedSpace?.canCreate === false) && <button type="button" className="button button-primary"
-              onClick={() => { setError(''); setCreateOpen('blank'); }}><Icon name="plus" size={17}/> Créer un tableau</button>}/>)}
-    {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? 'Autres créations' : 'Mon compte'}
+              onClick={() => { setError(''); setCreateOpen('blank'); }}><Icon name="plus" size={17}/>{' '}{t('Créer un tableau')}</button>}/>)}
+    {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? t('Autres créations') : t('Mon compte')}
       header={homeMenu.kind === 'account' ? <div className="home-account-card"><strong>{user.name}</strong><span>{user.email}</span></div> : undefined}
       close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
     <div role="status" className={notice ? 'toast board-link-feedback' : 'sr-only'}>{notice}</div>
@@ -2216,12 +2219,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     {departure?.kind === 'remove' && <RemoveRoomDialog room={departure.room} rooms={allRooms ?? []} accountId={user.id} restoreFocus={departure.trigger} close={() => setDeparture(null)}
       removed={message => { forgetRoom(departure.room.id); departed(message); }}/>}
     {departure?.kind === 'leave-room' && <LeaveRoomDialog room={departure.room} accountId={user.id} restoreFocus={departure.trigger} close={() => setDeparture(null)}
-      left={() => departed(`Vous avez quitté le salon « ${departure.room.name} ».`)}/>}
+      left={() => departed(t('Vous avez quitté le salon « {name} ».', { name: departure.room.name }))}/>}
     {departure?.kind === 'leave-space' && <LeaveOrganizationDialog organization={departure.organization} accountId={user.id} restoreFocus={departure.trigger} close={() => setDeparture(null)}
       left={() => {
         organizations.update(items => items.filter(item => item.id !== departure.organization.id));
         organizations.refresh();
-        departed(`Vous avez quitté « ${departure.organization.name} ».`);
+        departed(t('Vous avez quitté « {name} ».', { name: departure.organization.name }));
       }}/>}
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} userName={user.name} organizations={organizations.items} organizationId={place.organizationId}
       restoreFocus={creation.trigger} close={() => setCreation(null)} spaceCreated={addOrganization} created={room => {
@@ -2237,12 +2240,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     }}/>}
     {cardDialog && <LibraryBoardDialog key={`${cardDialog.kind}:${cardDialog.boardId}`} {...cardDialog} user={user} close={() => setCardAction(null)}
       changed={message => { setNotice(message); setLoadAttempt(value => value + 1); }}/>}
-    {linkFallback && <Dialog title="Lien du tableau" icon="link" restoreFocus={linkFallback.trigger}
+    {linkFallback && <Dialog title={t('Lien du tableau')} icon="link" restoreFocus={linkFallback.trigger}
       initialFocus={linkField} onClose={() => setCardAction(null)}>
-      <p className="dialog-subtitle">« Partager » indique qui peut entrer avec ce lien.</p>
-      <div className="stack-form"><label>Adresse du tableau<input ref={linkField} value={boardLink(linkFallback.boardId).href} readOnly
+      <p className="dialog-subtitle">{t('« Partager » indique qui peut entrer avec ce lien.')}</p>
+      <div className="stack-form"><label>{t('Adresse du tableau')}<input ref={linkField} value={boardLink(linkFallback.boardId).href} readOnly
         onFocus={event => event.currentTarget.select()}/></label></div>
-      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setCardAction(null)}>Terminé</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setCardAction(null)}>{t('Terminé')}</button></div>
     </Dialog>}
     {renameTarget && <RenameDialog board={renameTarget.board} accountId={user.id} restoreFocus={renameTarget.trigger}
       close={() => setCardAction(null)} onBoard={renamed => {
@@ -2253,7 +2256,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     {leaveTarget && <LeaveBoardDialog board={leaveTarget.board} accountId={user.id} restoreFocus={leaveTarget.trigger} close={() => setCardAction(null)} onLeft={() => {
       setCardAction(null);
       setBoards(current => current?.filter(board => board.id !== leaveTarget.boardId) ?? null);
-      setNotice(`Vous avez quitté « ${leaveTarget.board.name} ».`);
+      setNotice(t('Vous avez quitté « {name} ».', { name: leaveTarget.board.name }));
       setLoadAttempt(value => value + 1);
     }}/>}
     {createOpen && <CreateBoardDialog request={request} accountId={user.id} spaces={boardSpaces} rooms={allRooms ?? (organizations.error ? [] : null)}
@@ -2261,9 +2264,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       restoreFocus={createOpen === 'templates' ? templatesTrigger.current : undefined} close={() => setCreateOpen(false)} openBoard={id => openBoard(id)}/>}
     {copyTarget && <CreateBoardDialog request={request} accountId={user.id} rooms={allRooms ?? (organizations.error ? [] : null)} roomId={copyTarget.board.spaceId}
       copyOf={copyTarget.board} restoreFocus={copyTarget.trigger} close={() => setCardAction(null)} openBoard={(_, copy) => { if (copy) cardCopied(copy); }}/>}
-    {importChoicesOpen && <Dialog title="Choisir un format d’import" icon="upload" restoreFocus={importButton.current}
+    {importChoicesOpen && <Dialog title={t('Choisir un format d’import')} icon="upload" restoreFocus={importButton.current}
       initialFocus={firstImportChoice} onClose={() => setImportChoicesOpen(false)}>
-      {selectedSpace && <p className="dialog-subtitle">Les imports individuels créent un tableau privé.</p>}
+      {selectedSpace && <p className="dialog-subtitle">{t('Les imports individuels créent un tableau privé.')}</p>}
       <div className="library-import-choices">
         {importChoices.map(({ label, icon, disabled, open }, index) => <button key={label} type="button"
           className="button button-secondary" disabled={disabled} ref={index === 0 ? firstImportChoice : undefined} onClick={() => {
@@ -2273,58 +2276,58 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
             open(trigger);
           }}><Icon name={icon} size={16}/> {label}</button>)}
       </div>
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setImportChoicesOpen(false)}>Annuler</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setImportChoicesOpen(false)}>{t('Annuler')}</button></div>
     </Dialog>}
     {importOpen && <BoardImportDialog accountId={user.id} close={() => setImportOpen(false)} openBoard={openBoard} restoreFocus={importButton.current}/>}
-    {mermaidTrigger && <Dialog title="Importer un diagramme Mermaid" icon="connector" wide restoreFocus={mermaidTrigger} dismissible={!nativeImporting} onClose={() => setMermaidTrigger(null)}>
+    {mermaidTrigger && <Dialog title={t('Importer un diagramme Mermaid')} icon="connector" wide restoreFocus={mermaidTrigger} dismissible={!nativeImporting} onClose={() => setMermaidTrigger(null)}>
       {MermaidImport ? <MermaidImport close={() => setMermaidTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
-        : mermaidLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé. Rechargez la page pour réessayer.</p>
-          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+        : mermaidLoadError ? <p className="form-error" role="alert">{t('Le module d’import n’a pas pu être chargé. Rechargez la page pour réessayer.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
-    {officeImport && <Dialog title={officeImport.format === 'powerpoint' ? 'Importer une présentation PowerPoint'
-      : officeImport.format === 'drawio' ? 'Importer un dessin Draw.io' : 'Importer un dessin Visio'}
+    {officeImport && <Dialog title={officeImport.format === 'powerpoint' ? t('Importer une présentation PowerPoint')
+      : officeImport.format === 'drawio' ? t('Importer un dessin Draw.io') : t('Importer un dessin Visio')}
       icon={officeImport.format === 'powerpoint' ? 'play' : 'connector'} wide restoreFocus={officeImport.trigger} dismissible={!nativeImporting} onClose={() => setOfficeImport(null)}>
       {OfficeBoardImport ? <OfficeBoardImport key={officeImport.format} format={officeImport.format} close={() => setOfficeImport(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
-        : officeImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+        : officeImportLoadError ? <p className="form-error" role="alert">{t('Le module d’import n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
-    {muralImportTrigger && <Dialog title="Importer depuis Mural" icon="upload" wide restoreFocus={muralImportTrigger}
+    {muralImportTrigger && <Dialog title={t('Importer depuis Mural')} icon="upload" wide restoreFocus={muralImportTrigger}
       dismissible={!nativeImporting} onClose={() => setMuralImportTrigger(null)}>
       {PersonalMuralImport ? <PersonalMuralImport accountId={user.id} close={() => setMuralImportTrigger(null)} setImporting={setNativeImporting} openBoard={openBoard}
         importPdf={() => { setMuralImportTrigger(null); setPdfImportTrigger(muralImportTrigger); }} imported={() => setLoadAttempt(value => value + 1)}/>
-        : muralImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+        : muralImportLoadError ? <p className="form-error" role="alert">{t('Le module d’import n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
-    {pdfImportTrigger && <Dialog title="Importer un PDF" icon="upload" wide restoreFocus={pdfImportTrigger}
+    {pdfImportTrigger && <Dialog title={t('Importer un PDF')} icon="upload" wide restoreFocus={pdfImportTrigger}
       dismissible={!nativeImporting} onClose={() => setPdfImportTrigger(null)}>
       {PdfBoardImport ? <PdfBoardImport close={() => setPdfImportTrigger(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
-        : pdfImportLoadError ? <p className="form-error" role="alert">Le module d’import PDF n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’import PDF…</p>}
+        : pdfImportLoadError ? <p className="form-error" role="alert">{t('Le module d’import PDF n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import PDF…')}</p>}
     </Dialog>}
-    {diagramBatch && <Dialog title="Importer des diagrammes en lot" icon="upload" wide restoreFocus={diagramBatch.trigger}
+    {diagramBatch && <Dialog title={t('Importer des diagrammes en lot')} icon="upload" wide restoreFocus={diagramBatch.trigger}
       dismissible={!nativeImporting} onClose={() => {
         if (cancelDiagramBatch.current) cancelDiagramBatch.current();
         else setDiagramBatch(null);
       }}>
       {DiagramBatchImport ? <DiagramBatchImport destination={diagramBatch.destination} close={() => setDiagramBatch(null)}
         cancelRef={cancelDiagramBatch} setImporting={setNativeImporting} create={importDiagramBatch} abandon={abandonDiagramBatch}/>
-        : diagramBatchLoadError ? <p className="form-error" role="alert">Le module d’import en lot n’a pas pu être chargé. Rechargez la page pour réessayer.</p>
-          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+        : diagramBatchLoadError ? <p className="form-error" role="alert">{t('Le module d’import en lot n’a pas pu être chargé. Rechargez la page pour réessayer.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import…')}</p>}
     </Dialog>}
     {inboxOpen && <InboxDialog inbox={inbox} close={() => setInboxOpen(false)}/>}
-    {identity?.enabled && !identity.linked && identityTrigger && <Dialog title="Associer une identité d’organisation" icon="link" restoreFocus={identityTrigger} onClose={() => setIdentityTrigger(null)}>
+    {identity?.enabled && !identity.linked && identityTrigger && <Dialog title={t('Associer une identité d’organisation')} icon="link" restoreFocus={identityTrigger} onClose={() => setIdentityTrigger(null)}>
       <IdentityLinkForm onCancel={() => setIdentityTrigger(null)}/>
     </Dialog>}
-    {identity?.enabled && identity.linked && identityVerificationTrigger && <Dialog title="Vérifier l’identité d’organisation" icon="link"
+    {identity?.enabled && identity.linked && identityVerificationTrigger && <Dialog title={t('Vérifier l’identité d’organisation')} icon="link"
       restoreFocus={identityVerificationTrigger} onClose={() => setIdentityVerificationTrigger(null)}>
       <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && canRedirectForIdentity()}
         onCancel={() => setIdentityVerificationTrigger(null)}/>
     </Dialog>}
 
-    {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
+    {sessionsTrigger && <Dialog title={t('Sessions du compte')} icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
       <AccountSessions request={request} accountId={user.id}/>
     </Dialog>}
-    {archiveTrigger && <Dialog title="Tableaux archivés" icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
+    {archiveTrigger && <Dialog title={t('Tableaux archivés')} icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
       <ArchiveLibrary request={request} openBoard={(id, outcome) => {
         if (!outcome) { openBoard(id); return; }
         setArchiveTrigger(null);
@@ -2344,43 +2347,43 @@ const nativeBoardFormat = 'canevif-board';
 
 function readBoardImport(input: unknown) {
   if (!isRecord(input) || typeof input.name !== 'string') {
-    throw new Error('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.');
+    throw new Error(t('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.'));
   }
   const richScene = nativeRichTextImportScene(input);
   const scene = richScene ?? input;
   if (!Array.isArray(scene.objects)) {
-    throw new Error('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.');
+    throw new Error(t('Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.'));
   }
   const name = input.name.trim();
-  if (!name || name.length > 120) throw new Error('Le nom du tableau doit contenir entre 1 et 120 caractères.');
-  if (scene.objects.length > 10_000) throw new Error('Le fichier contient plus de 10 000 objets.');
+  if (!name || name.length > 120) throw new Error(t('Le nom du tableau doit contenir entre 1 et 120 caractères.'));
+  if (scene.objects.length > 10_000) throw new Error(t('Le fichier contient plus de 10 000 objets.'));
   const description = scene.description;
-  if (description != null && (typeof description !== 'string' || description.trim().length > 2000)) throw new Error('La description du tableau doit contenir au plus 2 000 caractères.');
+  if (description != null && (typeof description !== 'string' || description.trim().length > 2000)) throw new Error(t('La description du tableau doit contenir au plus 2 000 caractères.'));
   const boardStatus = scene.status;
-  if (boardStatus != null && !isBoardStatus(boardStatus)) throw new Error('Le statut du tableau est invalide.');
+  if (boardStatus != null && !isBoardStatus(boardStatus)) throw new Error(t('Le statut du tableau est invalide.'));
   const background = scene.background;
-  if (background !== undefined && !isBoardBackground(background)) throw new Error('Le fond du tableau est invalide.');
+  if (background !== undefined && !isBoardBackground(background)) throw new Error(t('Le fond du tableau est invalide.'));
   const presentationSequence = scene.presentationSequence;
   if (presentationSequence !== undefined && (!Array.isArray(presentationSequence) || presentationSequence.length > 10_000)) {
-    throw new Error('L’ordre de présentation est invalide.');
+    throw new Error(t('L’ordre de présentation est invalide.'));
   }
   const timelineMilestones = scene.timelineMilestones;
   if (timelineMilestones !== undefined && (!Array.isArray(timelineMilestones) || timelineMilestones.length > timelineMilestoneLimit
     || timelineMilestones.some(entry => !isRecord(entry) || !['id', 'date', 'title', 'color'].every(key => typeof entry[key] === 'string')))) {
-    throw new Error('La liste des jalons est invalide.');
+    throw new Error(t('La liste des jalons est invalide.'));
   }
 
   const stickyTags = scene.stickyTags === undefined ? [] : boardTagList(scene.stickyTags);
-  if (!stickyTags) throw new Error('Les étiquettes du tableau sont invalides.');
+  if (!stickyTags) throw new Error(t('Les étiquettes du tableau sont invalides.'));
 
   const identifiers = new Set<string>();
   for (const [index, object] of (scene.objects as unknown[]).entries()) {
     if (!isRecord(object) || typeof object.id !== 'string' || !object.id ||
         typeof object.type !== 'string' || !Object.hasOwn(objectLabels, object.type) ||
         !['x', 'y', 'w', 'h'].every(key => typeof object[key] === 'number' && Number.isFinite(object[key]))) {
-      throw new Error(`L’objet ${index + 1} du tableau est invalide.`);
+      throw new Error(t('L’objet {number} du tableau est invalide.', { number: index + 1 }));
     }
-    if (identifiers.has(object.id)) throw new Error(`L’objet ${index + 1} réutilise un identifiant du tableau.`);
+    if (identifiers.has(object.id)) throw new Error(t('L’objet {number} réutilise un identifiant du tableau.', { number: index + 1 }));
     identifiers.add(object.id);
   }
   const objects = scene.objects as BoardObject[];
@@ -2414,15 +2417,15 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
     if (busy) return;
     const file = new FormData(event.currentTarget).get('file');
     setError('');
-    if (!(file instanceof File) || !file.size) { setError('Sélectionnez un fichier JSON à importer.'); return; }
-    if (file.size > nativeBoardFileLimit) { setError('Le fichier dépasse la limite de 15 Mo.'); return; }
+    if (!(file instanceof File) || !file.size) { setError(t('Sélectionnez un fichier JSON à importer.')); return; }
+    if (file.size > nativeBoardFileLimit) { setError(t('Le fichier dépasse la limite de 15 Mo.')); return; }
 
     setPhase('reading');
     try {
       const contents = await file.text();
       let input: unknown;
       try { input = JSON.parse(contents.replace(/^\uFEFF/, '')); }
-      catch { throw new Error('Le fichier n’est pas un document JSON valide.'); }
+      catch { throw new Error(t('Le fichier n’est pas un document JSON valide.')); }
       const boardData = readBoardImport(input);
       setPhase('importing');
       importAttempt.current ??= crypto.randomUUID();
@@ -3111,25 +3114,25 @@ function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
 
 // Outils joignables au clavier et depuis la palette d’actions ; la barre d’outils range les mêmes par famille.
 const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: string }> = [
-  { id: 'select', icon: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', icon: 'hand', label: 'Déplacer la vue', shortcut: 'H' },
-  { id: 'sticky', icon: 'note', label: 'Post-it', shortcut: 'N' }, { id: 'text', icon: 'text', label: 'Texte', shortcut: 'T' },
-  { id: 'comment', icon: 'comment', label: 'Commentaire', shortcut: 'C' },
-  { id: 'rect', icon: 'rectangle', label: 'Rectangle', shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: 'Ellipse', shortcut: 'O' },
-  { id: 'connector', icon: 'connector', label: 'Connecteur', shortcut: 'L' }, { id: 'pen', icon: 'pen', label: 'Crayon', shortcut: 'P' },
-  { id: 'frame', icon: 'frame', label: 'Zone', shortcut: 'F' },
-  { id: 'line', icon: 'connector', label: 'Ligne' }, { id: 'arrow', icon: 'arrow', label: 'Flèche' },
-  { id: 'card', icon: 'note', label: 'Carte' }, { id: 'table', icon: 'boards', label: 'Tableau' },
-  { id: 'code', icon: 'code', label: 'Bloc de code' },
-  { id: 'document', icon: 'document', label: 'Document' },
-  { id: 'chart', icon: 'chart', label: 'Graphique' },
-  { id: 'highlight', icon: 'marker', label: 'Surligneur' }, { id: 'eraser', icon: 'eraser', label: 'Gomme', shortcut: 'E' },
-  { id: 'laser', icon: 'laser', label: 'Pointeur laser' },
+  { id: 'select', icon: 'select', label: t('Sélection'), shortcut: 'V' }, { id: 'hand', icon: 'hand', label: t('Déplacer la vue'), shortcut: 'H' },
+  { id: 'sticky', icon: 'note', label: t('Post-it'), shortcut: 'N' }, { id: 'text', icon: 'text', label: t('Texte'), shortcut: 'T' },
+  { id: 'comment', icon: 'comment', label: t('Commentaire'), shortcut: 'C' },
+  { id: 'rect', icon: 'rectangle', label: t('Rectangle'), shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: t('Ellipse'), shortcut: 'O' },
+  { id: 'connector', icon: 'connector', label: t('Connecteur'), shortcut: 'L' }, { id: 'pen', icon: 'pen', label: t('Crayon'), shortcut: 'P' },
+  { id: 'frame', icon: 'frame', label: t('Zone'), shortcut: 'F' },
+  { id: 'line', icon: 'connector', label: t('Ligne') }, { id: 'arrow', icon: 'arrow', label: t('Flèche') },
+  { id: 'card', icon: 'note', label: t('Carte') }, { id: 'table', icon: 'boards', label: tc('à cases', 'Tableau') },
+  { id: 'code', icon: 'code', label: t('Bloc de code') },
+  { id: 'document', icon: 'document', label: t('Document') },
+  { id: 'chart', icon: 'chart', label: t('Graphique') },
+  { id: 'highlight', icon: 'marker', label: t('Surligneur') }, { id: 'eraser', icon: 'eraser', label: t('Gomme'), shortcut: 'E' },
+  { id: 'laser', icon: 'laser', label: t('Pointeur laser') },
 ];
 const isDrawingTool = (tool: Tool | 'video') => tool === 'pen' || tool === 'highlight';
 type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'library' | 'import' | 'more';
 
 const objectLabels: Record<BoardObject['type'], string> = {
-  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Tableau', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+  sticky: t('Note'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'), arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'), table: tc('à cases', 'Tableau'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
 };
 const objectIcons: Record<BoardObject['type'], IconName> = {
   sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',
@@ -3144,13 +3147,13 @@ function shapeOf(object: BoardObject): DrawnShape {
 }
 
 function objectLabel(object: BoardObject) {
-  if (isMindMapNode(object)) return 'Nœud de carte mentale';
-  if (isCardDependency(object)) return 'Dépendance de carte';
-  if (isCardMirror(object)) return 'Carte synchronisée';
-  return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? `Fichier ${fileFormat(object).label}` : objectLabels[object.type];
+  if (isMindMapNode(object)) return t('Nœud de carte mentale');
+  if (isCardDependency(object)) return t('Dépendance de carte');
+  if (isCardMirror(object)) return t('Carte synchronisée');
+  return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? t('Fichier {label}', { label: fileFormat(object).label }) : objectLabels[object.type];
 }
 
-const sketchHoldsNote = 'Ce post-it porte un croquis : rien n’a été écrit.';
+const sketchHoldsNote = t('Ce post-it porte un croquis : rien n’a été écrit.');
 
 /** Contenu de colonnes typées et aspect du tableau dans une seule écriture. */
 function carriesTypedLook(body: OperationBody | BoardOperation) {
@@ -7096,7 +7099,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       connection.addEventListener('message', event => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         switch (data.type) {
           case 'sticky-reaction-counts':
@@ -16538,9 +16541,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing;
   const canUndo = undoHistory.length > 0 || commands.acting;
   const canRedo = redoHistory.length > 0 || commands.undoing;
-  const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
-  const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Journal d’activité', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection], shortcuts: 'Raccourcis clavier', ai: 'IA' };
+  const statusLabel = status === 'live' ? recoveringDrafts ? t('Récupération des brouillons…') : pendingCount || processingFiles ? t('Synchronisation') : t('En direct') : status === 'offline' ? t('Hors ligne') : t('Connexion…');
+  const panelTitles: Record<Panel, string> = { outline: t('Rechercher'), 'presentation-outline': t('Plan de présentation'),
+    properties: t('Propriétés'), people: t('Personnes'), comments: t('Commentaires'), discussion: t('Discussion du tableau'), history: t('Journal d’activité'), 'object-history': t('Activité de l’objet'), workshop: workshopTitles[workshopSection], shortcuts: t('Raccourcis clavier'), ai: t('IA') };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
       : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading : undefined;
@@ -20503,43 +20506,43 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const barControls = barShown ? selectionControls() : undefined;
   // Au doigt, la corbeille et le menu restent à droite pendant que les autres commandes défilent.
   const pinnedControls = barShown && canvasTouchInput ? <>
-    {canEdit && getSelection().some(object => !object.locked) && <BarAction label="Supprimer" icon={<Trash2 size={18} aria-hidden="true"/>} run={() => removeSelected()}/>}
+    {canEdit && getSelection().some(object => !object.locked) && <BarAction label={t('Supprimer')} icon={<Trash2 size={18} aria-hidden="true"/>} run={() => removeSelected()}/>}
     <SelectionMenuButton label={selectionMenuLabel} large onActivate={openSelectionMenu} expanded={Boolean(boardContext?.anchor && selectionContextValid)}/>
   </> : undefined;
   const selectionToolbar = (barControls || pinnedControls) && <ObjectBar pinned={pinnedControls} focusCanvas={focusBoardSurface} request={barRequest}
     queue={commands} untouched={() => untouchedRule().lost} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
-    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
-      : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
+    label={allLocked ? selected?.type === 'sticky' ? t('Actions de la note verrouillée') : t('Commandes de la sélection')
+      : canEdit ? t('Mise en forme de la sélection') : t('Commandes de la sélection')}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
   const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => {
     setRefusedText(undefined);
     for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
   }}/>;
-  if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">Vous avez quitté ce tableau.</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
-  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p>{lostChanges && <p role="status">{lostChanges}</p>}<button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
+  if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">{t('Vous avez quitté ce tableau.')}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>{t('Mes tableaux')}</button></main>;
+  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? t('La connexion à ce tableau n’a pas pu reprendre.') : t('Vous n’avez plus accès à ce tableau.')}</p>{lostChanges && <p role="status">{lostChanges}</p>}<button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>{t('Mes tableaux')}</button>{refusedTextDialog}</main>;
 
   if (diagramProjection) {
     const moves: DiagramMoveControls | undefined = canEdit && sync.diagramMoves && sync.writeAllowed && !!sync.draftScope
       && diagramSession ? {
         allows(object) { return isMovableDiagramShape(diagramProjection.frame, object, linkedCopyIds); },
         send(object, direction, complete) {
-          const unavailable = 'Le déplacement est indisponible pendant la synchronisation.';
+          const unavailable = t('Le déplacement est indisponible pendant la synchronisation.');
           const frame = sync.objects.get(diagramSession.frameId);
           if (activeDiagram.current !== diagramSession || diagramConnection() !== diagramSession.connection
             || sync.draftScope !== diagramSession.draftScope || !sync.diagramMoves) return unavailable;
           if (sync.revision !== revision || sync.objects.get(object.id) !== object || frame !== diagramProjection.frame
             || !isMovableDiagramShape(frame, object, linkedCopyIds)) {
-            return 'La zone ou la forme a changé. Vérifiez sa position et réessayez.';
+            return t('La zone ou la forme a changé. Vérifiez sa position et réessayez.');
           }
           const [dx, dy] = diagramMoveOffsets[direction];
           const x = object.x + dx;
           const y = object.y + dy;
-          if (Math.max(Math.abs(x), Math.abs(y)) > 1e8) return 'La forme a atteint la limite du canevas.';
+          if (Math.max(Math.abs(x), Math.abs(y)) > 1e8) return t('La forme a atteint la limite du canevas.');
           const operation = newOperation({ kind: 'update', objectId: object.id, patch: { x, y },
             expectedDiagramMove: { frameId: frame.id, observedRevision: revision, x: object.x, y: object.y } });
           return enqueueOperations([operation], true, undefined, {
-            accept: () => complete(), reject: message => complete(message || 'Le déplacement du diagramme a été refusé.'),
+            accept: () => complete(), reject: message => complete(message || t('Le déplacement du diagramme a été refusé.')),
           }) ? undefined : unavailable;
         },
       } : undefined;
@@ -20548,26 +20551,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   const exportCommands: { icon: IconName; label: string; action: () => void }[] = canReplicateContent && dialog === 'commands' ? [
-    { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },
+    { icon: 'download' as const, label: t('Exporter en PNG'), action: () => void exportImage() },
     ...(exportableFrame ? [
-      { icon: 'download' as const, label: 'Exporter la zone en JPEG', action: () => void exportFrameImage(exportableFrame) },
-      { icon: 'download' as const, label: 'Exporter la zone en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
+      { icon: 'download' as const, label: t('Exporter la zone en JPEG'), action: () => void exportFrameImage(exportableFrame) },
+      { icon: 'download' as const, label: t('Exporter la zone en SVG'), action: () => void exportFrameImage(exportableFrame, 'svg') },
     ] : []),
-    { icon: 'download' as const, label: 'Exporter en SVG', action: () => void exportSvg() },
-    { icon: 'download' as const, label: 'Exporter en CSV', action: () => void exportTextCsv() },
-    ...(selectedIds.length ? [{ icon: 'download' as const, label: 'Exporter la sélection en CSV', action: () => void exportTextCsv(true) }] : []),
-    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter l’organigramme en CSV', action: () => void exportOrgChartSelection() }] : []),
-    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
-    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
+    { icon: 'download' as const, label: t('Exporter en SVG'), action: () => void exportSvg() },
+    { icon: 'download' as const, label: t('Exporter en CSV'), action: () => void exportTextCsv() },
+    ...(selectedIds.length ? [{ icon: 'download' as const, label: t('Exporter la sélection en CSV'), action: () => void exportTextCsv(true) }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: t('Exporter l’organigramme en CSV'), action: () => void exportOrgChartSelection() }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: t('Exporter la sélection en Mermaid'), action: exportMermaidSelection }] : []),
+    ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: t('Exporter la sélection en Visio'), action: () => void exportVisioSelection() }] : []),
     ...(!exporting ? [
-      ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les zones sélectionnées en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
-      { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
-      ...(hasFrames ? [{ icon: 'download' as const, label: 'Exporter les zones en PDF', action: () => void exportPdf(true) }] : []),
-      ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
-      ...(contentReady && hasFrames ? [{ icon: 'download' as const, label: 'Exporter les zones en PowerPoint', action: () => void exportPptx(false, true) }] : []),
-      ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
+      ...(exportableFrames.length ? [{ icon: 'download' as const, label: t('Exporter les zones sélectionnées en PDF'), action: () => void exportSelectedFrames(exportableFrames) }] : []),
+      { icon: 'download' as const, label: t('Exporter en PDF'), action: () => void exportPdf() },
+      ...(hasFrames ? [{ icon: 'download' as const, label: t('Exporter les zones en PDF'), action: () => void exportPdf(true) }] : []),
+      ...(contentReady ? [{ icon: 'download' as const, label: t('Exporter en PowerPoint'), action: () => void exportPptx() }] : []),
+      ...(contentReady && hasFrames ? [{ icon: 'download' as const, label: t('Exporter les zones en PowerPoint'), action: () => void exportPptx(false, true) }] : []),
+      ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: t('Exporter en PowerPoint modifiable'), action: () => void exportPptx(true) }] : []),
     ] : []),
-    { icon: 'download' as const, label: 'Exporter le tableau (JSON)', action: exportBoard },
+    { icon: 'download' as const, label: t('Exporter le tableau (JSON)'), action: exportBoard },
   ] : [];
 
   const confirmLock = pendingSelectionLock && pendingSelectionLock.input.draftScope === sync.draftScope && sync.selectionLockBatches
@@ -20622,16 +20625,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const toolPanelsOffered = canEdit && !presenting && !sharedCanvas && !privateRoundActive;
   const canGather = canAskFocus && (facilitating || !followControls.available);
   const canDesignate = boardOwner && Boolean(sync.facilitation);
-  const followPaused = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
-    : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.' : undefined;
-  const followBlocked = followPaused ?? (canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.');
+  const followPaused = viewIsHeld ? t('{name} guide votre vue.', { name: following?.name ?? '' }) : privateRoundActive ? t('Le suivi reprend à la fin du mode privé.')
+    : voting.round && followControls.available ? t('Le suivi reprend à la fin du vote.') : navigationFrame ? t('La navigation est limitée à la zone du groupe.') : undefined;
+  const followBlocked = followPaused ?? (canFollowParticipant ? undefined : t('Le suivi reprend avec la connexion au tableau.'));
   // Une proposition ne survit pas à une activité qui arrête le suivi ; reçue à la reconnexion, elle attend que le tableau soit prêt.
   if (focusOffer && followPaused) setFocusOffer(null);
   const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const accessRequested = boardOwner && inbox.requestedBoards.has(board.id);
   const canEmbedLive = allowLiveBoardEmbeds && boardOwner && !board.organizationId && status === 'live';
-  const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
+  const unreadLabel = inbox.unread ? ` (${inbox.unread} ${plural(inbox.unread, 'notification non lue', 'notifications non lues')})` : '';
 
   async function renameBoard(name: string) {
     try {
@@ -20665,22 +20668,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Ce qui empêche de ranger ou d’aligner la sélection, dit dans la fenêtre Actions. */
   function arrangementIssue(aligning = false, least = 2) {
-    if (status !== 'live') return 'Attendez la connexion au tableau.';
-    if (arrangementUnits < least) return `Sélectionnez au moins ${least === 2 ? 'deux' : 'trois'} objets.`;
-    if (privateRoundActive || navigationFrame || arrangementSelection.some(({ id }) => linkedCopyIds.has(id))) return 'Cette sélection ne peut pas être rangée pour le moment.';
+    if (status !== 'live') return t('Attendez la connexion au tableau.');
+    if (arrangementUnits < least) return least === 2 ? t('Sélectionnez au moins deux objets.') : t('Sélectionnez au moins trois objets.');
+    if (privateRoundActive || navigationFrame || arrangementSelection.some(({ id }) => linkedCopyIds.has(id))) return t('Cette sélection ne peut pas être rangée pour le moment.');
     if (aligning && arrangementSelection.some(object => object.type === 'frame' || inGridArea(object) || isConnectionLine(object))) {
-      return 'Les zones, les lignes et le contenu d’une grille ne s’alignent pas.';
+      return t('Les zones, les lignes et le contenu d’une grille ne s’alignent pas.');
     }
     // Un verrou qui change encore se vérifie au départ de la commande.
     if (locksSettling()) return;
-    if (arrangementSelection.some(object => object.locked)) return 'Déverrouillez d’abord les objets sélectionnés.';
-    if (arrangementSelection.length > 200) return 'Sélectionnez au maximum 200 objets.';
-    if (!eligibleSelection) return 'Cette sélection ne peut pas être rangée pour le moment.';
-    if (!aligning && packingLayout?.ok === false) return 'Le contenu de cette sélection ne peut pas être rangé.';
+    if (arrangementSelection.some(object => object.locked)) return t('Déverrouillez d’abord les objets sélectionnés.');
+    if (arrangementSelection.length > 200) return t('Sélectionnez au maximum 200 objets.');
+    if (!eligibleSelection) return t('Cette sélection ne peut pas être rangée pour le moment.');
+    if (!aligning && packingLayout?.ok === false) return t('Le contenu de cette sélection ne peut pas être rangé.');
   }
   function layerIssue() {
-    return status !== 'live' ? 'Attendez la connexion au tableau.' : !selectedIds.length ? 'Sélectionnez d’abord un objet.'
-      : !locksSettling() && arrangementSelection.some(object => object.locked) ? 'Déverrouillez d’abord les objets sélectionnés.' : undefined;
+    return status !== 'live' ? t('Attendez la connexion au tableau.') : !selectedIds.length ? t('Sélectionnez d’abord un objet.')
+      : !locksSettling() && arrangementSelection.some(object => object.locked) ? t('Déverrouillez d’abord les objets sélectionnés.') : undefined;
   }
 
   function openWorkshop(section: WorkshopSection) {
@@ -20744,7 +20747,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
   }
 
-  const exportRefusal = status === 'live' ? 'Exports réservés au propriétaire du tableau.' : 'Reconnectez-vous pour vérifier vos droits d’export.';
+  const exportRefusal = status === 'live' ? t('Exports réservés au propriétaire du tableau.') : t('Reconnectez-vous pour vérifier vos droits d’export.');
 
   function openExport(opening: { choice?: Partial<ExportChoice>; origin?: HTMLElement | null } = {}) {
     setExportArea(undefined);
@@ -20770,7 +20773,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const x = Math.max(area.x, limits.x), y = Math.max(area.y, limits.y);
     const w = Math.min(area.x + area.w, limits.x + limits.w) - x, h = Math.min(area.y + area.h, limits.y + limits.h) - y;
     if (w > 0 && h > 0) setExportArea({ x, y, w, h });
-    else setNotice('Le cadre est hors des limites du tableau.');
+    else setNotice(t('Le cadre est hors des limites du tableau.'));
   }
 
   function runExport({ format, content, size, fill }: ExportChoice) {
@@ -20801,7 +20804,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     pictureExport.current?.abort();
     pptxExport.current?.abort();
     setExportProgress(undefined);
-    setNotice('Export abandonné.');
+    setNotice(t('Export abandonné.'));
   }
 
   function renderExport() {
@@ -20834,7 +20837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const { favorite } = await request<{ favorite: boolean }>(`/boards/${encodeURIComponent(board.id)}/favorite`, board.favorite ? 'DELETE' : 'PUT', undefined,
         AbortSignal.timeout(10_000), { 'X-MonApp-Account': user.id });
       setBoard(current => ({ ...current, favorite }));
-      setNotice(favorite ? 'Ajouté à vos favoris.' : 'Retiré de vos favoris.');
+      setNotice(favorite ? t('Ajouté à vos favoris.') : t('Retiré de vos favoris.'));
     } catch (failure) { setNotice(errorText(failure)); }
   }
 
@@ -20849,56 +20852,56 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const recognized = recognizedWheelDevice();
     const stillness = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     return [
-      [{ label: 'Rechercher dans le tableau', icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
+      [{ label: t('Rechercher dans le tableau'), icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: () => openOutline('search') }],
       [
-        { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
-        boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, opensDialog: true, run: duplicateBoard },
-        canPublishTemplate && { label: 'Publier comme modèle', icon: <LayoutTemplate size={16}/>, opensDialog: true, run: () => setDialog('template-publish') },
+        { label: t('Nouveau tableau'), icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
+        boardOwner && { label: t('Dupliquer'), icon: <CopyPlus size={16}/>, opensDialog: true, run: duplicateBoard },
+        canPublishTemplate && { label: t('Publier comme modèle'), icon: <LayoutTemplate size={16}/>, opensDialog: true, run: () => setDialog('template-publish') },
       ],
       [
-        { label: board.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: <Star size={16}/>, disabled: status !== 'live', run: () => void toggleFavorite() },
-        canReplicateContent ? { label: 'Exporter', icon: <Download size={16}/>, shortcut: 'Ctrl+E', opensDialog: true, run: () => openExport({ origin: boardOptionsButton.current }) }
-          : organizationBoard && { label: 'Exporter', icon: <Download size={16}/>, note: exportRefusal, items: [] },
+        { label: board.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris'), icon: <Star size={16}/>, disabled: status !== 'live', run: () => void toggleFavorite() },
+        canReplicateContent ? { label: t('Exporter'), icon: <Download size={16}/>, shortcut: 'Ctrl+E', opensDialog: true, run: () => openExport({ origin: boardOptionsButton.current }) }
+          : organizationBoard && { label: t('Exporter'), icon: <Download size={16}/>, note: exportRefusal, items: [] },
       ],
       [
-        { label: 'Informations', icon: <Info size={16}/>, content: <BoardInformation board={board} accountId={user.id}/>, items: [
-          [{ label: 'Informations du tableau', opensDialog: true, hint: 'Description, statut et détails', run: () => setDialog('details') }],
+        { label: t('Informations'), icon: <Info size={16}/>, content: <BoardInformation board={board} accountId={user.id}/>, items: [
+          [{ label: t('Informations du tableau'), opensDialog: true, hint: t('Description, statut et détails'), run: () => setDialog('details') }],
         ] },
-        { label: 'Options', icon: <SlidersHorizontal size={16}/>, items: [[
-          { label: 'Réglages du tableau', icon: <Settings size={16}/>, opensDialog: true, run: () => openBoardSettings() },
-          { label: 'Gérer les personnes', icon: <UsersRound size={16}/>, opensDialog: true, run: () => {
+        { label: t('Options'), icon: <SlidersHorizontal size={16}/>, items: [[
+          { label: t('Réglages du tableau'), icon: <Settings size={16}/>, opensDialog: true, run: () => openBoardSettings() },
+          { label: t('Gérer les personnes'), icon: <UsersRound size={16}/>, opensDialog: true, run: () => {
             // La page entière du propriétaire s’ouvre à côté : le tableau et ce qui s’y écrit restent en place.
             if (board.role === 'owner' && initialSnapshot.peoplePage) window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener');
             else setDialog('people');
           } },
         ]] },
-        !sharedCanvas && { label: 'Navigation', icon: <Hand size={16}/>, note: 'Ctrl ou ⌘ et défilement pour zoomer dans tous les cas.', items: [
-          ([['auto', 'Détection automatique', recognized ? `Reconnu : ${recognized === 'mouse' ? 'souris' : 'pavé tactile'}.` : 'Selon l’appareil qui défile.'],
-            ['mouse', 'Souris', 'La molette zoome.'], ['trackpad', 'Pavé tactile', 'Deux doigts déplacent la vue.']] as const).map(([mode, label, hint]) => ({
+        !sharedCanvas && { label: t('Navigation'), icon: <Hand size={16}/>, note: t('Ctrl ou ⌘ et défilement pour zoomer dans tous les cas.'), items: [
+          ([['auto', t('Détection automatique'), recognized ? recognized === 'mouse' ? t('Reconnu : souris.') : t('Reconnu : pavé tactile.') : t('Selon l’appareil qui défile.')],
+            ['mouse', t('Souris'), t('La molette zoome.')], ['trackpad', t('Pavé tactile'), t('Deux doigts déplacent la vue.')]] as const).map(([mode, label, hint]) => ({
             label, hint, checked: canvasWheelMode === mode, run: () => {
               setCanvasWheelMode(mode);
               saveCanvasWheelMode(user.id, mode);
             } })),
-          [{ label: 'Cliquer et glisser pour déplacer la vue', hint: 'Maj et glisser trace alors le cadre de sélection.', checked: canvasDragPans, run: () => {
+          [{ label: t('Cliquer et glisser pour déplacer la vue'), hint: t('Maj et glisser trace alors le cadre de sélection.'), checked: canvasDragPans, run: () => {
             setCanvasDragPans(!canvasDragPans);
             saveCanvasDragPans(user.id, !canvasDragPans);
           } }],
         ] },
       ],
       [
-        { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
-          badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
-        { label: 'Journal d’activité', checked: panel === 'history', closes: true, run: () => {
+        { label: t('Discussion du tableau'), icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
+          badge: roomChatUnread && <span className="board-menu__unread">{t('Nouveaux messages')}</span> },
+        { label: t('Journal d’activité'), checked: panel === 'history', closes: true, run: () => {
           if (panel === 'history') { setPanel(null); return; }
           setPanel('history');
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
-        boardOwner && { label: 'Historique des versions', icon: <History size={16}/>, opensDialog: true, run: () => setDialog('version-history') },
-        { label: 'Neige', checked: snowing, disabled: stillness && !snowing, title: stillness ? 'Votre appareil demande moins d’animations.' : 'Pour vous seul', run: () => setSnowing(value => !value) },
+        boardOwner && { label: t('Historique des versions'), icon: <History size={16}/>, opensDialog: true, run: () => setDialog('version-history') },
+        { label: t('Neige'), checked: snowing, disabled: stillness && !snowing, title: stillness ? t('Votre appareil demande moins d’animations.') : t('Pour vous seul'), run: () => setSnowing(value => !value) },
       ],
       [
-        boardOwner && { label: 'Archiver', icon: <Archive size={16}/>, opensDialog: true, danger: true, run: () => setDialog('archive') },
-        !boardOwner && sync.facilitation && { label: 'Quitter le tableau', icon: <UserRoundMinus size={16}/>, opensDialog: true, danger: true, run: () => setDialog('leave') },
+        boardOwner && { label: t('Archiver'), icon: <Archive size={16}/>, opensDialog: true, danger: true, run: () => setDialog('archive') },
+        !boardOwner && sync.facilitation && { label: t('Quitter le tableau'), icon: <UserRoundMinus size={16}/>, opensDialog: true, danger: true, run: () => setDialog('leave') },
       ],
     ];
   }
@@ -20925,81 +20928,81 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function boardSettingsGroups(): BoardMenuGroup[] {
     const origin = boardOptionsButton.current;
     const groups: (BoardMenuGroup | false)[] = [
-      { label: 'Affichage', items: [
+      { label: t('Affichage'), items: [
         [
-          { label: 'Apparence du tableau', opensDialog: true, run: () => setDialog('appearance') },
-          boardOwner && { label: 'Couverture du tableau', opensDialog: true, run: () => { closeCover(); setDialog('cover'); } },
-          boardOwner && { label: 'Vue de départ', opensDialog: true, disabled: !contentReady, run: () => setDialog('start-view') },
-          { label: 'Vérifier l’accessibilité', opensDialog: true, disabled: !contentReady, run: () => openAccessibility(origin) },
+          { label: t('Apparence du tableau'), opensDialog: true, run: () => setDialog('appearance') },
+          boardOwner && { label: t('Couverture du tableau'), opensDialog: true, run: () => { closeCover(); setDialog('cover'); } },
+          boardOwner && { label: t('Vue de départ'), opensDialog: true, disabled: !contentReady, run: () => setDialog('start-view') },
+          { label: t('Vérifier l’accessibilité'), opensDialog: true, disabled: !contentReady, run: () => openAccessibility(origin) },
         ],
         [
-          { label: 'Afficher la grille', checked: gridVisible, run: toggleGrid },
-          { label: 'Afficher les curseurs', checked: showCursors, run: () => setShowCursors(value => !value) },
-          { label: 'Couper les réactions', checked: reactionsMuted, title: 'Sur votre écran seulement', run: () => setReactionsMuted(value => !value) },
-          { label: 'Partager mon curseur', checked: !ownCursorHidden, title: 'Le masquer suspend aussi le chat du curseur', run: toggleOwnCursor },
-          boardComments.canHide && { label: 'Afficher les commentaires', checked: !boardComments.hidden, run: boardComments.toggleHidden },
-          canvasBounds?.bounds && !sharedCanvas && !navigationFrame && { label: 'Voir hors limites', checked: showOutsideCanvas, run: () => {
+          { label: t('Afficher la grille'), checked: gridVisible, run: toggleGrid },
+          { label: t('Afficher les curseurs'), checked: showCursors, run: () => setShowCursors(value => !value) },
+          { label: t('Couper les réactions'), checked: reactionsMuted, title: t('Sur votre écran seulement'), run: () => setReactionsMuted(value => !value) },
+          { label: t('Partager mon curseur'), checked: !ownCursorHidden, title: t('Le masquer suspend aussi le chat du curseur'), run: toggleOwnCursor },
+          boardComments.canHide && { label: t('Afficher les commentaires'), checked: !boardComments.hidden, run: boardComments.toggleHidden },
+          canvasBounds?.bounds && !sharedCanvas && !navigationFrame && { label: t('Voir hors limites'), checked: showOutsideCanvas, run: () => {
             setRevealOutsideCanvas(!showOutsideCanvas);
             command('fit');
           } },
         ],
       ] },
-      { label: 'Vues et présentation', items: [
+      { label: t('Vues et présentation'), items: [
         [
-          { label: 'Vue Kanban', opensDialog: true, run: () => setDialog('kanban') },
-          { label: 'Chronologie du tableau', opensDialog: true, run: () => setDialog('timeline') },
-          { label: 'Table des cartes', opensDialog: true, run: () => openCardTable() },
+          { label: t('Vue Kanban'), opensDialog: true, run: () => setDialog('kanban') },
+          { label: t('Chronologie du tableau'), opensDialog: true, run: () => setDialog('timeline') },
+          { label: t('Table des cartes'), opensDialog: true, run: () => openCardTable() },
         ],
         [
-          outlineAvailable && !remoteOutline && { label: 'Plan de présentation', run: () => openPresentationOutline() },
-          hasFrames && { label: 'Ordre de présentation', opensDialog: true, run: () => {
+          outlineAvailable && !remoteOutline && { label: t('Plan de présentation'), run: () => openPresentationOutline() },
+          hasFrames && { label: t('Ordre de présentation'), opensDialog: true, run: () => {
             setSequenceRefresh(value => value + 1);
             setDialog('presentation-sequence');
           } },
-          { label: 'Présenter', run: () => void startPresentation() },
-          hasFrames && { label: 'Prévisualiser le prototype', opensDialog: true, run: () => {
+          { label: t('Présenter'), run: () => void startPresentation() },
+          hasFrames && { label: t('Prévisualiser le prototype'), opensDialog: true, run: () => {
             setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
             setDialog('prototype');
           } },
         ],
       ] },
-      { label: 'Insérer et importer', items: [
+      { label: t('Insérer et importer'), items: [
         [
-          { label: 'Fichiers du tableau', opensDialog: true, run: () => openAttachments(origin) },
-          canEdit && workshopImagesAllowed && { label: 'Importer une image', run: () => chooseLocalImage() },
-          canEdit && offered('import', 'tables') && { label: 'Importer un CSV', run: () => csvInput.current?.click() },
-          canEdit && offered('import', 'tables') && { label: 'Importer un classeur Excel', opensDialog: true, run: () => setDialog('excel-grid') },
-          canInsertWordDocument && { label: 'Importer un document Word', opensDialog: true, run: () => openWordImport(origin) },
+          { label: t('Fichiers du tableau'), opensDialog: true, run: () => openAttachments(origin) },
+          canEdit && workshopImagesAllowed && { label: t('Importer une image'), run: () => chooseLocalImage() },
+          canEdit && offered('import', 'tables') && { label: t('Importer un CSV'), run: () => csvInput.current?.click() },
+          canEdit && offered('import', 'tables') && { label: t('Importer un classeur Excel'), opensDialog: true, run: () => setDialog('excel-grid') },
+          canInsertWordDocument && { label: t('Importer un document Word'), opensDialog: true, run: () => openWordImport(origin) },
         ],
         [
-          canInsertDiagram && { label: 'Insérer un diagramme Mermaid', opensDialog: true, run: () => openDiagramImport('board-mermaid', origin) },
-          canInsertDiagram && { label: 'Insérer une page Draw.io', opensDialog: true, run: () => openDiagramImport('board-drawio', origin) },
-          canInsertDiagram && { label: 'Importer un organigramme CSV', opensDialog: true, run: () => openDiagramImport('org-chart', origin) },
+          canInsertDiagram && { label: t('Insérer un diagramme Mermaid'), opensDialog: true, run: () => openDiagramImport('board-mermaid', origin) },
+          canInsertDiagram && { label: t('Insérer une page Draw.io'), opensDialog: true, run: () => openDiagramImport('board-drawio', origin) },
+          canInsertDiagram && { label: t('Importer un organigramme CSV'), opensDialog: true, run: () => openDiagramImport('org-chart', origin) },
         ],
-        [canInsertSyncedCopy && { label: 'Insérer une copie liée', opensDialog: true, run: () => {
+        [canInsertSyncedCopy && { label: t('Insérer une copie liée'), opensDialog: true, run: () => {
           setSyncedPrefill(undefined);
           setDialog('synced-copy');
         } }],
       ] },
-      { label: 'Accès et collaboration', items: [[
-        { label: 'Notifications du tableau', opensDialog: true, run: () => setDialog('comment-preferences') },
+      { label: t('Accès et collaboration'), items: [[
+        { label: t('Notifications du tableau'), opensDialog: true, run: () => setDialog('comment-preferences') },
         canEmbedLive
-          && { label: 'Intégrer le tableau en direct', opensDialog: true, run: () => setDialog('live-embed') },
-        boardOwner && status === 'live' && { label: 'Jetons de lecture API', opensDialog: true, run: () => setDialog('read-grants') },
+          && { label: t('Intégrer le tableau en direct'), opensDialog: true, run: () => setDialog('live-embed') },
+        boardOwner && status === 'live' && { label: t('Jetons de lecture API'), opensDialog: true, run: () => setDialog('read-grants') },
         allowBoardNoteGrants && boardOwner && status === 'live'
-          && { label: 'Jetons de création de notes', opensDialog: true, run: () => setDialog('note-grants') },
-        Boolean(board.organizationId) && { label: 'Classification du tableau', opensDialog: true, run: () => setDialog('classification') },
-        boardOwner && { label: board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon', opensDialog: true, run: () => setDialog('space-move') },
+          && { label: t('Jetons de création de notes'), opensDialog: true, run: () => setDialog('note-grants') },
+        Boolean(board.organizationId) && { label: t('Classification du tableau'), opensDialog: true, run: () => setDialog('classification') },
+        boardOwner && { label: board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon'), opensDialog: true, run: () => setDialog('space-move') },
       ]] },
-      { label: 'Atelier', items: [
+      { label: t('Atelier'), items: [
         [
           voting.available && { label: votingTitles.results, run: () => setVotingResults({}) },
           { label: workshopTitles.vote, run: () => openWorkshop('vote') },
           { label: workshopTitles.activities, run: () => openWorkshop('activities') },
         ],
         [
-          editorRole && (facilitating || breakoutSession) && origin && { label: 'Groupes d’atelier', opensDialog: true, run: () => openBreakoutFrames(origin) },
-          canRecord && { label: 'Enregistrer l’écran', run: () => setRecordingOpen(true) },
+          editorRole && (facilitating || breakoutSession) && origin && { label: t('Groupes d’atelier'), opensDialog: true, run: () => openBreakoutFrames(origin) },
+          canRecord && { label: t('Enregistrer l’écran'), run: () => setRecordingOpen(true) },
         ],
       ] },
     ];
@@ -21009,17 +21012,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Aucune commande ne se perd : celles du menu et des réglages que la fenêtre « Actions » n’a pas encore s’y ajoutent. */
   function withBoardCommands(items: ActionItem[]): ActionItem[] {
     // « Masquer mon curseur » y est déjà, sous ce nom.
-    const listed = new Set([...items.map(({ label }) => label), 'Partager mon curseur']);
+    const listed = new Set([...items.map(({ label }) => label), t('Partager mon curseur')]);
     const menuCommands: BoardMenuAction[] = [
-      { label: 'Réglages du tableau', run: () => openBoardSettings() },
-      { label: 'Informations du tableau', run: () => setDialog('details') },
-      { label: 'Nouveau tableau', run: () => setDialog('create') },
-      ...(boardOwner ? [{ label: 'Renommer le tableau', run: () => setDialog('rename') }, { label: 'Dupliquer le tableau', run: duplicateBoard },
-        { label: 'Archiver le tableau', run: () => setDialog('archive') }] : []),
+      { label: t('Réglages du tableau'), run: () => openBoardSettings() },
+      { label: t('Informations du tableau'), run: () => setDialog('details') },
+      { label: t('Nouveau tableau'), run: () => setDialog('create') },
+      ...(boardOwner ? [{ label: t('Renommer le tableau'), run: () => setDialog('rename') }, { label: t('Dupliquer le tableau'), run: duplicateBoard },
+        { label: t('Archiver le tableau'), run: () => setDialog('archive') }] : []),
     ];
     const settingsCommands = boardSettingsGroups().flatMap(group => group.items.flat()).flatMap(item => item && !('items' in item) ? [item] : []);
     return [...items, ...actionGroup('Ouvrir', [...menuCommands, ...settingsCommands].filter(({ label }) => !listed.has(label)).map(({ label, checked, disabled, run }) => ({
-      icon: checked ? 'check' as const : 'settings' as const, label, unavailable: disabled ? 'Attendez que le tableau soit chargé.' : undefined, action: run })))];
+      icon: checked ? 'check' as const : 'settings' as const, label, unavailable: disabled ? t('Attendez que le tableau soit chargé.') : undefined, action: run })))];
   }
 
   /**
@@ -21028,67 +21031,67 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
    */
   function facilitateActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
-      { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
+      { label: t('Minuteur'), icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
       { label: facilitationTitles.private, icon: <VenetianMask size={16}/>, run: () => openFacilitationTool('private', trigger) },
-      { label: 'Vote', icon: <Vote size={16}/>, ...(voting.available ? { submenu: [
+      { label: t('Vote'), icon: <Vote size={16}/>, ...(voting.available ? { submenu: [
         { label: votingTitles.setup, icon: <Vote size={16}/>, run: () => openFacilitationTool('voting', trigger) },
         { label: votingTitles.results, icon: <ChartColumn size={16}/>, run: () => setVotingResults({}) },
         { label: workshopTitles.vote, icon: <MessageCircle size={16}/>, run: () => openWorkshop('vote') },
       ] } : { run: () => openWorkshop('vote') }) },
-      { label: 'Verrouillage', icon: <Lock size={16}/>, submenu: [
+      { label: t('Verrouillage'), icon: <Lock size={16}/>, submenu: [
         { label: facilitationTitles.lock, icon: <Lock size={16}/>, run: () => openFacilitationTool('lock', trigger) },
         { label: facilitationTitles.unlock, icon: <LockOpen size={16}/>, run: () => openFacilitationTool('unlock', trigger) },
       ] },
-      ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
-      { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
+      ...(canLaser ? [{ label: t('Pointeur laser'), icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
+      { label: t('Outils des participants'), icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
     ];
   }
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
-    ...(canEdit ? [{ label: 'Guide de démarrage', icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
-    { label: 'Documentation (nouvel onglet)', icon: <BookOpen size={16}/>, run: () => openHelp() },
-    { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: openShortcuts },
-    { label: 'Trouver une action', icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
-    ...(contentReady ? [{ label: 'Vérifier l’accessibilité', icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),
+    ...(canEdit ? [{ label: t('Guide de démarrage'), icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
+    { label: t('Documentation (nouvel onglet)'), icon: <BookOpen size={16}/>, run: () => openHelp() },
+    { label: t('Raccourcis clavier'), icon: <Keyboard size={16}/>, shortcut: '?', run: openShortcuts },
+    { label: t('Trouver une action'), icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
+    ...(contentReady ? [{ label: t('Vérifier l’accessibilité'), icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),
   ];
 
   const accountActions = (): BoardContextAction[] => [
-    { label: `Activité${unreadLabel}`, icon: <Bell size={16}/>, run: () => setDialog('inbox') },
-    { label: 'Mon profil', icon: <UserRound size={16}/>, run: () => setDialog('profile') },
-    { label: 'Mes tableaux', icon: <LayoutTemplate size={16}/>, run: openLibrary },
-    { label: 'Se déconnecter', icon: <LogOut size={16}/>, run: leaveSession },
+    { label: t('Activité{unreadLabel}', { unreadLabel }), icon: <Bell size={16}/>, run: () => setDialog('inbox') },
+    { label: t('Mon profil'), icon: <UserRound size={16}/>, run: () => setDialog('profile') },
+    { label: t('Mes tableaux'), icon: <LayoutTemplate size={16}/>, run: openLibrary },
+    { label: t('Se déconnecter'), icon: <LogOut size={16}/>, run: leaveSession },
   ];
 
   function overflowActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
-      ...(facilitating ? [{ label: 'Animer', icon: <Star size={16}/>, submenu: facilitateActions(trigger) }] : []),
-      ...(outlineAvailable && !remoteOutline ? [{ label: 'Plan de présentation', icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
-      ...(!sharedMode && !navigationFrame ? [{ label: 'Présenter', icon: <PresentationIcon size={16}/>, run: () => void startPresentation() }] : []),
-      { label: 'Commentaires', icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
-      { label: 'Personnes', icon: <UsersRound size={16}/>, run: openPeople },
-      { label: 'Aide', icon: <CircleQuestionMark size={16}/>, submenu: helpActions(trigger) },
+      ...(facilitating ? [{ label: t('Animer'), icon: <Star size={16}/>, submenu: facilitateActions(trigger) }] : []),
+      ...(outlineAvailable && !remoteOutline ? [{ label: t('Plan de présentation'), icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
+      ...(!sharedMode && !navigationFrame ? [{ label: t('Présenter'), icon: <PresentationIcon size={16}/>, run: () => void startPresentation() }] : []),
+      { label: t('Commentaires'), icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
+      { label: t('Personnes'), icon: <UsersRound size={16}/>, run: openPeople },
+      { label: t('Aide'), icon: <CircleQuestionMark size={16}/>, submenu: helpActions(trigger) },
       ...accountActions(),
     ];
   }
 
   const cursorsMasked = followControls.cursorsRestricted && !facilitating;
   /** Son propre avatar : les commandes de Mural dans son ordre, puis les réactions et le chat du curseur. */
-  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: !facilitating ? roleNames[board.role] : board.role === 'owner' ? 'Propriétaire · vous animez' : 'Animateur · vous animez', animator: facilitating, own: true, actions: [
-    ...(canAskFocus && followControls.available && peers.length ? [{ label: 'Demander à être suivi', icon: <Eye size={16}/>,
+  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: !facilitating ? roleNames[board.role] : board.role === 'owner' ? t('Propriétaire · vous animez') : t('Animateur · vous animez'), animator: facilitating, own: true, actions: [
+    ...(canAskFocus && followControls.available && peers.length ? [{ label: t('Demander à être suivi'), icon: <Eye size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
-    ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
+    ...(canGather && peers.length ? [{ label: t('Rassembler les participants ici'), icon: <Megaphone size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
-    { label: 'Couper les réactions', icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
-    ...(facilitating && canComment ? [{ label: 'Lancer des confettis', icon: <PartyPopper size={16}/>, disabled: status !== 'live', run: () => sendReaction('confetti') }] : []),
-    { label: cursorsMasked ? 'Curseur masqué par l’animation' : 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
+    { label: t('Couper les réactions'), icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
+    ...(facilitating && canComment ? [{ label: t('Lancer des confettis'), icon: <PartyPopper size={16}/>, disabled: status !== 'live', run: () => sendReaction('confetti') }] : []),
+    { label: cursorsMasked ? t('Curseur masqué par l’animation') : t('Partager mon curseur'), icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
       checkType: 'checkbox', disabled: cursorsMasked, run: toggleOwnCursor },
-    { label: 'Afficher les curseurs', icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox', run: () => setShowCursors(value => !value) },
-    ...(facilitating && followControls.available ? [{ label: 'Masquer les curseurs des participants', icon: <EyeOff size={16}/>, disabled: status !== 'live',
+    { label: t('Afficher les curseurs'), icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox', run: () => setShowCursors(value => !value) },
+    ...(facilitating && followControls.available ? [{ label: t('Masquer les curseurs des participants'), icon: <EyeOff size={16}/>, disabled: status !== 'live',
       checked: followControls.cursorsRestricted, checkType: 'checkbox' as const,
       run: () => sendFollowControl({ type: 'cursor-policy', animatorsOnly: !followControls.cursorsRestricted }) }] : []),
-    ...(canComment ? [{ label: 'Réagir', icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
+    ...(canComment ? [{ label: t('Réagir'), icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
       label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
-    ...(canChat ? [{ label: 'Chat du curseur', icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
+    ...(canChat ? [{ label: t('Chat du curseur'), icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
   ] };
   const roleOf = (userId: string) => members.find(member => member.userId === userId)?.role;
   const animates = (userId: string, role = roleOf(userId)) => Boolean(role) && mayFacilitate(role!, isFacilitator(members, userId));
@@ -21101,12 +21104,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const animator = animates(peer.userId, role);
     const blocked = Boolean(followBlocked) && !(followed && !viewIsHeld);
     const follow = () => toggleParticipantFollowing(peer);
-    return { id: peer.userId, name: peer.name, color: peer.color, animal: peer.animal, role: peer.animal ? visitorAbility.title : !role ? '' : role !== 'owner' && animator ? 'Animateur' : roleNames[role], animator, following: followed,
+    return { id: peer.userId, name: peer.name, color: peer.color, animal: peer.animal, role: peer.animal ? visitorAbility.title : !role ? '' : role !== 'owner' && animator ? t('Animateur') : roleNames[role], animator, following: followed,
       toggleFollow: blocked ? undefined : follow, actions: [
-        { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
-        ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
+        { label: followed ? t('Arrêter de suivre {name}', { name: peer.name }) : t('Suivre {name}', { name: peer.name }), icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
+        ...(canAskFocus ? [{ label: canGather ? t('Amener {name} ici', { name: peer.name }) : t('Proposer à {name} de me suivre', { name: peer.name }), icon: <Megaphone size={16}/>,
           disabled: Boolean(followBlocked), run: () => requestFocus(canGather ? 'gather' : 'ask', peer) }] : []),
-        ...(canDesignate && role === 'editor' ? [{ label: 'Peut animer', icon: <Star size={16}/>, checked: animator, checkType: 'checkbox' as const,
+        ...(canDesignate && role === 'editor' ? [{ label: t('Peut animer'), icon: <Star size={16}/>, checked: animator, checkType: 'checkbox' as const,
           run: () => designate(peer.userId, !animator) }] : []),
       ] };
   })];
@@ -21126,7 +21129,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     expanded: toolPanel === id && !(temporaryConnector && (id === 'sticky' || id === 'text')), disabled: !toolPanelsAvailable, run: (trigger, keyboard) => toggleToolPanel(id, trigger, keyboard),
     drag: toolDrags[id], ...extra });
   /** Barre du bas : toucher « Post-it » écrit la note tout de suite. Couleurs et formats s’ouvrent d’un appui long ou depuis « Plus d’outils ». */
-  const stickyTool = panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N', ...(compactBoard && {
+  const stickyTool = panelTool('sticky', t('Post-it'), <StickyNote size={20}/>, { shortcut: 'N', ...(compactBoard && {
     expanded: toolPanel === 'sticky' || undefined,
     hold: trigger => toggleToolPanel('sticky', trigger, false),
     run: () => {
@@ -21141,48 +21144,48 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setTool(next);
   };
   const navigationTools: BoardTool[] = [
-    { id: 'select', label: 'Sélection', shortcut: 'V', icon: <MousePointer2 size={20}/>,
+    { id: 'select', label: t('Sélection'), shortcut: 'V', icon: <MousePointer2 size={20}/>,
       active: tool === 'select' && !toolPanel && !temporaryLaser, run: () => pickTool('select') },
-    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
+    { id: 'hand', label: t('Déplacer la vue'), shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
       run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
   // L’outil ne reste pas armé derrière un autre outil, un panneau ou un dialogue.
   if (mindMapArmed && (privateRoundActive || tool !== 'select' || toolPanel || dialog || boardContext || compactBoard || !toolPanelsAvailable || !offered('mindMaps'))) setMindMapArmed(false);
-  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: t('Dessiner'), shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => { pickTool('pen'); inkTools.resume(); } }] : [];
-  const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
+  const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: t('Photo'), icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
     setToolPanel(null);
     setPhotoMenu(photoMenu ? undefined : photoAnchor(trigger, boardToolbar.current));
   } }] : [];
-  const commentTool: BoardTool = { id: 'comment', label: 'Commentaire', shortcut: 'C', icon: <MessageCirclePlus size={20}/>, active: tool === 'comment',
+  const commentTool: BoardTool = { id: 'comment', label: t('Commentaire'), shortcut: 'C', icon: <MessageCirclePlus size={20}/>, active: tool === 'comment',
     disabled: !boardComments.canPlace, run: () => pickTool(tool === 'comment' ? 'select' : 'comment') };
   const stickyTools = offered('sticky') ? [stickyTool] : [];
   const privateCreationTools: BoardTool[] = [...stickyTools, ...(privateKeepsObjects ? [
-    ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
-    ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
+    ...(offered('text') ? [panelTool('text', t('Texte'), <Type size={20}/>, { shortcut: 'T' })] : []),
+    ...(workshopShapesAllowed ? [panelTool('shapes', t('Formes et connecteurs'), <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
     ...drawTools,
     ...(privateKeepsContents ? [
       ...(compactBoard ? photoTools : []),
-      ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
-      ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-      ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>)] : []),
+      ...(offered('icons') ? [panelTool('icons', t('Icônes'), <Smile size={20}/>)] : []),
+      ...(workshopImagesAllowed ? [panelTool('images', t('Images'), <ImageIcon size={20}/>)] : []),
+      ...(offered('tables') ? [panelTool('tables', t('Tableaux et zones'), <Table2 size={20}/>)] : []),
     ] : []),
   ] : [])];
   /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
-  const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
+  const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: t('Modèles'), icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
       run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
-  const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid', 'report', 'question'].some(aiCreates) ? [{ id: 'ai', label: 'Assistant IA', icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
+  const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid', 'report', 'question'].some(aiCreates) ? [{ id: 'ai', label: t('Assistant IA'), icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
     run: () => { if (aiStudioOpen) closeBoardPanel(); else if (compactBoard && aiKept.current.proposal) reopenAiProposal(aiKept.current.proposal.ask); else openAiStudio({ kind: 'home' }); } }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
     ...(compactBoard ? [] : [...aiTools, ...templateTools]),
     ...stickyTools,
     ...(compactBoard ? [...drawTools, ...photoTools] : []),
-    ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
+    ...(offered('text') ? [panelTool('text', t('Texte'), <Type size={20}/>, { shortcut: 'T' })] : []),
     commentTool,
-    ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
-    ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
-    ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(offered('mindMaps') ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'],
+    ...(workshopShapesAllowed ? [panelTool('shapes', t('Formes et connecteurs'), <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
+    ...(offered('icons') ? [panelTool('icons', t('Icônes'), <Smile size={20}/>)] : []),
+    ...(workshopImagesAllowed ? [panelTool('images', t('Images'), <ImageIcon size={20}/>)] : []),
+    ...(offered('mindMaps') ? [{ id: 'mind-map', label: t('Carte mentale'), icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'],
       active: mindMapArmed || undefined, disarm: mindMapArmed ? () => setMindMapArmed(false) : undefined, run: (_trigger: HTMLButtonElement, keyboard: boolean) => {
       setToolPanel(null);
       // Au clavier et au téléphone, aucun pointeur ne suit : le nœud se pose au milieu.
@@ -21190,26 +21193,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!mindMapArmed) pickTool('select');
       setMindMapArmed(!mindMapArmed);
     } }] : []),
-    ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
+    ...(offered('tables') ? [panelTool('tables', t('Tableaux et zones'), <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),
-    ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
+    ...(sync.contentLibrary && offered('library') ? [panelTool('library', t('Bibliothèque de contenu'), <LibraryBig size={20}/>)] : []),
     ...(compactBoard ? [...aiTools, ...templateTools] : []),
-    ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
+    ...(offered('import') ? [panelTool('import', t('Importer'), <Upload size={20}/>)] : []),
   ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 
   /** Outils que l’animation peut retirer, dans l’ordre de la barre. */
   const participantTools: ParticipantTool[] = [
-    { id: 'sticky', label: 'Post-it', icon: <StickyNote size={18}/> },
-    { id: 'text', label: 'Texte', icon: <Type size={18}/> },
-    { id: 'shapes', label: 'Formes et connecteurs', icon: <Shapes size={18}/> },
-    { id: 'icons', label: 'Icônes', icon: <Smile size={18}/> },
-    { id: 'images', label: 'Images', icon: <ImageIcon size={18}/> },
-    { id: 'mindMaps', label: 'Carte mentale', icon: <Network size={18}/> },
-    { id: 'tables', label: 'Tableaux et zones', icon: <Table2 size={18}/> },
-    { id: 'drawing', label: 'Dessiner', icon: <PencilLine size={18}/> },
-    { id: 'content', label: 'Cartes, documents, code et graphiques', icon: <FileText size={18}/> },
-    ...(sync.contentLibrary ? [{ id: 'library' as const, label: 'Bibliothèque de contenu', icon: <LibraryBig size={18}/> }] : []),
-    { id: 'import', label: 'Importer', icon: <Upload size={18}/> },
+    { id: 'sticky', label: t('Post-it'), icon: <StickyNote size={18}/> },
+    { id: 'text', label: t('Texte'), icon: <Type size={18}/> },
+    { id: 'shapes', label: t('Formes et connecteurs'), icon: <Shapes size={18}/> },
+    { id: 'icons', label: t('Icônes'), icon: <Smile size={18}/> },
+    { id: 'images', label: t('Images'), icon: <ImageIcon size={18}/> },
+    { id: 'mindMaps', label: t('Carte mentale'), icon: <Network size={18}/> },
+    { id: 'tables', label: t('Tableaux et zones'), icon: <Table2 size={18}/> },
+    { id: 'drawing', label: t('Dessiner'), icon: <PencilLine size={18}/> },
+    { id: 'content', label: t('Cartes, documents, code et graphiques'), icon: <FileText size={18}/> },
+    ...(sync.contentLibrary ? [{ id: 'library' as const, label: t('Bibliothèque de contenu'), icon: <LibraryBig size={18}/> }] : []),
+    { id: 'import', label: t('Importer'), icon: <Upload size={18}/> },
   ];
 
   function importActions(): (PanelAction & { run: () => void })[] {
@@ -21219,60 +21222,60 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       run();
     };
     return [
-      ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', words: 'docx xlsx pptx txt mp3 mp4 document audio', icon: <Upload size={18}/>,
+      ...(sync.fileTiles && canEdit ? [{ id: 'file', label: t('Fichier de l’ordinateur'), hint: t('PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo'), words: 'docx xlsx pptx txt mp3 mp4 document audio', icon: <Upload size={18}/>,
         run: leaving(() => fileInput.current?.click()) }] : []),
-      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', words: 'photo jpg', icon: <ImageIcon size={18}/>,
+      ...(workshopImagesAllowed ? [{ id: 'image', label: t('Image'), hint: t('PNG, JPEG, GIF, WebP ou AVIF'), words: 'photo jpg', icon: <ImageIcon size={18}/>,
         run: leaving(() => chooseLocalImage()) }] : []),
-      { id: 'files', label: 'Fichiers du tableau', hint: 'Liste complète, téléchargement et pages d’un PDF', icon: <Paperclip size={18}/>, opensDialog: true,
+      { id: 'files', label: t('Fichiers du tableau'), hint: t('Liste complète, téléchargement et pages d’un PDF'), icon: <Paperclip size={18}/>, opensDialog: true,
         run: leaving(() => openAttachments(origin)) },
       ...(offered('tables') ? [
-        { id: 'excel', label: 'Classeur Excel', hint: 'Une feuille devient un tableau', words: 'xlsx tableur', icon: <Table2 size={18}/>, opensDialog: true,
+        { id: 'excel', label: t('Classeur Excel'), hint: t('Une feuille devient un tableau'), words: 'xlsx tableur', icon: <Table2 size={18}/>, opensDialog: true,
           run: leaving(() => setDialog('excel-grid')) },
-        { id: 'csv', label: 'Fichier CSV', hint: 'Les lignes deviennent un tableau', words: 'tableur', icon: <FileText size={18}/>, run: leaving(() => csvInput.current?.click()) },
+        { id: 'csv', label: t('Fichier CSV'), hint: t('Les lignes deviennent un tableau'), words: 'tableur', icon: <FileText size={18}/>, run: leaving(() => csvInput.current?.click()) },
       ] : []),
-      ...(canInsertWordDocument ? [{ id: 'word', label: 'Document Word', words: 'docx texte', icon: <FileText size={18}/>, opensDialog: true,
+      ...(canInsertWordDocument ? [{ id: 'word', label: t('Document Word'), words: 'docx texte', icon: <FileText size={18}/>, opensDialog: true,
         run: leaving(() => openWordImport(origin)) }] : []),
       ...(canInsertDiagram ? [
-        { id: 'mermaid', label: 'Diagramme Mermaid', words: 'schéma', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-mermaid', origin)) },
-        { id: 'drawio', label: 'Page Draw.io', words: 'diagramme diagrams.net schéma', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-drawio', origin)) },
-        { id: 'org-chart', label: 'Organigramme CSV', icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('org-chart', origin)) },
+        { id: 'mermaid', label: t('Diagramme Mermaid'), words: t('schéma'), icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-mermaid', origin)) },
+        { id: 'drawio', label: t('Page Draw.io'), words: t('diagramme diagrams.net schéma'), icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('board-drawio', origin)) },
+        { id: 'org-chart', label: t('Organigramme CSV'), icon: <Network size={18}/>, opensDialog: true, run: leaving(() => openDiagramImport('org-chart', origin)) },
       ] : []),
     ];
   }
 
   function placePanelObject(kind: 'card' | 'document' | 'code' | 'chart', then: 'type' | 'open') {
-    canvasPlacement.current?.place({ ...canvasModule.panelObjectSize(kind), refusal: 'Revenez dans les limites du canevas pour ajouter cet objet.',
+    canvasPlacement.current?.place({ ...canvasModule.panelObjectSize(kind), refusal: t('Revenez dans les limites du canevas pour ajouter cet objet.'),
       create: origin => createFromPanel(canvasModule.createPanelObject(kind, origin), then) }, undefined, true);
   }
 
   function moreToolGroups(): { label?: string; actions: PanelAction[] }[] {
     const trigger = toolPanelTrigger.current;
-    const stickyPanel: PanelAction[] = compactBoard && offered('sticky') ? [{ id: 'sticky-panel', label: 'Post-it : couleurs et formats', icon: <Palette size={18}/>,
+    const stickyPanel: PanelAction[] = compactBoard && offered('sticky') ? [{ id: 'sticky-panel', label: t('Post-it : couleurs et formats'), icon: <Palette size={18}/>,
       disabled: !toolPanelsAvailable, run: button => toggleToolPanel('sticky', trigger ?? button, true) }] : [];
     const overflowed: PanelAction[] = creationTools.filter(({ id }) => overflowedTools.includes(id)).map(({ id, label, icon, disabled, run }) => ({ id, label, icon, disabled,
       run: button => run(trigger ?? button, true) }));
     if (privateRoundActive) return [{ actions: [...stickyPanel, ...overflowed,
-      ...(offered('sticky') ? [{ id: 'sticky-batch', label: 'Post-it en série', hint: 'Une ligne par post-it', icon: <Layers size={18}/>, opensDialog: true, run: openStickyBatch }] : [])] }];
+      ...(offered('sticky') ? [{ id: 'sticky-batch', label: t('Post-it en série'), hint: t('Une ligne par post-it'), icon: <Layers size={18}/>, opensDialog: true, run: openStickyBatch }] : [])] }];
     return [
       { actions: [...stickyPanel, ...overflowed] },
-      { label: 'Contenus', actions: [
+      { label: t('Contenus'), actions: [
         ...(offered('content') ? [
-          { id: 'card', label: 'Carte', hint: 'Une tâche avec responsable, statut et échéance', icon: <StickyNote size={18}/>, run: () => placePanelObject('card', 'type') },
-          { id: 'document', label: 'Document', hint: 'Un texte long, mis en page', icon: <FileText size={18}/>, run: () => placePanelObject('document', 'open') },
-          { id: 'code', label: 'Bloc de code', icon: <CodeXml size={18}/>, run: () => placePanelObject('code', 'open') },
-          { id: 'chart', label: 'Graphique', icon: <ChartColumn size={18}/>, run: () => placePanelObject('chart', 'open') },
+          { id: 'card', label: t('Carte'), hint: t('Une tâche avec responsable, statut et échéance'), icon: <StickyNote size={18}/>, run: () => placePanelObject('card', 'type') },
+          { id: 'document', label: t('Document'), hint: t('Un texte long, mis en page'), icon: <FileText size={18}/>, run: () => placePanelObject('document', 'open') },
+          { id: 'code', label: t('Bloc de code'), icon: <CodeXml size={18}/>, run: () => placePanelObject('code', 'open') },
+          { id: 'chart', label: t('Graphique'), icon: <ChartColumn size={18}/>, run: () => placePanelObject('chart', 'open') },
         ] : []),
-        ...(wireframeChoices.length ? [{ id: 'wireframe', label: 'Composants de maquette', icon: <LayoutTemplate size={18}/>, opensDialog: true, run: () => {
+        ...(wireframeChoices.length ? [{ id: 'wireframe', label: t('Composants de maquette'), icon: <LayoutTemplate size={18}/>, opensDialog: true, run: () => {
           setToolPanel(null);
           openWireframe(trigger);
         } }] : []),
-        ...(canInsertSyncedCopy ? [{ id: 'synced', label: 'Copie liée', hint: 'Un contenu d’un autre tableau, tenu à jour', icon: <Link2 size={18}/>, opensDialog: true, run: () => {
+        ...(canInsertSyncedCopy ? [{ id: 'synced', label: t('Copie liée'), hint: t('Un contenu d’un autre tableau, tenu à jour'), icon: <Link2 size={18}/>, opensDialog: true, run: () => {
           setToolPanel(null);
           setSyncedPrefill(undefined);
           setDialog('synced-copy');
         } }] : []),
-        ...(offered('sticky') ? [{ id: 'sticky-batch', label: 'Post-it en série', hint: 'Une ligne par post-it', icon: <Layers size={18}/>, opensDialog: true, run: openStickyBatch }] : []),
-        ...(workshopDrawingAllowed ? [] : [{ id: 'eraser', label: 'Gomme', icon: <Eraser size={18}/>, run: () => pickTool('eraser') }]),
+        ...(offered('sticky') ? [{ id: 'sticky-batch', label: t('Post-it en série'), hint: t('Une ligne par post-it'), icon: <Layers size={18}/>, opensDialog: true, run: openStickyBatch }] : []),
+        ...(workshopDrawingAllowed ? [] : [{ id: 'eraser', label: t('Gomme'), icon: <Eraser size={18}/>, run: () => pickTool('eraser') }]),
       ] },
     ];
   }
@@ -21295,56 +21298,56 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   return <VisitorThemeContext value={sharedSettings?.avatars ?? 'animals'}><OpenLinkContext value={followLinkClick}><PressWitnessContext value={pressWitness}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header" ref={headerBars}>
       <div className="board-bar board-identity">
-        <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
+        <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label={t('Mes tableaux')} onClick={openLibrary}><Mark/></button>
         <BoardTitle name={board.name} rename={boardOwner ? renameBoard : undefined}/>
-        <BarButton ref={boardOptionsButton} label="Options du tableau" className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
+        <BarButton ref={boardOptionsButton} label={t('Options du tableau')} className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
           expanded={menu} controls={menu ? 'board-options-panel' : undefined} describedBy={roomChatUnread ? 'room-chat-unread' : undefined}
-          badge={roomChatUnread && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="room-chat-unread">Nouveaux messages</span></>}
+          badge={roomChatUnread && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="room-chat-unread">{t('Nouveaux messages')}</span></>}
           onClick={() => { setBarMenu(undefined); setToolPanel(null); setMenu(!menu); }}/>
         {menu && <BoardMenu sections={boardMenuSections()} dismiss={restoreFocus => {
           setMenu(false);
           if (restoreFocus) boardOptionsButton.current?.focus({ preventScroll: true });
         }}/>}
         {(board.role === 'viewer' || board.role === 'commenter') && <span className="board-access-mode">
-          {board.role === 'viewer' ? 'Lecture seule' : 'Commentaire'}
+          {board.role === 'viewer' ? t('Lecture seule') : t('Commentaire')}
         </span>}
         {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
-        {!presenting && board.classification && (board.organizationId ? <button type="button" className="board-classification-button" aria-haspopup="dialog" title="Voir ou changer la classification"
+        {!presenting && board.classification && (board.organizationId ? <button type="button" className="board-classification-button" aria-haspopup="dialog" title={t('Voir ou changer la classification')}
           onClick={() => setDialog('classification')}><ClassificationBadge label={board.classification} inHeader/></button> : <ClassificationBadge label={board.classification} inHeader/>)}
         <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
         <span className="board-bar__divider"/>
         {canEdit && <>
-          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={historyAwaited && !(privateRoundActive && privateMode.canUndo)}
+          <BarButton label={t('Annuler (Ctrl+Z)')} icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={historyAwaited && !(privateRoundActive && privateMode.canUndo)}
             disabled={!(privateRoundActive && privateMode.canUndo) && !canUndo}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} awaited={historyAwaited && !(privateRoundActive && privateMode.canRedo)}
+          <BarButton label={t('Rétablir (Ctrl+Maj+Z)')} className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} awaited={historyAwaited && !(privateRoundActive && privateMode.canRedo)}
             disabled={redoBlocked}/>
         </>}
-        <BarButton label="Actions (Ctrl+/)" className="bar-wide" icon={<Zap size={19} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('commands')}/>
+        <BarButton label={t('Actions (Ctrl+/)')} className="bar-wide" icon={<Zap size={19} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('commands')}/>
       </div>
-      <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
+      <div className="board-bar board-actions" role="group" aria-label={t('Commandes du tableau')}>
         {!compactBoard && <>
           {facilitating && <>
-            <BarButton ref={facilitateButton} label="Animer" text="Animer" icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
+            <BarButton ref={facilitateButton} label={t('Animer')} text={t('Animer')} icon={<Star size={18} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'facilitate'}
               describedBy={privateRoundActive ? 'private-round-active' : undefined}
-              badge={privateRoundActive && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="private-round-active">Mode privé en cours</span></>}
+              badge={privateRoundActive && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="private-round-active">{t('Mode privé en cours')}</span></>}
               onClick={toggleBarMenu('facilitate')}/>
             <span className="board-bar__divider"/>
           </>}
-          {canRejoinPresentation && <BarButton label="Rejoindre la présentation" text="Rejoindre" icon={<Radio size={18} aria-hidden="true"/>}
+          {canRejoinPresentation && <BarButton label={t('Rejoindre la présentation')} text={t('Rejoindre')} icon={<Radio size={18} aria-hidden="true"/>}
             onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}/>}
-          <BarButton ref={presentationOutlineNavTrigger} label="Plan de présentation" icon={<ListOrdered size={20} aria-hidden="true"/>} active={desktopOutlineOpen}
+          <BarButton ref={presentationOutlineNavTrigger} label={t('Plan de présentation')} icon={<ListOrdered size={20} aria-hidden="true"/>} active={desktopOutlineOpen}
             disabled={!outlineAvailable || remoteOutline} onClick={event => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(event.currentTarget)}/>
-          {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label="Présenter" icon={<PresentationIcon size={20} aria-hidden="true"/>}
+          {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label={t('Présenter')} icon={<PresentationIcon size={20} aria-hidden="true"/>}
             onClick={() => void startPresentation()}/>}
-          <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} expanded={panel === 'comments'} onClick={() => togglePanel('comments')}/>
-          <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
+          <BarButton label={t('Commentaires')} icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} expanded={panel === 'comments'} onClick={() => togglePanel('comments')}/>
+          <BarButton label={t('Personnes')} icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
         </>}
-        <BarButton id="share-board" className="bar-button--share" label={accessRequested ? 'Partager (demande d’accès en attente)' : 'Partager'} hint="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
+        <BarButton id="share-board" className="bar-button--share" label={accessRequested ? t('Partager (demande d’accès en attente)') : t('Partager')} hint={t('Partager')} text={t('Partager')} icon={<UserRoundPlus size={18} aria-hidden="true"/>}
           badge={accessRequested && <i className="bar-dot" aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('share')}/>
-        {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
+        {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={t('Plus de commandes{unreadLabel}', { unreadLabel })} hint={t('Plus de commandes')} icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
-          <BarButton id="board-help" label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
-          <BarButton label={`Mon compte${unreadLabel}`} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
+          <BarButton id="board-help" label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
+          <BarButton label={t('Mon compte{unreadLabel}', { unreadLabel })} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
@@ -21356,10 +21359,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               facilitateButton.current?.focus({ preventScroll: true });
             }}/>
             : facilitation.tool === 'private' ? <PrivateSetup mode={privateMode} active={privateRoundActive} canStart={canEdit && status === 'live'}
-              blocked={voting.round ? 'Terminez le vote avant de lancer le mode privé.' : undefined}
+              blocked={voting.round ? t('Terminez le vote avant de lancer le mode privé.') : undefined}
               started={() => { closeFacilitation(false); focusBoardSurface(); }}/>
             : facilitation.tool === 'voting' ? <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
-              blocked={voting.round ? 'Un vote est déjà en cours sur ce tableau.' : privateRoundActive ? 'Terminez le mode privé avant de lancer un vote.' : undefined}
+              blocked={voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
               start={round => void voting.perform(round).then(started => {
                 if (!started) return;
                 handlePresence(null);
@@ -21369,21 +21372,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 focusBoardSurface();
               })}/>
             : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={toolsDraft ?? workshopTools} busy={Boolean(toolsDraft)} tools={participantTools} change={queueWorkshopTools}
-              canSet={facilitating && canEdit && status === 'live'}/> : <p className="field-hint">Ce réglage n’est pas disponible pour le moment.</p>
+              canSet={facilitating && canEdit && status === 'live'}/> : <p className="field-hint">{t('Ce réglage n’est pas disponible pour le moment.')}</p>
               : <>{boardLockScope ? <LockCard key={boardLockScope} locked={facilitation.tool === 'lock'} read={boardLockObjects} selectedIds={selectedIds}
                 waiting={sync.pending.size > 0 || Boolean(lockReport) || applyingProtection || Boolean(pendingSelectionLock)}
                 accepts={protectionScope ? hasLockLevels : undefined} apply={(objects, locked, level) => {
                   closeFacilitation(true);
                   void changeBoardLocks(objects, locked, level);
-                }}/> : <p className="field-hint">Revenez au tableau en direct, hors présentation, groupes et mode privé, pour régler les verrous.</p>}
+                }}/> : <p className="field-hint">{t('Revenez au tableau en direct, hors présentation, groupes et mode privé, pour régler les verrous.')}</p>}
                 {facilitation.tool === 'unlock' && v3ReleaseList && <FacilitatorV3ReleasePanel key={`v3-${sync.draftScope}`} transport={v3ReleaseList}/>}</>}
         </FacilitationWindow>}
         {barMenu && <BoardContextMenu anchor={barMenu.anchor} align={barMenu.id === 'facilitate' ? 'start' : 'end'} close={closeBarMenu}
-          label={{ facilitate: 'Animer', help: 'Aide', account: 'Mon compte', overflow: 'Plus de commandes' }[barMenu.id]}
+          label={{ facilitate: t('Animer'), help: t('Aide'), account: t('Mon compte'), overflow: t('Plus de commandes') }[barMenu.id]}
           actions={{ facilitate: facilitateActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
       </div>
     </header>
-    <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
+    <main className="work-area" aria-label={presenting ? t('Présentation de {name}', { name: board.name }) : t('Tableau {name}', { name: board.name })}>
       {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} panel={toolPanel} minimap={showMinimap}
         owner={boardOwner} shapes={workshopShapesAllowed} images={workshopImagesAllowed} icons={offered('icons')}/>}
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
@@ -21452,7 +21455,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           objectLinks={objectLinks} onOpenObjectLink={openObjectLink} onEditLinkCard={editLinkCard}
           onDropAddress={contextMenuEnabled && canEdit ? dropAddress : undefined}
           onDropLocalFiles={contextMenuEnabled && canEdit ? (files, point) => point ? addLocalFiles.current(files, point)
-            : setNotice('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.') : undefined}
+            : setNotice(t('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.')) : undefined}
           fileUploads={boardFiles.uploads} onRetryUpload={boardFiles.retry} onDismissUpload={boardFiles.dismiss} filesVersion={boardFiles.version}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
@@ -21527,7 +21530,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onCreationShortcut={runCanvasCreationShortcut}
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
-          toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>Ajouter des post-it en série</button>}
+          toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>{t('Ajouter des post-it en série')}</button>}
           placement={canvasPlacement} onPaletteChoice={rememberChoice} onUndo={performUndo} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
@@ -21556,7 +21559,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
-            let text = spoken?.selection ? describeSelection(spoken.selection) : 'Aucun objet accessible sélectionné.';
+            let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');
             if (object) {
               const displayed = resolveCardMirror(object, shownCards);
               const kind = objectLabel(displayed);
@@ -21564,7 +21567,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const shown = outlineObjectLabel(displayed);
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
-              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? 'Copie liée. Contenu indisponible.'
+              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? t('Copie liée. Contenu indisponible.')
                 : spoken?.whole ? readWhole(displayed, type, label) : describeObject(displayed, { type, label, ...spoken });
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
@@ -21579,9 +21582,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }}/>}
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
-          label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+          label={boardContext.objectId ? t('Actions de la sélection') : t('Actions du tableau')}
           actions={availableContextActions} close={closeBoardContext}/>}
-        {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
+        {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{t('Projection en pause.')}</div>}
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
@@ -21604,12 +21607,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           })}/>}
         {coverAreaMode === 'pick' && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
-        {votingDraft?.tracing && <ExportAreaPicker label="Partie du tableau où voter" currentView={() => viewCenter.current} onSelect={reviewVotingArea} onCancel={() => reviewVotingArea()}/>}
+        {votingDraft?.tracing && <ExportAreaPicker label={t('Partie du tableau où voter')} currentView={() => viewCenter.current} onSelect={reviewVotingArea} onCancel={() => reviewVotingArea()}/>}
         {exportPicking && canReplicateContent && <ExportAreaPicker currentView={() => viewCenter.current} onSelect={reviewExportArea} onCancel={() => reviewExportArea()}/>}
         {following && !presenting && !navigationFrame && <FollowFrame color={peers.find(peer => peer.userId === following.userId)?.color}/>}
         <div className="board-banners">
           {walkedKind && !presenting && <KindChip walked={walkedKind}/>}
-          {activeImageCrop && <div ref={setCropBarHost}>{!imageCropSource && <CropBar status="Chargement de l’image originale…" error={imageCropError}
+          {activeImageCrop && <div ref={setCropBarHost}>{!imageCropSource && <CropBar status={t('Chargement de l’image originale…')} error={imageCropError}
             cancel={() => closeToBoard(closeImageCrop)}/>}</div>}
           {heldImages && !presenting && <HeldImages objects={heldImages.scene.objects} waiting={privateRoundActive}
             place={canEdit && status === 'live' && !privateRoundActive ? () => placeRecovered(heldImages, undefined, true, heldImagesRef, posed => {
@@ -21620,16 +21623,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
             cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}
           {notePlacement && <div className="board-attention">
-            <Icon name="move" size={16}/><span role="status">Indiquez la nouvelle position ou utilisez les flèches.</span>
+            <Icon name="move" size={16}/><span role="status">{t('Indiquez la nouvelle position ou utilisez les flèches.')}</span>
             <button type="button" className="button button-secondary" onClick={() => {
               finishNotePlacement(notePlacement);
               focusBoardSurface();
-            }}>Annuler le déplacement</button>
+            }}>{t('Annuler le déplacement')}</button>
           </div>}
           {!presenting && navigationFrame && breakoutSession && <div className="board-attention">
-            <Icon name="boards" size={16}/><span role="status">Navigation limitée à la zone du groupe.</span>
+            <Icon name="boards" size={16}/><span role="status">{t('Navigation limitée à la zone du groupe.')}</span>
             <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
-              onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>Quitter mon groupe</button>
+              onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>{t('Quitter mon groupe')}</button>
           </div>}
           {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
             accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
@@ -21640,37 +21643,37 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
             release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
-            <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente ce tableau.</span>
-            <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>Rejoindre la présentation</button>
-            <IconButton icon="close" label="Masquer l’invitation à présenter" onClick={() => setDismissedPresentation(sharedPresentation.id)}/>
+            <Icon name="play" size={16}/><span role="status">{t('{name} présente ce tableau.', { name: sharedPresentation.host.name })}</span>
+            <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>{t('Rejoindre la présentation')}</button>
+            <IconButton icon="close" label={t('Masquer l’invitation à présenter')} onClick={() => setDismissedPresentation(sharedPresentation.id)}/>
           </div>}
           {presentationOffer && <div className="board-attention presentation-handoff-offer">
-            <Icon name="people" size={16}/><span role="status">{presentationOffer.host.name} vous propose de piloter la présentation.</span>
-            <button type="button" className="button button-primary" onClick={() => answerPresentationOffer(true)}>Accepter le pilotage</button>
-            <button type="button" className="button button-secondary" onClick={() => answerPresentationOffer(false)}>Refuser</button>
+            <Icon name="people" size={16}/><span role="status">{t('{name} vous propose de piloter la présentation.', { name: presentationOffer.host.name })}</span>
+            <button type="button" className="button button-primary" onClick={() => answerPresentationOffer(true)}>{t('Accepter le pilotage')}</button>
+            <button type="button" className="button button-secondary" onClick={() => answerPresentationOffer(false)}>{t('Refuser')}</button>
           </div>}
           {sharedCanvas && activeShared && !presentationOffer && <div className="board-attention presentation-canvas-status">
-            <Icon name="boards" size={16}/><span role="status">{activeShared.host.name} a ouvert le canevas.</span>
+            <Icon name="boards" size={16}/><span role="status">{t('{name} a ouvert le canevas.', { name: activeShared.host.name })}</span>
             {canDriveShared && <>
-              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>{activeShared.plan ? 'Revenir aux étapes' : 'Revenir aux zones'}</button>
+              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>{activeShared.plan ? t('Revenir aux étapes') : t('Revenir aux zones')}</button>
               {outlineAvailable && remoteOutline && <button ref={outlineTrigger} type="button" className="button button-secondary"
-                onClick={() => openPresentationOutline()}>Plan de présentation</button>}
-              <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>Passer la main</button>
+                onClick={() => openPresentationOutline()}>{t('Plan de présentation')}</button>}
+              <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>{t('Passer la main')}</button>
             </>}
-            <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Terminer la présentation' : 'Quitter la présentation'}</button>
+            <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? t('Terminer la présentation') : t('Quitter la présentation')}</button>
           </div>}
           {armedTool && !presenting && <div className="board-lens" role="status" data-held={temporaryConnector || undefined}>{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
-            <span>{touchScreen ? touchHint(tool) : tool === 'laser' ? 'Bougez la souris pour tracer · Échap pour arrêter' : tool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler'
-              : tool === 'comment' ? 'Cliquez sur un objet ou à un endroit libre · Échap pour annuler'
-              : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
+            <span>{touchScreen ? touchHint(tool) : tool === 'laser' ? t('Bougez la souris pour tracer · Échap pour arrêter') : tool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler')
+              : tool === 'comment' ? t('Cliquez sur un objet ou à un endroit libre · Échap pour annuler')
+              : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
         </div>
         <BoardReactions reactions={shownReactions}/>
         <Celebration reactions={shownReactions}/>
         {snowing && <Snow/>}
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
-        {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
-        {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compactBoard ? 'Touchez le post-it, en bas, pour écrire votre première idée.' : touchScreen ? 'Touchez deux fois où vous voulez pour ajouter un post-it.' : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
+        {!contentReady && <div className="canvas-empty"><p role="status">{t('Chargement des objets du tableau…')}</p></div>}
+        {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compactBoard ? t('Touchez le post-it, en bas, pour écrire votre première idée.') : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}
         {presentationBar && <Presentation frames={(!activeShared && planSteps?.map(step => step.note)) || visibleSlides} titles={presentedTitles} currentId={presentedId} onCurrent={setPresentedId}
           plan={planPresentation && (!activeShared || canDriveShared) ? { open: desktopOutlineOpen || dialogOutlineOpen,
             toggle: origin => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(origin) } : undefined}
@@ -21686,7 +21689,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
             select: canDriveShared ? presentSharedStep : undefined } : undefined}
-          follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation && !sharedPresentation.canControl ? `${sharedPresentation.host.name} présente déjà` : undefined,
+          follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation && !sharedPresentation.canControl ? t('{name} présente déjà', { name: sharedPresentation.host.name }) : undefined,
             toggle: canDriveShared ? keepPresentationForSelf : shareOwnPresentation } : undefined}
           onReact={canComment && status === 'live' ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
           onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}
@@ -21714,9 +21717,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             drop={files => { setToolPanel(null); void dropLocalImages(files, landing.imported(getViewCenter())); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tablePanelOffers} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
-          {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau."
-            search={{ label: 'Rechercher un type de fichier', placeholder: 'PDF, Excel, photo…', empty: 'Aucun type de fichier trouvé.' }} groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
-          {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" groups={moreToolGroups()} close={leaveToolPanel}/>}
+          {toolPanel === 'import' && <ActionsPanel id="import-panel" title={t('Importer')} hint={t('Récupérez vos fichiers sur le tableau.')}
+            search={{ label: t('Rechercher un type de fichier'), placeholder: t('PDF, Excel, photo…'), empty: t('Aucun type de fichier trouvé.') }} groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
+          {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title={t('Plus d’outils')} groups={moreToolGroups()} close={leaveToolPanel}/>}
         </div>
       </div>}
       {tapSelection.active && <MultiSelectBar count={selectedIds.length} done={() => { tapSelection.stop(); focusBoardSurface(); }}/>}
@@ -21749,7 +21752,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             lock: lockKeys, animatorLock: lockKeys && ownerLocks, notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
             shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser && !presentationOffer, chat: canChat,
             move: !viewIsHeld, present: !sharedMode && !navigationFrame && !viewIsHeld }}/>
-          : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
+          : shortcutsLoadError && <p className="panel-empty" role="alert">{t('La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>)}
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
@@ -21772,14 +21775,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
           connectedShapeActions={canShowConnectorStep ? <fieldset className="arrangement-controls">
-            <legend>Modifier la liaison</legend>
+            <legend>{t('Modifier la liaison')}</legend>
             <button type="button" className="button button-secondary" aria-disabled={connectorStepBusy || Boolean(connectorStepUnavailable)}
               aria-describedby={connectorStepUnavailable ? connectorStepHint : undefined} onClick={() => void insertConnectorStep()}>
-              {retryConnectorStep ? 'Confirmer l’insertion' : 'Insérer une étape'}
+              {retryConnectorStep ? t('Confirmer l’insertion') : t('Insérer une étape')}
             </button>
             {connectorStepUnavailable && <p id={connectorStepHint} className="field-hint">{connectorStepUnavailable}</p>}
           </fieldset> : canExtendShape && selected ? <fieldset className="arrangement-controls">
-            <legend>Ajouter une forme connectée</legend>
+            <legend>{t('Ajouter une forme connectée')}</legend>
             <div className="arrangement-buttons">
               {connectedShapeDirections.map(([direction, label]) => <button key={direction} type="button" className="button button-secondary"
                 aria-disabled={extendingShape} onClick={() => extendShape(selected.id, direction)}>{label}</button>)}
@@ -21816,19 +21819,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           saveTable={updateTableFormat}
           frameDiagramAction={selected?.type === 'frame' && diagramConnection() && sync.objects.get(selected.id)?.type === 'frame'
             && <button type="button" ref={diagramEntry} className="button button-secondary" onClick={() => openDiagram(selected.id)}>
-              <Icon name="frame" size={15}/> Ouvrir le diagramme
+              <Icon name="frame" size={15}/>{' '}{t('Ouvrir le diagramme')}
             </button>}
           frameExportActions={(exportableFrame || exportableFrames.length > 0) && <div className="property-actions">
             {exportableFrame && <>
-              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/> Exporter la zone en JPEG</button>
-              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/> Exporter la zone en SVG</button>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/>{' '}{t('Exporter la zone en JPEG')}</button>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/>{' '}{t('Exporter la zone en SVG')}</button>
             </>}
             {exportableFrames.length > 0 && <button type="button" className="button button-secondary" disabled={exporting}
-              onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/> Exporter les zones sélectionnées en PDF</button>}
+              onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/>{' '}{t('Exporter les zones sélectionnées en PDF')}</button>}
           </div>}
           styleActions={(canCopySelectionStyle || canApplySelectionStyle) && <div className="property-actions">
-            {canCopySelectionStyle && <button type="button" className="button button-secondary" onClick={copySelectionStyle}><Icon name="copy" size={15}/> Copier le style</button>}
-            {canApplySelectionStyle && <button type="button" className="button button-secondary" onClick={applySelectionStyle}><Icon name="edit" size={15}/> Appliquer le style</button>}
+            {canCopySelectionStyle && <button type="button" className="button button-secondary" onClick={copySelectionStyle}><Icon name="copy" size={15}/>{' '}{t('Copier le style')}</button>}
+            {canApplySelectionStyle && <button type="button" className="button button-secondary" onClick={applySelectionStyle}><Icon name="edit" size={15}/>{' '}{t('Appliquer le style')}</button>}
           </div>}
           imageAlternative={selected?.type === 'image' ? <ImageAltEditor key={`image-alt:${selected.id}`} value={selected.imageAlt ?? null} canEdit={canEdit && !selected.locked}
             save={(imageAlt, expectedImageAlt, completion) => enqueueOperations([
@@ -21849,26 +21852,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             : undefined}
           linkedCopyActions={canListSyncedCopies && selected ? <>
             {canCopyForSync && <button type="button" className="button button-secondary" onClick={event => void copyForSync(event.currentTarget)}>
-              <Icon name="copy" size={15}/> Copier pour synchroniser</button>}
+              <Icon name="copy" size={15}/>{' '}{t('Copier pour synchroniser')}</button>}
             <button type="button" className="button button-secondary" onClick={event => {
               syncedActionOrigin.current = event.currentTarget;
               syncedActionAnchor.current = { objectId: selected.id };
               setSyncedNavigation({ objectId: selected.id, role: board.role });
               setDialog('synced-navigation');
-            }}><Icon name="link" size={15}/> Voir les copies liées</button>
+            }}><Icon name="link" size={15}/>{' '}{t('Voir les copies liées')}</button>
           </> : undefined}
           cardActions={isCard(selected) ? { canEditContent: !isCardMirror(selected) || !!selectedSource && !selectedSource.locked,
             addMirror: offered('content') ? () => placeCardMirror(selected) : undefined, openSource: selectedSource ? () => selectAndCenter(selectedSource.id) : undefined } : undefined}
           gridManagedNote={Boolean(selectedGridParent)}
           frameParent={selectedGridParent ? <fieldset className="arrangement-controls">
-            <legend>Zone en grille</legend><p className="field-hint">{selectedGridParent.text}</p>
+            <legend>{t('Zone en grille')}</legend><p className="field-hint">{selectedGridParent.text}</p>
             {gridAreaAvailable && selected && !selected.locked && !selectedGridParent.locked && <div className="arrangement-buttons grid-note-controls">
               <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling || selectedGridParent.gridArea.noteIds[0] === selected.id}
-                onClick={() => moveGridNote(-1)}>Monter dans la zone</button>
+                onClick={() => moveGridNote(-1)}>{t('Monter dans la zone')}</button>
               <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling || selectedGridParent.gridArea.noteIds.at(-1) === selected.id}
-                onClick={() => moveGridNote(1)}>Descendre dans la zone</button>
+                onClick={() => moveGridNote(1)}>{t('Descendre dans la zone')}</button>
               <button type="button" className="button button-secondary" aria-disabled={gridAreaSettling}
-                onClick={() => moveGridNote('outside')}>Retirer de la zone</button>
+                onClick={() => moveGridNote('outside')}>{t('Retirer de la zone')}</button>
             </div>}
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
             ? <FrameParentControl key={`frame-parent:${selected.id}`} object={selected} objects={objects} frames={presentationFrames}
@@ -21891,17 +21894,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               forward={!!steps.forward} backward={!!steps.backward} step={moveLayer}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
             {arrangementUnits > 1 && surroundingArea() ? <button type="button" className="button button-secondary" onClick={surroundSettled}>
-              <Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>
+              <Icon name="frame" size={15}/>{' '}{t('Créer une zone autour de la sélection')}</button>
               : areaRoots && !areaGestures.current && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-                onClick={event => openSettledCluster('area', event.currentTarget)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
+                onClick={event => openSettledCluster('area', event.currentTarget)}><Icon name="frame" size={15}/>{' '}{t('Créer une zone autour de la sélection')}</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans une zone</button>}
+              onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/>{' '}{t('Regrouper dans une zone')}</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/> Synthétiser la sélection</button>}
+              onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/>{' '}{t('Synthétiser la sélection')}</button>}
             {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
-              <Icon name="boards" size={15}/> Créer une grille à partir des notes</button>}
+              <Icon name="boards" size={15}/>{' '}{t('Créer une grille à partir des notes')}</button>}
             {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => addGridArea(gridSourceIds)}>
-              <Icon name="boards" size={15}/> Créer une zone en grille avec la sélection</button>}
+              <Icon name="boards" size={15}/>{' '}{t('Créer une zone en grille avec la sélection')}</button>}
           </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} colors={tagColors} limit={noteTagLimit} canEdit={canEdit && !selected.locked} available={boardTagLabels}
           update={(tags, expectedTags, accept) => changeStickyTags(selected.id, tags, expectedTags, { accept })}/> : null} onPresenterNote={(frame, trigger) => {
           presenterNotesTrigger.current = trigger;
@@ -21920,8 +21923,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           composeRequest={commentComposeRequest} onComposeFocused={clearCommentComposeRequest}/>}
         {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
           draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
-          : roomChatLoadError ? <p className="panel-empty" role="alert">La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
-            : <p className="panel-empty" role="status">Chargement de la discussion…</p>)}
+          : roomChatLoadError ? <p className="panel-empty" role="alert">{t('La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>
+            : <p className="panel-empty" role="status">{t('Chargement de la discussion…')}</p>)}
         {panel === 'object-history' && (activeObjectActivity
           ? <ObjectActivityPanel key={`${board.id}/${user.id}/${activeObjectActivity.id}/${activeObjectActivity.observedRevision}`}
               boardId={board.id} accountId={user.id} target={activeObjectActivity}
@@ -21929,8 +21932,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               objectText={objectActivityObject(activeObjectActivity.id)?.text?.trim().slice(0, 100)}
               current={() => objectActivityScopeCurrent(activeObjectActivity) && checkOrganizationProof.current()}
               refresh={() => openObjectActivity(activeObjectActivity.id, true)} back={returnToBoardHistory}/>
-          : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>Journal d’activité</button>
-              <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
+          : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>{t('Journal d’activité')}</button>
+              <p className="panel-empty" role="status">{t('L’activité de cet objet n’est plus disponible.')}</p></div>)}
         {panel === 'history' && <ActivityLog boardId={board.id} accountId={user.id} revision={revision} objects={objects} covered={coveredSteps.hidden}
           describe={objectLabel} request={request} canRecover={canEdit && status === 'live'}
           openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject} report={setNotice}/>}
@@ -21939,8 +21942,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
           draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} attemptCache={activityResultAttempts}
           getCenter={getViewCenter} onInserted={onSelection}/>
-          : workshopLoadError ? <p className="panel-empty" role="alert">L’atelier n’a pas pu être chargé.</p>
-            : <p className="panel-empty" role="status">Chargement de l’atelier…</p>)}
+          : workshopLoadError ? <p className="panel-empty" role="alert">{t('L’atelier n’a pas pu être chargé.')}</p>
+            : <p className="panel-empty" role="status">{t('Chargement de l’atelier…')}</p>)}
       </BoardPanel>}
       </div>
     </main>
@@ -21948,15 +21951,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       privateRoundActive={privateRoundActive}
       observe={observeBoardCall} send={sendBoardCall} cancelJoin={cancelBoardCallJoin}
       close={() => { dismissBoardCall(); boardCallTrigger.current?.focus(); }}/>
-      : <section className="board-call-loading board-call-loading--call" aria-label="Appel du tableau">
-        <p role={boardCallLoadError ? 'alert' : 'status'}>{boardCallLoadError ? 'L’appel n’a pas pu être chargé.' : 'Chargement de l’appel…'}</p>
-        <button type="button" className="button button-secondary" onClick={dismissBoardCall}>Fermer</button>
+      : <section className="board-call-loading board-call-loading--call" aria-label={t('Appel du tableau')}>
+        <p role={boardCallLoadError ? 'alert' : 'status'}>{boardCallLoadError ? t('L’appel n’a pas pu être chargé.') : t('Chargement de l’appel…')}</p>
+        <button type="button" className="button button-secondary" onClick={dismissBoardCall}>{t('Fermer')}</button>
       </section>)}
     {canRecord && recordingOpen && (BoardRecordingPanel ? <BoardRecordingPanel key={sync.draftScope} close={closeRecording}
       scope={sync.draftScope ? { boardId: board.id, accountId: user.id, draftScope: sync.draftScope } : undefined}/>
-      : <section className="board-call-loading" aria-label="Enregistrer l’écran">
-        <p role={recordingLoadError ? 'alert' : 'status'}>{recordingLoadError ? 'La capture n’a pas pu être chargée.' : 'Chargement de la capture…'}</p>
-        <button type="button" className="button button-secondary" onClick={closeRecording}>Fermer</button>
+      : <section className="board-call-loading" aria-label={t('Enregistrer l’écran')}>
+        <p role={recordingLoadError ? 'alert' : 'status'}>{recordingLoadError ? t('La capture n’a pas pu être chargée.') : t('Chargement de la capture…')}</p>
+        <button type="button" className="button button-secondary" onClick={closeRecording}>{t('Fermer')}</button>
       </section>)}
     <input type="file" ref={fileInput} accept={attachmentAccept} multiple hidden aria-hidden="true" onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
@@ -21969,7 +21972,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       event.currentTarget.value = '';
       replaceImage.current = null;
       if (!files.length || !canEdit) return;
-      if (replacement && files.length > 1) setNotice('Choisissez une seule image pour remplacer celle-ci.');
+      if (replacement && files.length > 1) setNotice(t('Choisissez une seule image pour remplacer celle-ci.'));
       else if (files.length === 1) void addLocalImage(files[0], replacement);
       else if (!workshopToolAllowed('images')) setNotice(workshopToolUnavailable);
       else addImageBatch.current(files, landing.imported(getViewCenter()));
@@ -21983,93 +21986,93 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {shapeRotationTarget && <Dialog title={objectRotationLabel(shapeRotationTarget.shape)} icon="redo" initialFocus={shapeRotationInput}
       restoreFocus={shapeRotationTarget.trigger} onClose={closeShapeRotation}>
       <form className="stack-form" onSubmit={saveShapeRotation}>
-        <label>Angle en degrés
+        <label>{t('Angle en degrés')}
           <input key={declaredCanvasBounds ? 'bounded' : 'free'} ref={shapeRotationInput} type="number"
             min={declaredCanvasBounds ? 0 : -180} max={declaredCanvasBounds ? 0 : 180} step="any" required
             defaultValue={declaredCanvasBounds ? 0 : shapeRotationDegrees(shapeRotationTarget.shape)} />
         </label>
-        {declaredCanvasBounds && <p>Sur ce canevas de dimensions fixes, l’objet peut être remis à zéro degré.</p>}
+        {declaredCanvasBounds && <p>{t('Sur ce canevas de dimensions fixes, l’objet peut être remis à zéro degré.')}</p>}
         <div className="dialog-actions">
-          <button type="button" className="button button-secondary" onClick={closeShapeRotation}>Annuler</button>
-          <button className="button button-primary">Appliquer</button>
+          <button type="button" className="button button-secondary" onClick={closeShapeRotation}>{t('Annuler')}</button>
+          <button className="button button-primary">{t('Appliquer')}</button>
         </div>
       </form>
     </Dialog>}
-    {dialog === 'excel-grid' && canEdit && <Dialog title="Importer un classeur Excel" icon="upload" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'excel-grid' && canEdit && <Dialog title={t('Importer un classeur Excel')} icon="upload" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {ExcelGridImport ? <ExcelGridImport center={getViewCenter} close={() => setDialog(null)} insert={object => {
         const { made, show } = landing.land(landing.imported(getViewCenter()), at => centredOn(object, at), table => [table]);
         if (!createObjects([made])) return false;
         show();
         return true;
       }}/>
-        : excelImportLoadError ? <p className="form-error" role="alert">L’import Excel n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’import Excel…</p>}
+        : excelImportLoadError ? <p className="form-error" role="alert">{t('L’import Excel n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’import Excel…')}</p>}
     </Dialog>}
-    {dialog === 'word-document' && canInsertWordDocument && <Dialog title="Importer un document Word" icon="document" wide
+    {dialog === 'word-document' && canInsertWordDocument && <Dialog title={t('Importer un document Word')} icon="document" wide
       restoreFocus={wordImportOrigin.current} dismissible={!wordImportSaving} onClose={() => setDialog(null)}>
       {WordDocumentImport ? <WordDocumentImport close={() => setDialog(null)} insert={insertWordDocument} setSaving={setWordImportSaving}/>
         : <p className="field-hint" role={wordImportLoadError ? 'alert' : 'status'}>{wordImportLoadError
-          ? 'L’import Word n’a pas pu être chargé. Rechargez le tableau pour réessayer.' : 'Chargement de l’import Word…'}</p>}
+          ? t('L’import Word n’a pas pu être chargé. Rechargez le tableau pour réessayer.') : t('Chargement de l’import Word…')}</p>}
     </Dialog>}
     {noteClusterConflict ? <div className="toast">
       <span role="status">{noteClusterConflict.message}</span>
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" onClick={() => setNoteClusterConflict(undefined)}>Fermer</button>
-        <button type="button" className="button button-secondary" onClick={skipNoteClusterHistory}>Ignorer cette action</button>
+        <button type="button" className="button button-secondary" onClick={() => setNoteClusterConflict(undefined)}>{t('Fermer')}</button>
+        <button type="button" className="button button-secondary" onClick={skipNoteClusterHistory}>{t('Ignorer cette action')}</button>
       </div>
     </div> : pendingConnectorStep && !connectorStepBusy ? <div className="toast">
-      <span role="status">{notice || 'Une commande de connecteur attend sa confirmation.'}</span>
+      <span role="status">{notice || t('Une commande de connecteur attend sa confirmation.')}</span>
       <button type="button" className="button button-secondary"
         aria-disabled={status !== 'live' || privateRoundActive || !canReplicateContent}
-        onClick={() => void writeConnectorStep(pendingConnectorStep)}>Confirmer la commande</button>
+        onClick={() => void writeConnectorStep(pendingConnectorStep)}>{t('Confirmer la commande')}</button>
     </div> : confirmLock || confirmConversion || confirmCopy ? <div className="toast">
-      <span role="status">{notice || 'La confirmation du serveur n’a pas été reçue.'}</span>{' '}
+      <span role="status">{notice || t('La confirmation du serveur n’a pas été reçue.')}</span>{' '}
       {confirmLock && <button type="button" className="button button-secondary"
         onClick={() => {
           if (stickyLockAttempt.current !== confirmLock || sync.draftScope !== confirmLock.input.draftScope) return;
           setNotice('');
           void changeSelectionLocks(confirmLock.input, confirmLock.history, confirmLock.direction);
-        }}>Confirmer le changement de verrou</button>}{' '}
+        }}>{t('Confirmer le changement de verrou')}</button>}{' '}
       {confirmConversion && <button type="button" className="button button-secondary"
         disabled={!canEdit || status !== 'live' || presenting || Boolean(navigationFrame || shapeCopyFlight.current)}
         onClick={() => {
           if (conversionAttempt.current !== confirmConversion) return;
           setNotice('');
           void convertObjects(confirmConversion.inputs.map(({ currentObject: { id, type } }) => ({ id, type })), confirmConversion.options);
-        }}>Confirmer la conversion</button>}{' '}
+        }}>{t('Confirmer la conversion')}</button>}{' '}
       {confirmCopy && <button type="button" className="button button-secondary" disabled={Boolean(conversionFlight.current)}
         onClick={() => {
           if (shapeCopyAttempt.current === confirmCopy && selectionReplicationAccess()) void sendWorkshopCopy(confirmCopy);
-        }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
+        }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? t('Confirmer le collage') : t('Confirmer la duplication')}</button>}
     </div> : scenePlacementProgress ? <div className="toast placement-wait">
       <span role="status">{scenePlacementProgress.message}{notice && ` ${notice}`}</span>
-      {scenePlacementProgress.retry && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>Réessayer</button>}
-      <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>Abandonner</button>
+      {scenePlacementProgress.retry && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>{t('Réessayer')}</button>}
+      <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>{t('Abandonner')}</button>
     </div> : librarySaved && !notice ? <div className="toast">
-      <span role="status">« {librarySaved} » est dans votre bibliothèque.</span>
+      <span role="status">{t('« {librarySaved} » est dans votre bibliothèque.', { librarySaved })}</span>
       {toolPanelsAvailable && offered('library') && <button type="button" className="button button-secondary" onClick={() => {
         setLibrarySaved('');
         setTool('select');
         setToolPanel('library');
-      }}>Ouvrir la bibliothèque</button>}
+      }}>{t('Ouvrir la bibliothèque')}</button>}
     </div> : exportProgress ? <div className="toast">
       <span role="status">{notice || `${exportProgress.label}…`}</span>
       {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
-      <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
+      <button type="button" className="button button-secondary" onClick={cancelExport}>{t('Annuler l’export')}</button>
     </div> : writtenSketch && notice === sketchHoldsNote && canSwapStickyContent && stickySketchSource(writtenSketch)?.note.stickySketch?.length ? <div className="toast">
       <span role="status">{notice}</span>{' '}
-      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); returnStickyToText(writtenSketch); }}>Revenir au texte</button>
+      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); returnStickyToText(writtenSketch); }}>{t('Revenir au texte')}</button>
     </div> : lockedGesture && notice === lockedGesture.message && canUnlockBoard ? <div className="toast">
       <span role="status">{notice}</span>
-      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>Déverrouiller</button>
-    </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || 'Certaines copies liées s’affichent sans toute leur mise en forme.'}</div>}
+      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>{t('Déverrouiller')}</button>
+    </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || t('Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
     {(dialog === 'share' || dialog === 'people') && <ShareDialog people={dialog === 'people'} board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} memberInvitations={initialSnapshot.memberInvitations === true}
       embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(current => ({ ...next, favorite: current.favorite }));
     }} notify={setNotice}/>}
-    {dialog === 'attachments' && !loggingOut && <Dialog title="Fichiers du tableau" icon="document" wide restoreFocus={attachmentOrigin.current}
+    {dialog === 'attachments' && !loggingOut && <Dialog title={t('Fichiers du tableau')} icon="document" wide restoreFocus={attachmentOrigin.current}
       onClose={() => setDialog(null)}>
       {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision}
         initialVideoId={attachmentTarget} initialPdf={attachmentPages} placedIds={new Set(objects.flatMap(object => object.type === 'video' && object.attachmentId ? [object.attachmentId] : []))} canEdit={canEdit && status === 'live'}
@@ -22089,11 +22092,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return true;
           })) setDialog(null);
         }}/>
-        : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
+        : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? t('Les fichiers n’ont pas pu être chargés.') : t('Chargement des fichiers…')}</p>}
     </Dialog>}
     {openedFile && !loggingOut && canReadBoardFiles && <Suspense fallback={null}><FileViewer key={openedFile.id} tile={openedFile} read={boardFiles.read} restoreFocus={attachmentOrigin.current}
       extract={canPlacePdfPages ? () => extractPages(openedFile) : undefined} close={() => setOpenedFile(undefined)}/></Suspense>}
-    {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'prototype' && !loggingOut && <Dialog title={t('Prototype du tableau')} icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeOpening}:${prototypeScene.epoch}`}
         objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
         renderPage={renderBoardPage} sameRaster={canvasModule.sameBoardPageRaster}
@@ -22111,17 +22114,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPrototypeCopyPending(false);
           }
         }}/>
-        : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? 'Le prototype n’a pas pu être chargé.' : 'Chargement du prototype…'}</p>}
+        : <p className="muted" role={prototypeLoadError ? 'alert' : 'status'}>{prototypeLoadError ? t('Le prototype n’a pas pu être chargé.') : t('Chargement du prototype…')}</p>}
     </Dialog>}
-    {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title="Groupes d’atelier" icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
+    {dialog === 'breakouts' && editorRole && !accessLost && !loggingOut && <Dialog title={t('Groupes d’atelier')} icon="boards" wide restoreFocus={breakoutOrigin.current} onClose={() => setDialog(null)}>
       {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={facilitating} canStop={board.role === 'owner'} ready={canEdit && status === 'live'}
-        blocked={privateRoundActive ? 'Terminez la réflexion privée pour ouvrir les groupes.'
-          : sharedPresentation ? 'Terminez la présentation commune pour ouvrir les groupes.' : ''}
+        blocked={privateRoundActive ? t('Terminez la réflexion privée pour ouvrir les groupes.')
+          : sharedPresentation ? t('Terminez la présentation commune pour ouvrir les groupes.') : ''}
         error={breakoutError} frames={slideFrames} editors={breakoutEditors} copyFrames={createBreakoutCopies} send={sendBreakout} refocus={refocusBreakout}/>
-        : breakoutLoadError ? <p className="form-error" role="alert">Les groupes d’atelier n’ont pas pu être chargés.</p>
-          : <p className="field-hint" role="status">Ouverture des groupes d’atelier…</p>}
+        : breakoutLoadError ? <p className="form-error" role="alert">{t('Les groupes d’atelier n’ont pas pu être chargés.')}</p>
+          : <p className="field-hint" role="status">{t('Ouverture des groupes d’atelier…')}</p>}
     </Dialog>}
-    {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
+    {dialog === 'reactions' && <Dialog title={t('Réagir')} icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
     {dialog === 'profile' && !loggingOut && <AccountProfile user={user} request={request} onUser={inbox.onUser} close={() => setDialog(null)}/>}
     {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
     {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} templates={sync.templates ? 'offered' : undefined} restoreFocus={boardOptionsButton.current}
@@ -22129,32 +22132,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'copy' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} copyOf={board} restoreFocus={boardOptionsButton.current}
       obstacle={leaveObstacle} close={() => setDialog(null)} openBoard={id => openBoard(id)}/>}
     {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
-    {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
-    {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-      <p className="field-hint">Cet ordre sert à la présentation, au PDF, à PowerPoint et aux versions présentées. Un plan qui a des étapes passe avant lui quand on présente.</p>
-      {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>Réessayer</button></p>}
+    {noteFrame && <Dialog title={t('Notes du présentateur')} icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
+    {dialog === 'presentation-sequence' && <Dialog title={t('Ordre de présentation')} icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <p className="field-hint">{t('Cet ordre sert à la présentation, au PDF, à PowerPoint et aux versions présentées. Un plan qui a des étapes passe avant lui quand on présente.')}</p>
+      {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>{t('Réessayer')}</button></p>}
       {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && facilitating && status === 'live'} save={savePresentationSequence}/>
-        : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
-          : !sequenceError && <p className="muted" role="status">Chargement de l’ordre de présentation…</p>}
+        : sequenceEditorLoadError ? <p className="form-error" role="alert">{t('L’éditeur de présentation n’a pas pu être chargé.')}</p>
+          : !sequenceError && <p className="muted" role="status">{t('Chargement de l’ordre de présentation…')}</p>}
     </Dialog>}
-    {dialogOutlineOpen && <Dialog side title="Plan de présentation" icon="layers"
+    {dialogOutlineOpen && <Dialog side title={t('Plan de présentation')} icon="layers"
       restoreFocus={presentationOutlineOrigin.current ?? (remoteOutline ? outlineTrigger.current : boardOptionsButton.current)} onClose={() => {
         if (outlineAction.current?.outlineBound) outlineAction.current.controller.abort();
         setDialog(null);
       }}>
       {presentationOutlineContent}
     </Dialog>}
-    {dialog === 'presentation-handoff' && activeShared && canDriveShared && <Dialog title="Passer la main" icon="people" restoreFocus={handoffOrigin.current} onClose={() => setDialog(null)}>
+    {dialog === 'presentation-handoff' && activeShared && canDriveShared && <Dialog title={t('Passer la main')} icon="people" restoreFocus={handoffOrigin.current} onClose={() => setDialog(null)}>
       <form className="presentation-handoff-form" onSubmit={event => {
         event.preventDefault();
         if (handoffTarget && sendSharedPresentation({ type: 'shared-presentation-handoff', id: activeShared.id, step: activeShared.step, targetUserId: handoffTarget })) {
           handoffCommand.current = { sessionId: activeShared.id, expecting: true };
-          setNotice('Envoi de la proposition…');
+          setNotice(t('Envoi de la proposition…'));
           setDialog(null);
         }
       }}>
-        <label>Éditeur en ligne <select required value={handoffTarget} onChange={event => setHandoffTarget(event.currentTarget.value)}>
-          <option value="">Choisir un éditeur</option>
+        <label>{t('Éditeur en ligne')}{' '}<select required value={handoffTarget} onChange={event => setHandoffTarget(event.currentTarget.value)}>
+          <option value="">{t('Choisir un éditeur')}</option>
           {members.filter(member => member.userId !== user.id && (member.role === 'owner' || member.role === 'editor') && peers.some(peer => peer.userId === member.userId))
             .map(member => <option value={member.userId} key={member.userId}>{member.name} · {member.email}</option>)}
         </select></label>
@@ -22164,53 +22167,53 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               handoffCommand.current = { sessionId: activeShared.id, expecting: false };
               setDialog(null);
             }
-          }}>Retirer la proposition</button>}
-          <button type="submit" className="button button-primary" disabled={!handoffTarget}>Proposer le pilotage</button>
+          }}>{t('Retirer la proposition')}</button>}
+          <button type="submit" className="button button-primary" disabled={!handoffTarget}>{t('Proposer le pilotage')}</button>
         </div>
       </form>
     </Dialog>}
     {dialog === 'details' && <BoardDetailsDialog board={board} accountId={user.id} ownerName={members.find(member => member.userId === board.ownerId)?.name}
       canEdit={editorRole} trigger={boardOptionsButton.current} close={() => setDialog(null)} onSaved={next => {
         setBoard(current => current.updatedAt > next.updatedAt ? current : { ...current, name: next.name, description: next.description, status: next.status, updatedAt: next.updatedAt });
-        setNotice('Informations du tableau enregistrées.');
+        setNotice(t('Informations du tableau enregistrées.'));
       }}/>}
-    {dialog === 'classification' && board.organizationId && !accessLost && !loggingOut && <Dialog title="Classification du tableau" icon="settings"
+    {dialog === 'classification' && board.organizationId && !accessLost && !loggingOut && <Dialog title={t('Classification du tableau')} icon="settings"
       restoreFocus={boardOptionsButton.current} dismissible={!classificationSaving} onClose={() => setDialog(null)}>
       {BoardClassificationDialog ? <BoardClassificationDialog load={loadBoardClassification} save={changeBoardClassification}
         scan={scanBoardDiscovery} loadScheduled={loadScheduledBoardDiscovery} scanScope={sync.draftScope} boardRevision={revision}
         revision={classificationRevision} editorRole={editorRole && !board.guest} canWrite={canEdit && !board.guest && status === 'live'}
         canLiftReplicationRestriction={board.role === 'owner'} onClose={() => setDialog(null)}/>
-        : classificationLoadError ? <p className="form-error" role="alert">La classification n’a pas pu être chargée.</p>
-          : <p className="field-hint" role="status">Chargement de la classification…</p>}
+        : classificationLoadError ? <p className="form-error" role="alert">{t('La classification n’a pas pu être chargée.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de la classification…')}</p>}
     </Dialog>}
     {dialog === 'space-move' && board.role === 'owner' && !accessLost && !loggingOut &&
-      <Dialog title={board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon'} icon="boards" restoreFocus={boardOptionsButton.current}
+      <Dialog title={board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon')} icon="boards" restoreFocus={boardOptionsButton.current}
         dismissible={!movingBoardSpace} onClose={() => setDialog(null)}>
         {BoardSpaceMove ? <BoardSpaceMove boardId={board.id} accountId={user.id} draftScope={currentEditScope ?? null}
           connected={canEdit && status === 'live'} load={loadSpaceMove} preview={previewSpaceMove} move={moveBoardSpace} onMoving={setMovingBoardSpace}
           onClose={() => setDialog(null)} onMoved={({ board: moved }) => {
-            if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouveau salon du tableau n’a pas pu être confirmé.');
+            if (moved.id !== board.id || !moved.spaceId) throw new Error(t('Le nouveau salon du tableau n’a pas pu être confirmé.'));
             setBoard(current => ({ ...current, spaceId: moved.spaceId, organizationId: moved.organizationId }));
             setDialog(null);
             joinSpaceColors?.();
-            setNotice('Tableau déplacé.');
+            setNotice(t('Tableau déplacé.'));
           }}/>
-          : spaceMoveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
-            : <p className="field-hint" role="status">Chargement des salons…</p>}
+          : spaceMoveLoadError ? <p className="form-error" role="alert">{t('Le déplacement du tableau est indisponible.')}</p>
+            : <p className="field-hint" role="status">{t('Chargement des salons…')}</p>}
       </Dialog>}
-    {dialog === 'cover' && board.role === 'owner' && !accessLost && !loggingOut && <Dialog title="Couverture du tableau" icon="rectangle" wide
+    {dialog === 'cover' && board.role === 'owner' && !accessLost && !loggingOut && <Dialog title={t('Couverture du tableau')} icon="rectangle" wide
       restoreFocus={boardOptionsButton.current} dismissible={!coverPublishing} onClose={closeCover}>
       {CoverDialog ? <CoverDialog sourceUrl={boardCoverUrl(board)} coverTag={board.coverTag ?? null} draft={coverDraft} setDraft={setCoverDraft}
-        frames={presentationFrames.filter(frame => frame.w > 0 && frame.h > 0).map(frame => ({ id: frame.id, title: frame.text?.trim() || 'Zone sans titre' }))}
+        frames={presentationFrames.filter(frame => frame.w > 0 && frame.h > 0).map(frame => ({ id: frame.id, title: frame.text?.trim() || t('Zone sans titre') }))}
         hasArea={!!coverRegion} autoCaptureArea={coverAreaMode === 'preview'} selectArea={beginCoverArea}
         canWrite={canEdit && status === 'live' && Boolean(sync.draftScope)} capture={captureCover} publish={publishCover} close={closeCover}/>
-        : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de la couverture…</p>}
+        : coverLoadError ? <p className="form-error" role="alert">{t('Le gestionnaire de couverture n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de la couverture…')}</p>}
     </Dialog>}
     {refusedTextDialog}
     {dialog === 'leave' && !loggingOut && <LeaveBoardDialog board={board} accountId={user.id} restoreFocus={boardOptionsButton.current} obstacle={leaveObstacle}
       close={() => setDialog(null)} onSent={setLeaveSent} onLeft={() => {
-        homeNotice = `Vous avez quitté « ${board.name} ».`;
+        homeNotice = t('Vous avez quitté « {name} ».', { name: board.name });
         openLibrary();
       }}/>}
     {dialog === 'archive' && <ArchiveDialog board={board} accountId={user.id} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
@@ -22225,62 +22228,61 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               canRead: canReadVersionComparison, read: readConfirmedVersionScene,
               restoreNote: (input, signal) => restoreVersionNote(version.id, input, signal) }}
             versionEmbeds={Boolean(initialSnapshot.versionEmbeds)} tagColors={tagColors} onRestore={copy}/>
-            : versionLoadError ? <p className="form-error" role="alert">L’aperçu de la version n’a pas pu être chargé.</p>
-              : <p className="field-hint" role="status">Chargement de l’aperçu…</p>}
+            : versionLoadError ? <p className="form-error" role="alert">{t('L’aperçu de la version n’a pas pu être chargé.')}</p>
+              : <p className="field-hint" role="status">{t('Chargement de l’aperçu…')}</p>}
         </Dialog>}/>
-      : <Dialog title="Historique des versions" icon="history" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-        {versionHistoryLoadError ? <p className="form-error" role="alert">L’historique des versions n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’historique…</p>}
+      : <Dialog title={t('Historique des versions')} icon="history" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        {versionHistoryLoadError ? <p className="form-error" role="alert">{t('L’historique des versions n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement de l’historique…')}</p>}
       </Dialog>)}
-    {dialog === 'shared-replay' && linkedReplayId && !accessLost && !loggingOut && <Dialog title="Parcours partagé" icon="play" wide restoreFocus={boardOptionsButton.current}
+    {dialog === 'shared-replay' && linkedReplayId && !accessLost && !loggingOut && <Dialog title={t('Parcours partagé')} icon="play" wide restoreFocus={boardOptionsButton.current}
       onClose={() => { setDialog(null); onReplayClosed(); }}>
       {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} replayId={linkedReplayId} describe={objectLabel} request={request} tagColors={tagColors}/>
-        : versionLoadError ? <p className="form-error" role="alert">Le parcours partagé n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement du parcours…</p>}
+        : versionLoadError ? <p className="form-error" role="alert">{t('Le parcours partagé n’a pas pu être chargé.')}</p>
+          : <p className="field-hint" role="status">{t('Chargement du parcours…')}</p>}
     </Dialog>}
-    {dialog === 'wireframe' && canEdit && !presenting && wireframeChoices.length > 0 && <Dialog title="Composants de maquette" icon="frame"
+    {dialog === 'wireframe' && canEdit && !presenting && wireframeChoices.length > 0 && <Dialog title={t('Composants de maquette')} icon="frame"
       restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
       {wireframeError && <p className="form-error" role="alert">{wireframeError}</p>}
       <WireframePicker available={wireframeChoices} insert={createWireframe}/>
     </Dialog>}
     {dialog === 'facilitator-batch' && protection && protectionScope && <FacilitatorSelection intent={protection}
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
-      render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
+      render={(content, busy) => <Dialog title={t('Verrou d’animation')} icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
     {dialog === 'templates' && !accessLost && !loggingOut && canEdit && !privateRoundActive && <TemplatesWindow accountId={user.id} restoreFocus={templatesTrigger.current}
-      hint="Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois." choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
+      hint={t('Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.')} choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
     {dialog === 'template-publish' && canPublishTemplate && <PublishTemplate accountId={user.id} settled={pendingCount === 0 && processingFiles === 0} restoreFocus={boardOptionsButton.current}
       board={{ id: board.id, name: board.name, description: board.description ?? undefined, organizationId: board.organizationId, canEdit: editorRole, owned: boardOwner }}
-      published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.'); }}/>}
+      published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice(t('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.')); }}/>}
     {libraryChoice && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={libraryChoice.suggestion} contents={libraryChoice.saved.map(({ id }) => id).join()}
       omitted={libraryChoice.omitted} covered={libraryChoice.covered} capture={() => captureScene(() => libraryContent(libraryChoice.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}
-      close={abandoned => { setDialog(null); focusBoardSurface(); if (abandoned) setNotice('Enregistrement abandonné.'); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
+      close={abandoned => { setDialog(null); focusBoardSurface(); if (abandoned) setNotice(t('Enregistrement abandonné.')); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
     {dialog === 'area-removal' && <AreaRemovalDialog removal={areaRemoval} onClose={() => { setDialog(null); focusBoardSurface(); }}
       onRemove={content => { setDialog(null); if (areaRemoval.run) areaRemoval.run(content); else removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
       choose={mode => applyExternalPaste(externalPaste, mode)}
       pasteImage={externalPaste.images && (() => { setExternalPaste(undefined); pasteImages(externalPaste.images!, externalPaste.point); })} close={() => setExternalPaste(undefined)}/>}
-    {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
+    {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title={t('Déverrouiller tous les post-it')} icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">
-        <p>{unlockAllPreview.count === 0 ? 'Aucun verrou ordinaire de post-it à lever.'
-          : `${unlockAllPreview.count} post-it à déverrouiller.`}</p>
-        {unlockAllPreview.protectedCount > 0 && <p>{unlockAllPreview.protectedCount} post-it {unlockAllPreview.protectedCount === 1 ? 'protégé' : 'protégés'} par un verrou d’animation.</p>}
-        {unlockAllPreview.skippedCount > 0 && <p>{unlockAllPreview.skippedCount} post-it {unlockAllPreview.skippedCount === 1
-          ? 'lié ou dans un groupe incompatible' : 'liés ou dans des groupes incompatibles'}.</p>}
-        {unlockAllPreview.count > unlockAllPreview.limit && <p>La commande est limitée à {unlockAllPreview.limit} post-it. Utilisez le verrouillage de la sélection pour les déverrouiller par lots.</p>}
+        <p>{unlockAllPreview.count === 0 ? t('Aucun verrou ordinaire de post-it à lever.')
+          : t('{count} post-it à déverrouiller.', { count: unlockAllPreview.count })}</p>
+        {unlockAllPreview.protectedCount > 0 && <p>{plural(unlockAllPreview.protectedCount, '{count} post-it protégé par un verrou d’animation.', '{count} post-it protégés par un verrou d’animation.', { count: unlockAllPreview.protectedCount })}</p>}
+        {unlockAllPreview.skippedCount > 0 && <p>{plural(unlockAllPreview.skippedCount, '{count} post-it lié ou dans un groupe incompatible.', '{count} post-it liés ou dans des groupes incompatibles.', { count: unlockAllPreview.skippedCount })}</p>}
+        {unlockAllPreview.count > unlockAllPreview.limit && <p>{t('La commande est limitée à {limit} post-it. Utilisez le verrouillage de la sélection pour les déverrouiller par lots.', { limit: unlockAllPreview.limit })}</p>}
       </div>}
-      {resumeUnlockAll && !unlockAllBusy && <p>Reprenez la confirmation pour retrouver le reçu et pouvoir annuler le déverrouillage.</p>}
-      {!unlockAllPreview && !unlockAllError && !resumeUnlockAll && <p role="status">Recherche des post-it verrouillés…</p>}
+      {resumeUnlockAll && !unlockAllBusy && <p>{t('Reprenez la confirmation pour retrouver le reçu et pouvoir annuler le déverrouillage.')}</p>}
+      {!unlockAllPreview && !unlockAllError && !resumeUnlockAll && <p role="status">{t('Recherche des post-it verrouillés…')}</p>}
       {unlockAllError && <p className="form-error" role="alert">{unlockAllError}</p>}
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" disabled={unlockAllBusy} onClick={() => setDialog(null)}>Annuler</button>
+        <button type="button" className="button button-secondary" disabled={unlockAllBusy} onClick={() => setDialog(null)}>{t('Annuler')}</button>
         <button type="button" className="button button-primary" disabled={unlockAllBusy || (!unlockAllPreview?.version && !resumeUnlockAll)}
           onClick={() => void changeStickyUnlockAll('apply')}>
-          {unlockAllBusy ? 'Déverrouillage…' : resumeUnlockAll ? 'Reprendre la confirmation' : 'Confirmer le déverrouillage'}
+          {unlockAllBusy ? t('Déverrouillage…') : resumeUnlockAll ? t('Reprendre la confirmation') : t('Confirmer le déverrouillage')}
         </button>
       </div>
     </Dialog>}
@@ -22299,28 +22301,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         else if (canvasStickySketchSource(id)) openCanvasStickySketch(id);
         else openStickySketch(id);
       }}/>}
-    {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
+    {sketchSession && <Dialog title={t('Croquis du post-it')} icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
       <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
-      <Dialog title="Ajouter des notes en série" icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Ajouter des notes en série')} icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>
         {StickyBatch ? <StickyBatch canCreate={canEdit && offered('sticky')} unavailable={offered('sticky') ? undefined : workshopToolUnavailable} onSubmit={createStickyBatch} onClose={() => setDialog(null)}/>
           : <p className="field-hint" role={stickyBatchLoadError ? 'alert' : 'status'}>{stickyBatchLoadError
-            ? 'La saisie en série n’a pas pu être ouverte. Fermez puis réessayez.' : 'Ouverture de la saisie en série…'}</p>}
+            ? t('La saisie en série n’a pas pu être ouverte. Fermez puis réessayez.') : t('Ouverture de la saisie en série…')}</p>}
       </Dialog>}
     {boardDiagramDialog && canEdit && !presenting && !privateRoundActive &&
-      <Dialog title={dialog === 'org-chart' ? 'Importer un organigramme CSV' : dialog === 'board-drawio' ? 'Insérer une page Draw.io' : 'Insérer un diagramme Mermaid'}
+      <Dialog title={dialog === 'org-chart' ? t('Importer un organigramme CSV') : dialog === 'board-drawio' ? t('Insérer une page Draw.io') : t('Insérer un diagramme Mermaid')}
         icon="connector" wide restoreFocus={boardDiagramOrigin.current} dismissible={!boardDiagramBusy} onClose={() => setDialog(null)}>
         {BoardDiagramImport ? <BoardDiagramImport close={() => setDialog(null)} setImporting={setBoardDiagramBusy} insert={insertBoardDiagram}/>
           : <p className="field-hint" role={boardDiagramLoadError ? 'alert' : 'status'}>{boardDiagramLoadError
-            ? dialog === 'org-chart' ? 'L’import d’organigramme n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
-              : dialog === 'board-drawio' ? 'L’insertion Draw.io n’a pas pu être chargée. Rechargez le tableau pour réessayer.'
-              : 'L’import Mermaid n’a pas pu être chargé. Rechargez le tableau pour réessayer.'
-            : dialog === 'org-chart' ? 'Chargement de l’import d’organigramme…'
-              : dialog === 'board-drawio' ? 'Chargement de l’insertion Draw.io…' : 'Chargement de l’import Mermaid…'}</p>}
+            ? dialog === 'org-chart' ? t('L’import d’organigramme n’a pas pu être chargé. Rechargez le tableau pour réessayer.')
+              : dialog === 'board-drawio' ? t('L’insertion Draw.io n’a pas pu être chargée. Rechargez le tableau pour réessayer.')
+              : t('L’import Mermaid n’a pas pu être chargé. Rechargez le tableau pour réessayer.')
+            : dialog === 'org-chart' ? t('Chargement de l’import d’organigramme…')
+              : dialog === 'board-drawio' ? t('Chargement de l’insertion Draw.io…') : t('Chargement de l’import Mermaid…')}</p>}
       </Dialog>}
     {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
-      <Dialog title={parentArea?.outline ? 'Ajouter au plan de présentation' : parentArea ? 'Créer une zone autour de la sélection' : 'Regrouper des notes'}
+      <Dialog title={parentArea?.outline ? t('Ajouter au plan de présentation') : parentArea ? t('Créer une zone autour de la sélection') : t('Regrouper des notes')}
         icon={parentArea?.outline ? 'layers' : 'frame'} restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
         {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length} initialMode={noteClusterMode}
           parentArea={!!parentArea} addToOutline={!!parentArea?.outline} includesFrames={parentArea?.roots.some(root => root.type === 'frame')}
@@ -22338,52 +22340,52 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onKeywordPreview={(input, signal) => previewNoteCluster('note-keyword-clusters', input, signal)}
           onKeywordApply={input => applyNoteCluster('note-keyword-clusters', input)} onClose={() => setDialog(null)}/>
           : <p className="field-hint" role={noteClusterLoadError ? 'alert' : 'status'}>{noteClusterLoadError
-            ? 'Le regroupement n’a pas pu être ouvert. Fermez puis réessayez.' : 'Ouverture du regroupement…'}</p>}
+            ? t('Le regroupement n’a pas pu être ouvert. Fermez puis réessayez.') : t('Ouverture du regroupement…')}</p>}
       </Dialog>}
-    {noteSummaryAccess && <Dialog title="Synthèse de la sélection" icon="note" wide restoreFocus={noteSummaryOrigin.current} onClose={closeNoteSummary}>
+    {noteSummaryAccess && <Dialog title={t('Synthèse de la sélection')} icon="note" wide restoreFocus={noteSummaryOrigin.current} onClose={closeNoteSummary}>
       {NoteSummaryDialog ? <NoteSummaryDialog notes={summarySourcesFresh ? noteSummary?.notes : undefined}
         canRefresh={!!currentSummarySources} onRefresh={refreshNoteSummary} onSource={openNoteSummarySource}/>
         : <p className="field-hint" role={noteSummaryLoadError ? 'alert' : 'status'}>{noteSummaryLoadError
-          ? 'L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.' : 'Préparation de l’aperçu…'}</p>}
+          ? t('L’aperçu n’a pas pu être ouvert. Fermez puis réessayez.') : t('Préparation de l’aperçu…')}</p>}
     </Dialog>}
     {dialog === 'object-link' && objectLinkId && <ObjectLinkDialog objectId={objectLinkId} boardId={board.id} close={() => setDialog(null)}/>}
-    {activeStickyInformation && stickyInformationObjectNow && <Dialog title={activeStickyInformation.type === 'sticky' ? 'Informations du post-it' : 'Informations de l’objet'} icon="people" onClose={closeStickyInformation}
+    {activeStickyInformation && stickyInformationObjectNow && <Dialog title={activeStickyInformation.type === 'sticky' ? t('Informations du post-it') : t('Informations de l’objet')} icon="people" onClose={closeStickyInformation}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
-      <p><strong>Type</strong> {activeStickyInformation.type === 'sticky' ? 'Post-it' : objectLabel(stickyInformationObjectNow)}</p>
-      {isAiObject(stickyInformationObjectNow.id) && <p><strong>Origine</strong> Créé avec l’IA</p>}
-      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>Libellé</strong> {stickyInformationLabel}</p>
-      <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
-        ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>
+      <p><strong>{t('Type')}</strong> {activeStickyInformation.type === 'sticky' ? t('Post-it') : objectLabel(stickyInformationObjectNow)}</p>
+      {isAiObject(stickyInformationObjectNow.id) && <p>{rich('<strong>Origine</strong> Créé avec l’IA', { strong: text => <strong>{text}</strong> })}</p>}
+      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>{t('Libellé')}</strong> {stickyInformationLabel}</p>
+      <p role="status"><strong>{t('Dernière modification par')}</strong> {currentStickyInformationResult
+        ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : t('Chargement…')}</p>
     </Dialog>}
     {viewedImage && <ImageViewer key={viewedImage.id} image={viewedImage} close={() => setViewedImageId(undefined)} restoreFocus={focusBoardSurface}/>}
-    {lineEndSource && lineEndDraft && <Dialog title="Raccorder une extrémité" icon="connector" onClose={closeLineEnd}
+    {lineEndSource && lineEndDraft && <Dialog title={t('Raccorder une extrémité')} icon="connector" onClose={closeLineEnd}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
       <form className="stack-form" onSubmit={event => {
         event.preventDefault();
         if (attachLineEnd(lineEndSource, lineEndDraft.edge, lineEndDraft.targetId)) closeLineEnd();
       }}>
-        <label>Extrémité<select value={lineEndDraft.edge} onChange={event => {
+        <label>{t('Extrémité')}<select value={lineEndDraft.edge} onChange={event => {
           const edge = event.currentTarget.value === 'from' ? 'from' : 'to';
           setLineEndDraft({ ...lineEndDraft, edge, targetId: (edge === 'from' ? lineEndSource.fromId : lineEndSource.toId) ?? '' });
         }}>
-          <option value="from">Départ</option><option value="to">Arrivée</option>
+          <option value="from">{tc('extrémité', 'Départ')}</option><option value="to">{t('Arrivée')}</option>
         </select></label>
-        <label>Objet raccordé<select value={lineEndDraft.targetId}
+        <label>{t('Objet raccordé')}<select value={lineEndDraft.targetId}
           onChange={event => setLineEndDraft({ ...lineEndDraft, targetId: event.currentTarget.value })}>
-          <option value="">Aucun, extrémité libre</option>
+          <option value="">{t('Aucun, extrémité libre')}</option>
           {lineEndTargets.map(object => <option value={object.id} key={object.id}>
             {object.text?.trim() || `${objectLabels[object.type]} (${Math.round(object.x)}, ${Math.round(object.y)})`}
           </option>)}
         </select></label>
         <div className="dialog-actions">
-          <button type="submit" className="button button-primary" disabled={lineEndDraft.targetId === lineEndAnchor}>Raccorder</button>
+          <button type="submit" className="button button-primary" disabled={lineEndDraft.targetId === lineEndAnchor}>{t('Raccorder')}</button>
         </div>
       </form>
     </Dialog>}
     {linkWarning && <LinkWarningDialog warning={linkWarning.warning} userId={user.id} restoreFocus={linkWarning.focus} close={() => setLinkWarning(undefined)}/>}
     {linkCardToTitle && titledCard && <LinkCardTitle key={linkCardToTitle.id} title={titledCard.title} close={() => setLinkCardTitleId(undefined)}
       save={title => writeLinkCard(linkCardToTitle.id, linkCardText(titledCard.href, window.location.origin, title))}/>}
-    {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? 'Lien du post-it' : 'Lien associé à l’objet'}
+    {destinationObject && <Dialog title={destinationObject.type === 'sticky' ? t('Lien du post-it') : t('Lien associé à l’objet')}
       icon="link" onClose={closeQuickDestination} initialFocus={quickDestinationInput}>
       <ObjectDestination key={destinationObject.id} url={destinationObject.linkUrl} editable inputRef={quickDestinationInput} update={linkUrl => {
         const scope = quickDestination?.scope;
@@ -22396,7 +22398,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return saved;
       }}/>
     </Dialog>}
-    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title="Insérer une copie liée" icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
+    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title={t('Insérer une copie liée')} icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
       onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
       <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={() => {
         const { made, show } = landing.room(getViewCenter(), 180, 110);
@@ -22407,15 +22409,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setSyncedPrefill(undefined);
         setDialog(null);
         showSyncedCopy.current();
-        setNotice('Copie liée ajoutée.');
+        setNotice(t('Copie liée ajoutée.'));
       }}/>
     </Dialog>}
-    {dialog === 'synced-marker' && markerActive && syncedMarker && <Dialog title="Copier pour synchroniser" icon="copy" restoreFocus={syncedActionOrigin.current}
+    {dialog === 'synced-marker' && markerActive && syncedMarker && <Dialog title={t('Copier pour synchroniser')} icon="copy" restoreFocus={syncedActionOrigin.current}
       onClose={() => closeSyncedAction()}>
-      <div className="stack-form"><label>Référence de copie liée<textarea autoFocus readOnly rows={3} value={syncedMarker.text}
+      <div className="stack-form"><label>{t('Référence de copie liée')}<textarea autoFocus readOnly rows={3} value={syncedMarker.text}
         onFocus={event => event.currentTarget.select()}/></label></div>
     </Dialog>}
-    {dialog === 'synced-navigation' && navigationActive && syncedNavigation && <Dialog title="Copies liées" icon="link" restoreFocus={syncedActionOrigin.current}
+    {dialog === 'synced-navigation' && navigationActive && syncedNavigation && <Dialog title={t('Copies liées')} icon="link" restoreFocus={syncedActionOrigin.current}
       onClose={() => closeSyncedAction()}>
       <LinkedCopyNavigation boardId={board.id} objectId={syncedNavigation.objectId} accountId={user.id} openLocation={location => {
         if (syncedActionAnchor.current?.objectId !== syncedNavigation.objectId) return;
@@ -22427,45 +22429,45 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'start-view' && board.role === 'owner' && <StartViewDialog boardId={board.id} saved={startView} currentView={() => viewCenter.current} close={() => setDialog(null)} onSave={view => {
       setStartView(view);
       setDialog(null);
-      setNotice(view ? 'Vue de départ enregistrée.' : 'Vue de départ réinitialisée.');
+      setNotice(view ? t('Vue de départ enregistrée.') : t('Vue de départ réinitialisée.'));
     }}/>}
-    {dialog === 'kanban' && <Dialog title="Kanban du tableau" icon="boards" wide onClose={() => setDialog(null)}>
+    {dialog === 'kanban' && <Dialog title={t('Kanban du tableau')} icon="boards" wide onClose={() => setDialog(null)}>
       <Kanban objects={objects} members={members} canEdit={canEdit} addCard={addPlanningCard} update={updateKanbanCard} openCard={id => {
         if (selectAndCenter(id)) setDialog(null);
       }}/>
     </Dialog>}
-    {dialog === 'timeline' && <Dialog title="Chronologie du tableau" icon="history" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'timeline' && <Dialog title={t('Chronologie du tableau')} icon="history" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {TimelineView ? <TimelineView objects={objects} canEdit={canEdit} milestoneAccess={!accessLost && !loggingOut ? milestoneAccess : undefined}
         addCard={addPlanningCard && (name => addPlanningCard('todo', name))} update={updateTimelineDates} changeDependency={changeCardDependency} openCard={id => {
         if (selectAndCenter(id)) setDialog(null);
-      }}/> : timelineLoadError ? <p className="form-error" role="alert">La chronologie n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
-        : <p role="status">Chargement de la chronologie…</p>}
+      }}/> : timelineLoadError ? <p className="form-error" role="alert">{t('La chronologie n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>
+        : <p role="status">{t('Chargement de la chronologie…')}</p>}
     </Dialog>}
-    {dialog === 'accessibility' && !accessLost && !loggingOut && <Dialog title="Accessibilité du tableau" icon="settings" wide
+    {dialog === 'accessibility' && !accessLost && !loggingOut && <Dialog title={t('Accessibilité du tableau')} icon="settings" wide
       restoreFocus={accessibilityOrigin.current} onClose={() => setDialog(null)}>
       {BoardAccessibility ? <BoardAccessibility objects={objects} background={background} grid={grid.style} onSelect={id => {
         if (!selectAndCenter(id)) return false;
         setDialog(null);
         return true;
       }}/>
-        : accessibilityLoadError ? <p role="alert" className="form-error">La vérification d’accessibilité n’a pas pu être chargée.</p>
-          : <p role="status" className="field-hint">Chargement de la vérification…</p>}
+        : accessibilityLoadError ? <p role="alert" className="form-error">{t('La vérification d’accessibilité n’a pas pu être chargée.')}</p>
+          : <p role="status" className="field-hint">{t('Chargement de la vérification…')}</p>}
     </Dialog>}
     {dialog === 'settings' && !accessLost && !loggingOut && (settingsModule
       ? <settingsModule.default general={generalSettings()} groups={boardSettingsGroups()} section={settingsSection} showSection={setSettingsSection}
-        restoreFocus={boardOptionsButton.current} close={saved => { setDialog(null); if (saved) setNotice('Réglages enregistrés.'); }}/>
-      : <Dialog title="Réglages du tableau" icon="settings" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-        {settingsLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
-          : <p role="status">Chargement des réglages…</p>}
+        restoreFocus={boardOptionsButton.current} close={saved => { setDialog(null); if (saved) setNotice(t('Réglages enregistrés.')); }}/>
+      : <Dialog title={t('Réglages du tableau')} icon="settings" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        {settingsLoadError ? <p className="form-error" role="alert">{t('Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.')}</p>
+          : <p role="status">{t('Chargement des réglages…')}</p>}
       </Dialog>)}
-    {dialog === 'appearance' && <Dialog title="Apparence du tableau" icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'appearance' && <Dialog title={t('Apparence du tableau')} icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}
         canvasBounds={canvasBounds && { state: canvasBounds, centers: canvasCenter, editable: board.role === 'owner' && canEdit && status === 'live', objects: () => projectObjects(sync), save: changeCanvasBounds }}/>
-        : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
-          : <p role="status">Chargement des réglages…</p>}
+        : appearanceLoadError ? <p className="form-error" role="alert">{t('Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.')}</p>
+          : <p role="status">{t('Chargement des réglages…')}</p>}
     </Dialog>}
     {visitorCommentObjectId && sync.objects.get(visitorCommentObjectId)?.type === 'sticky'
-      && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => closeToBoard(() => setVisitorCommentObjectId(undefined))}>
+      && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title={t('Commentaires des invités')} icon="comment" onClose={() => closeToBoard(() => setVisitorCommentObjectId(undefined))}>
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
     </Dialog>}
@@ -22482,46 +22484,46 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               else focusBoardSurface();
             });
           }}/>
-      : <Dialog title="Réactions du post-it" icon="spark" onClose={() => closeToBoard(() => setStickyReactionTarget(undefined))}>
+      : <Dialog title={t('Réactions du post-it')} icon="spark" onClose={() => closeToBoard(() => setStickyReactionTarget(undefined))}>
           <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
             objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
             toggleCurrent={stickyReactionToggleAvailable} named={stickyReactionNamesAvailable}/>
         </Dialog>)}
-    {dialog === 'comment-preferences' && !loggingOut && <Dialog title="Notifications du tableau" icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'comment-preferences' && !loggingOut && <Dialog title={t('Notifications du tableau')} icon="bell" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CommentPreferences ? <CommentPreferences key={`${board.id}/${user.id}`} boardId={board.id} accountId={user.id} revision={commentFollowsRevision} request={request}/>
-        : commentPreferencesLoadError ? <p className="form-error" role="alert">Les préférences n’ont pas pu être chargées.</p>
-          : <p className="muted" role="status">Chargement des préférences…</p>}
+        : commentPreferencesLoadError ? <p className="form-error" role="alert">{t('Les préférences n’ont pas pu être chargées.')}</p>
+          : <p className="muted" role="status">{t('Chargement des préférences…')}</p>}
     </Dialog>}
     {dialog === 'live-embed' && allowLiveBoardEmbeds && board.role === 'owner' && !board.organizationId && status === 'live' && !loggingOut &&
-      <Dialog title="Intégrer le tableau en direct" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Intégrer le tableau en direct')} icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
         {LiveBoardEmbedControls ? <LiveBoardEmbedControls key={board.id + ':' + user.id} boardId={board.id} accountId={user.id} request={request}/>
-          : liveEmbedLoadError ? <p className="form-error" role="alert">La publication n’a pas pu être chargée.</p>
-            : <p role="status">Chargement de la publication…</p>}
+          : liveEmbedLoadError ? <p className="form-error" role="alert">{t('La publication n’a pas pu être chargée.')}</p>
+            : <p role="status">{t('Chargement de la publication…')}</p>}
       </Dialog>}
     {dialog === 'read-grants' && board.role === 'owner' && status === 'live' && !loggingOut &&
-      <Dialog title="Jetons de lecture API" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Jetons de lecture API')} icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
         <BoardReadGrants boardId={board.id} accountId={user.id} request={request}/>
       </Dialog>}
     {dialog === 'note-grants' && allowBoardNoteGrants && board.role === 'owner' && status === 'live' && !loggingOut &&
-      <Dialog title="Jetons de création de notes" icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Jetons de création de notes')} icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
         <BoardReadGrants boardId={board.id} accountId={user.id} request={request} scope="notes"/>
       </Dialog>}
-    {dialog === 'card-table' && <Dialog title="Table des cartes" icon="boards" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+    {dialog === 'card-table' && <Dialog title={t('Table des cartes')} icon="boards" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {CardTableView ? <CardTableView boardName={board.name} initialCardId={tableCardId} objects={objects} members={members} canEdit={canEdit}
         canReplicateContent={canReplicateContent}
         addCard={addPlanningCard && (name => addPlanningCard('todo', name))} update={updateTableCard} assign={assignTableCard} openCard={id => {
           if (selectAndCenter(id)) setDialog(null);
-        }}/> : cardTableLoadError ? <p className="form-error" role="alert">La table des cartes n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
-          : <p role="status">Chargement des cartes…</p>}
+        }}/> : cardTableLoadError ? <p className="form-error" role="alert">{t('La table des cartes n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>
+          : <p role="status">{t('Chargement des cartes…')}</p>}
     </Dialog>}
-    {codeBlock && !accessLost && !loggingOut && <Dialog title="Bloc de code" icon="code" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+    {codeBlock && !accessLost && !loggingOut && <Dialog title={t('Bloc de code')} icon="code" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
       {CodeEditor ? <CodeEditor key={codeBlock.id} text={codeBlock.text ?? null} readOnly={!canEdit || Boolean(codeBlock.locked)}
         canReplicateContent={canReplicateContent}
         close={() => setDialog(null)} save={(text, expectedText, completion) => updateTextFormat(codeBlock.id, text, expectedText, completion)}/>
-        : codeLoadError ? <p className="form-error" role="alert">L’éditeur de code n’a pas pu être chargé.</p>
-          : <p role="status">Chargement du bloc de code…</p>}
+        : codeLoadError ? <p className="form-error" role="alert">{t('L’éditeur de code n’a pas pu être chargé.')}</p>
+          : <p role="status">{t('Chargement du bloc de code…')}</p>}
     </Dialog>}
-    {boardDocument && !accessLost && !loggingOut && <Dialog title="Document" icon="document" wide restoreFocus={formatOrigin.current} dismissible={!documentSuggestionBusy} onClose={() => setDialog(null)}>
+    {boardDocument && !accessLost && !loggingOut && <Dialog title={t('Document')} icon="document" wide restoreFocus={formatOrigin.current} dismissible={!documentSuggestionBusy} onClose={() => setDialog(null)}>
       {DocumentEditor ? <DocumentEditor key={boardDocument.id} text={boardDocument.text ?? ''} readOnly={!canEdit || Boolean(boardDocument.locked)}
         canReplicateContent={canReplicateContent} pdfExport={{ available: canExportPublishedDocument, busy: exportingDocumentPdf,
           failure: documentPdfFailure, start: exportPublishedDocumentPdf }}
@@ -22530,17 +22532,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           text: confirmedDocument.text, busy: documentSuggestionBusy, setBusy: setDocumentSuggestionBusy } : undefined}
         close={() => setDialog(null)} save={(text, expectedText, completion, expectedDocumentRevision) =>
           updateTextFormat(boardDocument.id, text, expectedText, { ...completion, notifyScopeLoss: true }, expectedDocumentRevision)}/>
-        : documentLoadError ? <p className="form-error" role="alert">L’éditeur de document n’a pas pu être chargé.</p>
-          : <p role="status">Chargement du document…</p>}
+        : documentLoadError ? <p className="form-error" role="alert">{t('L’éditeur de document n’a pas pu être chargé.')}</p>
+          : <p role="status">{t('Chargement du document…')}</p>}
     </Dialog>}
-    {boardChart && !accessLost && !loggingOut && <Dialog title="Graphique" icon="chart" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+    {boardChart && !accessLost && !loggingOut && <Dialog title={t('Graphique')} icon="chart" wide restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
       {ChartEditor ? <ChartEditor key={boardChart.id} text={boardChart.text ?? ''} readOnly={!canEdit || Boolean(boardChart.locked)}
         canReplicateContent={canReplicateContent}
         close={() => setDialog(null)} save={(text, expectedText, completion) => updateTextFormat(boardChart.id, text, expectedText, completion)}/>
-        : chartLoadError ? <p className="form-error" role="alert">L’éditeur de graphique n’a pas pu être chargé.</p>
-          : <p role="status">Chargement du graphique…</p>}
+        : chartLoadError ? <p className="form-error" role="alert">{t('L’éditeur de graphique n’a pas pu être chargé.')}</p>
+          : <p role="status">{t('Chargement du graphique…')}</p>}
     </Dialog>}
-    {chartGrid && !accessLost && !loggingOut && <Dialog title="Graphique depuis la grille" icon="chart" restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
+    {chartGrid && !accessLost && !loggingOut && <Dialog title={t('Graphique depuis la grille')} icon="chart" restoreFocus={formatOrigin.current} onClose={() => setDialog(null)}>
       {ChartFromGrid ? <ChartFromGrid key={chartGrid.id} text={chartGrid.text} onCreate={text => {
         const right = chartGrid.x + chartGrid.w + 28;
         const x = right <= 1e8 ? right : chartGrid.x - 518;
@@ -22551,16 +22553,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setFormatId(chart.id);
         setDialog('chart');
         return true;
-      }}/> : chartLoadError ? <p className="form-error" role="alert">La conversion de la grille n’a pas pu être chargée.</p>
-        : <p role="status">Chargement de la conversion…</p>}
+      }}/> : chartLoadError ? <p className="form-error" role="alert">{t('La conversion de la grille n’a pas pu être chargée.')}</p>
+        : <p role="status">{t('Chargement de la conversion…')}</p>}
     </Dialog>}
-    {dialog === 'frame-stage' && stageFrame && board.role === 'owner' && <Dialog title="Préparer une révélation" icon="frame" restoreFocus={stageOrigin.current} onClose={() => setDialog(null)}>
+    {dialog === 'frame-stage' && stageFrame && board.role === 'owner' && <Dialog title={t('Préparer une révélation')} icon="frame" restoreFocus={stageOrigin.current} onClose={() => setDialog(null)}>
       {StageView ? <StageView key={stageFrame.id} boardId={board.id} frameId={stageFrame.id} frameTitle={stageFrame.text} userId={user.id}
         draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} drafts={stageDrafts.current} request={request} onReveal={count => {
           setDialog(null);
-          setNotice(count === 1 ? 'Une note révélée.' : `${count} notes révélées.`);
-        }}/> : stageLoadError ? <p className="form-error" role="alert">La préparation n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
-          : <p role="status">Chargement de la préparation…</p>}
+          setNotice(plural(count, 'Une note révélée.', '{count} notes révélées.', { count }));
+        }}/> : stageLoadError ? <p className="form-error" role="alert">{t('La préparation n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>
+          : <p role="status">{t('Chargement de la préparation…')}</p>}
     </Dialog>}
     {dialog === 'export' && !loggingOut && !accessLost && renderExport()}
     {dialog === 'commands' && <ActionsDialog close={() => setDialog(null)} accountId={user.id} items={withBoardCommands([
@@ -22577,24 +22579,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setTool(item.id);
       } })),
       ...actionGroup('Créer', [
-      ...(canEdit && workshopShapesAllowed ? [{ icon: 'rectangle' as const, label: 'Choisir une forme', action: () => { setTool('select'); setToolPanel('shapes'); } }] : []),
-      ...(canEdit && !presenting && offered('sticky') ? [{ icon: 'note' as const, label: 'Ajouter des notes en série', action: () => setDialog('sticky-batch') }] : []),
-      ...(canEdit && !presenting && wireframeChoices.length ? [{ icon: 'frame' as const, label: 'Composants de maquette', action: () => openWireframe() }] : []),
+      ...(canEdit && workshopShapesAllowed ? [{ icon: 'rectangle' as const, label: t('Choisir une forme'), action: () => { setTool('select'); setToolPanel('shapes'); } }] : []),
+      ...(canEdit && !presenting && offered('sticky') ? [{ icon: 'note' as const, label: t('Ajouter des notes en série'), action: () => setDialog('sticky-batch') }] : []),
+      ...(canEdit && !presenting && wireframeChoices.length ? [{ icon: 'frame' as const, label: t('Composants de maquette'), action: () => openWireframe() }] : []),
       ...(canInsertDiagram ? [
-        { icon: 'connector' as const, label: 'Insérer un diagramme Mermaid', action: () => {
+        { icon: 'connector' as const, label: t('Insérer un diagramme Mermaid'), action: () => {
           boardDiagramOrigin.current = null;
           setDialog('board-mermaid');
         } },
-        { icon: 'connector' as const, label: 'Insérer une page Draw.io', action: () => {
+        { icon: 'connector' as const, label: t('Insérer une page Draw.io'), action: () => {
           boardDiagramOrigin.current = null;
           setDialog('board-drawio');
         } },
-        { icon: 'connector' as const, label: 'Importer un organigramme CSV', action: () => {
+        { icon: 'connector' as const, label: t('Importer un organigramme CSV'), action: () => {
           boardDiagramOrigin.current = null;
           setDialog('org-chart');
         } },
       ] : []),
-      ...(canInsertWordDocument ? [{ icon: 'document' as const, label: 'Importer un document Word', action: () => {
+      ...(canInsertWordDocument ? [{ icon: 'document' as const, label: t('Importer un document Word'), action: () => {
         wordImportOrigin.current = null;
         setDialog('word-document');
       } }] : []),
@@ -22604,62 +22606,62 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           ...packingCommands.map(([command, label]) => ({ icon: 'boards' as const, label, unavailable: arrangementIssue(), action: () => executeArrangement(command) })),
           ...selectionAlignmentCommands.map(([command, label]) => ({ icon: 'alignText' as const, label, words: command === 'spread-x' ? 'largeur' : command === 'spread-y' ? 'hauteur' : undefined,
             unavailable: arrangementIssue(true, command === 'spread-x' || command === 'spread-y' ? 3 : 2), action: () => executeArrangement(command) })),
-          { icon: 'frame' as const, label: 'Grouper', unavailable: layerIssue() ?? (arrangementUnits < 2 ? 'Sélectionnez au moins deux objets.' : undefined), action: () => executeArrangement('group') },
-          { icon: 'frame' as const, label: 'Dissocier', words: 'degrouper', unavailable: layerIssue() ?? (arrangementSelection.some(object => object.groupId) ? undefined : 'Cette sélection n’est pas groupée.'),
+          { icon: 'frame' as const, label: t('Grouper'), unavailable: layerIssue() ?? (arrangementUnits < 2 ? t('Sélectionnez au moins deux objets.') : undefined), action: () => executeArrangement('group') },
+          { icon: 'frame' as const, label: t('Dissocier'), words: 'degrouper', unavailable: layerIssue() ?? (arrangementSelection.some(object => object.groupId) ? undefined : t('Cette sélection n’est pas groupée.')),
             action: () => executeArrangement('ungroup') },
-          { icon: 'layers' as const, label: 'Mettre au premier plan', words: 'devant', unavailable: layerIssue(), action: () => executeArrangement('front') },
-          { icon: 'layers' as const, label: 'Mettre à l’arrière-plan', words: 'derriere', unavailable: layerIssue(), action: () => executeArrangement('back') },
+          { icon: 'layers' as const, label: t('Mettre au premier plan'), words: 'devant', unavailable: layerIssue(), action: () => executeArrangement('front') },
+          { icon: 'layers' as const, label: t('Mettre à l’arrière-plan'), words: 'derriere', unavailable: layerIssue(), action: () => executeArrangement('back') },
         ]),
         ...lockActions({ selection: lockCounts('selection'), board: { all: lockCounts('all'), sticky: lockCounts('sticky') }, member: !facilitating,
-          unavailable: locksAvailable ? undefined : 'Revenez au tableau en direct, hors présentation, groupes et mode privé.', settling: locksSettling(), run: lockScope }),
+          unavailable: locksAvailable ? undefined : t('Revenez au tableau en direct, hors présentation, groupes et mode privé.'), settling: locksSettling(), run: lockScope }),
       ] : []),
       ...actionGroup('Ranger', [
-      ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => { closeToBoard(() => setDialog(null)); poseTable('grid', undefined, true); } }] : []),
-      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openSettledCluster('notes') }] : []),
-      ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
-      ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
+      ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: t('Zone en grille'), action: () => { closeToBoard(() => setDialog(null)); poseTable('grid', undefined, true); } }] : []),
+      ...(canClusterNotes ? [{ icon: 'frame' as const, label: t('Regrouper dans une zone'), action: () => openSettledCluster('notes') }] : []),
+      ...(canSummarizeNotes ? [{ icon: 'note' as const, label: t('Synthétiser la sélection'), action: () => openNoteSummary() }] : []),
+      ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: t('Créer une grille à partir des notes'), action: createTableFromNotes }] : []),
       ]),
       ...actionGroup('Créer', [
-      ...(canEdit && offered('mindMaps') ? [{ icon: 'connector' as const, label: 'Créer une carte mentale', action: () => addMindMap(getViewCenter()) }] : []),
+      ...(canEdit && offered('mindMaps') ? [{ icon: 'connector' as const, label: t('Créer une carte mentale'), action: () => addMindMap(getViewCenter()) }] : []),
       ]),
       ...actionGroup('Ouvrir', [
-      { icon: 'boards', label: 'Vue Kanban', action: () => setDialog('kanban') },
-      { icon: 'history', label: 'Chronologie du tableau', action: () => setDialog('timeline') },
-      { icon: 'boards', label: 'Table des cartes', action: () => openCardTable() },
-      { icon: 'settings', label: 'Apparence du tableau', action: () => setDialog('appearance') },
-      ...(board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de lecture API', action: () => setDialog('read-grants') }] : []),
-      ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: 'Jetons de création de notes', action: () => setDialog('note-grants') }] : []),
-      { icon: 'bell', label: 'Notifications du tableau', action: () => setDialog('comment-preferences') },
+      { icon: 'boards', label: t('Vue Kanban'), action: () => setDialog('kanban') },
+      { icon: 'history', label: t('Chronologie du tableau'), action: () => setDialog('timeline') },
+      { icon: 'boards', label: t('Table des cartes'), action: () => openCardTable() },
+      { icon: 'settings', label: t('Apparence du tableau'), action: () => setDialog('appearance') },
+      ...(board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: t('Jetons de lecture API'), action: () => setDialog('read-grants') }] : []),
+      ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: t('Jetons de création de notes'), action: () => setDialog('note-grants') }] : []),
+      { icon: 'bell', label: t('Notifications du tableau'), action: () => setDialog('comment-preferences') },
       ]),
       ...actionGroup('Ranger', [
-      ...(canCopySelectionStyle ? [{ icon: 'copy' as const, label: 'Copier le style', action: copySelectionStyle }] : []),
-      ...(canApplySelectionStyle ? [{ icon: 'edit' as const, label: 'Appliquer le style', action: applySelectionStyle }] : []),
-      ...(canEdit ? [{ icon: 'copy' as const, label: 'Dupliquer la sélection', unavailable: selectedIds.length ? undefined : 'Sélectionnez d’abord un objet.', action: duplicateSelection }] : []),
+      ...(canCopySelectionStyle ? [{ icon: 'copy' as const, label: t('Copier le style'), action: copySelectionStyle }] : []),
+      ...(canApplySelectionStyle ? [{ icon: 'edit' as const, label: t('Appliquer le style'), action: applySelectionStyle }] : []),
+      ...(canEdit ? [{ icon: 'copy' as const, label: t('Dupliquer la sélection'), unavailable: selectedIds.length ? undefined : t('Sélectionnez d’abord un objet.'), action: duplicateSelection }] : []),
       ]),
       ...actionGroup('Créer', [
-      ...(canEdit && offered('icons') && !presenting && !privateRoundActive ? [{ icon: 'rectangle' as const, label: 'Icônes', action: () => openPanelFromActions('icons') }] : []),
-      ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),
+      ...(canEdit && offered('icons') && !presenting && !privateRoundActive ? [{ icon: 'rectangle' as const, label: t('Icônes'), action: () => openPanelFromActions('icons') }] : []),
+      ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: t('Importer une image'), action: () => chooseLocalImage() }] : []),
       ...(canEdit && offered('import', 'tables') ? [
-        { icon: 'upload' as const, label: 'Importer un CSV', action: () => csvInput.current?.click() },
-        { icon: 'upload' as const, label: 'Importer un classeur Excel', action: () => setDialog('excel-grid') },
+        { icon: 'upload' as const, label: t('Importer un CSV'), action: () => csvInput.current?.click() },
+        { icon: 'upload' as const, label: t('Importer un classeur Excel'), action: () => setDialog('excel-grid') },
       ] : []),
       ]),
       ...actionGroup('Ouvrir', [
-      { icon: 'expand', label: 'Tout afficher', action: () => command('fit') },
-      ...(selectedIds.length ? [{ icon: 'expand' as const, label: 'Ajuster à la sélection', action: () => command('selection', selectedIds) }] : []),
-      { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
-      { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
-      ...(canEdit ? [{ icon: 'search' as const, label: 'Remplacer du texte', action: () => { showReplace(true); openOutline('search'); } }] : []),
-      ...(selected && !presenting ? [{ icon: 'settings' as const, label: 'Propriétés de l’objet', action: () => setPanel('properties') }] : []),
+      { icon: 'expand', label: t('Tout afficher'), action: () => command('fit') },
+      ...(selectedIds.length ? [{ icon: 'expand' as const, label: t('Ajuster à la sélection'), action: () => command('selection', selectedIds) }] : []),
+      { icon: 'map', label: showMinimap ? t('Masquer la vue d’ensemble') : t('Afficher la vue d’ensemble'), action: () => setShowMinimap(value => !value) },
+      { icon: 'search', label: t('Rechercher un objet'), action: () => openOutline('search') },
+      ...(canEdit ? [{ icon: 'search' as const, label: t('Remplacer du texte'), action: () => { showReplace(true); openOutline('search'); } }] : []),
+      ...(selected && !presenting ? [{ icon: 'settings' as const, label: t('Propriétés de l’objet'), action: () => setPanel('properties') }] : []),
       ]),
       ...actionGroup('Ouvrir', [
-      { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
-      { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
-      { icon: 'people', label: 'Personnes', action: openPeople },
-      { icon: 'select', label: ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur', action: toggleOwnCursor },
-      ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),
-      { icon: 'bell', label: 'Activité', action: () => setDialog('inbox') },
-      ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),
+      { icon: 'comment', label: t('Commentaires'), action: () => setPanel('comments') },
+      { icon: 'discussion', label: t('Discussion du tableau'), action: () => setPanel('discussion') },
+      { icon: 'people', label: t('Personnes'), action: openPeople },
+      { icon: 'select', label: ownCursorHidden ? t('Afficher mon curseur') : t('Masquer mon curseur'), action: toggleOwnCursor },
+      ...(canChat ? [{ icon: 'comment' as const, label: t('Chat du curseur'), action: openCursorChat }] : []),
+      { icon: 'bell', label: t('Activité'), action: () => setDialog('inbox') },
+      ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: t('Réagir'), action: openReactions }] : []),
       ]),
       ...(facilitating ? timerActions(!workshopTimer ? 'idle' : 'pausedRemainingMs' in workshopTimer ? 'paused' : workshopTimer.deadline > performance.now() ? 'running' : 'idle',
         timerMaximumSeconds, command => void runTimerCommand(command)) : []),
@@ -22671,57 +22673,57 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         .map(([section, label]) => ({ icon: 'people' as const, label,
           action: () => openWorkshop(section as WorkshopSection) })),
       ...(voting.available ? [{ icon: 'people' as const, label: votingTitles.results, action: () => setVotingResults({}) }] : []),
-      ...(canGather ? [{ icon: 'people' as const, label: 'Rassembler les participants ici', words: 'suivre vue', unavailable: followBlocked ?? (peers.length ? undefined : 'Personne d’autre n’est sur le tableau.'),
+      ...(canGather ? [{ icon: 'people' as const, label: t('Rassembler les participants ici'), words: 'suivre vue', unavailable: followBlocked ?? (peers.length ? undefined : t('Personne d’autre n’est sur le tableau.')),
         action: () => requestFocus('gather') }] : []),
-      ...(facilitating && canComment ? [{ icon: 'spark' as const, label: 'Lancer des confettis', words: 'feter celebrer', unavailable: status === 'live' ? undefined : 'Attendez la connexion au tableau.',
-        action: () => { if (!sendReaction('confetti')) setNotice('Patientez avant de relancer des confettis.'); } }] : []),
+      ...(facilitating && canComment ? [{ icon: 'spark' as const, label: t('Lancer des confettis'), words: 'feter celebrer', unavailable: status === 'live' ? undefined : t('Attendez la connexion au tableau.'),
+        action: () => { if (!sendReaction('confetti')) setNotice(t('Patientez avant de relancer des confettis.')); } }] : []),
       ]),
       ...actionGroup('Ouvrir', [
-      ...(toolPanelsOffered && sync.templates && sync.contentLibrary && offered('library') ? [{ icon: 'panel' as const, label: 'Modèles', words: 'modele template partir', action: () => openTemplates(null) }] : []),
-      ...(canPublishTemplate ? [{ icon: 'panel' as const, label: 'Publier comme modèle', words: 'modele template', action: () => setDialog('template-publish') }] : []),
-      ...(toolPanelsOffered ? ([['sticky', 'Post-it', offered('sticky')], ['text', 'Texte', offered('text')], ['images', 'Images', workshopImagesAllowed], ['tables', 'Tableaux et zones', offered('tables')],
-        ['library', 'Bibliothèque de contenu', Boolean(sync.contentLibrary) && offered('library')], ['import', 'Importer', offered('import')]] as const).filter(([,, shown]) => shown)
-        .map(([id, label]) => ({ icon: 'panel' as const, label: `Panneau ${label}`, action: () => openPanelFromActions(id) })) : []),
-      ...(boardOwner ? [{ icon: 'share' as const, label: 'Partager', words: 'inviter lien', action: () => setDialog('share') },
-        { icon: 'history' as const, label: 'Historique des versions', action: () => setDialog('version-history') }] : []),
-      { icon: 'history' as const, label: 'Journal d’activité', action: () => {
+      ...(toolPanelsOffered && sync.templates && sync.contentLibrary && offered('library') ? [{ icon: 'panel' as const, label: t('Modèles'), words: t('modele template partir'), action: () => openTemplates(null) }] : []),
+      ...(canPublishTemplate ? [{ icon: 'panel' as const, label: t('Publier comme modèle'), words: 'modele template', action: () => setDialog('template-publish') }] : []),
+      ...(toolPanelsOffered ? ([['sticky', t('Post-it'), offered('sticky')], ['text', t('Texte'), offered('text')], ['images', t('Images'), workshopImagesAllowed], ['tables', t('Tableaux et zones'), offered('tables')],
+        ['library', t('Bibliothèque de contenu'), Boolean(sync.contentLibrary) && offered('library')], ['import', t('Importer'), offered('import')]] as const).filter(([,, shown]) => shown)
+        .map(([id, label]) => ({ icon: 'panel' as const, label: t('Panneau {label}', { label }), action: () => openPanelFromActions(id) })) : []),
+      ...(boardOwner ? [{ icon: 'share' as const, label: t('Partager'), words: 'inviter lien', action: () => setDialog('share') },
+        { icon: 'history' as const, label: t('Historique des versions'), action: () => setDialog('version-history') }] : []),
+      { icon: 'history' as const, label: t('Journal d’activité'), action: () => {
         setPanel('history');
         requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
       } },
       ...(!sharedCanvas ? [
-        ...([['auto', 'Navigation : détection automatique'], ['mouse', 'Navigation : la molette zoome'], ['trackpad', 'Navigation : le défilement déplace la vue']] as const).map(([mode, label]) => ({
-          icon: 'settings' as const, label, words: 'reglage souris pave tactile trackpad', unavailable: canvasWheelMode === mode ? 'C’est déjà votre réglage.' : undefined, action: () => {
+        ...([['auto', t('Navigation : détection automatique')], ['mouse', t('Navigation : la molette zoome')], ['trackpad', t('Navigation : le défilement déplace la vue')]] as const).map(([mode, label]) => ({
+          icon: 'settings' as const, label, words: t('reglage souris pave tactile trackpad'), unavailable: canvasWheelMode === mode ? t('C’est déjà votre réglage.') : undefined, action: () => {
             setCanvasWheelMode(mode);
             saveCanvasWheelMode(user.id, mode);
           } })),
       ] : []),
       ]),
       ...actionGroup('Ouvrir', [
-      ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
-      ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
-      ...(!sharedMode && !navigationFrame ? [{ icon: 'play' as const, label: 'Présenter', words: 'lancer presentation commune diaporama faire suivre plusieurs', action: () => void startPresentation() }] : []),
+      ...(hasFrames ? [{ icon: 'layers' as const, label: t('Ordre de présentation'), action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
+      ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: t('Plan de présentation'), action: openPresentationOutline }] : []),
+      ...(!sharedMode && !navigationFrame ? [{ icon: 'play' as const, label: t('Présenter'), words: t('lancer presentation commune diaporama faire suivre plusieurs'), action: () => void startPresentation() }] : []),
       ]),
       ...actionGroup('Exporter', exportCommands),
       ...actionGroup('Apprendre', [
-      ...(canEdit && !firstStepsHeld ? [{ icon: 'spark' as const, label: 'Guide de démarrage', action: () => openFirstSteps() }] : []),
-      ...(!presenting ? [{ icon: 'keyboard' as const, label: 'Raccourcis clavier', action: openShortcuts }] : []),
-      { icon: 'document' as const, label: 'Documentation (nouvel onglet)', words: 'aide mode emploi', action: () => openHelp() },
+      ...(canEdit && !firstStepsHeld ? [{ icon: 'spark' as const, label: t('Guide de démarrage'), action: () => openFirstSteps() }] : []),
+      ...(!presenting ? [{ icon: 'keyboard' as const, label: t('Raccourcis clavier'), action: openShortcuts }] : []),
+      { icon: 'document' as const, label: t('Documentation (nouvel onglet)'), words: t('aide mode emploi'), action: () => openHelp() },
       ]),
     ])}/>}
   </div></PressWitnessContext></OpenLinkContext></VisitorThemeContext>;
 }
 
 function InboxButton({ unread, open }: { unread: number; open: () => void }) {
-  const label = unread ? `Activité : ${unread} ${unread === 1 ? 'notification non lue' : 'notifications non lues'}` : 'Activité';
+  const label = unread ? plural(unread, 'Activité : {unread} notification non lue', 'Activité : {unread} notifications non lues', { unread }) : t('Activité');
   return <button type="button" className="icon-button inbox-trigger" aria-label={label} title={label} aria-haspopup="dialog" onClick={open}>
     <Icon name="bell"/>{unread > 0 && <span className="inbox-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
   </button>;
 }
 
 const inboxDescriptions: Record<InboxNotification['kind'], string> = {
-  mention: 'vous a mentionné', 'board-mention': 'a mentionné le tableau', 'thread-reply': 'a répondu à un fil que vous suivez',
-  'board-comment': 'a ouvert un fil sur un tableau que vous suivez', 'card-assignment': 'vous a attribué une carte',
-  'board-entered': 'a ouvert votre tableau pour la première fois', 'invitation-used': 'a rejoint votre tableau par votre invitation', facilitator: 'vous confie l’animation de ce tableau',
+  mention: t('vous a mentionné'), 'board-mention': t('a mentionné le tableau'), 'thread-reply': t('a répondu à un fil que vous suivez'),
+  'board-comment': t('a ouvert un fil sur un tableau que vous suivez'), 'card-assignment': t('vous a attribué une carte'),
+  'board-entered': t('a ouvert votre tableau pour la première fois'), 'invitation-used': t('a rejoint votre tableau par votre invitation'), facilitator: t('vous confie l’animation de ce tableau'),
 };
 
 const accountUnavailable = 'canevif:account-unavailable';
@@ -22849,27 +22851,27 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
 
   function open(item: InboxNotification) {
     if (!inbox.open(item)) {
-      setError('Attendez la fin de la synchronisation du tableau ouvert.');
+      setError(t('Attendez la fin de la synchronisation du tableau ouvert.'));
       return;
     }
     if (!item.read) void setRead(item, true);
     close();
   }
 
-  return <Dialog title="Activité" icon="bell" onClose={close}>
-    <div className="inbox-filters" role="group" aria-label="Filtrer l’activité">
-      <button type="button" className="button button-secondary" aria-pressed={!unreadOnly} disabled={saving !== null} onClick={() => filter(false)}>Toutes</button>
-      <button type="button" className="button button-secondary" aria-pressed={unreadOnly} disabled={saving !== null} onClick={() => filter(true)}>Non lues</button>
+  return <Dialog title={t('Activité')} icon="bell" onClose={close}>
+    <div className="inbox-filters" role="group" aria-label={t('Filtrer l’activité')}>
+      <button type="button" className="button button-secondary" aria-pressed={!unreadOnly} disabled={saving !== null} onClick={() => filter(false)}>{t('Toutes')}</button>
+      <button type="button" className="button button-secondary" aria-pressed={unreadOnly} disabled={saving !== null} onClick={() => filter(true)}>{t('Non lues')}</button>
     </div>
     <InboxAssignmentPreferences accountId={inbox.accountId} request={request}/>
-    {!page && !error && <p className="muted" role="status">Chargement de l’activité…</p>}
-    {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>Réessayer</button></div>}
-    {page?.notifications.length === 0 && !page.accessRequests && !page.spaceRequests && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
+    {!page && !error && <p className="muted" role="status">{t('Chargement de l’activité…')}</p>}
+    {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>{t('Réessayer')}</button></div>}
+    {page?.notifications.length === 0 && !page.accessRequests && !page.spaceRequests && <p className="muted" role="status">{unreadOnly ? t('Vous avez lu toutes vos notifications.') : t('Vous n’avez aucune notification.')}</p>}
     <div className="inbox-groups">
     <SpaceRequestNotices requests={page?.spaceRequests} close={close}/>
     <AccessNoticeList notices={page?.accessRequests} accountId={accountId} request={request} changed={refresh} openBoard={boardId => {
       if (inbox.openBoard(boardId)) close();
-      else setError('Attendez la fin de la synchronisation du tableau ouvert.');
+      else setError(t('Attendez la fin de la synchronisation du tableau ouvert.'));
     }}/>
     {page && byPeriod(page.notifications).map(group => <section key={group.title} aria-label={group.title}><h3 className="inbox-period">{group.title}</h3><ul className="inbox-list">{group.items.map(item => <li key={item.id} className={item.read ? '' : 'inbox-unread'}>
       <button type="button" className="inbox-entry" disabled={saving !== null} onClick={() => open(item)}>
@@ -22878,15 +22880,15 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
         <span className="inbox-snippet">{item.snippet}</span>
         <time dateTime={item.createdAt}>{formatMoment(item.createdAt)}</time>
       </button>
-      <IconButton icon={item.read ? 'bell' : 'check'} label={item.read ? `Marquer comme non lue la notification de ${item.authorName}` : `Marquer comme lue la notification de ${item.authorName}`} disabled={saving !== null} onClick={() => void setRead(item, !item.read)}/>
+      <IconButton icon={item.read ? 'bell' : 'check'} label={item.read ? t('Marquer comme non lue la notification de {authorName}', { authorName: item.authorName }) : t('Marquer comme lue la notification de {authorName}', { authorName: item.authorName })} disabled={saving !== null} onClick={() => void setRead(item, !item.read)}/>
     </li>)}</ul></section>)}
     </div>
-    {page?.nextCursor && <button type="button" className="button button-secondary" disabled={loadingMore || saving !== null} onClick={() => void loadMore()}>{loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}
+    {page?.nextCursor && <button type="button" className="button button-secondary" disabled={loadingMore || saving !== null} onClick={() => void loadMore()}>{loadingMore ? t('Chargement…') : t('Afficher la suite')}</button>}
   </Dialog>;
 }
 
 function frameChoiceLabel(frame: BoardObject, index = -1) {
-  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? `Zone ${index + 1}` : 'Zone');
+  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? t('Zone {number}', { number: index + 1 }) : t('Zone'));
 }
 
 function FrameParentControl({ object, objects, frames, limit, editable, update }: {
@@ -22897,8 +22899,8 @@ function FrameParentControl({ object, objects, frames, limit, editable, update }
   const parent = object.frameParentId ? frames.find(frame => frame.id === object.frameParentId) : undefined;
   const parents = open && editable ? frameParentCandidates(objects, object.id, limit) : [];
   return <fieldset className="frame-parent-control">
-    <legend>Zone parente</legend>
-    {open && editable ? <select aria-label="Zone parente" autoFocus value={parent?.id ?? ''} onChange={event => {
+    <legend>{t('Zone parente')}</legend>
+    {open && editable ? <select aria-label={t('Zone parente')} autoFocus value={parent?.id ?? ''} onChange={event => {
       if (update(event.currentTarget.value || null)) {
         setOpen(false);
         requestAnimationFrame(() => trigger.current?.focus());
@@ -23360,28 +23362,28 @@ function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, clo
     finally { setBusy(false); }
   }
 
-  return <Dialog title="Informations du tableau" icon="boards" restoreFocus={trigger} onClose={close}>
+  return <Dialog title={t('Informations du tableau')} icon="boards" restoreFocus={trigger} onClose={close}>
     <p className="dialog-subtitle">{board.name}</p>
     <dl className="board-details-facts">
-      {ownerName && <div><dt>Propriétaire</dt><dd>{ownerName}</dd></div>}
-      {formatDate(board.createdAt) && <div><dt>Création</dt><dd><time dateTime={board.createdAt}>{formatDate(board.createdAt)}</time></dd></div>}
-      {formatDate(board.updatedAt) && <div><dt>Dernière modification</dt><dd><time dateTime={board.updatedAt}>{formatDate(board.updatedAt)}</time></dd></div>}
+      {ownerName && <div><dt>{t('Propriétaire')}</dt><dd>{ownerName}</dd></div>}
+      {formatDate(board.createdAt) && <div><dt>{t('Création')}</dt><dd><time dateTime={board.createdAt}>{formatDate(board.createdAt)}</time></dd></div>}
+      {formatDate(board.updatedAt) && <div><dt>{t('Dernière modification')}</dt><dd><time dateTime={board.updatedAt}>{formatDate(board.updatedAt)}</time></dd></div>}
       {!canEdit && <>
-        <div><dt>Statut du tableau</dt><dd>{board.status ? boardStatusLabels[board.status] : 'Sans statut'}</dd></div>
-        {board.classification && <div><dt>Classification</dt><dd><ClassificationBadge label={board.classification}/></dd></div>}
-        {board.description && <div className="board-details-description"><dt>Description</dt><dd>{board.description}</dd></div>}
+        <div><dt>{t('Statut du tableau')}</dt><dd>{board.status ? boardStatusLabels[board.status] : t('Sans statut')}</dd></div>
+        {board.classification && <div><dt>{t('Classification')}</dt><dd><ClassificationBadge label={board.classification}/></dd></div>}
+        {board.description && <div className="board-details-description"><dt>{t('Description')}</dt><dd>{board.description}</dd></div>}
       </>}
     </dl>
     {canEdit ? <form className="stack-form" onSubmit={submit}>
-      <label>Description<textarea rows={4} value={draftDescription ?? board.description ?? ''} maxLength={2000} onChange={event => setDraftDescription(event.currentTarget.value)}/></label>
-      <label>Statut du tableau<select value={(draftStatus !== undefined ? draftStatus : board.status) ?? ''} onChange={event => {
+      <label>{t('Description')}<textarea rows={4} value={draftDescription ?? board.description ?? ''} maxLength={2000} onChange={event => setDraftDescription(event.currentTarget.value)}/></label>
+      <label>{t('Statut du tableau')}<select value={(draftStatus !== undefined ? draftStatus : board.status) ?? ''} onChange={event => {
         const value = event.currentTarget.value;
         setDraftStatus(isBoardStatus(value) ? value : null);
-      }}><option value="">Sans statut</option>{boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}</select></label>
+      }}><option value="">{t('Sans statut')}</option>{boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}</select></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy || (!descriptionChanged && !statusChanged)}>Enregistrer</button></div>
-    </form> : <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Terminé</button></div>}
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy || (!descriptionChanged && !statusChanged)}>{t('Enregistrer')}</button></div>
+    </form> : <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Terminé')}</button></div>}
   </Dialog>;
 }
 
@@ -23410,7 +23412,7 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
           AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]), headers);
         lifetime.signal.throwIfAborted();
         if (current.role !== 'owner' || current.organizationId !== board.organizationId || current.spaceId !== board.spaceId) {
-          throw new Error('Les droits ou le salon de ce tableau ont changé. Rouvrez le tableau pour réessayer.');
+          throw new Error(t('Les droits ou le salon de ce tableau ont changé. Rouvrez le tableau pour réessayer.'));
         }
       }
       const data = await request<{ board: BoardSummary }>(path, 'PATCH', { name: String(form.get('name') ?? '').trim() },
@@ -23425,13 +23427,13 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
       if (!lifetime?.signal.aborted) setBusy(false);
     }
   }
-  return <Dialog title="Renommer le tableau" icon="edit" initialFocus={nameInput} restoreFocus={restoreFocus}
+  return <Dialog title={t('Renommer le tableau')} icon="edit" initialFocus={nameInput} restoreFocus={restoreFocus}
     dismissible={!accountId || !busy} onClose={close}><form className="stack-form" onSubmit={submit}>
-      <label>Nom du tableau<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
+      <label>{t('Nom du tableau')}<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" disabled={Boolean(accountId && busy)} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy}>Enregistrer</button>
+        <button type="button" className="button button-secondary" disabled={Boolean(accountId && busy)} onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy}>{t('Enregistrer')}</button>
       </div>
     </form></Dialog>;
 }
@@ -23440,14 +23442,14 @@ function ArchiveDialog({ board, accountId, close, onArchive, canArchive }: { boa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function archive() {
-    if (!canArchive()) { setError('Attendez la synchronisation avant d’archiver le tableau.'); return; }
+    if (!canArchive()) { setError(t('Attendez la synchronisation avant d’archiver le tableau.')); return; }
     setBusy(true);
     setError('');
     try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE', undefined, undefined, { 'X-MonApp-Account': accountId }); onArchive(); }
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
-  return <Dialog title="Archiver le tableau" icon="trash" onClose={close}><p className="dialog-subtitle">« {board.name} » sera retiré de la liste de toutes les personnes qui y ont accès. Son accès général repassera à « Restreint ».</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>Confirmer l’archivage</button></div></Dialog>;
+  return <Dialog title={t('Archiver le tableau')} icon="trash" onClose={close}><p className="dialog-subtitle">{t('« {name} » sera retiré de la liste de toutes les personnes qui y ont accès. Son accès général repassera à « Restreint ».', { name: board.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>{t('Annuler')}</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>{t('Confirmer l’archivage')}</button></div></Dialog>;
 }
 
 function StartViewDialog({ boardId, saved, currentView, close, onSave }: { boardId: string; saved: BoardView | null; currentView: () => BoardView; close: () => void; onSave: (view: BoardView | null) => void }) {

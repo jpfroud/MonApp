@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import './board-menu.css';
+import { t } from '../i18n/text.ts';
 
 export type BoardMenuAction = {
   label: string;
@@ -109,7 +110,7 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
       }
       const { label: name, icon, shortcut, title, hint, opensDialog, danger, disabled, checked, closes, badge, run } = entry;
       return <button key={name} type="button" title={title} disabled={disabled} aria-haspopup={opensDialog ? 'dialog' : undefined} aria-describedby={hint ? `${hintId}-${name}`.replace(/\s/gu, '-') : undefined}
-        aria-label={hint ? name : undefined} aria-pressed={checked} className={danger ? 'board-menu__danger' : undefined} aria-keyshortcuts={shortcut?.replace('Ctrl', 'Control').replace('Maj', 'Shift')}
+        aria-label={hint ? name : undefined} aria-pressed={checked} className={danger ? 'board-menu__danger' : undefined} aria-keyshortcuts={shortcut?.replace('Ctrl', 'Control').replace(t('Maj'), 'Shift')}
         onClick={() => {
           if (checked === undefined || closes) dismiss(false);
           run();
@@ -118,13 +119,13 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
     })}</div>);
 
   return <>
-    <button type="button" className="menu-scrim" tabIndex={-1} aria-label="Fermer les options" onClick={() => dismiss(true)}/>
-    <div id="board-options-panel" className="board-menu" role="region" aria-label={label ?? 'Options du tableau'} data-flyout={active ? '' : undefined}
+    <button type="button" className="menu-scrim" tabIndex={-1} aria-label={t('Fermer les options')} onClick={() => dismiss(true)}/>
+    <div id="board-options-panel" className="board-menu" role="region" aria-label={label ?? t('Options du tableau')} data-flyout={active ? '' : undefined}
       onKeyDown={navigate}>
       <div ref={list} className="board-menu__card">{renderSections(shown)}</div>
       {active && <div ref={flyout} key={active.label} className="board-menu__card board-menu__flyout">
         <div className="board-menu__heading">
-          <button type="button" data-back aria-label="Retour aux options du tableau" onClick={back}>
+          <button type="button" data-back aria-label={t('Retour aux options du tableau')} onClick={back}>
             <i className="board-menu__chevron board-menu__chevron--back" aria-hidden="true"/><strong>{active.label}</strong>
           </button>
         </div>

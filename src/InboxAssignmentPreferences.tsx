@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from './model';
 import './inbox-assignment-preferences.css';
+import { t } from './i18n/text.ts';
 
 type Props = { accountId: string; request: ApiRequest };
 export type NotificationKind = 'mention' | 'thread-reply' | 'board-comment' | 'board-entered' | 'invitation-used' | 'facilitator';
@@ -28,13 +29,13 @@ export function useAssignmentPreference({ accountId, request }: Props) {
         'X-MonApp-Account': accountId,
       });
       if (controller.signal.aborted) return;
-      if (typeof result?.cardAssignments !== 'boolean') throw new Error('Invalid activity preferences');
+      if (typeof result?.cardAssignments !== 'boolean') throw new Error('Invalid activity preferences'); // hors traduction : jamais montré
       setState({ phase: 'ready', cardAssignments: result.cardAssignments, choices: result.choices, saved: method === 'PUT' });
     } catch {
       if (controller.signal.aborted) return;
       setState({
         phase: 'error',
-        message: method === 'GET' ? 'Les préférences d’activité sont indisponibles.' : 'L’enregistrement des préférences n’a pas été confirmé.',
+        message: method === 'GET' ? t('Les préférences d’activité sont indisponibles.') : t('L’enregistrement des préférences n’a pas été confirmé.'),
       });
     } finally {
       if (active.current === controller) active.current = null;
@@ -70,16 +71,16 @@ function AssignmentPreference(props: Props) {
     {(state.phase === 'ready' || state.phase === 'saving') && <label className="checkbox-field">
       <input type="checkbox" checked={state.cardAssignments} aria-disabled={state.phase === 'saving' || undefined}
         onChange={event => save(event.currentTarget.checked)}/>
-      Recevoir les attributions de cartes
+      {t('Recevoir les attributions de cartes')}
     </label>}
     <p className="muted" role="status">
-      {state.phase === 'loading' && 'Chargement des préférences…'}
-      {state.phase === 'saving' && 'Enregistrement…'}
-      {state.phase === 'ready' && state.saved && 'Préférences enregistrées.'}
+      {state.phase === 'loading' && t('Chargement des préférences…')}
+      {state.phase === 'saving' && t('Enregistrement…')}
+      {state.phase === 'ready' && state.saved && t('Préférences enregistrées.')}
     </p>
     {state.phase === 'error' && <div className="form-error" role="alert">
       <p>{state.message}</p>
-      <button type="button" className="text-button" onClick={retry}>Actualiser les préférences</button>
+      <button type="button" className="text-button" onClick={retry}>{t('Actualiser les préférences')}</button>
     </div>}
   </div>;
 }
@@ -87,7 +88,7 @@ function AssignmentPreference(props: Props) {
 export default function InboxAssignmentPreferences({ accountId, request }: Props) {
   const [expanded, setExpanded] = useState(false);
   return <details className="inbox-assignment-preferences" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>Préférences d’activité</summary>
+    <summary>{t('Préférences d’activité')}</summary>
     {expanded && <AssignmentPreference key={accountId} accountId={accountId} request={request}/>}
   </details>;
 }

@@ -1,11 +1,14 @@
 import { useId, useRef, useState } from 'react';
 import { Dialog, Icon } from '../ui';
-import { actionCategories, type ActionCategory, type ActionItem } from './action-item';
+import { actionCategories, categoryLabels, type ActionCategory, type ActionItem } from './action-item';
 import { recentActions, rememberAction } from './recent-actions';
 import { findActions, offer, type OfferedAction } from './understand';
 import './actions.css';
+import { t } from '../i18n/text.ts';
 
+// hors traduction : identifiant, affiché par `shownName`.
 const frequent = 'Fréquentes';
+const shownName = (name: string) => name === frequent ? t('Fréquentes') : categoryLabels[name as ActionCategory];
 type Filter = typeof frequent | ActionCategory;
 type Section = { title: string; actions: OfferedAction[] };
 
@@ -66,8 +69,8 @@ export function ActionsDialog({ close, items, accountId }: { close: () => void; 
     else offered.item.action();
   }
 
-  return <Dialog title="Actions" icon="search" onClose={close} initialFocus={search}>
-    <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une action" placeholder="Ajouter 10 post-it, minuteur 5 minutes…"
+  return <Dialog title={t('Actions')} icon="search" onClose={close} initialFocus={search}>
+    <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label={t('Rechercher une action')} placeholder={t('Ajouter 10 post-it, minuteur 5 minutes…')}
       autoComplete="off" value={query} onChange={event => { setQuery(event.target.value); restart(); }} onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
         if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
@@ -83,18 +86,18 @@ export function ActionsDialog({ close, items, accountId }: { close: () => void; 
           if (!event.repeat) choose(ready);
         }
       }}/></label>
-    <div className="action-filters" role="group" aria-label="Catégories d’actions">
+    <div className="action-filters" role="group" aria-label={t('Catégories d’actions')}>
       {[frequent, ...actionCategories.filter(category => items.some(({ group }) => group === category))].map(name => <button type="button" key={name} aria-pressed={filter === name}
-        onClick={() => { setFilter(filter === name ? undefined : name as Filter); restart(); }}>{name}</button>)}
+        onClick={() => { setFilter(filter === name ? undefined : name as Filter); restart(); }}>{shownName(name)}</button>)}
     </div>
     {results.length ? <ul className="command-list">{shown.map(({ title, actions }) => actions.map((offered, position) => {
       const index = results.indexOf(offered);
       const { item: { icon }, label, unavailable } = offered;
       const reason = `${list}-${index}`;
-      return <li key={label}>{!position && <h3>{title}</h3>}<button type="button" id={`command-${index}`} className={index === active ? 'is-active' : ''} aria-label={label}
+      return <li key={label}>{!position && <h3>{shownName(title)}</h3>}<button type="button" id={`command-${index}`} className={index === active ? 'is-active' : ''} aria-label={label}
         aria-disabled={unavailable ? true : undefined} aria-describedby={unavailable ? reason : undefined} onClick={() => choose(offered)}>
         <Icon name={icon} size={16}/><span>{label}{unavailable && <small id={reason}>{unavailable}</small>}</span></button></li>;
-    }))}</ul> : <p className="panel-empty" role="status">Aucune action correspondante.</p>}
+    }))}</ul> : <p className="panel-empty" role="status">{t('Aucune action correspondante.')}</p>}
     <p className="sr-only" role="status">{refused || (ready ? `${ready.label}${ready.unavailable ? `. ${ready.unavailable}` : ''}` : '')}</p>
   </Dialog>;
 }

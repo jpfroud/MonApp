@@ -8,6 +8,7 @@ const macKeys: Record<string, string> = { Mod: '⌘', Alt: 'Option' };
 export const keyName = (key: string, onMac: boolean) => (onMac ? macKeys[key] : key === 'Mod' ? 'Ctrl' : undefined) ?? key;
 
 /** Autres noms qu’on tape pour chercher une touche. */
+// hors traduction : mots cherchés, traités avec la tranche « aide ».
 const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
   'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
 

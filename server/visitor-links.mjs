@@ -1,3 +1,4 @@
+import { phrase } from './phrase.mjs';
 import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
@@ -25,7 +26,8 @@ const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=
 /** Une session dure au plus sept jours, même par un lien d’un an : une place abandonnée se libère. */
 const longestSession = 7 * 24 * 60 * 60 * 1000;
 const tooLong = maxHours => new RequestError(409, 'visitor_link_too_long',
-  `Ce lien visiteur peut durer ${maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`} au plus, à partir de sa création.`);
+  phrase('Ce lien visiteur peut durer {duration} au plus, à partir de sa création.', { duration: maxHours % 24 ? phrase('{maxHours} heures', { maxHours })
+    : maxHours === 24 ? phrase('1 jour') : phrase('{days} jours', { days: maxHours / 24 }) }));
 const oneHour = 60 * 60 * 1000;
 const standardSessionLimit = 50;
 const largeWorkshopSessionLimit = 120;

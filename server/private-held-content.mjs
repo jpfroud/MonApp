@@ -48,16 +48,18 @@ export function heldObjectInput(input) {
 const contentMissing = () => new RequestError(409, 'private_content_missing', 'Le contenu de cet objet privé n’est pas arrivé. Il va être renvoyé.');
 const contentLimit = () => new RequestError(409, 'private_workshop_limit', 'Il n’y a plus assez de place en privé pour ajouter ce contenu.');
 
-export function createHeldContent(db) {
-  // Propre à cette connexion, sans trace dans le fichier : un contenu disparaît avec sa note ou sa manche, quel que soit le chemin.
-  db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS private_content_with_note
+/** Propre à cette connexion, sans trace dans le fichier : un contenu disparaît avec sa note ou sa manche, quel que soit le chemin. */
+export const heldContentGuard = `CREATE TEMP TRIGGER IF NOT EXISTS private_content_with_note
     AFTER UPDATE OF status ON main.private_workshop_notes WHEN OLD.status = 'pending' AND NEW.status <> 'pending'
     BEGIN DELETE FROM board_objects WHERE board_id = (SELECT board_id FROM private_workshop_rounds WHERE id = NEW.round_id)
       AND id = '${heldPrefix}' || NEW.round_id || ':' || NEW.user_id || ':' || NEW.id; END;
   CREATE TEMP TRIGGER IF NOT EXISTS private_content_with_round
     BEFORE DELETE ON main.private_workshop_rounds
     BEGIN DELETE FROM board_objects WHERE board_id = OLD.board_id
-      AND id >= '${heldPrefix}' || OLD.id || ':' AND id < '${heldPrefix}' || OLD.id || ';'; END;`);
+      AND id >= '${heldPrefix}' || OLD.id || ':' AND id < '${heldPrefix}' || OLD.id || ';'; END;`;
+
+export function createHeldContent(db) {
+  db.exec(heldContentGuard);
   const between = 'board_id = ? AND id >= ? AND id < ?';
   const read = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 1');
   const sizes = db.prepare(`SELECT id, octet_length(payload) AS bytes FROM board_objects WHERE ${between}`);

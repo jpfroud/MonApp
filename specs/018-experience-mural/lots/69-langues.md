@@ -1,0 +1,76 @@
+# Lot 69 · Les langues de l’interface
+
+**But.** Lire Canevif dans sa langue, l’anglais d’abord. Tâche T84.
+
+**Demande du propriétaire**, 24 décembre 2026 : « Prévoir un lot pour le multilangue aussi, au moins l’anglais. »
+
+Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). Usage : [mode d’emploi](../../../docs/engineering/langues.md). Mots : [glossaire](../../../docs/engineering/glossaire-anglais.md).
+
+## Ce qui est attendu
+
+- Chaque personne choisit sa langue, avant la connexion ou dans ses réglages ; dans une même salle, chacun garde la sienne.
+- Le français ne change pas d’un mot. Le contenu des tableaux n’est jamais traduit.
+- Une langue inachevée le dit avant et après le choix.
+- Un texte nouveau écrit en dur, une traduction manquante ou des trous différents arrêtent la CI.
+
+## Livré
+
+- **Socle** : phrase française comme clé, trous vérifiés à la compilation, pluriels, dates, nombres, tris et `lang` selon la langue. Un seul catalogue chargé ; aucun en français.
+- **Choix** sous la connexion et dans Réglages du compte, Profil. Repli de l’exploitation : `MONAPP_DEFAULT_LANGUAGE`.
+- **Serveur** : une phrase à trous part avec son modèle et ses valeurs ; `message` reste rempli en français pour une page plus ancienne.
+- **Anglais** : connexion, invitation, accueil, réglages personnels, partage, barres et menus du tableau, palettes des post-it, du texte, des formes, des zones, du dessin et des réactions, 180 messages du serveur.
+- **Contrôle** `pnpm check:texts`, joué par la CI, et liste d’attente qui ne peut que rétrécir.
+
+## Décisions prises en autonomie
+
+| Choix | Autres options | Raison | Retour arrière |
+|---|---|---|---|
+| Solution maison, phrase française comme clé | i18next, react-intl, Lingui | 1,3 Ko compressé contre 4,5 à 23,8 ; aucune clé à inventer, aucune compilation | Convertir les catalogues, simples paires de phrases |
+| Cookie par navigateur | Colonne du compte | Schéma SQLite inchangé ; vaut avant la connexion et sans compte. Ne suit pas la personne d’un appareil à l’autre | Ajouter la colonne avec PostgreSQL |
+| Changer de langue recharge la page | Tout redessiner sur place | Aucun texte ne reste dans l’ancienne langue | — |
+| Anglais offert « in progress », jamais d’office | Le cacher ; l’afficher d’après le navigateur | La sixième préversion se fige avant la fin : qui le choisit sait ce qui reste en français, et personne ne le reçoit sans l’avoir demandé | Retirer `unfinished` de `language.json` |
+| Pages visiteur, participation, aide et tableau intégré entièrement en français | Les ouvrir à moitié traduites | Un visiteur n’a rien choisi : il ne doit pas tomber sur un mélange | Brancher `startLanguage` avec leur tranche |
+| Le modèle français identifie un message du serveur | Le `code` d’erreur | Un même code porte plusieurs phrases | — |
+| « board » et non « mural » | Le mot de Mural | C’est sa marque | Une ligne par phrase |
+| Orthographe américaine, dates de la région du navigateur, `en-GB` à défaut | Un seul anglais | Le jour reste avant le mois pour un public européen | `locale` dans `language.json` |
+| Dans la recherche d’actions, l’exemple anglais ne promet pas de quantités | Traduire « Ajouter 10 post-it… » | L’analyse des demandes ne comprend que le français | La tranche « aide et actions » |
+
+## Preuves
+
+- `tests/product/langues.test.mjs` : 13 essais sur les phrases, le zéro, les pluriels, le choix, le repli, le serveur et le contrôle.
+- `tests/browser/languages.spec.mjs` : 8 scénarios, à 1440 et 390 px, sur Chromium, Firefox et WebKit. Ils cherchent tout mot français visible ou dans un nom accessible, les débordements et les textes coupés.
+- 21 parcours touchés, dont celui-ci : 97 scénarios réussis sur chacun des trois moteurs.
+- Suite produit entière : 3 588 essais, un échec sans lien (`visitor-presence`, qui cherche « 666 » dans des messages portant des identifiants tirés au hasard ; 5 rejeux réussis). Après la relecture, seuls les essais proches des fichiers corrigés ont été rejoués ici ; la CI rejoue tout.
+- Relecture `enterprise-security-reviewer` : aucun point bloquant, quatre importants, tous corrigés.
+- Écrans regardés aux deux largeurs : connexion, accueil, réglages, tableau, menus et partage.
+
+## Limites
+
+- **11 300 textes environ restent en français**, dans 620 fichiers. L’avis de la langue le dit.
+- Une langue de repli inconnue de l’installation laisse le français sans prévenir l’exploitation.
+- La recherche d’icônes et d’émojis ne connaît que les mots français.
+- Les actions récentes se retiennent par leur libellé : elles se perdent en changeant de langue.
+- `understand.ts` n’analyse que des demandes en français.
+- Canevif n’envoie aucun courriel : la tranche « courriels » se réduit au message préparé pour la messagerie de la personne, déjà traduit.
+- La traduction n’a pas été relue par une personne anglophone.
+- Ce lot n’a pas appelé de skill GStack de revue de plan ; la relecture passe par le profil de revue du dépôt.
+
+## Suite proposée
+
+Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.json`. Une seule touche à `src/App.tsx`.
+
+| Tranche | Fichiers | Textes | Catalogue |
+|---|---|---|---|
+| A. Tableau : le corps de `src/App.tsx` | `src/App.tsx`, lignes 3200 à 20450 et 22900 à 23330 surtout | 1 240 | `canvas` |
+| B. Objets et tableaux à cases | `object-bar`, `table-cells`, `dynamic-table`, `typing`, `links`, `images`, `mind-map-tools`, `board-settings`, `Canvas.tsx`, `Table*`, cartes, documents, graphiques, étiquettes | 2 200 | `objects` |
+| C. Animation, commentaires, présentation | `facilitation`, `board-panels`, `presentation`, `outline`, activités, ateliers, quiz, appels | 1 320 | `facilitation` |
+| D. Administration | `admin`, `application`, `people`, `activity-log`, `Organization*`, classification, jetons | 1 390 | `admin` |
+| E. Imports, exports, fichiers, versions | `board-export`, `versions`, `files`, `mural-import`, diagrammes, PDF, bureautique | 1 260 | `files` |
+| F. Aide, actions, clavier ; icônes, émojis, bibliothèque, modèles | `help`, `actions`, `first-steps`, `keyboard`, `icon-library`, `emoji`, `content-library`, `templates`, `shape-words` | 1 310 | `help` et `library` |
+| G. Serveur, visiteurs, IA | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
+
+**Ordre.** B, C et F d’abord, à trois sessions : c’est ce qu’un atelier voit. Puis A, D et E. G en dernier : `server/` et `ai` bougent encore. A demande une session seule sur `src/App.tsx`, à lancer quand les voisines n’y écrivent plus.
+
+**F demande plus que des traductions** : mots-clés anglais des icônes et émojis, analyse des demandes en anglais, noms des touches (`src/help/key-names.ts`), actions récentes retenues par identifiant.
+
+**Fin.** Liste d’attente vide, `unfinished` retiré, `locale: 'fr-FR'` dans les configurations Playwright, relecture par une personne anglophone.

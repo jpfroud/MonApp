@@ -12,6 +12,7 @@ import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
 import { emojiPreview } from './quick-place';
 import ToolPanel from './ToolPanel';
+import { t } from '../i18n/text.ts';
 
 /** `plain` : l’émoji sans sa teinte, tel que les récents le gardent. */
 export type ImagePanelChoice = { kind: 'emoji'; emoji: string; plain?: string; label: string; w: number; h: number }
@@ -19,7 +20,7 @@ export type ImagePanelChoice = { kind: 'emoji'; emoji: string; plain?: string; l
 
 const emojiSize = 72;
 const reusedLimit = 24;
-const tabs = [['all', 'Tout'], ['emojis', 'Émojis'], ['images', 'Images']] as const;
+const tabs = [['all', t('Tout')], ['emojis', t('Émojis')], ['images', t('Images')]] as const;
 
 /** Images déjà posées sur le tableau, sans doublon ni pictogramme, pour les replacer sans les réimporter. */
 function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
@@ -28,7 +29,7 @@ function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
     const { type, url, w, h, imageAlt } = objects[index];
     if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || emojiIdOf(url) || heavyPicture(url)) continue;
     const scale = Math.min(1, 280 / Math.max(w, h));
-    images.set(url, { kind: 'image', url, label: imageAlt || `Image ${images.size + 1}`, w: w * scale, h: h * scale });
+    images.set(url, { kind: 'image', url, label: imageAlt || t('Image {number}', { number: images.size + 1 }), w: w * scale, h: h * scale });
   }
   return [...images.values()];
 }
@@ -82,11 +83,11 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
         setHovered(false);
         drop([...event.dataTransfer.files]);
       }}>
-      <ImageUp size={26} aria-hidden="true"/><strong>Importer une image</strong>
-      <small><span className="images-panel__mouse">six au plus à la fois ; vous pouvez aussi les glisser ou les coller sur le tableau</span>
-        <span className="images-panel__touch">six photos au plus à la fois</span></small>
+      <ImageUp size={26} aria-hidden="true"/><strong>{t('Importer une image')}</strong>
+      <small><span className="images-panel__mouse">{t('six au plus à la fois ; vous pouvez aussi les glisser ou les coller sur le tableau')}</span>
+        <span className="images-panel__touch">{t('six photos au plus à la fois')}</span></small>
     </button>
-    <button type="button" className="images-panel__camera" onClick={take}><Camera size={20} aria-hidden="true"/>Prendre une photo</button>
+    <button type="button" className="images-panel__camera" onClick={take}><Camera size={20} aria-hidden="true"/>{t('Prendre une photo')}</button>
   </>;
   const grid = (shown: readonly ImagePanelChoice[]) => <div className="images-panel__grid" onKeyDown={navigateChoiceGrid}>
     {shown.map(image => image.kind === 'image' && <button key={image.url} type="button" aria-label={image.label} title={image.label} {...handlers(image)}>
@@ -95,23 +96,23 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
   </div>;
   const emojis = (extract?: () => void) => EmojiBrowser
     ? <EmojiBrowser query={query} extract={extract} preferences={preferences} changeTone={tone => keep({ ...preferences, tone })} handlers={handlers}/>
-    : <p className="tool-panel__empty" role="status">{EmojiBrowser === null ? 'Émojis indisponibles. Rouvrez les images ou rechargez la page.' : 'Chargement…'}</p>;
+    : <p className="tool-panel__empty" role="status">{EmojiBrowser === null ? t('Émojis indisponibles. Rouvrez les images ou rechargez la page.') : t('Chargement…')}</p>;
 
-  return <ToolPanel id="images-panel" title="Images" className="images-panel" close={close}>
-    <PanelSearch label="Rechercher une image ou un émoji" placeholder={tab === 'emojis' ? 'Cœur, fusée, bravo…' : tab === 'images' ? 'Nom d’une image' : 'Images et émojis'}
+  return <ToolPanel id="images-panel" title={t('Images')} className="images-panel" close={close}>
+    <PanelSearch label={t('Rechercher une image ou un émoji')} placeholder={tab === 'emojis' ? t('Cœur, fusée, bravo…') : tab === 'images' ? t('Nom d’une image') : t('Images et émojis')}
       value={query} change={setQuery}/>
-    <div className="tool-panel__tabs" role="group" aria-label="Type d’image">
+    <div className="tool-panel__tabs" role="group" aria-label={t('Type d’image')}>
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}><span>{label}</span></button>)}
     </div>
     {tab === 'emojis' ? emojis() : <div className="tool-panel__body">
       {importing}
       {tab === 'all' && emojis(() => setTab('emojis'))}
-      {images.length > 0 && <section className="tool-panel__group" aria-label="Déjà sur ce tableau">
-        {tab === 'all' ? <button type="button" className="images-panel__more" onClick={() => setTab('images')} aria-label="Voir toutes les images">
-          <h3>Déjà sur ce tableau</h3><ArrowRight size={16} aria-hidden="true"/></button> : <h3>Déjà sur ce tableau</h3>}
+      {images.length > 0 && <section className="tool-panel__group" aria-label={t('Déjà sur ce tableau')}>
+        {tab === 'all' ? <button type="button" className="images-panel__more" onClick={() => setTab('images')} aria-label={t('Voir toutes les images')}>
+          <h3>{t('Déjà sur ce tableau')}</h3><ArrowRight size={16} aria-hidden="true"/></button> : <h3>{t('Déjà sur ce tableau')}</h3>}
         {grid(tab === 'all' ? images.slice(0, 6) : images)}
       </section>}
-      {tab === 'images' && searching && !images.length && <p className="tool-panel__empty" role="status">Aucune image trouvée sur ce tableau.</p>}
+      {tab === 'images' && searching && !images.length && <p className="tool-panel__empty" role="status">{t('Aucune image trouvée sur ce tableau.')}</p>}
     </div>}
     <PlacementPreview surface={surface} box={preview} className={`placement-preview--${preview?.choice.kind ?? 'image'}`}>
       {preview?.choice.kind === 'image' ? <img alt="" src={preview.choice.url}/>
