@@ -1231,9 +1231,10 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       transaction(() => { writableSession(sessionHash, linkPin, scopePin); }, 'DEFERRED');
     },
     writeNote(sessionHash, linkPin, asked, scopePin = null) {
+      let countUsage;
       const result = transaction(() => {
         let request = asked;
-        linkUsage.begin();
+        countUsage = linkUsage.open();
         const session = writableSession(sessionHash, linkPin, scopePin);
         const editing = request.kind === 'edit' || request.edit === true ? writeEdits(session, sessionHash, request) : null;
         if (editing && !editing.earlier) return editing;
@@ -1324,7 +1325,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           ...(editing && { objects: [[objectId, createdRevision]], history: editHeads(session.id, author) }), ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(operation.patch) }) },
           commit: { boardId: session.id, op: broadcast, revision, userId: author }, textFormat };
       });
-      linkUsage.commit();
+      countUsage();
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
       }

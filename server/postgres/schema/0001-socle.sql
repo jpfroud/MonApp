@@ -188,11 +188,12 @@ CREATE FUNCTION cv_strict_integer(value text, label text) RETURNS bigint LANGUAG
     RETURN found::bigint;
   END $$;
 
--- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Sûr tant qu’un seul écrivain travaille ; à revoir avec plusieurs pods.
+-- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Deux écrivains de la même table passent l’un après l’autre jusqu’à la fin de leur transaction.
 CREATE TABLE sqlite_sequence (name text PRIMARY KEY, seq bigint NOT NULL);
 CREATE FUNCTION cv_next_id(owner text, label text, counted boolean) RETURNS bigint LANGUAGE plpgsql VOLATILE AS $$
   DECLARE found bigint;
   BEGIN
+    PERFORM pg_advisory_xact_lock(5, hashtext(owner));
     EXECUTE format('SELECT coalesce(max(%I), 0) + 1 FROM %I', label, owner) INTO found;
     IF counted THEN
       INSERT INTO sqlite_sequence AS known (name, seq) VALUES (owner, found) ON CONFLICT (name) DO UPDATE SET seq = greatest(known.seq + 1, excluded.seq) RETURNING seq INTO found;
@@ -257,8 +258,9 @@ CREATE FUNCTION cv_drop_trigger(wanted text, optional boolean) RETURNS void LANG
 CREATE TABLE cv_schema (rank bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL UNIQUE, digest text NOT NULL, installed_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE cv_service (one boolean PRIMARY KEY DEFAULT true CHECK (one), epoch bigint NOT NULL DEFAULT 0, holder text, since timestamptz);
 INSERT INTO cv_service DEFAULT VALUES;
-CREATE TABLE cv_meta (writes bigint NOT NULL);
-INSERT INTO cv_meta VALUES (0);
+-- Une ligne par connexion qui écrit : deux tableaux ne s’attendent pas pour se compter.
+CREATE TABLE cv_meta (slot integer PRIMARY KEY, writes bigint NOT NULL DEFAULT 0);
+INSERT INTO cv_meta (slot) SELECT generate_series(0, 15);
 
 CREATE TABLE users (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, password_hash text NOT NULL);
 CREATE TABLE user_draft_keys (user_id text NOT NULL PRIMARY KEY, draft_key text NOT NULL CHECK ((length(draft_key) = 43)));

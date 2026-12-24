@@ -290,9 +290,9 @@ test('a paused or expired move asks for no reading', () => {
   const begin = (owner, ids, time) => motions.update(owner, owner, { key: 1, ids, from: [0, 0, 1, 1, 0], kind: 'at', values: [1, 1] }, time);
   begin('Lou', Array.from({ length: 400 }, (_, index) => `grand-${index}`), 0);
   begin('Jo', ['petit'], 0);
-  assert.equal(motions.objectIds(0).length, 401);
+  assert.equal(motions.asked(0).flatMap(({ ids }) => ids).length, 401);
   motions.flush(0, ({ owner }) => owner === 'Jo');
-  assert.deepEqual(motions.objectIds(100), ['petit'], 'refusé, le grand choix attend deux secondes avant d’être relu');
-  assert.equal(motions.objectIds(2000).length, 401);
-  assert.deepEqual(motions.objectIds(motionLifetime), []);
+  assert.deepEqual(motions.asked(100).flatMap(({ ids }) => ids), ['petit'], 'refusé, le grand choix attend deux secondes avant d’être relu');
+  assert.equal(motions.asked(2000).flatMap(({ ids }) => ids).length, 401);
+  assert.deepEqual(motions.asked(motionLifetime).flatMap(({ ids }) => ids), []);
 });

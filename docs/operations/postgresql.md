@@ -72,12 +72,25 @@ postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monap
 | `socket` | Dossier d’une prise locale, sans réseau |
 | `files` | Dossier de la clé des liens visiteurs, qui n’entre pas dans la base |
 
+## Les postes
+
+Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil d’exécution qui enregistre les gestes et ouvre les tableaux. Deux tableaux avancent ainsi en même temps ; sur un même tableau, les gestes gardent leur ordre. SQLite n’a pas de poste.
+
+| Réglage | Sens |
+|---|---|
+| `MONAPP_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
+
+- **Connexions à prévoir** : le nombre de postes plus une par pod, et quelques-unes pour l’exploitation.
+- **Mémoire** : environ 100 Mo de plus par poste, mesurés sur une base vide. Le pod du modèle OpenShift, à 2 Gio, les contient.
+- **Démarrage** : le service attend ses postes avant de répondre, une à deux secondes de plus.
+
 ## Sauvegarder et restaurer
 
 La sauvegarde se fait en service. `scripts/backup.mjs` ne concerne que SQLite. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
 ```bash
 umask 077
+set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les droits seraient gardés
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
@@ -122,7 +135,7 @@ Chaque valeur est comparée, fichiers joints compris, dans une seule transaction
 |---|---|
 | « Un autre Canevif sert déjà cette base » | Un second service attend 32 s, puis refuse. Après la perte brutale d’un nœud, l’ancienne session rend sa place en 25 s environ |
 | « a servi cette base pendant la coupure : celui-ci s’arrête » | Le service a perdu sa place ; il s’arrête pour repartir de zéro |
-| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau, la page la redemande avec le même identifiant ; ailleurs, par exemple en créant un tableau, vérifier avant de recommencer |
+| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau ou en créant un tableau, la page la redemande avec le même identifiant, sans doublon ; ailleurs, vérifier avant de recommencer |
 | « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé ou un index manque ou reste coupé, après une maintenance ou une restauration partielle. Le remettre (`ALTER TABLE … ENABLE TRIGGER ALL`) ou restaurer une sauvegarde complète |
 | « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
 | `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |

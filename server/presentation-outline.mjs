@@ -147,7 +147,7 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
-export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged }) {
+export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged, announceRestored }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
@@ -204,7 +204,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return sketches.settle(boardId, withoutLinkedCopies(boardId, currentSteps.all(boardId)));
   }
 
-  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged });
+  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged, announceRestored });
 
   function currentOutline(boardId, options) {
     return publicOutline(boardId, liveSteps(boardId), options);
@@ -306,6 +306,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     coverGuard: covers.guard,
     restoreCover: covers.restore,
     takeRestoredCovers: covers.takeRestored,
+    noteRestoredCovers: covers.noteRestored,
+    settleCovers: covers.settle,
     pinnedObject(boardId, id, generation, kind) {
       if (kind !== 'sticky' && kind !== 'text' && kind !== 'frame') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);

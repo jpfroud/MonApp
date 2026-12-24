@@ -1,0 +1,36 @@
+/** Un poste : un fil qui ouvre le même stockage sur sa propre connexion, et joue un travail à la fois (board-desks.mjs). */
+import { workerData } from 'node:worker_threads';
+import { deskWork, hearNews, isLost, sentError, sentValue } from './desk-work.mjs';
+import { createStore } from './store.mjs';
+
+const { port, bell, dbPath, options: [versions, archives, deletedObjects, rest], epoch, slot } = workerData;
+/** Ce que ce fil vient d’apprendre et que les autres doivent savoir ; part avec la réponse, donc avant tout travail suivant. */
+let news = [];
+const answer = message => {
+  port.postMessage({ ...message, events: news });
+  news = []; // Une réponse impossible à transmettre laisse ses nouvelles à l’erreur qui la remplace.
+  Atomics.add(bell, 0, 1);
+  Atomics.notify(bell, 0);
+};
+
+let store;
+try {
+  store = createStore(dbPath, versions, archives, deletedObjects, {
+    ...rest, desk: { epoch, slot },
+    onPassages: passages => news.push(['passages', passages]),
+    onRestoredCovers: boardId => news.push(['covers', boardId]),
+    onObjectsForgotten: boardId => news.push(['objects', boardId]),
+    publishComments: (boardId, comments) => news.push(['comments', boardId, comments]),
+    // Une salle vit dans le fil principal : aucun travail d’un poste ne doit en dépendre.
+    visitorBreakoutActive() { throw new Error('Un poste ne connaît pas les sous-groupes en cours.'); },
+  });
+  store.onDatabaseLost(error => answer({ lost: sentError(error) }));
+  answer({ ready: true });
+} catch (error) { answer({ failed: sentError(error) }); }
+
+port.on('message', ({ rank, name, boardId, args, hear, close }) => {
+  if (hear) { if (store) hearNews(store, hear); return; }
+  if (close) { store?.close(); port.close(); return; }
+  try { answer({ rank, value: sentValue(name, deskWork[name](store, boardId, ...args)) }); }
+  catch (error) { answer({ rank, error: sentError(error), lostLink: isLost(error) }); }
+});

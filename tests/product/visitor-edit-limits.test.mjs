@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { readingWeight, visitorBoardLimits, visitorEditLimit } from '../../server/visitor-board-edits.mjs';
 import { visitorRemovalLimit } from '../../server/visitor-edit-fields.mjs';
 import { createVisitorLinkUsage, visitorLinkByteLimit } from '../../server/visitor-link-usage.mjs';
+import { runTransaction } from '../../server/database.mjs';
 import { createVisitorRateLimits } from '../../server/visitor-links.mjs';
 import { accepted, create, pixel, sticky, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
 
@@ -264,15 +265,14 @@ test('what a link records is counted from its journal and stops at its limit', a
   const { bytes } = database.prepare('SELECT sum(octet_length(payload)) AS bytes FROM board_visitor_operations WHERE board_id = ?').get(boardId);
   assert.ok(bytes > 400 && bytes < visitorLinkByteLimit);
   const usage = createVisitorLinkUsage(database, { limit: bytes + 100 });
-  usage.spend(link.id, 60);
-  assert.throws(() => usage.spend(link.id, 41), { status: 409, code: 'visitor_link_full' });
-  usage.begin(); // La transaction n’a rien enregistré : elle se rejoue, et ce qu’elle comptait ne reste pas.
-  usage.spend(link.id, 60);
-  usage.commit();
-  usage.begin();
-  usage.spend(link.id, 40);
+  const write = work => { let recorded; runTransaction(database, () => { recorded = usage.open(); work(); }); recorded(); };
+  // Une transaction annulée n’a rien enregistré : ce qu’elle comptait ne reste pas.
+  assert.throws(() => write(() => { usage.spend(link.id, 60); usage.spend(link.id, 41); }), { status: 409, code: 'visitor_link_full' });
+  write(() => usage.spend(link.id, 60));
+  write(() => usage.spend(link.id, 40));
   // Un nouveau lien repart de zéro : il ne porte pas ce que l’ancien a écrit.
   await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));
   const renewed = await server.link(owner, boardId);
-  createVisitorLinkUsage(database, { limit: 100 }).spend(renewed.id, 100);
+  const other = createVisitorLinkUsage(database, { limit: 100 });
+  runTransaction(database, () => other.spend(renewed.id, 100));
 });

@@ -19,7 +19,11 @@ import { bound, decodeJson, StatementSync, statementsOf } from './statements.mjs
 /** Au-delà, une requête part sans être gardée par PostgreSQL : chaque plan y tient de la mémoire. */
 const keptPlans = 4000;
 const writerLock = { name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' };
-const counted = { name: 'cv_write', text: 'UPDATE cv_meta SET writes = writes + 1' };
+/** Un tableau écrit avec les autres, mais jamais avec ce qui n’est pas un tableau : droits, comptes et sessions restent immobiles tant qu’il écrit. */
+const sharedLock = { name: 'cv_share', text: 'SELECT pg_advisory_xact_lock_shared(1)' };
+const boardLock = boardId => ({ name: 'cv_board', text: 'SELECT pg_advisory_xact_lock(4, hashtext($1))', values: [boardId] });
+/** Millisecondes ; moins que les délais du fil annexe (worker.mjs, line.mjs), pour qu’un refus reste un refus. */
+const deskPatience = 20_000;
 const plainRow = value => Object.assign(Object.create(null), value);
 let ids = 0;
 
@@ -29,7 +33,19 @@ export class PostgresDatabase {
   _readOnly = false; _queryOnly = false; _foreignKeys = true; _timeout = 0; _synchronous = 2; _journal = 'wal';
   _transaction = false; _writer = false; _marks = []; _refused = false; _begun = false;
   _changes = 0; _own = 0; _names = new Map(); _link;
+  _slot = 0; _board;
   _layer = this._grouping() ? new RoundTrips(this._engine()) : undefined;
+
+  /** Appelé avant toute écriture qui prend le verrou unique (board-desks.mjs). */
+  beforeWrite;
+  /** Les transactions de `work` n’écrivent que dans ce tableau ; celle qui en sort se rejoue sous le verrou unique. */
+  withinBoard(boardId, work) {
+    this._board = boardId;
+    try { return work(); } finally { this._board = undefined; }
+  }
+  /** Le verrou unique, ou la part de verrou d’un seul tableau. Un rejeu simple prend toujours le premier (_control). */
+  _locks() { return this._board === undefined ? [writerLock] : [sharedLock, boardLock(this._board)]; }
+  get _counted() { return { name: 'cv_write', text: `UPDATE cv_meta SET writes = writes + 1 WHERE slot = ${this._slot}` }; }
 
   get isOpen() { return this._open; }
   get isTransaction() { this._ready(); return this._transaction; }
@@ -77,7 +93,8 @@ export class PostgresDatabase {
     this._call('settle', { id: this._id, text: this._settings(reading) });
   }
   _settings(reading) {
-    return `SET lock_timeout = ${Math.max(1, this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
+    // Un poste attend les autres postes du même processus, jamais une personne : il peut attendre plus longtemps que le fil principal.
+    return `SET lock_timeout = ${this._slot ? deskPatience : Math.max(1, this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
       SELECT set_config('cv.temps', '${this._temps.length ? `,${this._temps.join(',')},` : ''}', false)`;
   }
 
@@ -87,6 +104,7 @@ export class PostgresDatabase {
     if (first === 'begin') {
       if (this._transaction) throw sqliteError(1, 'cannot start a transaction within a transaction');
       const immediate = second === 'immediate' || second === 'exclusive';
+      if (immediate) this.beforeWrite?.();
       try { this._script(immediate ? `BEGIN; ${writerLock.text}` : 'BEGIN ISOLATION LEVEL REPEATABLE READ', undefined, true); }
       catch (error) { if (error.code !== linkLost) this._script('ROLLBACK'); throw error; }
       this._refresh();
@@ -143,7 +161,8 @@ export class PostgresDatabase {
     const { text } = steps.at(-1);
     steps = [...this._prelude(text, write), ...steps];
     if (!this._transaction) {
-      const results = this._run(write ? [writerLock, counted, ...steps] : steps, text);
+      if (write) this.beforeWrite?.();
+      const results = this._run(write ? [writerLock, this._counted, ...steps] : steps, text);
       if (write) this._own++;
       return results.at(-1);
     }
@@ -151,7 +170,7 @@ export class PostgresDatabase {
     const release = { name: 'cv_release', text: 'RELEASE cv_i' };
     const first = write && !this._writer && !(this._readOnly || this._queryOnly);
     try {
-      const results = this._run([...first ? [save, writerLock, counted, release] : [], save, ...steps, release], text);
+      const results = this._run([...first ? [save, writerLock, this._counted, release] : [], save, ...steps, release], text);
       if (first) this._writer = true;
       return results.at(-2);
     } catch (error) {
@@ -198,7 +217,7 @@ export class PostgresDatabase {
   }
   /** Écritures d’une autre connexion, comme data_version. */
   _others() {
-    const [{ rows: [[writes]] }] = this._run([{ name: 'cv_writes', text: 'SELECT writes FROM cv_meta' }]);
+    const [{ rows: [[writes]] }] = this._run([{ name: 'cv_writes', text: 'SELECT sum(writes)::bigint FROM cv_meta' }]);
     return 1 + writes - this._own - Number(this._writer);
   }
   _orphans(only) {
@@ -231,6 +250,7 @@ export class PostgresDatabase {
       if (type === 'schema') return { objects: this._shadow.prepare(sql).all(...args), changes: 0 };
       if (!['read', 'write'].includes(type) || /\btotal_changes\(\)|\bpragma_data_version\b/iu.test(sql)) layer.give();
       if (type === 'write' && (this._readOnly || this._queryOnly)) throw sqliteError(8);
+      if (this._board !== undefined && !this._footprints().within(sql, args, this._board, type === 'write')) { this._escaped?.(sql); layer.give(); }
       const step = { sql, args, compiled: this._compile(statement, args) };
       if (type === 'read') return layer.read(step);
       if (!later) return layer.writeAndRead(step);
@@ -280,7 +300,8 @@ export class PostgresDatabase {
   // Allers-retours groupés (round-trips.mjs) : le même fil, les mêmes requêtes, plusieurs par envoi.
   _engine() {
     return {
-      exclusive: true, // pg_advisory_xact_lock(1) part avec BEGIN ; une transaction de lecture garde son instantané.
+      // Les verrous partent avec BEGIN : le verrou unique, ou ceux d’un tableau dont `within` interdit de sortir. Une transaction de lecture garde son instantané.
+      exclusive: true,
       ending: ({ rank, last }) => rank !== undefined && rank === last,
       // Une erreur sans code PostgreSQL vient d’ici, avant tout envoi.
       refused: ({ code, postgres }) => code !== linkLost && (postgres === undefined || certainRefusal(postgres)),
@@ -308,11 +329,11 @@ export class PostgresDatabase {
     const sent = [];
     let set = false;
     const places = steps.map(step => {
-      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push(writerLock); this._begun = true; }
+      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push(...this._locks()); this._begun = true; }
       else if (step.text) sent.push({ text: step.text });
       else {
         if (!set) { sent.push(...this._prelude(step.compiled.text, true)); set = true; }
-        if (step.compiled.write && !this._writer) { sent.push(writerLock, counted); this._writer = true; }
+        if (step.compiled.write && !this._writer) { sent.push(...this._locks(), this._counted); this._writer = true; }
         // Seule une instruction partie sans autre peut être refusée sans perdre la transaction.
         if (alone) sent.push({ name: 'cv_save', text: 'SAVEPOINT cv_i' });
         sent.push(step.compiled);
@@ -361,6 +382,7 @@ export class PostgresDatabase {
     if (!this._groups()) return plain();
     this._refresh();
     const locks = /^(?:immediate|exclusive)$/iu.test(mode);
+    if (locks && this._board === undefined) this.beforeWrite?.();
     this._marks = [this._mark('', mode.toLowerCase())];
     this._transaction = true;
     this._begun = false;
@@ -393,7 +415,10 @@ export class PostgresDatabase {
   }
 }
 
-/** Une base de service, au schéma figé. `serves` : prendre le verrou d’unique processus qui sert. */
+/**
+ * Une base de service, au schéma figé. `serves` : prendre le verrou d’unique processus qui sert, ou `{ epoch, slot }` pour une connexion
+ * de plus du processus qui le tient (postgres/desk-worker.mjs).
+ */
 export class ServedDatabase extends PostgresDatabase {
   #witness; #location;
   constructor(address, { readOnly = false, serves = false } = {}) {
@@ -410,7 +435,8 @@ export class ServedDatabase extends PostgresDatabase {
       requireInstalled(installed);
       this.#witness = witness(installed.map(({ name }) => name));
       this._shadow = this.#witness.shadow;
-      if (serves) this._call('serve', { id: this._id });
+      if (serves) this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
+      this._slot = serves.slot ?? 0;
       if (!readOnly) requireWhole(installed.map(({ name }) => name), this._run([{ text: shapeSql }])[0].rows);
       this._settle();
     } catch (error) {
@@ -423,8 +449,12 @@ export class ServedDatabase extends PostgresDatabase {
   #requireModestAccount() {
     const [{ rows: [[powerful]] }] = this._run([{ text: `SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
       OR has_schema_privilege('public', 'CREATE') OR has_database_privilege(current_database(), 'CREATE')
-      OR EXISTS (SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolbypassrls
-        OR p.rolname IN ('pg_execute_server_program', 'pg_write_server_files', 'pg_read_server_files')) AND pg_has_role(p.oid, 'MEMBER'))
+      OR EXISTS (SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolreplication OR p.rolbypassrls
+        -- Un rôle fourni par PostgreSQL est refusé, sauf ceux qui ne donnent que des mesures.
+        OR p.rolname LIKE 'pg\\_%' AND p.rolname NOT IN ('pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats', 'pg_stat_scan_tables', 'pg_use_reserved_connections'))
+        AND pg_has_role(p.oid, 'MEMBER'))
+      OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND (has_table_privilege(c.oid, 'TRUNCATE, TRIGGER')
+        OR c.relname = 'cv_schema' AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE')))
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(c.relowner, 'MEMBER'))
       FROM pg_roles r WHERE r.rolname = current_user` }]);
     if (powerful) throw Object.assign(new Error('Le compte PostgreSQL de l’application a des droits d’administration. Utiliser le compte réservé au service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });

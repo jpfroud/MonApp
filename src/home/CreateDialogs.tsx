@@ -42,6 +42,8 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   const [template, setTemplate] = useState<BoardTemplate>();
   /** Nom saisi avant d’aller choisir un modèle. */
   const typed = useRef('');
+  /** Demande en cours : réessayée telle quelle, elle rend le tableau déjà créé si seule la réponse s’est perdue. */
+  const attempt = useRef({ wanted: '', requestId: '' });
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -70,12 +72,14 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
     if (blocked) { setError(blocked); return; }
     setBusy(true);
     setError('');
+    const wantedBoard = { name: title || untitledBoard, ...(space ? { organizationId: space.id } : place && { spaceId: place }) };
+    if (attempt.current.wanted !== JSON.stringify(wantedBoard)) attempt.current = { wanted: JSON.stringify(wantedBoard), requestId: crypto.randomUUID() };
     try {
       const { board } = await (copyOf
         ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { ...(title && { name: title }), spaceId: place || null },
           AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
         : template ? createBoardFromTemplate(accountId, template.id, { name: title || template.name, ...(space ? { organizationId: space.id } : place && { spaceId: place }) }).then(board => ({ board }))
-        : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(space ? { organizationId: space.id } : place && { spaceId: place }) },
+        : request<{ board: BoardSummary }>('/boards', 'POST', { ...wantedBoard, requestId: attempt.current.requestId },
           AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
       if (!mounted.current) return;
       // Un serveur revenu à une version précédente range le tableau ailleurs : la personne l’apprend avant de l’ouvrir.

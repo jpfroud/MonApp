@@ -1,3 +1,4 @@
+import { transactionState } from './database.mjs';
 import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
 import { sketchStaysVisible } from './outline-sketches.mjs';
@@ -34,7 +35,7 @@ export function outlineCoverInput(value) {
  * Une étape masquée est un rideau commun à toutes les personnes du tableau, pas un droit d’accès : son contenu leur est toujours transmis.
  * `mayReveal` dit si une personne peut l’ouvrir. Pour les autres, aucun geste ne change ce qu’il cache.
  */
-export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged }) {
+export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged, announceRestored = () => {} }) {
   const hasCurtain = db.prepare(`SELECT 1 FROM board_presentation_outlines WHERE board_id = ? AND instr(steps, '"hidden":true')`);
   const facesCurtain = (boardId, userId) => Boolean(hasCurtain.get(boardId)) && !mayReveal(boardId, userId);
   // Sans le filtre des étapes présentables : grouper ou convertir l’objet ne doit pas ôter son cache.
@@ -51,6 +52,8 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
   const oneObject = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
   const allObjects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0');
   const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
+  // Tableaux dont une étape masquée est revenue : relevés par la transaction, retenus quand elle s’enregistre.
+  const restoring = transactionState(db, () => new Set());
   const restored = new Set();
   const credits = new Map();
   const list = boardId => withoutLinkedCopies(boardId, liveCovers.all(boardId)).map(({ id, generation }) => ({ id, generation }));
@@ -219,8 +222,15 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       if (!mayReveal(boardId, userId)) throw stepHidden('Cette étape était masquée. Seules les personnes qui animent le tableau peuvent la rétablir.');
       requireRoom(boardId, 'Révélez-en une avant de rétablir celle-ci.');
       saveOutline(boardId, steps.map(step => step === former ? { ...step, generation } : step));
-      restored.add(boardId);
+      restoring().add(boardId);
     },
+    /** En fin de transaction : ce qu’il restera à retenir une fois qu’elle est enregistrée. */
+    settle() {
+      const boards = [...restoring()];
+      return () => { for (const boardId of boards) { restored.add(boardId); announceRestored(boardId); } };
+    },
+    /** Étape revenue par un autre fil du serveur. */
+    noteRestored(boardId) { restored.add(boardId); },
     /** Rideaux à annoncer avant les objets que l’on vient de rétablir ; rien si aucun n’en portait. */
     takeRestored(boardId) {
       return restored.delete(boardId) ? list(boardId) : undefined;

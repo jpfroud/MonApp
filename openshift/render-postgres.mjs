@@ -60,8 +60,9 @@ export function renderPostgres(resources, { secretName, storageClass, dataSize =
   };
   const authority = { name: 'canevif-postgres-ca', configMap: { name: own ? `${name}-ca` : authorityConfigMap, optional: false, defaultMode: 0o444, items: [{ key: own ? 'service-ca.crt' : 'ca.crt', path: 'ca.crt' }] } };
   const authorityMount = { name: authority.name, mountPath: '/run/config/canevif-postgres', readOnly: true };
-  // Une base muette arrête le service 45 s au plus (server/postgres/line.mjs) : le tuer avant n’arrangerait rien et retarderait la reprise.
-  if (app.livenessProbe) app.livenessProbe.failureThreshold = 7;
+  // Une base muette arrête le service 90 s au plus, 45 pour les postes puis 45 pour sa propre liaison (server/postgres/line.mjs) : le tuer avant
+  // n’arrangerait rien et retarderait la reprise.
+  if (app.livenessProbe) app.livenessProbe.failureThreshold = Math.ceil(120 / (app.livenessProbe.periodSeconds ?? 10));
   setting.value = address(serviceUser, 'service-password', '&files=/var/lib/monapp');
   app.env.splice(app.env.indexOf(setting), 0, ...project);
   // Chaque conteneur ne monte que son mot de passe : celui du propriétaire du schéma n’est jamais lisible par le service.

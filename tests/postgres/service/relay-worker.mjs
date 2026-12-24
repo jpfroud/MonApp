@@ -23,13 +23,18 @@ const server = createServer(client => {
     }
     base.write(chunk);
   });
+  // Une seule file par prise : deux morceaux d’une même réponse ne se doublent jamais.
+  const late = [];
+  const flush = () => {
+    while (late.length && performance.now() >= late[0].until) client.write(late.shift().chunk);
+    if (late.length) setImmediate(flush);
+  };
   base.on('data', chunk => {
     if (silent) return;
     if (!delay) return client.write(chunk);
     // setTimeout arrondit à la milliseconde supérieure : l’attente active garde le délai demandé, sur un cœur à part.
-    const until = performance.now() + delay;
-    const send = () => performance.now() < until ? setImmediate(send) : client.write(chunk);
-    send();
+    late.push({ chunk, until: performance.now() + delay });
+    if (late.length === 1) flush();
   });
   for (const [one, other] of [pair, pair.toReversed()]) one.on('error', () => {}).on('close', () => { other.destroy(); pairs.delete(pair); });
 });

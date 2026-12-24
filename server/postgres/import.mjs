@@ -159,7 +159,12 @@ export async function importSqlite(location, { from, account, apply = false, rep
   const directory = mkdtempSync(join(tmpdir(), 'canevif-reprise-'));
   const erase = () => rmSync(directory, { recursive: true, force: true });
   // Interrompue, la reprise ne laisse pas derrière elle une copie de toute la base ; PostgreSQL annule de lui-même.
-  const interrupted = () => { erase(); process.exit(130); };
+  let recorded = false;
+  const interrupted = () => {
+    erase();
+    if (recorded) console.error(`Interrompu pendant l’enregistrement : il a pu aboutir. Relancer la commande : si elle répond que la base n’est pas vide, la reprise est faite, et visitor-link-key reste à copier à la main.`);
+    process.exit(130);
+  };
   for (const signal of signals) process.once(signal, interrupted);
   const started = performance.now();
   try {
@@ -196,7 +201,7 @@ export async function importSqlite(location, { from, account, apply = false, rep
         const { rows: [files] } = await client.query('SELECT count(*)::integer AS total, coalesce(sum(octet_length(bytes)), 0)::float8 AS bytes FROM board_attachment_blobs');
         if (!await unchanged()) throw refusal('La base SQLite d’origine a changé pendant la reprise : arrêter Canevif, puis recommencer. Rien n’a été écrit.');
         return { rows, tables: Object.fromEntries(tables.map(table => [table.name, table.rows])), files, steps: names };
-      }, () => apply));
+      }, () => { recorded = apply; return apply; }));
       report(`Comparées une à une, sans écart. Fichiers joints : ${count.format(result.files.total)}, ${count.format(Math.round(result.files.bytes / 1024))} Kio.`);
       if (apply) keepLinkKey(resolve(from), location, report);
       report(apply ? `Reprise enregistrée en ${Math.round((performance.now() - started) / 1000)} s. L’original n’a pas changé : le garder.` : `Essai à blanc réussi en ${Math.round((performance.now() - started) / 1000)} s ; rien n’a été écrit. Ajouter --apply pour reprendre.`);

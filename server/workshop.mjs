@@ -137,7 +137,7 @@ export function createWorkshop(db, requireBoard, transaction, facilitation = own
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
   // Chaque commande du minuteur part à toutes les pages ouvertes.
-  const rateLimit = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000,
+  const rateLimit = createMutationRate({ db, limit: 60, window: 10_000, maxUsers: 10_000,
     message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
 
   function readTimer(boardId) {

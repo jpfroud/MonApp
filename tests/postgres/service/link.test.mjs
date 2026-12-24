@@ -188,6 +188,9 @@ test('une protection du schéma coupée ou effacée : ni service, ni migration r
     ['ALTER TABLE boards DISABLE TRIGGER board_version_mark_dirty', 'ALTER TABLE boards ENABLE TRIGGER board_version_mark_dirty', /déclencheur board_version_mark_dirty ON boards/u],
     ['ALTER TABLE board_objects DISABLE TRIGGER ALL', 'ALTER TABLE board_objects ENABLE TRIGGER ALL', /board_objects/u],
     ['ALTER FUNCTION board_version_mark_dirty_fn() RENAME TO ailleurs', 'ALTER FUNCTION ailleurs() RENAME TO board_version_mark_dirty_fn', /fonction board_version_mark_dirty_fn|déclencheur board_version_mark_dirty/u],
+    ['ALTER TABLE users ALTER COLUMN name DROP NOT NULL', 'ALTER TABLE users ALTER COLUMN name SET NOT NULL', /colonne obligatoire users\.name/u],
+    ['ALTER TABLE users DROP CONSTRAINT users_email_key', 'ALTER TABLE users ADD UNIQUE (email)', /unicité de users/u],
+    ['ALTER TABLE board_members DROP CONSTRAINT board_members_role_check', "ALTER TABLE board_members ADD CHECK (role IN ('owner', 'editor', 'commenter', 'viewer'))", /contrôle de board_members/u],
   ]) {
     await query(base.name, damage);
     assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && message.test(error.message), damage);
@@ -197,4 +200,23 @@ test('une protection du schéma coupée ou effacée : ni service, ni migration r
   createStore(base.address()).close();
   await query(base.name, 'DROP TRIGGER board_version_mark_dirty ON boards');
   assert.throws(() => createStore(base.address()), { code: 'postgres_schema_incomplete' });
+});
+
+test('un contrat installé mais plus étiqueté : le service refuse, ses règles passeraient pour absentes', { timeout: 60_000 }, async t => {
+  const base = await serviceBase(t, { contracts: ['organization-sso'] });
+  await query(base.name, "DELETE FROM cv_schema WHERE name = 'organization-sso'");
+  assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && /étiquette de organization-sso/u.test(error.message));
+});
+
+test('le schéma change pendant une coupure : le service s’arrête au lieu de garder l’ancien en tête', { timeout: 90_000 }, async t => {
+  const base = await serviceBase(t);
+  const link = await relay(t);
+  const first = serve(base.address(link.directory));
+  t.after(() => first.kill('SIGKILL'));
+  const stopped = once(first, 'exit');
+  await until(() => /http/u.test(first.said));
+  await link.cut();
+  await base.manage('migrate', '--contract', 'visitor-options');
+  await link.restore();
+  assert.equal((await stopped)[0], 1);
 });

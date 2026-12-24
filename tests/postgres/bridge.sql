@@ -1,7 +1,7 @@
 -- Ce que le pont d’essai ajoute à chaque base (sqlite.mjs) : le journal du schéma SQLite et les compteurs de version.
 CREATE TABLE cv_log (seq bigint PRIMARY KEY, sql text NOT NULL);
-CREATE TABLE cv_meta (writes bigint NOT NULL);
-INSERT INTO cv_meta VALUES (0);
+CREATE TABLE cv_meta (slot integer PRIMARY KEY, writes bigint NOT NULL DEFAULT 0);
+INSERT INTO cv_meta (slot) VALUES (0);
 -- Sans clés étrangères (PRAGMA foreign_keys = OFF), les déclencheurs du produit jouent encore : session_replication_role les couperait tous.
 CREATE FUNCTION cv_always() RETURNS void LANGUAGE plpgsql AS $$
   DECLARE item record;

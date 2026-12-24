@@ -211,7 +211,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
   const toolOf = object => creationTool(object, isIcon);
   const toolsOf = object => creationTools(object, toolOf(object));
   // Chaque réglage part à toutes les pages ouvertes.
-  const rateLimit = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000,
+  const rateLimit = createMutationRate({ db, limit: 60, window: 10_000, maxUsers: 10_000,
     message: 'Trop de réglages d’outils à la suite. Réessayez dans un instant.' });
   const before = db.prepare('SELECT version, active, images, drawing, shapes FROM board_workshop_tools WHERE board_id = ?');
   const limitedMember = db.prepare(`SELECT 1 FROM board_workshop_tools t JOIN boards b ON t.board_id = b.id

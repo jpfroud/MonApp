@@ -42,6 +42,8 @@ test('PostgreSQL vit dans son propre pod, joignable par Canevif seul, et chaque 
   assert.deepEqual([service.user, service.host, service.encrypted, service.files], ['canevif', 'monapp-postgres.metadata.namespace.svc', true, '/var/lib/monapp']);
   assert.equal(address(app.initContainers[0], 'MONAPP_POSTGRES_OWNER').user, 'canevif_proprietaire');
   assert.equal(app.initContainers[0].image, app.containers[0].image);
+  const { failureThreshold, periodSeconds = 10 } = app.containers[0].livenessProbe;
+  assert.ok(failureThreshold * periodSeconds >= 120, 'une base muette tient le service jusqu’à 90 s sans qu’il soit tué');
 
   const { spec } = find(result, 'StatefulSet', 'monapp-postgres');
   const [postgres] = spec.template.spec.containers;

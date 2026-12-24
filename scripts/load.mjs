@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { parseArgs } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -28,6 +29,10 @@ const { values } = parseArgs({ options: {
   'exercise-search': { type: 'boolean', default: false },
   /** Une base PostgreSQL vide mais installée, à la place d’un fichier SQLite jetable (tests/postgres/service/load.mjs). */
   database: { type: 'string' },
+  /** Garde la préparation d’un passage (comptes, identifiants) pour rejouer la même base : écrit ce fichier, ou le relit s’il existe. */
+  fixture: { type: 'string' },
+  /** S’arrête une fois la préparation écrite. */
+  'prepare-only': { type: 'boolean', default: false },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
 
@@ -61,7 +66,10 @@ function percentile(values, point) {
 async function isolatedServer(path) {
   const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path } });
   const [url] = await once(worker, 'message');
+  let ended = false;
+  worker.once('exit', () => { ended = true; });
   return { url, async close() {
+    if (ended) return; // L’erreur qui a arrêté le serveur reste celle qui s’affiche.
     const exit = once(worker, 'exit');
     worker.postMessage('close');
     const [code] = await exit;
@@ -113,9 +121,13 @@ async function createFixture(url, dbPath) {
 const database = values.database ? { path: values.database, async close() {} } : await temporaryDatabase();
 let service;
 const sockets = [];
-try {
+async function play() {
   service = await isolatedServer(database.path);
-  const { boardId, path, actors, initialIds, owner } = await createFixture(service.url, database.path);
+  const known = values.fixture && existsSync(values.fixture) && JSON.parse(await readFile(values.fixture, 'utf8'));
+  const fixture = known || await createFixture(service.url, database.path);
+  if (values.fixture && !known) await writeFile(values.fixture, JSON.stringify(fixture), { mode: 0o600 });
+  const { boardId, path, actors, initialIds, owner } = fixture;
+  if (values['prepare-only']) return;
   const search = values['exercise-search'] ? createSearchExercise({ actors, boardId, objectIds: initialIds }) : null;
   const groupId = values['exercise-arrangement'] ? randomUUID() : null;
   const arrangement = groupId ? {
@@ -415,7 +427,8 @@ try {
   assert.ok(report.ratio >= 0.999, `${report.ratio} opérations admises, minimum 0,999`);
   assert.ok(report.remoteSamples > 0 && report.remoteProtocolP95Ms <= 250, 'Latence protocolaire hors seuil');
   search?.assertComplete(duration, searchBefore, searchAfter);
-} finally {
+}
+try { await play(); } finally {
   for (const socket of sockets) socket.terminate();
   if (service) await service.close();
   await database.close();

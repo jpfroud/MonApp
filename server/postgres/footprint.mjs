@@ -180,10 +180,33 @@ function writeFootprint(sql) {
   return { table, kind, columns, keys };
 }
 
+/**
+ * Tables dont chaque ligne appartient à un seul tableau, déclencheurs compris : deux tableaux y écrivent à la fois sans se voir.
+ * Une table ne s’ajoute ici qu’après lecture de ses déclencheurs ; toute autre écriture demande le verrou unique.
+ */
+const boardTables = new Map([
+  ['boards', 'id'],
+  ...['board_objects', 'board_operations', 'board_version_jobs', 'board_note_last_editor_proofs', 'board_sticky_reactions', 'board_sticky_reaction_counters',
+    'board_sticky_clear_reaction_receipts', 'board_sticky_clear_reaction_notes', 'board_sticky_clear_reaction_entries', 'board_synced_copy_source_versions',
+    'board_image_crops', 'board_image_edit_stamps', 'library_search_documents', 'library_search_object_generations'].map(name => [name, 'board_id']),
+]);
+
+/**
+ * Écritures du sommaire de recherche dont le texte ne montre pas à qui appartient la ligne, relues une par une : le numéro d’un document
+ * vient d’une lecture de ce tableau, et la génération est celle du tableau nommé. Le rang, s’il y en a un, est celui du tableau.
+ */
+const searchWrites = new Map([
+  ['INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)', []],
+  ['DELETE FROM library_search_fts WHERE rowid = ?', []],
+  ['INSERT INTO library_search_fts (rowid, body) SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?', [1]],
+  ['INSERT INTO library_search_object_generations (board_id, version) SELECT id, 1 FROM boards WHERE id = ? ON CONFLICT (board_id) DO UPDATE SET version = library_search_object_generations.version + 1', [0]],
+]);
+
 /** Un schéma donne les écritures qu’une écriture entraîne : déclencheurs, puis suppressions en cascade. */
 export class Footprints {
   #reads = new Map();
   #writes = new Map();
+  #scopes = new Map();
   #effects = new Map(); // table → [{ kind, columns, target, targetKind }]
   #views = new Map();
   #moving = new Set(); // Vues dont la réponse change sans écriture.
@@ -255,6 +278,34 @@ export class Footprints {
     }
     this.#writes.set(sql, direct ?? null);
     return direct ?? null;
+  }
+  /**
+   * L’instruction ne touche-t-elle que ce que protègent les verrous partagés d’un tableau (connection.mjs) ? Une lecture d’une table de
+   * tableaux doit nommer le sien à chaque apparition : sans cela, elle verrait bouger ce qu’un autre écrit au même instant.
+   */
+  within(sql, args, boardId, writes) {
+    let ranks = this.#scopes.get(sql);
+    if (ranks === undefined) this.#scopes.set(sql, ranks = this.#scopeOf(sql, writes));
+    return ranks !== null && ranks.every(rank => args[rank] === boardId);
+  }
+  #scopeOf(sql, writes) {
+    const known = writes && searchWrites.get(sql.trim().replaceAll(/\s+/gu, ' '));
+    if (known) return known;
+    const { words, places } = this.read(sql);
+    const write = writes ? this.write(sql) : undefined;
+    const ranks = [];
+    if (writes) {
+      const own = write && write.keys.find(({ column }) => column === boardTables.get(write.table));
+      if (!own || [...write.touched].some(table => !boardTables.has(table)) || words.has('select')) return null;
+      ranks.push(own.at);
+    }
+    for (const [table, column] of boardTables) {
+      if (!words.has(table) || table === write?.table) continue;
+      const found = places.get(table)?.map(keys => keys.find(key => key.column === column));
+      if (!found?.every(Boolean)) return null;
+      ranks.push(...found.map(({ at }) => at));
+    }
+    return ranks;
   }
   /**
    * Ce qu’une écriture fait à une lecture : false, rien ; true, tout peut avoir changé ;

@@ -44,8 +44,9 @@ const service = `
 CREATE TABLE cv_schema (rank bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL UNIQUE, digest text NOT NULL, installed_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE cv_service (one boolean PRIMARY KEY DEFAULT true CHECK (one), epoch bigint NOT NULL DEFAULT 0, holder text, since timestamptz);
 INSERT INTO cv_service DEFAULT VALUES;
-CREATE TABLE cv_meta (writes bigint NOT NULL);
-INSERT INTO cv_meta VALUES (0);
+-- Une ligne par connexion qui écrit : deux tableaux ne s’attendent pas pour se compter.
+CREATE TABLE cv_meta (slot integer PRIMARY KEY, writes bigint NOT NULL DEFAULT 0);
+INSERT INTO cv_meta (slot) SELECT generate_series(0, 15);
 `;
 const text = statements => statements.map(sql => `${sql.trimEnd()};\n`).join('');
 const catalogOf = db => db.prepare("SELECT name, type, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'sqlite_sequence' AND name NOT LIKE '%\\_fts\\_%' ESCAPE '\\' ORDER BY rowid").all();

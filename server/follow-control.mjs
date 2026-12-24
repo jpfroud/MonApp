@@ -96,8 +96,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   const forgetPlace = client => { client.presence = { ...client.presence, x: 0, y: 0, active: false }; };
 
   // À l’arrivée, puis quand les droits du tableau changent. Une vue retenue par qui n’anime plus se libère au prochain envoi groupé.
-  function refreshAnimator(client) {
-    client.animator = facilitates(client);
+  /** `known` : le rôle, quand l’arrivée vient de le lire. */
+  function refreshAnimator(client, known) {
+    client.animator = known ?? facilitates(client);
     if (!client.room.follow.cursorsHidden || client.animator) return;
     forgetPlace(client);
     client.room.presenceDirty = true;
@@ -146,8 +147,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
 
     refreshAnimator,
 
-    attach(client) {
-      refreshAnimator(client);
+    attach(client, animator) {
+      refreshAnimator(client, animator);
       const { room } = client;
       const { id } = userOf(client);
       if (isFollowed(room, id)) room.follow.changed.add(id);

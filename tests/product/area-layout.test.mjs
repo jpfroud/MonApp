@@ -27,8 +27,9 @@ async function fixture(t, objects) {
     },
     send: async (connection, op) => {
       const draftScope = connection.initial.draftScope;
-      connection.send({ type: 'op', draftScope, op: { id: randomUUID(), ...op } });
-      return connection.next(message => message.type === 'op' && message.op.objectId === (op.objectId ?? op.object.id) || message.type === 'op' && message.op.object?.id === op.object?.id);
+      const id = randomUUID();
+      connection.send({ type: 'op', draftScope, op: { id, ...op } });
+      return connection.next(message => message.type === 'op' && message.op.id === id);
     },
     async restart() { await app.close(); app = await startServer(database.path); },
   };

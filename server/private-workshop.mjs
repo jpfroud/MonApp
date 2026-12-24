@@ -139,7 +139,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       )`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
-  const rateLimit = createMutationRate({ limit: mutationLimit, window: mutationWindow, maxUsers: maxTrackedUsers,
+  const rateLimit = createMutationRate({ db, limit: mutationLimit, window: mutationWindow, maxUsers: maxTrackedUsers,
     message: 'Trop d’actions dans l’atelier privé. Réessaie dans un instant.' });
 
   function permissions(board, round, userId) {

@@ -3,7 +3,7 @@
  *
  * Chaque appel laisse un plan : la requête, et d’où vient chacune de ses valeurs — un argument de la méthode (« 2.objectId »),
  * un champ de chaque élément d’une liste, ou une colonne d’une lecture précédente. L’appel suivant remplit ce plan avec ses propres valeurs.
- * Un plan ne garde ni identifiant, ni droit : seulement la place d’où vient une valeur, ou un mot court en minuscules (`fixed`), écrit dans le code. Une prévision fausse coûte une lecture inutile, jamais un autre résultat.
+ * Un plan ne garde ni identifiant, ni droit : seulement la place d’où vient une valeur, ou un mot court en minuscules (`fixed`), presque toujours écrit dans le code ; un mot saisi qui y ressemble ne sert qu’à une lecture de trop. Une prévision fausse coûte une lecture inutile, jamais un autre résultat.
  */
 const longest = 160; // Lectures prévues par plan.
 const labels = 400;
@@ -104,7 +104,8 @@ export class Foresight {
     }
     const slots = found.map(({ sources, prefix, value }) => !sources ? { value }
       : sources.has(element) && element !== whole ? { path: sources.get(element), prefix, each: true } : { path: sources.get(whole), prefix, each: false });
-    return { slots, element, constant, key: `${sql}\0${JSON.stringify(slots)}` };
+    const repeated = slots.some(({ path, each }, index) => each && element !== whole && [...found[index].sources].some(([other, from]) => other !== element && from === path));
+    return { slots, element, constant, repeated, key: `${sql}\0${JSON.stringify(slots)}` };
   }
 
   /** Une lecture est demandée : le plan l’apprend, et ses pareilles peuvent partir avec elle. */
@@ -120,16 +121,22 @@ export class Foresight {
     template.seen++;
     if (ofList(known.element)) this.#opened = true;
     // Ce qu’une écriture a rendu périmé ne se relit que si le code le redemande ; alors, tout ensemble.
-    if (this.#stale.has(template)) this.#again(template);
+    if (this.#stale.has(template)) this.#again(template, known);
     this.#asked.add(`${template.id} ${known.element}`);
     const origin = { template, element: known.element };
     this.served(origin);
     return origin;
   }
   /** Relit ce qui était périmé, avec ce que les appels précédents relisaient juste après. */
-  #again(template) {
+  #again(template, { element, repeated }) {
     const { at } = this.#stale.get(template);
     for (const [earlier, asked] of this.#reasked) if (at < asked) earlier.followers.add(template);
+    // Deux demandes d’un envoi citent le même objet : la seconde relit sa ligne, pas celles que les autres viennent d’écrire.
+    if (repeated) {
+      for (const one of [template, ...template.followers]) if (this.#stale.has(one)) this.#asked.delete(`${one.id} ${element}`);
+      this.#reasked.set(template, this.#tick++);
+      return;
+    }
     for (const one of [template, ...template.followers]) {
       const marks = this.#stale.get(one)?.marks;
       if (!marks) continue;

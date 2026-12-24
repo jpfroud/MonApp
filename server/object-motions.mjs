@@ -100,8 +100,8 @@ export function createObjectMotions() {
   const shown = () => [...streams.values()].filter(({ published }) => published);
 
   return {
-    /** Les objets que le prochain `flush` peut contrôler : un geste en pause ne fait rien lire. */
-    objectIds: time => [...streams].flatMap(([owner, { ids, published, expiresAt }]) => expiresAt > time && (published || !(pauses.get(owner) > time)) ? ids : []),
+    /** Les gestes que le prochain `flush` peut contrôler : un geste en pause ne fait rien lire. */
+    asked: time => [...streams].flatMap(([owner, stream]) => stream.expiresAt > time && (stream.published || !(pauses.get(owner) > time)) ? [stream] : []),
     get idle() { return !streams.size && !ended.size && !pauses.size; },
     /** `owner` désigne la personne, `source` son onglet ou sa liaison. */
     update(owner, source, input, time) {
@@ -134,7 +134,7 @@ export function createObjectMotions() {
     clearAll() {
       for (const [owner, stream] of streams) remove(owner, stream);
     },
-    /** À appeler juste avant d’envoyer : `allows` dit si le geste peut encore se montrer. Rend ce qui a changé, ou rien. */
+    /** À appeler juste avant d’envoyer : `allows` dit si le geste peut encore se montrer ; undefined, qu’il n’a pas été contrôlé et attend. Rend ce qui a changé, ou rien. */
     flush(time, allows) {
       const started = [];
       const moved = [];
@@ -146,6 +146,7 @@ export function createObjectMotions() {
         if (stream.expiresAt <= time) { remove(owner, stream); continue; }
         if (!stream.published && (room <= 0 || pauses.has(owner))) continue;
         const permitted = allows(stream);
+        if (permitted === undefined) continue;
         if (!stream.published) pauses.set(owner, time + stream.ids.length * startPausePerId);
         if (!permitted) { withdraw(stream); continue; }
         // Des valeurs neuves, même égales, se renvoient aussi aux visiteurs.

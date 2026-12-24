@@ -121,9 +121,20 @@ test('le service refuse un compte trop puissant, une base sans schéma ou un aut
   createStore(base.address()).close();
   // Un compte à part : les rôles valent pour tout le PostgreSQL d’essai.
   const reader = `lecteur_${randomBytes(6).toString('hex')}`;
-  await query(base.name, `CREATE ROLE ${reader} LOGIN IN ROLE pg_read_server_files`);
-  t.after(() => query('postgres', `DROP ROLE ${reader}`));
-  assert.throws(() => createStore(base.address().replace('service_canevif', reader)), { code: 'postgres_account_too_powerful' });
+  await query(base.name, `CREATE ROLE ${reader} LOGIN IN ROLE service_canevif`);
+  t.after(() => query(base.name, `DROP OWNED BY ${reader}`).then(() => query('postgres', `DROP ROLE ${reader}`)));
+  const inherited = base.address().replace('service_canevif', reader);
+  for (const role of ['pg_read_server_files', 'pg_write_all_data', 'pg_signal_backend', 'pg_monitor']) {
+    await query(base.name, `GRANT ${role} TO ${reader}`);
+    if (role === 'pg_monitor') createStore(inherited).close(); // Des mesures seulement.
+    else assert.throws(() => createStore(inherited), { code: 'postgres_account_too_powerful' }, role);
+    await query(base.name, `REVOKE ${role} FROM ${reader}`);
+  }
+  for (const [grant, revoke] of [['UPDATE ON cv_schema TO', 'UPDATE ON cv_schema FROM'], ['TRIGGER ON boards TO', 'TRIGGER ON boards FROM']]) {
+    await query(base.name, `GRANT ${grant} ${reader}`);
+    assert.throws(() => createStore(inherited), { code: 'postgres_account_too_powerful' }, grant);
+    await query(base.name, `REVOKE ${revoke} ${reader}`);
+  }
   const denied = async sql => {
     await assert.rejects(query(base.name, `BEGIN; SET LOCAL ROLE service_canevif; ${sql}; COMMIT`), { code: '42501' }, sql);
   };

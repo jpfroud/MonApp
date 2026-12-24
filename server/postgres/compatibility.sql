@@ -187,11 +187,12 @@ CREATE FUNCTION cv_strict_integer(value text, label text) RETURNS bigint LANGUAG
     RETURN found::bigint;
   END $$;
 
--- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Sûr tant qu’un seul écrivain travaille ; à revoir avec plusieurs pods.
+-- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Deux écrivains de la même table passent l’un après l’autre jusqu’à la fin de leur transaction.
 CREATE TABLE sqlite_sequence (name text PRIMARY KEY, seq bigint NOT NULL);
 CREATE FUNCTION cv_next_id(owner text, label text, counted boolean) RETURNS bigint LANGUAGE plpgsql VOLATILE AS $$
   DECLARE found bigint;
   BEGIN
+    PERFORM pg_advisory_xact_lock(5, hashtext(owner));
     EXECUTE format('SELECT coalesce(max(%I), 0) + 1 FROM %I', label, owner) INTO found;
     IF counted THEN
       INSERT INTO sqlite_sequence AS known (name, seq) VALUES (owner, found) ON CONFLICT (name) DO UPDATE SET seq = greatest(known.seq + 1, excluded.seq) RETURNING seq INTO found;

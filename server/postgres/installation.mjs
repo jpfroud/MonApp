@@ -13,7 +13,7 @@ export async function maintenance(location, work) {
   await client.connect();
   try {
     await requireFitDatabase(client);
-    const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AS held');
+    const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AND pg_try_advisory_lock(3) AS held');
     if (!held) throw refusal('postgres_in_use', 'Canevif sert cette base, ou une autre maintenance est en cours. Arrêter le service d’abord.');
     return await work(client);
   } finally { await client.end().catch(() => {}); }
@@ -57,7 +57,7 @@ export async function grant(client, account) {
   if (found.owner) throw refusal('postgres_account_invalid', 'Le compte de l’application doit différer du compte propriétaire du schéma.');
   await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC;
     GRANT USAGE ON SCHEMA public TO "${account}";
-    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "${account}";
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, "${account}";
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${account}";
     REVOKE INSERT, UPDATE, DELETE ON cv_schema FROM "${account}";
     REVOKE INSERT, DELETE ON cv_service, cv_meta FROM "${account}"`);
@@ -69,7 +69,11 @@ export async function migrate(location, { contracts = [], account }) {
     const before = await installedSteps(client);
     if (before.length) requireInstalled([...before, ...migrations.filter(name => !before.some(item => item.name === name)).map(name => step(name))]);
     const added = plan([...before.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
-    for (const name of added) await inTransaction(client, () => installStep(client, name));
+    for (const name of added) await inTransaction(client, async () => {
+      await installStep(client, name);
+      // Un service coupé pendant cette étape ne doit pas reprendre avec l’ancien schéma en tête. Zéro : personne n’a encore servi.
+      await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
+    });
     await inTransaction(client, () => grant(client, account));
     // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
     const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class

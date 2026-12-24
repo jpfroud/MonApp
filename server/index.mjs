@@ -106,6 +106,7 @@ import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
+import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
 import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
@@ -463,20 +464,30 @@ export function createMonAppServer({
   const audienceOrigin = audienceEnabled ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
-  const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    rolling: Boolean(rollingAsset),
+  const publishComments = (boardId, comments) => { for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment }); };
+  /** Les mêmes règles pour le stockage de ce fil et pour celui des postes. */
+  const storeRules = {
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
-    visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
-    publishComments(boardId, comments) {
-      for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment });
-    },
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
-    discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
+    discoveryScheduleNow: discoveryScheduleOptions?.now,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
     organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
+  };
+  let desks, live;
+  const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
+    ...storeRules, rolling: Boolean(rollingAsset), publishComments,
+    visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
+    discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
+    onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
+    onObjectsForgotten(boardId) { desks?.tell([['objects', boardId]]); live?.forgetScene(boardId); },
+  });
+  desks = createBoardDesks({
+    store, dbPath, options: deskOptions(dbPath, [versionOptions, archiveOptions, deletedObjectOptions, storeRules]), count: deskCount(env), publishComments,
+    forgetScene: boardId => live.forgetScene(boardId),
+    onLost: error => databaseLost(error),
   });
   for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
@@ -502,8 +513,8 @@ export function createMonAppServer({
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
-  const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate);
+  live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -1871,11 +1882,11 @@ export function createMonAppServer({
       if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true, personPage: true, templates: true });
       if (method === 'POST') {
         const principal = libraryPrincipal(request, user, hash);
-        const { name, spaceId, organizationId } = await readJson(request);
+        const { name, spaceId, organizationId, requestId } = await readJson(request);
         auth.requireSession(request);
         const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
           spaceId == null ? undefined : identifier(spaceId), principal,
-          organizationId == null ? undefined : identifier(organizationId));
+          organizationId == null ? undefined : identifier(organizationId), requestId == null ? undefined : identifier(requestId));
         return json(response, 201, { board });
       }
       return failNotFound();
@@ -3656,12 +3667,13 @@ export function createMonAppServer({
     void handler.then(settled, settled);
   });
   // Après une coupure, ce que le processus gardait en mémoire peut différer de ce qui s’est enregistré : chaque page repart de la base.
-  store.onDatabaseLost(error => {
+  function databaseLost(error) {
     console.error('MonApp database:', error.code);
     live.restartConnections();
     visitorLive?.restartConnections();
     if (error.code === databaseTaken) onDatabaseTaken?.(error);
-  });
+  }
+  store.onDatabaseLost(databaseLost);
   if (versionCapture) server.once('listening', versionCapture.warm);
   if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
@@ -3730,6 +3742,7 @@ export function createMonAppServer({
       visitorPresence?.close();
       visitorAudience?.close();
       live.close();
+      const deskShutdown = desks.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();
       const keywordShutdown = keywordExecutor.close();
@@ -3737,7 +3750,7 @@ export function createMonAppServer({
       closing = new Promise((complete, reject) => {
         server.close(async (error) => {
           try {
-            await Promise.all([discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown]);
+            await Promise.all([deskShutdown, discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown]);
             activityWrites.close();
             store.close();
             if (await groupShutdown === false) reject(new Error('Group relay shutdown could not be confirmed'));
@@ -3756,7 +3769,7 @@ export function createMonAppServer({
     quizPublisher?.warm();
   }
 
-  return { server, close, ready, drain, resume,
+  return { server, close, ready, drain, resume, desksReady: desks.ready,
     ...(rollingAsset && {
       exportPending: oidc.exportPending, importPending: oidc.importPending,
       handoverProof: oidc.handoverProof,
@@ -3788,6 +3801,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { server, close } = app;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
+  // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
+  await app.desksReady;
   const listening = () => console.log(`MonApp · http://${host}:${server.address().port}`);
   const coordinator = rolling ? await startRolling(app, { dbPath, host, port }).catch(async error => {
     await close();

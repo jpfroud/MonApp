@@ -2,6 +2,7 @@ import { carriedOthers, keptBelow, layoutGridArea, otherBox, widthOfOthers } fro
 import { gridMembers } from './grid-area-settle.mjs';
 import { arrangePlanner, columnTag, isPlanner, isPlannerColumn, movedTags, plannerLimit, plannerMarks, plannersOf } from './planner.mjs';
 import { gridSettleLimit } from './grid-area-writes.mjs';
+import { transactionState } from './database.mjs';
 import { RequestError } from './validation.mjs';
 import { stickyTagLimit } from './sticky-tags.mjs';
 
@@ -26,8 +27,8 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
   const isMarked = object => isPlanner(object) || isPlannerColumn(object);
   const free = db.prepare(`SELECT id, payload FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_extract(payload, '$.frameParentId') IS NULL AND json_extract(payload, '$.gridArea') IS NULL`);
-  let changes = new Map();
-  let muted = false;
+  // Ce que la transaction en cours a changé, et si elle écrit déjà la suite.
+  const state = transactionState(db, () => ({ changes: new Map(), muted: false }));
 
   const parse = (boardId, id) => {
     const found = id == null ? undefined : row.get(boardId, id);
@@ -47,9 +48,10 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
   }
 
   function settle(boardId, write, { tags: tagged = true } = {}) {
-    if (!changes.size) return [];
-    const seen = changes;
-    changes = new Map();
+    const tracked = state();
+    if (!tracked.changes.size) return [];
+    const seen = tracked.changes;
+    tracked.changes = new Map();
     // Un post-it rangé dans une zone ordinaire n’a rien à faire suivre : le tableau n’est pas relu.
     const held = [...seen].some(([id, before]) => {
       const { object } = parse(boardId, id) ?? {};
@@ -199,17 +201,17 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     const patches = new Map();
     for (const [id, patch] of steps) patches.set(id, { ...patches.get(id), ...patch });
     if (patches.size > gridSettleLimit) throw new RequestError(409, 'grid_area_limit', 'Cette action déplacerait trop d’objets à la fois dans le planificateur.');
-    muted = true;
+    tracked.muted = true;
     try {
       withPermits(boardId, [...new Set(permits)], () => { for (const [id, patch] of patches) save(id, patch); });
-    } finally { muted = false; }
+    } finally { tracked.muted = false; }
     return written;
   }
 
   return {
-    begin() { changes = new Map(); },
     /** Une autre écriture peut suivre celle-ci dans la même transaction : le premier état relevé reste celui d’avant le geste. */
     watch(boardId, id, before, after) {
+      const { changes, muted } = state();
       if (muted || changes.has(id)) return;
       const held = [before, after].filter(Boolean);
       if (held.some(isMarked) || held.some(object => object.type !== 'frame' && object.frameParentId) && (!before || !after || before.frameParentId !== after.frameParentId)) {

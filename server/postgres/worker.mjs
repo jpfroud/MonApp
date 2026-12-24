@@ -25,8 +25,7 @@ async function connect(connection) {
 }
 
 /** Un seul processus sert : le verrou vit et meurt avec la connexion qui écrit, donc sans lui rien ne s’écrit. */
-async function claim(client, epoch) {
-  const limit = performance.now() + succession;
+async function claim(client, epoch, limit) {
   for (;;) {
     const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AS held');
     if (held) return;
@@ -38,13 +37,32 @@ async function claim(client, epoch) {
     await pause(250);
   }
 }
+/** Les autres connexions d’un processus qui sert (`assists`) tiennent ensemble le verrou 3 : le suivant attend qu’elles soient toutes fermées. */
+async function outlast(client, limit) {
+  for (;;) {
+    const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_lock(3) AND pg_advisory_unlock(3) AS alone');
+    if (alone) return;
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un autre Canevif écrit encore dans cette base. Celui-ci refuse de servir.');
+    await pause(250);
+  }
+}
+async function assist(connection, client) {
+  const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock_shared(3) AS held');
+  // Lu une fois le verrou tenu : un processus suivant fait avancer le numéro avant d’attendre ce verrou.
+  const { rows: [{ epoch }] } = await client.query('SELECT epoch FROM cv_service');
+  if (!held || epoch !== connection.epoch) throw failure('postgres_in_use', 'Un autre Canevif sert désormais cette base : celui-ci s’arrête.');
+}
+
 /** Le numéro de service avance à chaque prise : le retrouver inchangé prouve que personne n’a servi entre-temps. */
 async function serve(connection, client) {
-  await claim(client, connection.epoch);
+  if (connection.assists) return assist(connection, client);
+  // Une seule échéance pour les deux attentes : line.mjs n’attend pas la réponse au-delà de 45 s.
+  const limit = performance.now() + succession;
+  await claim(client, connection.epoch, limit);
   if (connection.epoch === undefined) {
     const { rows: [{ epoch }] } = await client.query('UPDATE cv_service SET epoch = epoch + 1, holder = $1, since = now() RETURNING epoch', [hostname()]);
     connection.epoch = epoch;
-    return;
+    return outlast(client, limit);
   }
   const { rows: [{ epoch }] } = await client.query('SELECT epoch FROM cv_service');
   if (epoch !== connection.epoch) throw failure('postgres_in_use', 'Un autre Canevif a servi cette base pendant la coupure : celui-ci s’arrête.');
@@ -60,16 +78,21 @@ function fallen(connection, client, error) {
   if (connection.serves && !connection.closing) void recover(connection);
 }
 async function recover(connection) {
+  let told;
   for (let delay = 100; !connection.closing; delay = Math.min(delay * 2, 2000)) {
     let client;
     try {
       client = await connect(connection);
       await serve(connection, client);
+      if (connection.closing) { client.end().catch(() => {}); return; }
       connection.client = client;
       return;
     } catch (error) {
       client?.end().catch(() => {});
       if (error.code === 'postgres_in_use') { connection.evicted = error; return; }
+      // Un mot de passe ou un certificat refusé ne se répare pas seul : son code se dit, une fois par cause.
+      const cause = error.code ?? error.name;
+      if (cause !== told) console.error('MonApp database reconnection:', told = cause);
     }
     await pause(delay);
   }
@@ -103,11 +126,13 @@ const operations = {
     connection.client = client;
     connections.set(id, connection);
   },
-  /** Prend le verrou d’unique processus qui sert, et le reprendra après une coupure. */
-  async serve({ id }) {
+  /** Prend le verrou d’unique processus qui sert, et le reprendra après une coupure. Avec `epoch`, seconde le processus qui porte ce numéro. */
+  async serve({ id, epoch }) {
     const connection = reach({ id });
+    if (epoch !== undefined) Object.assign(connection, { epoch, assists: true });
     await serve(connection, connection.client);
     connection.serves = true;
+    return connection.epoch;
   },
   async run({ id, link, steps }) {
     const connection = reach({ id, link });

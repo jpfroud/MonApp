@@ -72,7 +72,7 @@ export class RoundTrips {
     this.#foresight?.restart();
     try {
       const result = work();
-      if (this.#late) throw this.#late;
+      if (this.#late) throw this.#late.lost ?? this.#late;
       if (this.#wrote) this.#send([{ ...commit, kind: 'close' }]);
       else this.#engine.leave([commit]); // Une transaction qui n’a fait que lire n’attend pas sa fin.
       this.#engine.ended(true);
@@ -105,7 +105,7 @@ export class RoundTrips {
 
   /** Envoie ce qui attendait puis `steps` ; les lectures au-delà de `asked` sont des prévisions. */
   #send(steps, asked = steps.length) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     const waiting = this.#queue;
     this.#queue = [];
     const alone = !waiting.some(step => step.kind !== 'open');
@@ -170,7 +170,7 @@ export class RoundTrips {
   }
 
   read(step) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     const known = this.#recall(step);
     if (known) {
       if (this.#engine.reused) this.#engine.reused(step, known.result);
@@ -200,7 +200,7 @@ export class RoundTrips {
   }
   /** Rend tout de suite ; le nombre de lignes changées, s’il est demandé, fait partir ce qui attend. */
   write(step) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     this.#forget(step);
     this.#wrote = true;
     let result;
@@ -210,21 +210,21 @@ export class RoundTrips {
   }
   /** Une écriture qui rend des lignes (RETURNING) attend sa réponse. */
   writeAndRead(step) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     this.#forget(step);
     this.#wrote = true;
     return this.#send([{ ...step, kind: 'write' }])[0];
   }
   /** Une écriture hors transaction va partir, réussie ou non, et d’autres écrivent aussi : tout se relira. */
   written() { this.#groups.clear(); this.#foresight?.restart(); }
-  savepoint(name, step) { if (this.#late) throw this.#late; this.#queue.push({ ...step, mark: name }); this.#marks.push(name); }
+  savepoint(name, step) { if (this.#late) throw this.#late.lost ?? this.#late; this.#queue.push({ ...step, mark: name }); this.#marks.push(name); }
   release(name, step) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     this.#marks.length = Math.max(0, this.#marks.lastIndexOf(name));
     this.#queue.push(step);
   }
   rollbackTo(name, step) {
-    if (this.#late) throw this.#late;
+    if (this.#late) throw this.#late.lost ?? this.#late;
     this.#settle(this.#queue.findLastIndex(item => item.mark === name) + 1);
     this.#groups.clear();
     this.#marks.length = this.#marks.lastIndexOf(name) + 1;

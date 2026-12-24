@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
+import { createBoardDesks } from './board-desks.mjs';
+import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
@@ -12,6 +14,8 @@ import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycl
 import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
+import { canvasCommitLimit } from './canvas-commit-limit.mjs';
+import { copiesTables, openingExtras, openingRequest } from './live-opening.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
@@ -44,7 +48,6 @@ import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMes
 import { colorBatchInput, colorBatchType } from './text-background-batch.mjs';
 import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
-import { workshopToolsProjection } from './workshop-tools.mjs';
 
 const presenceInterval = 100;
 const cursorChatBusyInterval = 1000;
@@ -57,8 +60,17 @@ const laserLifetime = 900;
 const laserPointLimit = 24;
 const laserMessageLimit = 2048;
 const laserStreamLimit = 16;
+/** Aperçus d’une personne retenus derrière ses propres écritures : une base lente ne les fait pas s’accumuler. */
+const heldPreviewLimit = 64;
+/** Écritures d’un compte qui attendent la base, toutes ses connexions ensemble. */
+const waitingWriteLimit = 128;
+/** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
+const waitingWorkLimit = 1000;
+const supposedWriteTime = 60;
 const laserBurst = 2;
 const operationInterval = 12;
+/** Caractères d’un tableau encodé que le serveur garde pour les prochaines arrivées. */
+const sceneCacheLimit = 6 * 1024 * 1024;
 const operationBatchLimit = 128 * 1024;
 const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
@@ -155,17 +167,26 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store })) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
   const connectedUsers = new Map();
+  /** Ouvertures en cours de lecture, par compte. */
+  const opening = new Map();
+  let closing = false;
   const encodeSnapshot = createLiveSnapshotEncoder();
   const organizationSsoActive = store.organizationSsoActive === true;
   const canvasWriteGroupEnabled = groupCanvasWrites === true;
-  let canvasWrites = [];
-  let canvasWriteTimer;
-  if (canvasWriteGroupEnabled) store.setCanvasWriteBarrier(flushCanvasWrites);
+  /** Gestes d’un même envoi : peu quand il occupe ce fil, davantage quand un poste s’en charge. */
+  const groupLimit = () => desks.parallel ? canvasCommitLimit : 32;
+  /** Salles dont des gestes groupés attendent leur envoi. */
+  const waitingRooms = new Set();
+  /** Derniers objets encodés de quelques tableaux : une arrivée ne les demande qu’une fois par révision. */
+  const scenes = new Map();
+  // Une lecture à un instant donné ne change rien pour personne : seules les écritures de ce fil attendent les postes.
+  if (canvasWriteGroupEnabled) store.setCanvasWriteBarrier(mode => { if (mode !== 'DEFERRED' || !desks.parallel) flushCanvasWrites(); });
+  store.onDatabaseWrite?.(() => settleDesks());
   const ssoCloseReason = 'Organization verification required';
 
   function closeExpiredSso(client) {
@@ -205,23 +226,24 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return client.socket.bufferedAmount - (client.snapshotBytes ?? 0) > durableBufferLimit;
   }
 
-  function sendSnapshot(client, snapshot) {
+  /** `opening` : ce qu’un poste vient de lire pour cette arrivée, session et accès compris (live-opening.mjs). */
+  function sendSnapshot(client, snapshot, opening) {
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
     // La page efface ses aperçus à chaque état complet : elle les reçoit de nouveau ensuite.
     if (client.typingPreviews) client.room.typingPending.add(client);
     if (client.objectMotions) client.room.motionPending.add(client);
     const richText = client.richTextSupported;
-    if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
+    if (!opening && (richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
       return disconnect(client, 'Board access ended');
     }
+    const extras = opening?.extras ?? openingExtras(store, client.boardId, client, snapshot);
     const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
-      ...(client.canvasBounds && { canvasBounds: client.canvasCenter ? store.boardCanvasBounds.read(client.boardId) : originCanvasBounds(store.boardCanvasBounds.read(client.boardId)) }),
+      ...(client.canvasBounds && { canvasBounds: extras.canvasBounds }),
       ...(client.canvasCenter && { canvasCenter: true }),
-      ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
+      ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
-      ...(client.textBackgrounds && { textBackgroundEdits: true,
-        textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
+      ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
@@ -262,7 +284,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true, drawingChoices: true, handRoutes: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
-      ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
+      ...(client.outlineCovers && { outlineCovers: extras.outlineCovers }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
       ...(client.presentationOutlineFrames && { presentationOutlineFrames: true, presentationOutlineObjects: true, presentationOutlineSketches: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
@@ -277,7 +299,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectConversionLooks && { objectConversionLooks: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
-      ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
+      ...(client.workshopTools && { workshopTools: extras.workshopTools }),
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
       ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
@@ -291,7 +313,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
       ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
       ...(client.objectEditors && { objectEditors: true }),
-      ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId), stickyInformation: true }),
+      ...(client.noteEditors && { noteEditorBadges: extras.noteEditorBadges, stickyInformation: true }),
       ...(client.objectActivity && { objectActivity: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
@@ -302,16 +324,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         ...(client.richTextFeatures.cellLists && { cellLists: true }),
         ...(client.richTextFeatures.cellLinks && { cellLinks: true }),
         ...(client.richCopy && { createBatch: true, deleteBatch: true }) },
-      textFormats: store.boardTextFormatsForSnapshot(client.boardId, snapshot.objects, client.richTextFeatures) }),
-      ...(client.richTextFeatures.cells && { tableTextFormats: store.boardTableTextFormatsForSnapshot(client.boardId, snapshot.objects)
+      textFormats: extras.textFormats }),
+      ...(client.richTextFeatures.cells && { tableTextFormats: extras.tableTextFormats
         .flatMap(({ objectId, format }) => {
           const projected = projectTableRichCellFormat(format, client.richTextFeatures);
           return projected ? [{ objectId, format: projected }] : [];
         }) }),
-      // Les colonnes de tous les tableaux, et non du seul tableau choisi : une copie doit pouvoir les emporter sans attendre.
-      ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
+      ...(copiesTables(client) && { tableLayouts: extras.tableLayouts }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
-      organizationProofRemainingMs: remaining });
+      organizationProofRemainingMs: remaining }, opening?.scene);
     sendWhole(client, content);
   }
 
@@ -343,10 +364,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const payload = Buffer.from(JSON.stringify(message));
       for (const client of room.clients) if (canReceiveContribution(client)) sendShared(client, payload);
     });
-  }
-
-  function copiesTables({ richCopy, richTextFeatures }) {
-    return Boolean(richCopy && richTextFeatures.cellLists && richTextFeatures.cellLinks);
   }
 
   function deliveryOpen(client) {
@@ -1162,6 +1179,57 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     sendCursorChatPolicy(client);
   }
 
+  /**
+   * Aperçus et gestes gardent leur place derrière ce que la même personne enregistre : sinon la fin d’un déplacement arriverait avant la
+   * place enregistrée, et l’objet reculerait un instant chez les autres.
+   */
+  function onceSaved(client, show) {
+    if (!client.saving) show();
+    else if (client.afterSave.length < heldPreviewLimit) client.afterSave.push(show);
+  }
+  /** Une base lente ralentit qui écrit beaucoup : ses messages suivants attendent hors de la file, que le reste du serveur doit vider avant d’écrire. */
+  function writesAllowed(client) {
+    const tabs = connectedUsers.get(client.session.user.id)?.size || 1;
+    return Math.max(1, Math.min(waitingWriteLimit / tabs, waitingWorkLimit / client.writeTime));
+  }
+  function intake(client, raw, binary) {
+    const time = Date.now();
+    if (time - client.messageWindow >= 1000) {
+      client.messageWindow = time;
+      client.messages = 0;
+    }
+    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    if (client.inbox) client.inbox.push([raw, binary]);
+    else receive(client, raw, binary);
+  }
+  function saving(client) {
+    if (++client.saving < writesAllowed(client) || client.inbox) return;
+    client.inbox = [];
+    client.socket.pause();
+  }
+  /** Hors de l’écriture en cours : un message peut demander la sienne au fil principal. */
+  function readInbox(client) {
+    const waiting = client.inbox;
+    client.inbox = undefined;
+    while (waiting.length && !client.closed) {
+      receive(client, ...waiting.shift());
+      if (client.inbox) { client.inbox = waiting; return; }
+    }
+    client.socket.resume();
+  }
+  function saved(client, writeTime) {
+    client.saving--;
+    if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
+    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2) {
+      client.reading = true;
+      setImmediate(() => { client.reading = false; readInbox(client); });
+    }
+    if (client.saving || !client.afterSave.length) return;
+    const waiting = client.afterSave;
+    client.afterSave = [];
+    if (!client.closed) for (const show of waiting) show();
+  }
+
   /** Un aperçu refusé s’ignore sans réponse : la frappe continue, et son enregistrement dira ce qui ne va pas. */
   function receiveTyping(client, input, byteLength) {
     if (!cursorChatAllowed(client) || !client.cursorChatEpoch || input.epoch !== client.cursorChatEpoch) return;
@@ -1180,26 +1248,47 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     room.typing.update(writer, input, performance.now());
   }
 
-  function readTyping(room) {
-    const time = Date.now();
-    try {
-      const shows = store.typingTargets(room.boardId, room.typing.objectIds());
-      return room.typing.flush(performance.now(), stream => (stream.client.visitor ? stream.client.writes() && visitorsMayShowTyping(room)
-        : !stream.client.closed && stream.client.session.expiresAt > time && cursorChatAllowed(stream.client)) && shows(stream));
-    } catch (error) {
-      // Sans contrôle possible, rien ne se montre.
-      console.error('MonApp typing previews:', error.code ?? error.name);
-      room.typing.clearAll();
-      return room.typing.flush(performance.now(), () => false);
-    }
+  /**
+   * Demande à la base ce qui peut se montrer, puis appelle `show` avec un verdict par aperçu ou geste ; undefined pour un nouveau venu.
+   * Sans étape masquée, seules les écritures du fil principal peuvent cacher un objet : la réponse se lit à côté des gestes en cours
+   * d’enregistrement. Avec une, elle prend son tour derrière eux.
+   */
+  function askPreviews(room, name, previews, asked, sent, show) {
+    if (room.asking[name]) return;
+    pushWrites(room, true);
+    if (!asked.length) return show(() => undefined);
+    room.asking[name] = true;
+    const beside = room.uncovered;
+    desks.run(room.boardId, name, [asked.map(sent)], (error, verdicts, stale) => {
+      room.asking[name] = false;
+      if (error) {
+        // Sans contrôle possible, rien ne se montre.
+        console.error(name === 'typing' ? 'MonApp typing previews:' : 'MonApp object motions:', error.code ?? error.name);
+        previews.clearAll();
+        return show(() => false);
+      }
+      // Une écriture seule, pendant une lecture à côté de la file, a pu remettre une étape masquée.
+      if (stale || beside && !room.uncovered) return;
+      room.uncovered = !verdicts.covered;
+      const known = new Map(asked.map((stream, index) => [stream, verdicts.shown[index]]));
+      show(stream => known.get(stream));
+    }, beside ? 'loose' : 'read');
   }
 
   function flushTyping(room) {
     const { typing, typingPending } = room;
     if (!typing) return typingPending.clear();
-    // Une écriture en attente peut cacher l’objet : elle s’enregistre avant le contrôle.
-    flushCanvasWrites();
-    const frame = readTyping(room);
+    // Une écriture en attente peut cacher l’objet : elle part avant le contrôle.
+    askPreviews(room, 'typing', typing, typing.asked(), ({ objectId, cell, client }) => ({ objectId, cell, visitor: client.visitor }), shows => {
+      if (room.typing === typing) showTyping(room, shows);
+    });
+  }
+
+  function showTyping(room, shows) {
+    const { typing, typingPending } = room;
+    const time = Date.now();
+    const frame = typing.flush(performance.now(), stream => (stream.client.visitor ? stream.client.writes() && visitorsMayShowTyping(room)
+      : !stream.client.closed && stream.client.session.expiresAt > time && cursorChatAllowed(stream.client)) && shows(stream));
     // Le texte enregistré part avant que son aperçu s’efface : il prend sa place sans que l’ancien revienne un instant.
     if (frame?.removed.length) flushOperations(room);
     const payload = frame && JSON.stringify(frame);
@@ -1228,25 +1317,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength);
   }
 
-  function readMotions(room) {
-    const [now, time] = [performance.now(), Date.now()];
-    try {
-      const shows = store.motionTargets(room.boardId, room.motions.objectIds(now));
-      return room.motions.flush(now, stream => (stream.visitor ? stream.source.moves()
-        : !stream.source.closed && stream.source.session.expiresAt > time && canEdit(stream.source.role)) && shows(stream, now));
-    } catch (error) {
-      // Sans contrôle possible, rien ne se montre.
-      console.error('MonApp object motions:', error.code ?? error.name);
-      room.motions.clearAll();
-      return room.motions.flush(now, () => false);
-    }
-  }
-
   function flushMotions(room) {
     const { motions, motionPending } = room;
     if (!motions) return motionPending.clear();
-    flushCanvasWrites();
-    const frame = readMotions(room);
+    askPreviews(room, 'motions', motions, motions.asked(performance.now()), ({ ids, visitor }) => ({ ids, visitor }), shows => {
+      if (room.motions === motions) showMotions(room, shows);
+    });
+  }
+
+  function showMotions(room, shows) {
+    const { motions, motionPending } = room;
+    const time = Date.now();
+    const frame = motions.flush(performance.now(), stream => (stream.visitor ? stream.source.moves()
+      : !stream.source.closed && stream.source.session.expiresAt > time && canEdit(stream.source.role)) && shows(stream));
     // La place enregistrée part avant que le geste s’efface, et avant le geste suivant sur le même objet.
     if (frame?.ended.length || frame?.started.length) flushOperations(room);
     const payload = frame && JSON.stringify(frame);
@@ -1358,7 +1441,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
-    flushCanvasWrites();
+    settleRoom(client.room);
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
     const pasteChange = input.type === pasteChangeBatchType;
@@ -1688,47 +1771,88 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }));
   }
 
+  /** Toute écriture du fil principal peut montrer ou cacher un objet : les aperçus reprennent leur tour derrière elle. */
+  function settleDesks() {
+    if (!desks.parallel) return;
+    for (const room of rooms.values()) room.uncovered = false;
+    desks.settle();
+  }
+  /** Tout ce qui attendait est enregistré et publié au retour. */
   function flushCanvasWrites() {
-    if (!canvasWrites.length) return;
-    clearTimeout(canvasWriteTimer);
-    canvasWriteTimer = undefined;
-    const pending = canvasWrites;
-    const room = pending[0].client.room;
-    canvasWrites = [];
-    const time = Date.now();
-    const current = pending.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time
-      && rooms.get(client.boardId) === room);
-    let rest = current;
-    while (rest.length) rest = commitCanvasWrites(room, rest);
+    for (const room of [...waitingRooms]) pushWrites(room, true);
+    settleDesks();
+  }
+  function settleRoom(room) {
+    pushWrites(room, true);
+    if (desks.parallel) desks.settleBoard(room.boardId);
   }
 
-  /** Enregistre ces gestes d’un coup et rend ceux qui attendent encore : l’objet de l’un d’eux peut ne pas accepter un envoi groupé. */
-  function commitCanvasWrites(room, current) {
-    let results;
-    try { results = store.commitCanvasOperations(current.map(({ request }) => request)); }
-    catch (error) {
-      flushOperations(room);
-      for (const { client, request: { operation } } of current) sendOperationError(client, error, operation.id);
-      return [];
+  /**
+   * Envoie les gestes qui attendent. Pendant qu’un envoi s’enregistre, les suivants se groupent, sauf si l’appelant est pressé. Un envoi qui
+   * attend encore son tour prend tout ce qui arrive avant son départ.
+   */
+  function pushWrites(room, now = false) {
+    if (!room.writes.length || room.writing && !now) return;
+    clearTimeout(room.writeTimer);
+    room.writeTimer = undefined;
+    waitingRooms.delete(room);
+    const pending = room.writes;
+    const limit = groupLimit();
+    room.writes = [];
+    if (room.group) room.group.push(...pending.splice(0, Math.max(0, limit - room.group.length)));
+    for (let from = 0; from < pending.length; from += limit) {
+      const group = pending.slice(from, from + limit);
+      room.group = group.length < limit ? group : undefined;
+      commitCanvasWrites(room, group);
     }
+  }
+
+  /** Enregistre ces gestes d’un coup. L’objet de l’un d’eux peut ne pas accepter un envoi groupé : il passe seul, à sa place. */
+  function commitCanvasWrites(room, group, front = false) {
+    if (!group.length) return;
+    let current;
+    let departed;
+    const depart = () => {
+      departed = performance.now();
+      if (room.group === group) room.group = undefined;
+      const time = Date.now();
+      current = group.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time && rooms.get(client.boardId) === room);
+      return [current.map(({ request }) => request)];
+    };
+    room.writing++;
+    desks.run(room.boardId, 'group', depart, (failure, results) => {
+      room.writing--;
+      if (failure) {
+        flushOperations(room);
+        for (const { client, request: { operation } } of current ?? group) sendOperationError(client, failure, operation.id);
+        for (const { client } of group) saved(client);
+      } else {
+        // Un geste écarté au départ n’attend plus rien.
+        for (const waiting of group) if (!current.includes(waiting)) saved(waiting.client);
+        publishWrites(room, current, results, (performance.now() - departed) / current.length);
+      }
+      pushWrites(room);
+    }, 'write', front);
+  }
+  function publishWrites(room, current, results, writeTime) {
     for (const [index, { client, request: { operation, scope } }] of current.entries()) {
       const outcome = results[index];
       if (outcome.value?.alone) {
         // Rien n’a été écrit pour ce geste ni pour les suivants : il passe seul, à sa place, et les autres repartent après lui.
         if (room.writtenAlone.size >= 1000) room.writtenAlone.clear();
         room.writtenAlone.add(operation.objectId);
-        try { applyAlone(client, operation, scope); }
-        catch (error) { sendOperationError(client, error, operation.id); }
-        return current.slice(index + 1).filter(entry => canDeliver(entry.client) && rooms.get(entry.client.boardId) === room);
+        writeAlone(client, operation, scope, true);
+        saved(client);
+        return commitCanvasWrites(room, current.slice(index + 1), true);
       }
       const error = outcome.ok ? outcome.value.rejection : outcome.error;
       if (error) {
         flushOperations(room);
         sendOperationError(client, error, operation.id);
       } else publishSingleOperation(client, operation, outcome.value);
+      saved(client, writeTime);
     }
-    // SQLite is committed. The publication timer combines these revisions with the next writes.
-    return [];
+    // La base a tout enregistré. Le minuteur de publication réunit ces révisions et les suivantes.
   }
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
@@ -1740,12 +1864,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (!store.canGroupCanvasOperation(client.boardId, operation)) return false;
       room.writtenAlone.delete(operation.objectId);
     }
-    if (canvasWrites.length && canvasWrites[0].client.room !== room) flushCanvasWrites();
     const { boardId, session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
     const request = { boardId, userId, sessionHash, operation, scope, principal };
-    canvasWrites.push({ client, request });
-    if (canvasWrites.length === 32) flushCanvasWrites();
-    else canvasWriteTimer ??= setTimeout(flushCanvasWrites, 10).unref();
+    room.writes.push({ client, request });
+    saving(client);
+    waitingRooms.add(room);
+    if (room.writes.length >= groupLimit()) pushWrites(room);
+    else room.writeTimer ??= setTimeout(() => { room.writeTimer = undefined; pushWrites(room); }, 10).unref();
     return true;
   }
 
@@ -1808,14 +1933,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (binary) return disconnect(client, 'Use JSON messages', 1003);
     client.lastSeen = time;
     client.lastMessageAt = time;
-    if (time - client.messageWindow >= 1000) {
-      client.messageWindow = time;
-      client.messages = 0;
-      client.atomicOperations = 0;
-      client.checkedOperations = 0;
-      client.stickyReactionCountReads = 0;
-    }
-    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    renewCredit(client, time);
 
     let opId;
     let batchId;
@@ -1836,8 +1954,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return;
       }
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
-      if (input.type === 'typing') return receiveTyping(client, input, raw.length);
-      if (input.type === 'object-motion') return receiveMotion(client, input, raw.length);
+      if (input.type === 'typing') return onceSaved(client, () => receiveTyping(client, input, raw.length));
+      if (input.type === 'object-motion') return onceSaved(client, () => receiveMotion(client, input, raw.length));
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
       if (visitorComments && isVisitorCommentWatch(input)) {
@@ -1908,7 +2026,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCell = input.type === 'op-rich-cell';
       const textBackground = input.type === 'op-text-background';
       if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell && !textBackground) {
-        flushCanvasWrites();
+        settleRoom(client.room);
         if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
         if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
         throw invalid('Message inconnu.');
@@ -2002,20 +2120,57 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function applyAlone(client, operation, scope) {
-    // Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde.
+  /** Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde. */
+  function requireCascadeCredit(client, operation) {
+    renewCredit(client, Date.now());
     if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
       throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
     }
-    publishSingleOperation(client, operation,
-      store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
+  }
+  function renewCredit(client, time) {
+    if (time - client.creditWindow < 1000) return;
+    client.creditWindow = time;
+    client.atomicOperations = 0;
+    client.checkedOperations = 0;
+    client.stickyReactionCountReads = 0;
+  }
+
+  function applyAlone(client, operation, scope) {
+    requireCascadeCredit(client, operation);
+    // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
+    pushWrites(client.room, true);
+    client.room.group = undefined;
+    writeAlone(client, operation, scope);
+  }
+  function writeAlone(client, operation, scope, front = false) {
+    saving(client);
+    const { room, session } = client;
+    room.alone++;
+    let departed;
+    const depart = () => {
+      departed = performance.now();
+      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      // Ce que les écritures précédentes ont déplacé est compté : un envoi en rafale ne passe pas avant son addition.
+      requireCascadeCredit(client, operation);
+      return [session.user.id, session.hash, operation, scope, client.ssoPrincipal];
+    };
+    desks.run(client.boardId, 'apply', depart, (failure, result) => {
+      room.alone--;
+      // Un objet rétabli ou déplacé peut ramener une étape masquée.
+      room.uncovered = false;
+      try {
+        if (failure) throw failure;
+        publishSingleOperation(client, operation, result);
+      } catch (error) { sendOperationError(client, error, operation.id); }
+      saved(client, performance.now() - departed);
+    }, 'write', front);
   }
 
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
   const knownView = (client, operation) => {
     const read = id => {
       // Une écriture de cet objet attend peut-être encore : la page ancienne se juge sur ce qu’elle laisse.
-      if (canvasWrites.some(({ request }) => request.boardId === client.boardId && request.operation.objectId === id)) flushCanvasWrites();
+      if (client.room.writing || client.room.alone || client.room.writes.some(({ request }) => request.operation.objectId === id)) settleRoom(client.room);
       return store.liveObject(client.boardId, id);
     };
     if (!client.largeTables) refuseLargeTable(operation, read);
@@ -2029,40 +2184,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!match || request.method !== 'GET') return rejectUpgrade(socket, 404, 'Not Found');
     if (!allowsOrigin(request)) return rejectUpgrade(socket, 403, 'Forbidden');
 
-    let boardId, session, snapshot, ssoPrincipal, ssoLease, accounts;
+    let boardId, session, ssoPrincipal, accounts;
     try {
       boardId = identifier(decodeURIComponent(match[1]));
       session = auth.readSession(request);
       if (!session) return rejectUpgrade(socket, 401, 'Unauthorized');
       accounts = url.searchParams.getAll('account');
       if (accounts.length && (accounts.length !== 1 || accounts[0] !== session.user.id)) return rejectUpgrade(socket, 403, 'Forbidden');
-      if ((connectedUsers.get(session.user.id)?.size ?? 0) >= accountConnectionLimit) return rejectUpgrade(socket, 429, 'Too Many Requests');
-      if (organizationSsoActive) {
-        ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
-        ({ snapshot, ssoLease } = store.liveAdmission(boardId, ssoPrincipal));
-        if (ssoLease && ssoLease.validUntil <= organizationSsoNow()) return rejectUpgrade(socket, 403, 'Forbidden');
-      } else {
-        snapshot = store.snapshot(boardId, session.user.id, { includeWorkshopTimer: true });
-      }
-    } catch (error) {
-      if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
-      if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
-      console.error('MonApp live upgrade:', error.code ?? error.name);
-      return rejectUpgrade(socket, 500, 'Internal Server Error');
-    }
-    wss.handleUpgrade(request, socket, head, (websocket) => {
-      // The snapshot already contains these revisions. Send them to existing peers before adding this one.
-      flushOperations(rooms.get(boardId));
-      let room = rooms.get(boardId);
-      if (!room) {
-        room = {
-          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), writtenAlone: new Set(), operations: [], operationBytes: 0,
-          privateRoundActive: snapshot.privateRoundActive,
-          reactions: new Map(), reactionTimes: new Map(),
-          followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
-        };
-        rooms.set(boardId, room);
-      }
+      if (connectionsOf(session.user.id) >= accountConnectionLimit) return rejectUpgrade(socket, 429, 'Too Many Requests');
+      if (organizationSsoActive) ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
+    } catch (error) { return refuseUpgrade(socket, error); }
+    // Ce que la page sait lire, connu avant de lire le tableau.
+    const client = (() => {
       const { user } = session;
       const tableViews = url.searchParams.getAll('tableViews');
       const dynamicTables = url.searchParams.getAll('dynamicTables');
@@ -2172,8 +2305,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const outlineFrameFocus = outlineFrames && outlineParagraphFocus && presentationOutlineFrameFocus.length === 1
         && presentationOutlineFrameFocus[0] === '1';
       const veilSupported = presentationVeil.length === 1 && presentationVeil[0] === '1';
-      const client = {
-        socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
+      return {
+        boardId, session, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
         boardSettings: accounts.length === 1 && boardSettings.length === 1 && boardSettings[0] === '1',
         canvasCenter: canvasBounds.length === 1 && canvasCenter.length === 1 && canvasCenter[0] === '1',
@@ -2263,35 +2396,89 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
-        lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
-        messages: 0, messageWindow: Date.now(), atomicOperations: 0, checkedOperations: 0,
+        closed: false,
+        saving: 0, writeTime: supposedWriteTime, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
-        presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
       };
-      room.clients.add(client);
-      if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);
-      if (!room.clientsByUser.has(user.id)) room.clientsByUser.set(user.id, new Set());
-      room.clientsByUser.get(user.id).add(client);
-      room.presenceDirty = true;
-      if (!sessions.has(session.hash)) sessions.set(session.hash, new Set());
-      sessions.get(session.hash).add(client);
-      if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
-      connectedUsers.get(user.id).add(client);
-      websocket.on('error', () => {
-        detach(client);
-        websocket.terminate();
-      });
-      websocket.once('close', () => detach(client));
-      websocket.on('pong', () => { client.lastSeen = Date.now(); });
-      websocket.on('message', (raw, binary) => receive(client, raw, binary));
-      if (ssoLease) setSsoLease(client, ssoLease);
-      sendSnapshot(client, snapshot);
-      sendCursorChatPolicy(client);
-      followControl.attach(client);
-      calls?.attach(client);
-      if (room.sharedPresentation) presentations.attach(client);
-      if (room.breakoutSession) breakouts.attach(client);
+    })();
+    // Session, accès et contenu se lisent ensemble, sans écriture du tableau ni du fil principal entre deux (board-desks.mjs).
+    let known;
+    const { id: accountId } = session.user;
+    opening.set(accountId, (opening.get(accountId) ?? 0) + 1);
+    const asked = () => {
+      if (closing || socket.destroyed) throw new RequestError(404, 'not_found', 'Connexion fermée.');
+      known = scenes.get(boardId);
+      return [{ userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision }];
+    };
+    desks.run(boardId, 'opening', asked, (error, opened) => {
+      if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
+      else opening.delete(accountId);
+      if (error) return refuseUpgrade(socket, error);
+      if (closing || socket.destroyed) return socket.destroy();
+      if (opened.ended) return rejectUpgrade(socket, 401, 'Unauthorized');
+      if (opened.ssoLease && opened.ssoLease.validUntil <= organizationSsoNow()) return rejectUpgrade(socket, 403, 'Forbidden');
+      const { revision } = opened.snapshot;
+      if (opened.scene === undefined) opened.scene = known.scene;
+      else if (opened.scene.length <= sceneCacheLimit) {
+        scenes.delete(boardId);
+        scenes.set(boardId, { revision, scene: opened.scene });
+        if (scenes.size > 4) scenes.delete(scenes.keys().next().value);
+      }
+      wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened));
+    }, 'read');
+  }
+
+  /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
+  const connectionsOf = accountId => (connectedUsers.get(accountId)?.size ?? 0) + (opening.get(accountId) ?? 0);
+  function refuseUpgrade(socket, error) {
+    if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
+    if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
+    console.error('MonApp live upgrade:', error.code ?? error.name);
+    return rejectUpgrade(socket, 500, 'Internal Server Error');
+  }
+
+  function admit(client, websocket, { snapshot, ssoLease, animator, ...opening }) {
+    const { boardId, session, session: { user } } = client;
+    // The snapshot already contains these revisions. Send them to existing peers before adding this one.
+    flushOperations(rooms.get(boardId));
+    let room = rooms.get(boardId);
+    if (!room) {
+      room = {
+        boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), writtenAlone: new Set(), operations: [], operationBytes: 0,
+        writes: [], group: undefined, writing: 0, alone: 0, writeTimer: undefined, asking: {}, uncovered: false,
+        privateRoundActive: snapshot.privateRoundActive,
+        reactions: new Map(), reactionTimes: new Map(),
+        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
+      };
+      rooms.set(boardId, room);
+    }
+    Object.assign(client, {
+      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
+      presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
     });
+    room.clients.add(client);
+    if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);
+    if (!room.clientsByUser.has(user.id)) room.clientsByUser.set(user.id, new Set());
+    room.clientsByUser.get(user.id).add(client);
+    room.presenceDirty = true;
+    if (!sessions.has(session.hash)) sessions.set(session.hash, new Set());
+    sessions.get(session.hash).add(client);
+    if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
+    connectedUsers.get(user.id).add(client);
+    websocket.on('error', () => {
+      detach(client);
+      websocket.terminate();
+    });
+    websocket.once('close', () => detach(client));
+    websocket.on('pong', () => { client.lastSeen = Date.now(); });
+    websocket.on('message', (raw, binary) => intake(client, raw, binary));
+    if (ssoLease) setSsoLease(client, ssoLease);
+    sendSnapshot(client, snapshot, opening);
+    sendCursorChatPolicy(client);
+    followControl.attach(client, animator);
+    calls?.attach(client);
+    if (room.sharedPresentation) presentations.attach(client);
+    if (room.breakoutSession) breakouts.attach(client);
   }
 
   function endSession(hash, { renewed = false } = {}) {
@@ -2370,6 +2557,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       groupScreenTransportLost: calls.screenTransportLost,
     }),
     upgrade,
+    /** Les objets d’un tableau ont changé sans nouvelle révision. */
+    forgetScene(boardId) { scenes.delete(boardId); },
     hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
     nativeObjectEditContextBlocked(boardId) {
       const room = rooms.get(boardId);
@@ -2705,6 +2894,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     close() {
+      closing = true;
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);
       automaticVersions.close();

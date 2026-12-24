@@ -78,7 +78,8 @@ export function createTypingPreviews() {
     && stream.cell?.row === cell?.row && stream.cell?.column === cell?.column;
 
   return {
-    objectIds: () => [...streams.values()].map(({ objectId }) => objectId),
+    /** Les aperçus que le prochain `flush` doit contrôler. */
+    asked: () => [...streams.values()],
     get idle() { return !streams.size && !removed.size && !published.size; },
     update(client, input, time) {
       const { id: userId } = client.session.user;
@@ -118,13 +119,15 @@ export function createTypingPreviews() {
     clearAll() {
       for (const [userId, stream] of streams) remove(userId, stream);
     },
-    /** À appeler juste avant d’envoyer : `allows` dit si l’aperçu peut encore partir. Rend ce qui a changé, ou rien. */
+    /** À appeler juste avant d’envoyer : `allows` dit si l’aperçu peut encore partir ; undefined, qu’il n’a pas été contrôlé et attend. Rend ce qui a changé, ou rien. */
     flush(time, allows) {
       const updates = [];
       for (const [userId, at] of published) if (time - at >= longPublishInterval) published.delete(userId);
       for (const [userId, stream] of streams) {
         if (stream.expiresAt <= time) { remove(userId, stream); continue; }
-        if (!allows(stream)) { withdraw(stream); continue; }
+        const allowed = allows(stream);
+        if (allowed === undefined) continue;
+        if (!allowed) { withdraw(stream); continue; }
         if (!stream.dirty || time - (published.get(userId) ?? -Infinity) < (stream.text.length > typingLongText ? longPublishInterval : publishInterval)) continue;
         Object.assign(stream, { dirty: false, published: true, shown: project(stream) });
         published.set(userId, time);
