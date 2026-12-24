@@ -25,6 +25,8 @@ Droits, mode privé, visiteurs, invitations et verrous, corrections finales des 
 
 Ces corrections ont été relues à leur tour. Deux défauts importants y ont été trouvés et corrigés : un direct en panne vidait encore la page malgré une session valide ; après « Passer », la saisie d’un tableau dynamique ne suivait plus sa colonne quand quelqu’un en insérait une avant (`new-area-table-typing`).
 
+**Lot 66, `ebb6c20d` à `7c6fb054`**, relu ensuite. Un défaut important, corrigé : une consigne d’étape vidée était refusée par le serveur et restait visible de tous (`presentation-outline-instructions.test`, `instruction-formatting`). Deux mineurs corrigés : une adresse à moitié en gras menait à un autre site ; la limite de 200 passages mis en forme n’était pas expliquée. Laissé, **à trancher par le propriétaire** : le PowerPoint modifiable contient aussi les étapes masquées, zones et planificateurs, pour un membre qui a le droit d’exporter. Ce membre reçoit déjà ce contenu avec le tableau ; le PDF par zones, lui, les retire.
+
 **Pas vérifié** : dictée ou composition tenue pendant toute une manche privée ; manche avec un visiteur en lecture, et avec deux serveurs ; exports faits dans le navigateur pendant une manche ; onglet dupliqué pendant une connexion SSO ; la file des relectures des visiteurs est commune à toute l’instance.
 
 ### Rouges de la passe `51477997448` (`5ad53724`)

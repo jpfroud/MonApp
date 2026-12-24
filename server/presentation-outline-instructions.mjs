@@ -50,7 +50,8 @@ export function outlineInstructionTarget(objectId, generation) {
  */
 function instructionMarks(marks, text) {
   let last = 0;
-  if (!Array.isArray(marks) || marks.length > markLimit || marks.some(mark => {
+  if (Array.isArray(marks) && marks.length > markLimit) throw invalid(`La consigne accepte jusqu’à ${markLimit} passages mis en forme.`);
+  if (!Array.isArray(marks) || marks.some(mark => {
     if (!Array.isArray(mark) || mark.length !== 3 || !mark.every(Number.isSafeInteger)) return true;
     const [start, end, style] = mark;
     if (start < last || end <= start || end > (text?.length ?? 0) || style < 1 || style > 7) return true;
@@ -78,8 +79,8 @@ export function outlineInstructionInput(value) {
     throw invalid(`La consigne accepte jusqu’à ${textLimit} caractères de texte.`);
   }
   const written = text?.replace(/\r\n?/gu, '\n').trim() || null;
-  // Les passages comptent les caractères du texte enregistré : il doit arriver tel quel.
-  if (marked && text !== written) throw invalid('Modification de consigne invalide.');
+  // Les passages comptent les caractères du texte enregistré : il doit arriver tel quel. Vide, il efface la consigne.
+  if (marked && (text || null) !== written) throw invalid('Modification de consigne invalide.');
   return { ...outlineInstructionTarget(objectId, generation), text: written, ...(marked && { marks: instructionMarks(marks, written) }),
     expectedVersion, expectedOutlineVersion, observedRevision, draftScope: identifier(draftScope) };
 }

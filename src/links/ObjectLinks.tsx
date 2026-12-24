@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import type { BoardObject, SyncedCopyContent } from '../model';
 import { normalizeObjectLink } from '../../server/object-link.mjs';
 import { Dialog } from '../ui';
@@ -71,18 +71,21 @@ export function LinkCardTitle({ title, save, close }: { title: string; save: (ti
   </Dialog>;
 }
 
-/** Texte lu, dont les adresses se cliquent. */
-export function LinkedText({ text }: { text: string }) {
+/** Texte lu, dont les adresses se cliquent. `draw` rend un passage avec sa mise en forme : une adresse reste entière, même si un style la coupe. */
+export function LinkedText({ text, draw = (from, to) => text.slice(from, to) }: { text: string; draw?: (from: number, to: number) => ReactNode }) {
   const open = useContext(OpenLinkContext);
+  let at = 0;
   return splitWebAddresses(text).map(({ text: part, href }, index) => {
-    if (!href) return part;
+    const from = at;
+    at += part.length;
+    if (!href) return <Fragment key={index}>{draw(from, at)}</Fragment>;
     const secret = secretLink(href);
     // L’adresse entière est sous les yeux : seuls avertissent un lien Canevif, qu’ouvrir peut consommer, et un nom qui peut en imiter un autre.
     const imitates = mayImitateSite(href);
     const follow = (secret || imitates) && open && { onClick: (event: MouseEvent<HTMLElement>) => open(href, event),
       onAuxClick: (event: MouseEvent<HTMLElement>) => { if (event.button === 1) open(href, event); } };
     return <a key={index} href={href} title={siteOf(href)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" {...follow}>
-      {secret ? canevifCardTitle : imitates && !open ? href : part}</a>;
+      {secret ? canevifCardTitle : imitates && !open ? href : draw(from, at)}</a>;
   });
 }
 
