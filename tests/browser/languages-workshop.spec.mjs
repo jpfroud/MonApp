@@ -148,7 +148,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await page.getByRole('textbox', { name: 'Instructions text', exact: true }).fill('Read in silence');
     await seen('plan-consigne');
     await button(page, 'Save the instructions').click();
-    await expect(page.getByRole('textbox', { name: 'Instructions text', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Instructions saved.')).toBeVisible();
+    await seen('plan-consigne-enregistree');
     await page.keyboard.press('Escape');
     await run(page, 'Present');
     await expect(page.getByRole('region', { name: 'Presentation controls', exact: true })).toBeVisible();
