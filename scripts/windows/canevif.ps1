@@ -340,6 +340,7 @@ function Installer {
   if ($httpsSepare) { Dire 'Canevif sert maintenant le HTTPS lui-même. L''ancien serveur est arrêté ; son volume « canevif-https » est gardé pour -Retour. Il ne contient aucun tableau, seulement ses certificats et leurs clés.' }
   if ($origineAvant -ne $origine -and $script:ancienne) { Dire 'L''adresse a changé : se reconnecter, et renvoyer les liens déjà donnés.' }
   if ($ouvert) { Dire "Les PC de votre réseau peuvent ouvrir cette adresse, si le pare-feu de Windows laisse passer le port $portChoisi."; if ($gardes -notcontains 'MONAPP_PASSWORD_REGISTRATION=0') { Dire 'Quiconque l''ouvre peut y créer un compte. Pour l''empêcher : canevif.ps1 -Inscription fermee' } }
+  elseif ($hote -ne 'localhost' -and $hote -ne '127.0.0.1') { Dire "Canevif n'écoute que sur ce PC. Si cette adresse ne s'ouvre pas : canevif.ps1 -Reseau $hote, ou -Reseau localhost." }
   Designer $Adresse $origine
 }
 

@@ -160,10 +160,17 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   // La fin proche se dit aussi en marche, sans que les fichiers aient changé.
   let now = Date.now();
   const running = await prepareHttps(config, { now: () => now });
-  assert.equal(errors.mock.callCount(), 0);
+  const warned = () => errors.mock.calls.filter(({ arguments: [line] }) => line.includes('se termine le')).length;
+  assert.equal(warned(), 0);
   now += 380 * day;
   await running.check(server);
-  assert.ok(errors.mock.calls.some(({ arguments: [line] }) => line.includes('se termine le')));
+  assert.equal(warned(), 1);
+  // Un remplacement raté ne fait pas taire cet avis.
+  const rightKey = await readFile(keyFile, 'utf8');
+  await writeFile(keyFile, first.key);
+  await assert.rejects(running.check(server), /ne va pas avec sa clé/u);
+  assert.equal(warned(), 2);
+  await writeFile(keyFile, rightKey);
   // Un fichier illisible un instant, puis revenu tel quel, est relu.
   const last = await give('canevif.example.test');
   await rename(certFile, `${certFile}.parti`);
@@ -171,6 +178,15 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   await rename(`${certFile}.parti`, certFile);
   await prepared.check(server);
   assert.equal((await presented(port)).certificate.fingerprint256, new X509Certificate(last.cert).fingerprint256);
+  if (posix && process.getuid() !== 0) {
+    // Les fichiers se voient mais ne se lisent pas : leur date ne change pas quand ils redeviennent lisibles.
+    const renewed = await give('canevif.example.test');
+    await chmod(keyFile, 0);
+    await assert.rejects(prepared.check(server), /EACCES/u);
+    await chmod(keyFile, 0o600);
+    await prepared.check(server);
+    assert.equal((await presented(port)).certificate.fingerprint256, new X509Certificate(renewed.cert).fingerprint256);
+  }
   await rm(keyFile);
   await assert.rejects(prepareHttps(config), /ne peut pas servir \(ENOENT\)/u);
 });

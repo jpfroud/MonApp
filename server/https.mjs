@@ -130,15 +130,15 @@ export async function prepareHttps(config, { now = Date.now, every = checkEvery 
   const sockets = new Set();
   async function check(server) {
     const latest = await version();
-    if (config.ownFile || latest === null || latest !== seen) {
+    try {
+      if (!config.ownFile && latest !== null && latest === seen) return;
       const next = await load();
       if (next.cert !== current.cert) {
         server.setSecureContext(options(next));
         current = next;
       }
       seen = latest; // Seulement après une lecture réussie : sinon, le passage suivant réessaie.
-    }
-    warnEnd();
+    } finally { warnEnd(); }
   }
   const options = ({ cert, key }) => ({ cert, key, minVersion: 'TLSv1.2' });
   return {

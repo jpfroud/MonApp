@@ -36,7 +36,7 @@ echo "$rang $*" >> ${work}/journal
 # L'image est déjà chargée : ne pas relire 90 Mo à chaque essai.
 if [ "$1" = load ] && [ -n "$DEJA" ]; then code=0; else $vrai "$@"; code=$?; fi
 [ "$rang" != "$COUPURE" ] || kill -9 $PPID
-[ -z "$COUPURE_SUR" ] || [ "\${*: -\${#COUPURE_SUR}}" != "$COUPURE_SUR" ] || kill -9 $PPID
+[ -z "$COUPURE_SUR" ] || case "$*" in *"$COUPURE_SUR") kill -9 $PPID ;; esac
 exit $code
 `);
 chmodSync(join(work, 'docker'), 0o755);
