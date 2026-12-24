@@ -16709,7 +16709,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const updates = areaUpdates(areas.objects, drop.parents, geometry);
     if (!updates.ok) { setNotice(updates.error.message); return false; }
-    if ('wide' in drop && drop.wide) setNotice(wideForGridNotice);
+    if ('wide' in drop && drop.wide) setNotice(wideForGridNotice());
     if (drop.crowded) setNotice(areaFullNotice);
     const operations = updates.operations.map(newOperation);
     return operations.length === 1 ? enqueue(operations[0]) : enqueueAtomic(operations, true);

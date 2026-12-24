@@ -39,6 +39,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
+import { phrase } from './phrase.mjs';
 import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
@@ -2881,7 +2882,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'area_layout_unavailable', 'La grille range des post-it droits et hors groupe. Un planificateur n’y entre pas.');
       }
       if (!area.gridArea && underGrid(boardId, area)) {
-        throw new RequestError(409, 'area_layout_unavailable', 'Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.');
+        throw new RequestError(409, 'area_layout_unavailable', phrase('Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.'));
       }
       if (!area.gridArea && others.length) frameHierarchy.requireWholeGroups(boardId, others);
       for (const object of [area, ...members]) {

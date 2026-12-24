@@ -3,6 +3,7 @@ import { frameBox, gridTitleBand } from '../server/frame-appearance.mjs';
 import { fitsUnderGrid, othersUnderGrid, gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { contentOfArea, gridMembers } from '../server/grid-area-settle.mjs';
 import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
+import { t } from './i18n/text.ts';
 import { fitsGridBlock, gridAbove } from './grid-others.ts';
 
 type AreaLayout = {
@@ -35,13 +36,13 @@ export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observ
   if (!grid) {
     if (area.groupId) throw new Error('Dégroupez la zone pour la mettre en grille.');
     if (others.length && !keepsOthers) throw new Error('La grille range seulement des post-it. Sortez les autres objets de la zone.');
-    if (gridAbove(area.id, id => objects.get(id))) throw new Error('Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.');
+    if (gridAbove(area.id, id => objects.get(id))) throw new Error(t('Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.'));
     const direct = others.filter(object => object.frameParentId === areaId);
     if (!blocks && direct.some(object => object.type === 'frame')) throw new Error('Une grille ne contient pas d’autre zone. Sortez-la avant de changer la disposition.');
     if (others.length && !blocks && !fitsGridBlock(others)) throw new Error('Une grille ne contient pas de carte mentale. Sortez-la avant de changer la disposition.');
     const areas = others.filter(object => object.type === 'frame');
     if (!direct.every(fitsUnderGrid) || areas.length && [...objects.values()].some(object => object.gridArea && areas.some(frame => surrounds(frame, object)))) {
-      throw new Error('Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.');
+      throw new Error(t('Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.'));
     }
     if ([...notes, ...others].some(object => object.locked)) throw new Error('Déverrouillez les objets de la zone pour les ranger en grille.');
     const inside = new Set(others.map(({ id }) => id));

@@ -6535,7 +6535,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const updates = areaUpdates(scene.objects, drop.parents,
       new Map(objects.map(({ id, x, y }) => [id, drop.places?.get(id) ?? { x: x + dx, y: y + dy }])));
     if (!updates.ok) return onInteractionError?.(updates.error.message);
-    if (drop.wide) onInteractionError?.(wideForGridNotice);
+    if (drop.wide) onInteractionError?.(wideForGridNotice());
     if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
     if (operations.length > 1) onOperations?.(operations, true);

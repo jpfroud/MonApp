@@ -1,6 +1,7 @@
 import { fitsUnderGrid, insideGrid, layoutGridArea, otherBox, underOthers, type GridOther } from '../server/grid-area-layout.mjs';
 import { contentOfArea, gridMembers, settledGridOrder, type GridPlace } from '../server/grid-area-settle.mjs';
 import { frameBox } from '../server/frame-appearance.mjs';
+import { t } from './i18n/text.ts';
 import type { BoardObject, Point } from './model';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -20,7 +21,8 @@ export function lineUnderNotes(grid: Grid, read: ReadObject) {
 }
 
 /** Vrai quand le milieu de l’objet tombe dans la grille telle qu’on la voit, titre compris. */
-export const wideForGridNotice = 'Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.';
+/** Lu à l’affichage, dans la langue du moment. */
+export const wideForGridNotice = () => t('Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.');
 
 export function overGrid(grid: BoardObject, box: Box) {
   const seen = frameBox(grid);
