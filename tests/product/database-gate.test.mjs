@@ -76,7 +76,7 @@ test('the gate check recognizes each way around it', () => {
 test('a gate transaction commits its result, or leaves nothing and keeps the first error', t => {
   const db = openScratchDatabase();
   t.after(() => db.close());
-  db.exec('CREATE TABLE kept (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)');
+  db.exec('CREATE TABLE kept (id INTEGER PRIMARY KEY)');
   const insert = db.prepare('INSERT INTO kept VALUES (?)');
   const total = () => db.prepare('SELECT count(*) AS total FROM kept').get().total;
 
@@ -88,9 +88,20 @@ test('a gate transaction commits its result, or leaves nothing and keeps the fir
   assert.equal(db.isTransaction, false);
   assert.equal(total(), 1);
 
-  // SQLite a déjà tout annulé : l’erreur de contrainte ne doit pas être remplacée par « no transaction is active ».
   assert.throws(() => runTransaction(db, () => { insert.run(3); insert.run(1); }), /UNIQUE constraint failed/u);
+  assert.equal(db.isTransaction, false);
   assert.equal(total(), 1);
+});
+
+test('when SQLite has already undone everything itself, the first error stays', t => {
+  const db = openScratchDatabase();
+  t.after(() => db.close());
+  db.exec('CREATE TABLE kept (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)');
+  const insert = db.prepare('INSERT INTO kept VALUES (?)');
+  insert.run(1);
+  // L’erreur de contrainte ne doit pas être remplacée par « no transaction is active ».
+  assert.throws(() => runTransaction(db, () => { insert.run(3); insert.run(1); }), /UNIQUE constraint failed/u);
+  assert.equal(db.prepare('SELECT count(*) AS total FROM kept').get().total, 1);
 });
 
 test('a read-only opening refuses to write', async t => {

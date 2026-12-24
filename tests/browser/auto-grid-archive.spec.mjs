@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardMenu, chooseLibraryImport, registerByApi, openExport, showObjectProperties } from './support.mjs';
+import { alwaysFirstVisit, openBoardMenu, chooseLibraryImport, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -102,6 +102,7 @@ async function doubleClickEmptySlot(page, board, grid) {
     });
   };
   page.on('websocket', observeView);
+  await alwaysFirstVisit(page);
   try {
     await page.goto(`/?board=${board.id}`);
     await online(page);

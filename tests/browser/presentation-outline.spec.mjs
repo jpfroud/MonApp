@@ -400,9 +400,11 @@ test('a reader can frame a pinned sticky note without changing the board', async
     expect(reading.writes).toEqual([]);
     expect(await scene()).toEqual(initial);
 
+    // Le lecteur retrouve l'endroit qu'il venait de cadrer, pas la vue de départ.
+    const framed = reading.view();
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    await expect.poll(reading.view).toMatchObject({ x: expect.closeTo(framed.x, 1), y: expect.closeTo(framed.y, 1), zoom: framed.zoom });
     const reopened = await openPlan(reader);
     await expect(button(reopened, `Cadrer ${note.text}`)).toBeEnabled();
     const beforeClose = reading.view();

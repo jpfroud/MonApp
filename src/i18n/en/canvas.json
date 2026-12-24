@@ -417,7 +417,7 @@
   "La sélection et son contenu réunissent {count} objets ; une suppression en accepte {areaMemberLimit}. Supprimez d’abord une partie du contenu.": "The selection and its content add up to {count} objects, and you can delete {areaMemberLimit} at a time. Delete some of the content first.",
   "La version publiée du document ne peut pas être vérifiée.": "The published version of the document can’t be checked.",
   "La version « {name} » sera ouverte dans un nouveau tableau privé.": "The version “{name}” will open in a new private board.",
-  "La vue de départ fixe le centre et le zoom à l’ouverture du tableau. Les liens vers un objet ou un commentaire ouvrent leur emplacement.": "The starting view sets the center and zoom when the board opens. Links to an object or a comment open where it is.",
+  "La vue de départ fixe le centre et le zoom à la première ouverture du tableau. Ensuite, chacun retrouve l’endroit qu’il a quitté. Les liens vers un objet ou un commentaire ouvrent leur emplacement.": "The starting view sets the center and zoom the first time someone opens the board. After that, everyone returns to where they left off. Links to an object or a comment open where it is.",
   "La vue du tableau est indisponible.": "The board view is unavailable.",
   "La vérification finale du document a échoué.": "The final check of the document failed.",
   "La zone a changé.": "The area has changed.",

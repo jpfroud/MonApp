@@ -16,6 +16,8 @@ secrets/
 .private/
 # Local working data (never real customer data in Git)
 .local/
+sauvegardes/
+*.dump
 *.log
 __pycache__/
 .pytest_cache/

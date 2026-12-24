@@ -1,3 +1,4 @@
+import { forgetLastViews, readLastView, visitorViews } from '../last-view';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CameraCommand } from '../model';
 import { useVisitorLive, type VisitorLiveConnection } from '../use-visitor-live';
@@ -46,6 +47,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const hurry = useRef<(revision: number) => void>(() => {});
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
   const closeVisit = useCallback(() => {
+    forgetLastViews(visitorViews);
     sessionEpoch.current++;
     setActive(false);
     version.current = null;
@@ -151,7 +153,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
           }
           advertised = offered;
           if (before === null) {
-            const view = data.startView;
+            const view = readLastView(visitorViews, data.linkId) ?? data.startView;
             setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
           }
           const { projectionBasis, ...scene } = data;

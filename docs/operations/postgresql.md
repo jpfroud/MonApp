@@ -12,6 +12,18 @@ docker compose -f compose.yaml -f compose.postgres.yaml up --build
 
 Les mots de passe et le certificat se fabriquent au premier démarrage, dans des volumes. La base n’a aucun port ouvert sur le poste.
 
+**Avec l’IA et le SSO**, ajouter leurs surcharges, dans cet ordre : `-f compose.yaml -f compose.postgres.yaml -f compose.ai.yaml -f compose.oidc.yaml`. Leurs réglages sont ceux de [l’IA](ia-installation.md) et du [SSO](sso-installation.md). Garder la même liste pour toutes les commandes qui suivent.
+
+**Mémoire**, mesurée le 24 décembre 2026 sur un poste de quatre cœurs, donc trois postes. L’usage : vingt personnes connectées, cinq tableaux de 2 000 objets relus sans cesse pendant trente secondes, sans écriture. C’est une mesure courte, pas une limite.
+
+| | Au repos | Au plus haut |
+|---|---|---|
+| Canevif sur PostgreSQL | 450 Mio | 900 Mio |
+| PostgreSQL | 60 Mio | 80 Mio |
+| Pour comparer, Canevif sur SQLite | 90 Mio | 280 Mio |
+
+Prévoir 2 Gio libres pour Docker. `MONAPP_BOARD_DESKS=1` réduit la mémoire de Canevif sur un petit poste, au prix d’un seul tableau à la fois.
+
 ## OpenShift
 
 Le rendu s’applique **en dernier**, après ceux du SSO et de l’IA. Il refuse le mode roulant, qui partage un fichier SQLite.
@@ -88,13 +100,54 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 
 La sauvegarde se fait en service. `scripts/backup.mjs` ne concerne que SQLite. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
+### Avec Compose, Windows compris
+
+Dans ces commandes, `docker compose` porte les mêmes `-f` qu’au démarrage.
+
+```bash
+docker compose exec postgres bash /outils/sauvegarder.sh
+mkdir sauvegardes   # la première fois ; de préférence hors du dépôt, dans un dossier privé
+docker compose cp postgres:/sauvegardes/. ./sauvegardes/
+docker compose cp monapp:/var/lib/monapp/visitor-link-key ./sauvegardes/
+```
+
+La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. `cp` la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. **Ce dossier contient tout**, adresses, empreintes de mots de passe et clé des liens visiteurs comprises : en limiter l’accès et le chiffrer. La dernière commande échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
+
+Restaurer, avec le nom donné par la sauvegarde :
+
+```bash
+docker compose cp ./sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump postgres:/sauvegardes/
+docker compose exec --user 0 postgres chmod 640 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient à root
+docker compose stop monapp
+docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
+```
+
+**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, liens visiteurs et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+
+```bash
+docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
+docker compose exec postgres psql canevif_avant_… -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
+```
+
+Refaire les retraits et la [préparation du SSO](sso-installation.md#sur-postgresql) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
+
+La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
+
+```bash
+docker compose stop monapp
+docker compose exec postgres psql postgres -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE canevif_avant_… RENAME TO canevif"
+docker compose up -d
+```
+
+### Sur OpenShift
+
 ```bash
 umask 077
 set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les droits seraient gardés
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. **Aucune sauvegarde n’est planifiée** ; la fréquence, la durée et le lieu sont à décider.
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. **Aucune sauvegarde n’est planifiée** ; la fréquence, la durée et le lieu sont à décider.
 
 Restaurer se fait dans une base neuve, l’ancienne restant à côté :
 
@@ -125,7 +178,7 @@ La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères 
 3. Recommencer avec `--apply`.
 4. Copier `monapp.sqlite.visitor-link-key` sous le nom `visitor-link-key`, dans le dossier `files`.
 
-La connexion d’organisation obligatoire se prépare encore sur SQLite, avec `scripts/prepare-organization-sso.mjs` : la préparer avant la reprise, qui l’emporte. Sur une base PostgreSQL déjà en service, elle ne peut pas l’être.
+La connexion d’organisation obligatoire se reprend avec la base. Elle se prépare aussi sur une base PostgreSQL déjà en service : [SSO obligatoire](sso-installation.md#sur-postgresql).
 
 Chaque valeur est comparée, fichiers joints compris, dans une seule transaction : au premier écart, rien ne reste. La commande refuse une base qui n’est pas vide, un Canevif en marche et un schéma d’une autre version. Elle travaille sur une copie, dans le dossier temporaire : prévoir la place de la base. Tuée net (`kill -9`), elle y laisse un dossier `canevif-reprise-…` qui contient toute la base : l’effacer. La commande suivante le signale. L’index de recherche se refait au premier démarrage.
 

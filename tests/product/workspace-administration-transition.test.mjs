@@ -95,7 +95,7 @@ test('backup and restore carry every table of the contract', async t => {
   f.appoint(f.admin);
   f.db.prepare("INSERT INTO organization_color_palettes VALUES (?, 1, '[\"#112233\"]')").run(f.organization.id);
   await backupMonApp(f.path, f.path + '.copie');
-  await copyFile(f.path + '.copie', f.path + '.restauree');
+  await backupMonApp(f.path + '.copie', f.path + '.restauree');
   const restored = f.track(createStore(f.path + '.restauree'));
   assert.equal(restored.administrationInstalled(), true);
   assert.deepEqual(f.roles(restored), [['Nour', 'owner'], ['Camille', 'administrator'], ['Luc', 'member']]);

@@ -36,8 +36,12 @@ function openLine() {
   port1.unref();
   return { port: port1, flag, worker };
 }
+/** tests/product/database-calls.mjs compte ici les vrais allers-retours : ceux dont le serveur attend la réponse. */
+let observer;
+export const watchCalls = watch => { observer = watch; };
 function call(operation, input, statement) {
   const { port, flag } = line;
+  if (observer && ['run', 'script'].includes(operation)) observer(input.steps?.map(({ sql, text }) => ({ sql: sql ?? text })) ?? [{ sql: input.text }]);
   if (process.env.CANEVIF_TRACE) process.stderr.write(`${performance.now().toFixed(0)} ${operation} ${JSON.stringify(input).slice(0, 220)}\n`);
   Atomics.store(flag, 0, 0);
   port.postMessage({ operation, ...input });

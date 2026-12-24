@@ -4,15 +4,19 @@
  "name": "Semaine de l’équipe",
  "description": "Les priorités, le programme de chaque jour, ce qui bloque et ce que l’on retient le vendredi.",
  "category": "planning",
+ "also": [
+  "meetings"
+ ],
+ "keywords": "hebdomadaire priorités programme agenda lundi",
  "scene": {
   "objects": [
    {
     "id": "29618722-1a58-5351-976f-b13cc0306a86",
     "type": "text",
     "x": 0,
-    "y": -150,
+    "y": -160,
     "w": 1500,
-    "h": 60,
+    "h": 72,
     "text": "Semaine de l’équipe",
     "fontSize": 48,
     "fontWeight": "bold",
@@ -36,7 +40,7 @@
     "y": 0,
     "w": 460,
     "h": 656,
-    "text": "Ce qui compte cette semaine",
+    "text": "Nos priorités",
     "fill": "#fffbe6",
     "shape": "rectangle",
     "fontSize": 28,

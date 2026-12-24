@@ -1,0 +1,374 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Impact et effort",
+ "description": "Classer des idées selon ce qu’elles apportent et ce qu’elles coûtent, pour savoir par où commencer.",
+ "category": "prioritizing",
+ "also": [
+  "ideas",
+  "agile",
+  "project"
+ ],
+ "keywords": "matrice priorités gains rapides valeur coût 2x2 décider",
+ "scene": {
+  "objects": [
+   {
+    "id": "a72a369e-6e76-595f-ac17-2e625e89e20b",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1888,
+    "h": 80,
+    "text": "Impact et effort",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "b2d4e6ac-46cb-5aba-a3d6-619089b1d637",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1888,
+    "h": 37,
+    "text": "Placez d’abord chaque idée de bas en haut selon son impact, puis de gauche à droite selon l’effort. Comparez, ne notez pas.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "type": "frame",
+    "x": 0,
+    "y": 53,
+    "w": 400,
+    "h": 976,
+    "text": "Idées à classer",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "57dea78d-e69b-5c32-aff2-edaccec0949a",
+    "type": "sticky",
+    "x": 20,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "dc20abc1-3318-5ddc-a778-222ac1499389",
+    "type": "sticky",
+    "x": 212,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "957a04cc-de91-5a6a-a9bc-2aae583c4d34",
+    "type": "sticky",
+    "x": 20,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "ce00b4e6-5394-581f-afed-7e754ae30be5",
+    "type": "sticky",
+    "x": 212,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "7a9bd160-f07a-5385-ab48-379d7db5d53d",
+    "type": "sticky",
+    "x": 20,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "c9d42408-079b-56c1-a3c7-abd31e6030b2",
+    "type": "sticky",
+    "x": 212,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "c4495a7e-8abb-5965-a4e6-162896b94ff1",
+    "type": "sticky",
+    "x": 20,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "91db4b15-7121-5006-a62f-a0f550240d4f",
+    "type": "sticky",
+    "x": 212,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "0fd1b653-6840-57e4-a156-deb27fe7d50c",
+    "type": "sticky",
+    "x": 20,
+    "y": 841,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "e1ad9d05-2693-54f0-ad5b-267d73ebc911",
+    "type": "sticky",
+    "x": 212,
+    "y": 841,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "layer": 1
+   },
+   {
+    "id": "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8",
+    "type": "frame",
+    "x": 640,
+    "y": 0,
+    "w": 612,
+    "h": 460,
+    "text": "À faire tout de suite",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e63259bf-97f1-5d07-a18a-0d76f91539ae",
+    "type": "text",
+    "x": 664,
+    "y": 60,
+    "w": 564,
+    "h": 31,
+    "text": "Beaucoup d’effet pour peu d’effort",
+    "fontSize": 20,
+    "textColor": "#1d5b2c",
+    "frameParentId": "62f4f47c-da1b-5e50-ab18-08fe2a3e71e8",
+    "layer": 1
+   },
+   {
+    "id": "885b1d1d-53a1-50c2-af01-d353f5b4176a",
+    "type": "frame",
+    "x": 1276,
+    "y": 0,
+    "w": 612,
+    "h": 460,
+    "text": "À préparer",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c2ff92f2-ec85-510a-a5ee-a2985d493798",
+    "type": "text",
+    "x": 1300,
+    "y": 60,
+    "w": 564,
+    "h": 31,
+    "text": "Vaut l’effort, avec un plan",
+    "fontSize": 20,
+    "textColor": "#143f78",
+    "frameParentId": "885b1d1d-53a1-50c2-af01-d353f5b4176a",
+    "layer": 1
+   },
+   {
+    "id": "e5eec971-9d05-5bc7-a5cd-3d5eba008ad3",
+    "type": "frame",
+    "x": 640,
+    "y": 484,
+    "w": 612,
+    "h": 460,
+    "text": "Si le temps le permet",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ec0c220a-0c79-57c4-a3f9-ad9b99f2f54c",
+    "type": "text",
+    "x": 664,
+    "y": 544,
+    "w": 564,
+    "h": 31,
+    "text": "Facile, mais change peu",
+    "fontSize": 20,
+    "textColor": "#33475a",
+    "frameParentId": "e5eec971-9d05-5bc7-a5cd-3d5eba008ad3",
+    "layer": 1
+   },
+   {
+    "id": "936004c1-e763-5a77-a898-108a1753d38e",
+    "type": "frame",
+    "x": 1276,
+    "y": 484,
+    "w": 612,
+    "h": 460,
+    "text": "À laisser de côté",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "af5f26f5-65f5-53d1-a507-450f1abebbce",
+    "type": "text",
+    "x": 1300,
+    "y": 544,
+    "w": 564,
+    "h": 31,
+    "text": "Coûte plus que cela n’apporte",
+    "fontSize": 20,
+    "textColor": "#8a1c46",
+    "frameParentId": "936004c1-e763-5a77-a898-108a1753d38e",
+    "layer": 1
+   },
+   {
+    "id": "cae5c18e-2d59-57b5-acfa-c777804b11f3",
+    "type": "line",
+    "x": 640,
+    "y": 972,
+    "w": 1248,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1248,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow"
+   },
+   {
+    "id": "b1e1b971-e3b2-5597-a7ad-bde18171f4bb",
+    "type": "text",
+    "x": 640,
+    "y": 984,
+    "w": 1248,
+    "h": 34,
+    "text": "Effort",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "center"
+   },
+   {
+    "id": "1cdeddcf-450e-5978-a159-1ed9bb7e96bb",
+    "type": "line",
+    "x": 612,
+    "y": 0,
+    "w": 0,
+    "h": 944,
+    "points": [
+     {
+      "x": 0,
+      "y": 944
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow"
+   },
+   {
+    "id": "83a9a273-9faf-5c41-a133-b8a1ea3e84f7",
+    "type": "text",
+    "x": 450,
+    "y": 436,
+    "w": 148,
+    "h": 34,
+    "text": "Impact",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textColor": "#1f3547",
+    "textAlign": "right"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "cdca7456-8a68-5939-a07c-09ed9fa34021",
+    "noteIds": [
+     "57dea78d-e69b-5c32-aff2-edaccec0949a",
+     "dc20abc1-3318-5ddc-a778-222ac1499389",
+     "957a04cc-de91-5a6a-a9bc-2aae583c4d34",
+     "ce00b4e6-5394-581f-afed-7e754ae30be5",
+     "7a9bd160-f07a-5385-ab48-379d7db5d53d",
+     "c9d42408-079b-56c1-a3c7-abd31e6030b2",
+     "c4495a7e-8abb-5965-a4e6-162896b94ff1",
+     "91db4b15-7121-5006-a62f-a0f550240d4f",
+     "0fd1b653-6840-57e4-a156-deb27fe7d50c",
+     "e1ad9d05-2693-54f0-ad5b-267d73ebc911"
+    ]
+   }
+  ]
+ }
+}

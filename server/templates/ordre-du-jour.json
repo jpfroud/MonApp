@@ -1,0 +1,533 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Ordre du jour et compte rendu",
+ "description": "Préparer la réunion, puis noter au même endroit les décisions et les suites à donner.",
+ "category": "meetings",
+ "also": [
+  "project"
+ ],
+ "keywords": "réunion comité point séance relevé de décisions actions notes",
+ "scene": {
+  "objects": [
+   {
+    "id": "b4d3cb48-97ff-5bda-a662-8d964f9c648f",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1964,
+    "h": 80,
+    "text": "Ordre du jour et compte rendu",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "e6b820ee-6306-5b53-a748-17748d22a553",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1964,
+    "h": 37,
+    "text": "Envoyez la partie gauche avant la réunion. Remplissez la partie droite ensemble, avant de se quitter.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 900,
+    "h": 324,
+    "text": "Avant la réunion",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "85f4aab6-7612-5b06-ad6e-ae78393307fb",
+    "type": "sticky",
+    "x": 32,
+    "y": 84,
+    "w": 404,
+    "h": 208,
+    "text": "Le but : à la fin, nous aurons…",
+    "fill": "#cfe4fb",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "81f68a4e-baeb-5670-ac30-5396c7044bf5",
+    "type": "text",
+    "x": 468,
+    "y": 80,
+    "w": 400,
+    "h": 31,
+    "text": "Date et lieu",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "d27eb00c-e884-56e5-a053-d9526640c08d",
+    "type": "text",
+    "x": 468,
+    "y": 108,
+    "w": 400,
+    "h": 31,
+    "text": "Jour, heure, salle ou lien",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "0ef67d9b-d922-5eed-acfe-39c677bb1506",
+    "type": "text",
+    "x": 468,
+    "y": 154,
+    "w": 400,
+    "h": 31,
+    "text": "Participants",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "babd6c37-c784-51d6-a6f1-09c9041462ef",
+    "type": "text",
+    "x": 468,
+    "y": 182,
+    "w": 400,
+    "h": 31,
+    "text": "Qui décide, qui contribue",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "d220717d-922c-5497-ab05-0cfa4e2b8a10",
+    "type": "text",
+    "x": 468,
+    "y": 228,
+    "w": 400,
+    "h": 31,
+    "text": "À lire avant",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "a38ebd87-63fd-5d8b-aaac-3aa20eb34fe7",
+    "type": "text",
+    "x": 468,
+    "y": 256,
+    "w": 400,
+    "h": 31,
+    "text": "Documents utiles",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "012bba03-ed2e-5e41-afd6-0e2ff2fe84b7",
+    "layer": 1
+   },
+   {
+    "id": "4fc7fb59-6907-57b8-a53a-2dc57ef59253",
+    "type": "text",
+    "x": 0,
+    "y": 364,
+    "w": 900,
+    "h": 42,
+    "text": "Ordre du jour",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "245d12ca-b453-5245-a168-50e486c5bfb1",
+    "type": "table",
+    "x": 0,
+    "y": 416,
+    "w": 900,
+    "h": 508,
+    "text": "monapp-table/1\n[[\"\",\"Sujet\",\"Qui\",\"Durée\"],[\"1\",\"Accueil et but de la réunion\",\"\",\"5 min\"],[\"2\",\"Un sujet, formulé comme une question\",\"\",\"20 min\"],[\"3\",\"\",\"\",\"\"],[\"4\",\"\",\"\",\"\"],[\"5\",\"\",\"\",\"\"],[\"6\",\"Relire les décisions et les suites\",\"\",\"10 min\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 70
+     },
+     {
+      "x": 2304257,
+      "y": 430
+     },
+     {
+      "x": 2304513,
+      "y": 200
+     },
+     {
+      "x": 2304769,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 52
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2330625,
+      "y": 76
+     },
+     {
+      "x": 2330881,
+      "y": 76
+     },
+     {
+      "x": 2331137,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 1023,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1032
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 18,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "type": "frame",
+    "x": 940,
+    "y": 53,
+    "w": 784,
+    "h": 208,
+    "text": "Ce que nous avons décidé",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "550813f6-b261-567f-ab25-68ff0b6d08a2",
+    "type": "sticky",
+    "x": 960,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Une décision par post-it",
+    "fill": "#c9edcf",
+    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "layer": 1
+   },
+   {
+    "id": "10264503-9ccb-5c3b-a0d7-8a09e61313eb",
+    "type": "sticky",
+    "x": 1152,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "layer": 1
+   },
+   {
+    "id": "ac5e7e51-726a-52c4-ae6d-fbff29d00c2a",
+    "type": "sticky",
+    "x": 1344,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "layer": 1
+   },
+   {
+    "id": "386f7168-1b25-584c-adb7-f93b9168df85",
+    "type": "sticky",
+    "x": 1536,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "layer": 1
+   },
+   {
+    "id": "049637d0-a0a5-542e-a0da-719c69b23acf",
+    "type": "frame",
+    "x": 1756,
+    "y": 53,
+    "w": 208,
+    "h": 208,
+    "text": "Plus tard",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "615fcf8b-304f-5c66-ac01-1686897ffa30",
+    "type": "sticky",
+    "x": 1776,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "À traiter une autre fois",
+    "fill": "#fff2a8",
+    "frameParentId": "049637d0-a0a5-542e-a0da-719c69b23acf",
+    "layer": 1
+   },
+   {
+    "id": "f886b401-1104-5001-a983-d30377b29a2e",
+    "type": "text",
+    "x": 940,
+    "y": 301,
+    "w": 1024,
+    "h": 42,
+    "text": "Les suites à donner",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "fe621d1b-ab72-5f79-a44c-78376d25556c",
+    "type": "table",
+    "x": 940,
+    "y": 353,
+    "w": 1024,
+    "h": 508,
+    "text": "monapp-table/1\n[[\"Action, avec un verbe\",\"Qui\",\"Pour quand\"],[\"Envoyer le compte rendu\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 584
+     },
+     {
+      "x": 2304257,
+      "y": 220
+     },
+     {
+      "x": 2304513,
+      "y": 220
+     },
+     {
+      "x": 2329601,
+      "y": 52
+     },
+     {
+      "x": 2329857,
+      "y": 76
+     },
+     {
+      "x": 2330113,
+      "y": 76
+     },
+     {
+      "x": 2330369,
+      "y": 76
+     },
+     {
+      "x": 2330625,
+      "y": 76
+     },
+     {
+      "x": 2330881,
+      "y": 76
+     },
+     {
+      "x": 2331137,
+      "y": 76
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 2785087
+     },
+     {
+      "x": 511,
+      "y": 2785087
+     },
+     {
+      "x": 767,
+      "y": 2785087
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 18,
+    "textColor": "#1f3547"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "0391b237-e937-569b-a2c1-0bb689b70bee",
+    "noteIds": [
+     "550813f6-b261-567f-ab25-68ff0b6d08a2",
+     "10264503-9ccb-5c3b-a0d7-8a09e61313eb",
+     "ac5e7e51-726a-52c4-ae6d-fbff29d00c2a",
+     "386f7168-1b25-584c-adb7-f93b9168df85"
+    ]
+   },
+   {
+    "objectId": "049637d0-a0a5-542e-a0da-719c69b23acf",
+    "noteIds": [
+     "615fcf8b-304f-5c66-ac01-1686897ffa30"
+    ]
+   }
+  ]
+ }
+}

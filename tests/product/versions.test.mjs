@@ -155,7 +155,10 @@ test('failure to record restore provenance rolls back the new board', { timeout:
   }
 });
 
-test('an existing board migrates and a named snapshot restores from a SQLite backup', { timeout: 15_000 }, async (t) => {
+for (const [title, migrates] of [
+  ['a named snapshot restores from a backup, as a private copy', false],
+  ['an existing board migrates and a named snapshot restores from a SQLite backup', true],
+]) test(title, { timeout: 15_000 }, async (t) => {
   const source = await temporaryDatabase();
   const backup = await temporaryDatabase();
   let app = await startServer(source.path);
@@ -170,12 +173,14 @@ test('an existing board migrates and a named snapshot restores from a SQLite bac
   const before = (await send(path)).data;
 
   await app.close();
-  const legacy = new DatabaseSync(source.path);
-  try {
-    // Recreate the previous schema on the populated test fixture. The version tables are the only additions.
-    legacy.exec('DROP TABLE board_version_restores; DROP TABLE board_versions;');
-  } finally {
-    legacy.close();
+  if (migrates) {
+    const legacy = new DatabaseSync(source.path);
+    try {
+      // Recreate the previous schema on the populated test fixture. The version tables are the only additions.
+      legacy.exec('DROP TABLE board_version_restores; DROP TABLE board_versions;');
+    } finally {
+      legacy.close();
+    }
   }
 
   app = await startServer(source.path);

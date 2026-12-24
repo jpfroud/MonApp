@@ -389,7 +389,11 @@ test('older projections preserve temporarily hidden pins, their titles and instr
   assert.deepEqual((await status(f.read(viewer, repinned, allKinds), 200)).instruction, { text: null, version: null });
 });
 
-test('the frame guard survives restart and refuses a rollback writer holding only the paragraph permit', async t => {
+// Une version antérieure écrivait aussi « INSERT OR REPLACE » : PostgreSQL n’a pas cette forme, et ces versions ne l’ouvrent pas.
+for (const [title, replacing] of [
+  ['the frame guard survives restart and refuses a rollback writer holding only the paragraph permit', []],
+  ['the frame guard also refuses the INSERT OR REPLACE of an older SQLite release', ["INSERT OR REPLACE INTO board_presentation_outlines (board_id, steps) VALUES (?, '[]')"]],
+]) test(title, async t => {
   const f = await fixture(t, false, [area]);
   const { outline } = await status(f.outlineCommand(f.editor, f.editorScene, f.outline, 'add', area.id, { kind: 'frame' }, allKinds), 200);
   const step = outline.steps.at(-1);
@@ -404,7 +408,8 @@ test('the frame guard survives restart and refuses a rollback writer holding onl
     for (const sql of [
       "UPDATE board_presentation_outlines SET steps = '[]' WHERE board_id = ?",
       'DELETE FROM board_presentation_outlines WHERE board_id = ?',
-      "INSERT OR REPLACE INTO board_presentation_outlines (board_id, steps) VALUES (?, '[]')",
+      "INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, '[]') ON CONFLICT(board_id) DO UPDATE SET steps = excluded.steps",
+      ...replacing,
     ]) {
       assert.throws(() => db.prepare(sql).run(f.boardId), /presentation_outline_frame_client_required/);
     }

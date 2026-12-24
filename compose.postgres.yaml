@@ -17,6 +17,7 @@ services:
     volumes:
       - ./openshift/postgres/cles.sh:/cles.sh:ro
       - postgres-cles:/cles/base
+      - sauvegardes:/cles/sauvegardes
       - schema-cles:/cles/schema
       - monapp-cles:/cles/service
 
@@ -42,6 +43,9 @@ services:
       - ./openshift/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
       - ./openshift/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
       - ./openshift/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
+      - ./openshift/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
+      - ./openshift/postgres/restaurer.sh:/outils/restaurer.sh:ro
+      - sauvegardes:/sauvegardes
     healthcheck:
       # Pendant sa préparation, l’image n’écoute que sur sa prise locale : l’adresse prouve que le service est ouvert.
       test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "canevif", "-d", "canevif"]
@@ -71,6 +75,7 @@ services:
     restart: unless-stopped # Il s’arrête de lui-même s’il n’est plus le seul à servir la base.
     environment:
       MONAPP_DB: postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=/var/lib/monapp
+      MONAPP_BOARD_DESKS: "${MONAPP_BOARD_DESKS:-}"
     depends_on:
       schema: { condition: service_completed_successfully }
     networks: [default, base]
@@ -83,6 +88,7 @@ networks:
 
 volumes:
   postgres-data:
+  sauvegardes:
   postgres-cles:
   schema-cles:
   monapp-cles:
