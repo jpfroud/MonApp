@@ -1,4 +1,5 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createAnonymousObjects } from './anonymous-objects.mjs';
 import { signature } from './validation.mjs';
 
 const contentFields = ['text', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontWeight', 'fontStyle',
@@ -94,6 +95,37 @@ export function nativeEditorChanged(before, after, formatChanged = false) {
     && (formatChanged || signature(nativeAppearance(before)) !== signature(nativeAppearance(after)));
 }
 
+const nearTypes = new Set(['sticky', ...nativeEditorTypes]);
+// Les points d’un trait disent où il passe, ceux d’une zone ses mesures de planificateur ; ceux d’un tableau portent ses couleurs.
+const placedByPoints = new Set(['pen', 'line', 'arrow', 'connector', 'frame']);
+/** Place, ordre, verrou et rattachements : les changer ne fait pas de quelqu’un le dernier éditeur. */
+const placementFields = new Set(['id', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'layer', 'groupId', 'locked',
+  'frameParentId', 'gridArea', 'fromId', 'toId', 'mindMapParentId']);
+
+/** Tous les autres types : zones, traits, liaisons, images, cartes, tableaux, code, documents, graphiques, vidéos. */
+export const isOtherEditorType = type => !nearTypes.has(type);
+
+export const isObjectEditorPatch = patch => Object.keys(patch).some(field => !placementFields.has(field));
+
+function objectContent(object) {
+  return Object.entries(object).filter(([field, value]) => value != null && !placementFields.has(field)
+    && (field !== 'points' || !placedByPoints.has(object.type)))
+    .map(([field, value]) => [field, typeof value === 'string' && value.startsWith('#') ? canonicalColor(value) : value])
+    .sort(([one], [other]) => one < other ? -1 : 1);
+}
+
+export const objectEditorChanged = (before, after, formatChanged = false) =>
+  Boolean(formatChanged) || signature(objectContent(before)) !== signature(objectContent(after));
+
+/**
+ * Empreinte rangée à la place de la génération. Une version précédente du serveur ne note rien pour ces types :
+ * si elle a changé le contenu, l’empreinte ne correspond plus et l’auteur redevient inconnu, sans table ni déclencheur de plus.
+ */
+function contentTag(object, generation) {
+  const digest = createHash('sha256').update(signature([generation, objectContent(object)])).digest();
+  return -(2 ** 48 + digest.readUIntBE(0, 6));
+}
+
 export function createNoteLastEditor(db, activeName) {
   const keySalt = randomBytes(32);
   const key = (boardId, kind, id) => createHmac('sha256', keySalt).update(signature([boardId, kind, id])).digest('base64url');
@@ -111,14 +143,21 @@ export function createNoteLastEditor(db, activeName) {
   const setBadge = db.prepare(`INSERT INTO board_note_last_editor_badges (board_id, object_id, generation) VALUES (?, ?, ?)
     ON CONFLICT(board_id, object_id) DO UPDATE SET generation = excluded.generation WHERE generation <> excluded.generation`);
   const clearBadge = db.prepare('DELETE FROM board_note_last_editor_badges WHERE board_id = ? AND object_id = ? AND generation = ?');
-  const noteEvidence = (native = false) => `SELECT n.id,
+  // Tout objet né d’une manche anonyme garde son secret : même si une version précédente, qui ne notait que les post-it,
+  // l’a révélé, supprimé puis rétabli. Chaque lecture ajoute donc les créations marquées au journal.
+  const anonymousObjects = createAnonymousObjects(db);
+  const secrets = `WITH secret AS MATERIALIZED (
+      SELECT object_id FROM board_anonymous_note_attributions WHERE board_id = ?2
+      UNION SELECT value FROM json_each(?4)
+    )`;
+  const noteEvidence = (native = false) => `${secrets} SELECT n.id,
           (a.object_id IS NOT NULL ${native ? "OR workshop.revision IS NOT NULL" : ""}) AS anonymous,
           member.user_id AS memberId, visitor.author_id AS visitorId,
           'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName, badge.generation IS NOT NULL AS shown
-    FROM board_objects n LEFT JOIN board_anonymous_note_attributions a ON a.board_id = n.board_id AND a.object_id = n.id
+    FROM board_objects n LEFT JOIN secret a ON a.object_id = n.id
     LEFT JOIN board_note_last_editor_proofs proof ON proof.board_id = n.board_id AND proof.object_id = n.id
       AND proof.generation = ${native ? "CASE WHEN json_extract(n.payload, '$.type') = 'sticky' THEN n.created_revision ELSE -n.created_revision - 1 END" : 'n.created_revision'}
-      AND proof.through_revision <= ?
+      AND proof.through_revision <= ?1
     ${native ? `LEFT JOIN private_workshop_anonymous_operations workshop ON workshop.board_id = proof.board_id
       AND workshop.revision = proof.editor_revision` : ''}
     LEFT JOIN board_operations member ON member.board_id = proof.board_id AND member.revision = proof.editor_revision
@@ -127,10 +166,30 @@ export function createNoteLastEditor(db, activeName) {
       AND a.object_id IS NULL
     LEFT JOIN board_note_last_editor_badges badge ON badge.board_id = n.board_id AND badge.object_id = n.id
       AND badge.generation = n.created_revision
-    WHERE n.board_id = ? AND n.deleted = 0 AND json_extract(n.payload, '$.type') IN (${native ? "'sticky', 'text', 'rect', 'ellipse'" : "'sticky'"})
-      AND (badge.generation IS NOT NULL OR (? = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`;
+    WHERE n.board_id = ?2 AND n.deleted = 0 AND json_extract(n.payload, '$.type') IN (${native ? "'sticky', 'text', 'rect', 'ellipse'" : "'sticky'"})
+      AND (badge.generation IS NOT NULL OR (?3 = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))`;
+  const allEvidence = (single = false) => `${secrets} SELECT n.id, n.created_revision AS generation, proof.generation AS tag,
+      CASE WHEN json_extract(n.payload, '$.type') NOT IN ('sticky', 'text', 'rect', 'ellipse') THEN n.payload END AS content,
+      (a.object_id IS NOT NULL OR workshop.revision IS NOT NULL) AS anonymous,
+      member.user_id AS memberId, visitor.author_id AS visitorId,
+      'Visiteur ' || upper(substr(visitor.author_id, 1, 8)) AS visitorName, badge.generation IS NOT NULL AS shown
+    FROM board_objects n LEFT JOIN secret a ON a.object_id = n.id
+    LEFT JOIN board_note_last_editor_proofs proof ON proof.board_id = n.board_id AND proof.object_id = n.id
+      AND proof.generation = CASE WHEN json_extract(n.payload, '$.type') = 'sticky' THEN n.created_revision
+        WHEN json_extract(n.payload, '$.type') IN ('text', 'rect', 'ellipse') THEN -n.created_revision - 1 ELSE proof.generation END
+      AND proof.through_revision <= ?1
+    LEFT JOIN private_workshop_anonymous_operations workshop ON workshop.board_id = proof.board_id AND workshop.revision = proof.editor_revision
+    LEFT JOIN board_operations member ON member.board_id = proof.board_id AND member.revision = proof.editor_revision
+      AND a.object_id IS NULL
+    LEFT JOIN board_visitor_operations visitor ON visitor.board_id = proof.board_id AND visitor.revision = proof.editor_revision
+      AND a.object_id IS NULL
+    LEFT JOIN board_note_last_editor_badges badge ON badge.board_id = n.board_id AND badge.object_id = n.id AND badge.generation = n.created_revision
+    WHERE n.board_id = ?2 AND n.deleted = 0 AND (badge.generation IS NOT NULL
+      OR (?3 = 0 AND (a.object_id IS NOT NULL OR proof.editor_revision IS NOT NULL)))${single ? ' AND n.id = ?5' : ''}`;
+  let everyEvidence;
+  let oneEvidence;
   const notesWithEvidence = db.prepare(noteEvidence());
-  const noteWithEvidence = db.prepare(noteEvidence() + ' AND n.id = ?');
+  const noteWithEvidence = db.prepare(noteEvidence() + ' AND n.id = ?5');
   let objectsWithEvidence;
   let objectWithEvidence;
 
@@ -150,26 +209,39 @@ export function createNoteLastEditor(db, activeName) {
       const scopedGeneration = !changed && previous?.generation === generation ? generation : -generation - 1;
       save.run(boardId, id, scopedGeneration, revision, changed ? revision : null);
     },
+    /** Les autres types, où la preuve vaut pour un contenu précis. */
+    rememberObject(boardId, object, generation, revision, changed) {
+      if (!db.isTransaction) throw new Error('Une preuve d’édition exige une transaction SQLite.');
+      save.run(boardId, object.id, contentTag(object, generation), revision, changed ? revision : null);
+    },
     hasBadges: boardId => Boolean(hasBadge.get(boardId)),
     hasObjectBadge: (boardId, objectId, generation) => Boolean(hasObjectBadge.get(boardId, objectId, generation)),
     setBadge(boardId, id, generation, show) {
       if (!db.isTransaction) throw new Error('Un réglage de post-it exige une transaction SQLite.');
       return (show ? setBadge : clearBadge).run(boardId, id, generation).changes > 0;
     },
+    /** `native` : `true` pour les textes et les formes en plus des post-it, `'all'` pour tous les types. */
     read(boardId, revision, badgesOnly = false, objectId, native = false) {
       const names = new Map();
+      const secret = anonymousObjects.json(boardId);
       const result = [];
-      const rows = native
-        ? objectId === undefined ? (objectsWithEvidence ??= db.prepare(noteEvidence(true))).iterate(revision, boardId, 0)
-          : (objectWithEvidence ??= db.prepare(noteEvidence(true) + ' AND n.id = ?')).iterate(revision, boardId, 0, objectId)
-        : objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly))
-          : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), objectId);
-      for (const { id, anonymous, memberId, visitorId, visitorName, shown } of rows) {
+      const rows = native === 'all'
+        ? objectId === undefined ? (everyEvidence ??= db.prepare(allEvidence())).iterate(revision, boardId, Number(badgesOnly), secret)
+          : (oneEvidence ??= db.prepare(allEvidence(true))).iterate(revision, boardId, Number(badgesOnly), secret, objectId)
+        : native
+        ? objectId === undefined ? (objectsWithEvidence ??= db.prepare(noteEvidence(true))).iterate(revision, boardId, 0, secret)
+          : (objectWithEvidence ??= db.prepare(noteEvidence(true) + ' AND n.id = ?5')).iterate(revision, boardId, 0, secret, objectId)
+        : objectId === undefined ? notesWithEvidence.iterate(revision, boardId, Number(badgesOnly), secret)
+          : noteWithEvidence.iterate(revision, boardId, Number(badgesOnly), secret, objectId);
+      for (const { id, anonymous, content, tag, generation, shown, ...author } of rows) {
         const badge = shown ? { badge: true } : {};
         if (anonymous) {
           result.push({ objectId: id, kind: 'anonymous', ...badge });
           continue;
         }
+        // L’empreinte relit tout le contenu : elle ne se calcule que s’il y a quelqu’un à nommer.
+        const attested = !content || !(author.memberId || author.visitorId) || tag === contentTag(JSON.parse(content), generation);
+        const { memberId, visitorId, visitorName } = attested ? author : {};
         if (!memberId) {
           if (visitorId) result.push({ objectId: id, kind: 'visitor', name: visitorName, key: key(boardId, 'visitor', visitorId), ...badge });
           else if (shown) result.push({ objectId: id, kind: 'unknown', ...badge });

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'node:test';
@@ -19,8 +19,8 @@ export function missingRelease(commit) {
   try { git('cat-file', '-e', `${commit}^{commit}`); return false; } catch { return `Historique Git sans ${commit}`; }
 }
 
-/** Un module du serveur d’une version publiée, prise dans l’historique et exécutée telle quelle. */
-export async function releaseModule(commit, name) {
+/** Dossier d’une version publiée, prise dans l’historique et exécutée telle quelle. */
+function releaseDirectory(commit) {
   if (!releases.has(commit)) releases.set(commit, (async () => {
     const directory = await mkdtemp(join(tmpdir(), `monapp-${commit}-`));
     await writeFile(join(directory, 'release.tar'), git('archive', commit, 'server', 'src', 'package.json'));
@@ -28,7 +28,20 @@ export async function releaseModule(commit, name) {
     await symlink(join(root, 'node_modules'), join(directory, 'node_modules'));
     return directory;
   })());
-  return import(pathToFileURL(join(await releases.get(commit), 'server', name)).href);
+  return releases.get(commit);
+}
+
+export async function releaseModule(commit, name) {
+  return import(pathToFileURL(join(await releaseDirectory(commit), 'server', name)).href);
+}
+
+/** Son processus de bascule : à lancer à part, il passe le relais par la même socket privée que l’image publiée. */
+export async function releaseRollingWorker(commit) {
+  const directory = join(await releaseDirectory(commit), 'tests', 'support');
+  await mkdir(directory, { recursive: true });
+  const worker = join(directory, 'rolling-release-worker.mjs');
+  await writeFile(worker, git('show', `${commit}:tests/support/rolling-release-worker.mjs`));
+  return worker;
 }
 
 export async function startRelease(commit, dbPath, options = {}) {
