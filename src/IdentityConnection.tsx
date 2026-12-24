@@ -331,7 +331,7 @@ export function IdentitySignIn({ disabled = false, invitationPending, onBusyChan
       onClick={() => void flow.begin('start', '{}', beforeRedirect)}>
       {flow.busy ? 'Redirection en cours…' : 'Se connecter avec mon organisation'}
     </button>
-    {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">Après la connexion avec votre organisation, rouvrez le lien d’invitation initial.</p>}
+    {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">Après la connexion, vous reviendrez à cette invitation pour la confirmer.</p>}
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
   </div>;
 }

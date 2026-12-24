@@ -1,0 +1,9 @@
+.invitation-consent { display: grid; gap: 20px; }
+.invitation-consent h1:focus { outline: none; }
+.invitation-consent > p { margin: 0; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.invitation-consent > .form-error { color: #a13643; }
+.invitation-consent strong { color: var(--ink); }
+.invitation-consent dl { display: grid; gap: 14px; margin: 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; }
+.invitation-consent dt { color: var(--muted); font-size: 12px; }
+.invitation-consent dd { margin: 3px 0 0; font-size: 16px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.invitation-actions { display: flex; flex-wrap: wrap; gap: 10px; }

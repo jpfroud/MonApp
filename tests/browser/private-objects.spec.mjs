@@ -243,7 +243,8 @@ async function delayLive(page) {
 }
 const placeTable = async page => {
   await button(page, 'Tableaux et zones').click();
-  await page.getByRole('button', { name: /^Tableau(?! et)/u }).last().click();
+  // « Tableaux et zones » ne doit pas compter : le panneau s’ouvre parfois après ce clic.
+  await page.getByRole('button', { name: /^Tableau(?!x)/u }).last().click();
 };
 
 for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
