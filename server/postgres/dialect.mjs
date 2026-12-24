@@ -299,6 +299,11 @@ class Translator {
     if (!equality && kind === 'json') this.fail('ordre entre deux valeurs JSON : préciser avec CAST');
     let sides = left.items || right.items ? [left.sql, right.sql] : [this.comparable(left, kind), this.comparable(right, kind)];
     if (nocase) sides = sides.map(side => `lower(${side})`);
+    // Les index rangent le texte d’une valeur JSON. La même égalité, écrite ainsi en plus, leur permet de chercher ; la première garde "12" distinct de 12.
+    const [read, asked] = left.parameter ? [right, left] : [left, right];
+    if (operator === '=' && kind === 'json' && read.kind === 'json' && asked.parameter && asked.kind === 'text') {
+      return { sql: `((${sides[0]} = ${sides[1]}) AND (${this.as(read, 'text')} = ${asked.sql}))`, kind: 'bool' };
+    }
     return { sql: `(${sides[0]} ${operator} ${sides[1]})`, kind: 'bool' };
   }
   comparison() {

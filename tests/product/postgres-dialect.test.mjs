@@ -21,6 +21,8 @@ test('conditions and integers are told apart the way SQLite mixes them', () => {
 test('values read from JSON follow the side they are compared or written to', () => {
   assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = 1"), /cv_json_comparable\(payload, '\$\.x'\) = 1/u);
   assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = 'a'"), /\(cv_json_extract\(payload, '\$\.x'\) = cv_json_quote\('a'::text\)\)/u);
+  // Un paramètre se compare aussi sous la forme que rangent les index.
+  assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = ?", () => 'text'), /cv_json_extract\(payload, '\$\.x'\) = cv_json_quote\(\$1::text\)\) AND \(cv_json_text\(payload, '\$\.x'\) = \$1::text/u);
   assert.match(one("UPDATE notes SET rank = json_extract(payload, '$.x')"), /rank = cv_strict_integer\(/u);
   assert.deepEqual(translate("SELECT id, json_extract(payload, '$.x') AS x FROM notes", { schema }).columns, [{ name: 'id', kind: 'text' }, { name: 'x', kind: 'json' }]);
   assert.match(one("SELECT id FROM notes WHERE payload ->> '$.x' = 'a' AND payload -> '$.y' IS NULL"), /cv_json_extract\(payload, '\$\.x'\) = cv_json_quote\('a'::text\).*cv_json_member\(payload, '\$\.y'\) IS NULL/u);
