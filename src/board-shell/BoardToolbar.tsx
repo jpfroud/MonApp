@@ -45,8 +45,8 @@ const focusTools = ['sticky', 'shapes', 'icons', 'draw'];
 export default function BoardToolbar({ navigation, tools, more, focused, horizontal, surface, ref }: {
   navigation: BoardTool[];
   tools: BoardTool[];
-  /** Absent quand la barre n’a rien d’autre à offrir. */
-  more?: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
+  /** Absent en lecture seule. Le bouton ne se montre que s’il reste quelque chose à offrir : un outil rangé, ou `extras`, ce que la barre n’a pas. */
+  more?: { expanded: boolean; extras: boolean; close: () => void; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
   /** Mode concentration. */
   focused?: boolean;
   horizontal: boolean;
@@ -61,6 +61,8 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
   const visible = kept.length > room ? kept.slice(0, Math.max(0, room)) : kept;
   const hiddenIds = tools.filter(tool => !visible.includes(tool)).map(tool => tool.id).join(' ');
   const onOverflow = more?.onOverflow;
+  const offersMore = Boolean(more && (hiddenIds || more.extras));
+  const emptied = more?.expanded && !offersMore ? more.close : undefined;
 
   useLayoutEffect(() => {
     const element = ref.current;
@@ -84,6 +86,9 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
   }, [horizontal, navigation.length, ref]);
 
   useLayoutEffect(() => { onOverflow?.(hiddenIds ? hiddenIds.split(' ') : []); }, [hiddenIds, onOverflow]);
+
+  // Le panneau part avec son bouton : il ne se rouvre pas seul quand un outil y revient.
+  useLayoutEffect(() => { emptied?.(); }, [emptied]);
 
   const dragOf = (id: string) => tools.find(tool => tool.id === id && !tool.disabled)?.drag?.();
   const place: PlaceChoice<string> = (id, position, commit) => position && dragOf(id)?.place(position, commit);
@@ -120,7 +125,7 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
     {(tools.length > 0) && <div className="board-toolbar__block">
       {visible.map(tool => <ToolButton key={tool.id} tool={tool}
         {...tool.drag && handlers(tool.id, { click: event => tool.run(event.currentTarget, event.detail === 0), hold: tool.hold })}/>)}
-      {more && <button type="button" className="tool-button" aria-label={t('Plus d’outils')} data-tool="more" data-tooltip={t('Plus d’outils')}
+      {more && offersMore && <button type="button" className="tool-button" aria-label={t('Plus d’outils')} data-tool="more" data-tooltip={t('Plus d’outils')}
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
         onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>}
     </div>}

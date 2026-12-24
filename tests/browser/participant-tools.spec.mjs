@@ -230,3 +230,23 @@ test('withdrawn tools leave the board: their commands disappear and what exists 
     await expect(guest.getByText(retired, { exact: true })).toHaveCount(0);
   });
 });
+
+test('« Plus d’outils » disparaît quand l’animation a retiré tout ce qu’il proposait', async ({ browser, baseURL, page }) => {
+  await limited({ browser, baseURL, page }, [], async ({ guest, hide, network, told }) => {
+    const more = button(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils');
+    await expect(more).toBeVisible();
+    await hide('sticky', 'content', 'shapes');
+    await told();
+    // La copie liée reste proposée, tant que la connexion est ouverte.
+    await expect(more).toBeVisible();
+    await network(false);
+    await expect(more).toHaveCount(0);
+    await network(true);
+    await live(guest);
+    await expect(more).toBeVisible();
+    await hide('content');
+    await told();
+    await more.click();
+    await expect(guest.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Post-it en série/u })).toBeVisible();
+  });
+});

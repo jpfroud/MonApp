@@ -7,6 +7,7 @@ import './workshop.css';
 import './activity-participation.css';
 import './audience-participation.css';
 import { LanguageMenu } from './i18n/LanguageChoice';
+import { keepForReload } from './i18n/reload-link.ts';
 import { t } from './i18n/text.ts';
 
 function savedScope(): string | null {
@@ -150,7 +151,7 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
         }}>{t('Reprendre la participation')}</button>}
         <LanguageMenu keep={() => {
           const typed = normalizeAudienceCode(code);
-          if (typed) window.history.replaceState(window.history.state, '', `/participer#code=${typed}`);
+          if (typed) keepForReload({ code: typed });
         }}/>
       </section> : <>
         <AudienceActivities scope={scope} ranking={busy ? undefined : ({ contextKey, deadline, collecting }) =>

@@ -92,7 +92,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | La langue de la personne part dans `Accept-Language` et se réduit à une liste fermée | Le corps des demandes ne change pas ; aucun texte reçu n’atteint la consigne |
 | Titres de ton et rubriques du compte rendu dans la langue de la personne | Ce sont des mots de Canevif, pas du modèle |
 | « Chat de passage » devient « Visiting cat » à la lecture, dans la page | Le serveur écrit un nom pour toute la salle ; chacun lit le sien. Un nom saisi ne change jamais |
-| Le lien ou le code revient dans l’adresse le temps du rechargement | Rien n’est gardé dans le navigateur ; la page le retire aussitôt |
+| Le lien ou le code attend le rechargement dans l’état de l’historique de l’onglet, jamais dans l’adresse | Un rechargement manqué ne le montre pas ; la page l’efface en le lisant. Si elle ne revient jamais, il reste dans cet onglet jusqu’à sa fermeture |
 | `markedName` importé d’un nouveau fichier par `Canvas.tsx` et `draw-typing-mark.ts` (tranche B) | Une ligne chacun, pour que le nom suive la langue sur la toile |
 
 **Preuves.**
@@ -105,9 +105,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 
 **Limites.**
 
-- Si le rechargement échoue, réseau coupé, le lien ou le code reste dans la barre d’adresse. Relevé mineur de la relecture ; `history.state` l’éviterait.
 - Un tableau intégré sur un autre site ne reçoit pas le choix gardé par Canevif : français jusqu’à l’ouverture de l’anglais par le navigateur.
-- À 1440 px, « Plus d’outils » s’ouvre vide pour un visiteur. Le contenu vient de `src/App.tsx`, hors de cette tranche.
 - L’effet des consignes de langue sur un vrai modèle n’est pas mesuré : les essais lisent la consigne envoyée. Traduction non relue par une personne anglophone.
 
 **Seconde moitié : `server/`.** 156 fichiers, 1 732 textes. Les plus gros : `store` 322, `validation` 188, `index` 98, `live` 69, `visitor-note-operations` 41, `presentation-quiz` 36, `activities` 30, `board-rich-text` 27, `shared-presentation` 26, `visitor-links` 24, `board-templates` 23, `voting` 22. La liste complète est dans `src/i18n/pending.json`. S’y ajoutent les textes que le serveur écrit dans le tableau ou montre à tous, que le contrôle ne suffit pas à traiter :

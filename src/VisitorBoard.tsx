@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { keepForReload } from './i18n/reload-link.ts';
 import type { BoardObject } from './model';
 import type { VisitorCommentDraft } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
@@ -34,10 +35,10 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
     saveVisitorIdentity(next);
   }
 
-  /** Changer de langue recharge la page : le lien, retiré de l’adresse à l’arrivée, y revient juste le temps d’être relu. */
+  /** Changer de langue recharge la page, qui n’a plus le lien dans son adresse. */
   function keepLink(name: string) {
     rename(name);
-    if (visit.token) window.history.replaceState(window.history.state, '', `/visiteur#${new URLSearchParams({ visiteur: visit.token, ...(boardId && { tableau: boardId }) })}`);
+    if (visit.token) keepForReload({ visiteur: visit.token, ...(boardId && { tableau: boardId }) });
   }
 
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
