@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { useWorkshop, type VoteState, type WorkshopAction } from './use-workshop';
 import { workshopTitles } from './workshop-sections';
 import './workshop.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 const icons = {
   plus: <path d="M12 5v14M5 12h14"/>,
@@ -32,11 +33,11 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
     event.preventDefault();
     const values = options.map(option => option.value.trim());
     if (!title.trim() || values.some(value => !value)) {
-      setError('Saisissez une question et complétez chaque option.');
+      setError(t('Saisissez une question et complétez chaque option.'));
       return;
     }
-    if (new Set(values.map(value => value.toLocaleLowerCase('fr'))).size !== values.length) {
-      setError('Chaque option doit être différente.');
+    if (new Set(values.map(value => value.toLocaleLowerCase(locale))).size !== values.length) {
+      setError(t('Chaque option doit être différente.'));
       return;
     }
     setError('');
@@ -45,14 +46,14 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
 
   return (
     <form className="workshop-form workshop-vote-form" onSubmit={start}>
-      <label>Question<input maxLength={140} required autoFocus value={title} disabled={busy} placeholder="Quel sujet prioriser ?" onChange={event => setTitle(event.target.value)}/></label>
+      <label>{t('Question')}<input maxLength={140} required autoFocus value={title} disabled={busy} placeholder={t('Quel sujet prioriser ?')} onChange={event => setTitle(event.target.value)}/></label>
       <fieldset>
-        <legend>Options</legend>
+        <legend>{t('Options')}</legend>
         <div className="workshop-options">
           {options.map((option, index) => (
             <div className="workshop-option-input" key={option.id}>
-              <input aria-label={`Option ${index + 1}`} maxLength={100} required value={option.value} placeholder={`Option ${index + 1}`} disabled={busy} onChange={event => setOptions(current => current.map(item => item.id === option.id ? { ...item, value: event.target.value } : item))}/>
-              {options.length > 2 && <button className="workshop-icon-button" aria-label={`Retirer l’option ${index + 1}`} type="button" disabled={busy} onClick={() => setOptions(current => current.filter(item => item.id !== option.id))}><Icon name="remove" size={15}/></button>}
+              <input aria-label={t('Option {number}', { number: index + 1 })} maxLength={100} required value={option.value} placeholder={t('Option {number}', { number: index + 1 })} disabled={busy} onChange={event => setOptions(current => current.map(item => item.id === option.id ? { ...item, value: event.target.value } : item))}/>
+              {options.length > 2 && <button className="workshop-icon-button" aria-label={t('Retirer l’option {number}', { number: index + 1 })} type="button" disabled={busy} onClick={() => setOptions(current => current.filter(item => item.id !== option.id))}><Icon name="remove" size={15}/></button>}
             </div>
           ))}
         </div>
@@ -60,11 +61,11 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
       {options.length < 10 && <button className="workshop-text-button" type="button" disabled={busy} onClick={() => {
         const id = nextId.current++;
         setOptions(current => [...current, { id, value: '' }]);
-      }}><Icon name="plus" size={15}/> Ajouter une option</button>}
+      }}><Icon name="plus" size={15}/>{' '}{t('Ajouter une option')}</button>}
       {error && <p className="workshop-error" role="alert">{error}</p>}
       <div className="workshop-actions">
-        <button className="button button-secondary" type="button" disabled={busy} onClick={finish}>Annuler</button>
-        <button className="button button-primary" type="submit" disabled={busy}>Ouvrir le vote</button>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={finish}>{t('Annuler')}</button>
+        <button className="button button-primary" type="submit" disabled={busy}>{t('Ouvrir le vote')}</button>
       </div>
     </form>
   );
@@ -93,11 +94,11 @@ function OpenVote({ vote, facilitator, shared, busy, perform }: Controls & { vot
             </label>
           ))}
         </fieldset>
-        {saved && <p className="workshop-vote-saved" role="status"><Icon name="check" size={15}/> Votre vote a été enregistré.</p>}
-        {!saved && <button className="button button-primary workshop-button" type="submit" disabled={busy || !chosen}>{vote.myOptionId ? 'Modifier mon vote' : 'Voter'}</button>}
+        {saved && <p className="workshop-vote-saved" role="status"><Icon name="check" size={15}/>{' '}{t('Votre vote a été enregistré.')}</p>}
+        {!saved && <button className="button button-primary workshop-button" type="submit" disabled={busy || !chosen}>{vote.myOptionId ? t('Modifier mon vote') : t('Voter')}</button>}
       </form>
       {facilitator && <button className="button button-secondary workshop-button" type="button" disabled={busy}
-        onClick={() => void perform({ action: 'vote-close', ...(shared && { expectedVoteId: vote.id }) })}>Clore le vote</button>}
+        onClick={() => void perform({ action: 'vote-close', ...(shared && { expectedVoteId: vote.id }) })}>{t('Clore le vote')}</button>}
     </>
   );
 }
@@ -107,11 +108,11 @@ function VoteResults({ vote }: { vote: VoteState }) {
   return (
     <div className="workshop-results">
       <h4>{vote.title}</h4>
-      <p className="workshop-muted">{total === 0 ? 'Aucune voix' : `${total} ${total === 1 ? 'voix exprimée' : 'voix exprimées'}`}</p>
+      <p className="workshop-muted">{total === 0 ? t('Aucune voix') : plural(total, '1 voix exprimée', '{count} voix exprimées', { count: total })}</p>
       <ul>
         {vote.options.map(option => (
           <li key={option.id}>
-            <div><span>{option.label}</span><strong aria-label={`${option.count} voix`}>{option.count}</strong></div>
+            <div><span>{option.label}</span><strong aria-label={t('{count} voix', { count: option.count })}>{option.count}</strong></div>
             <div className="workshop-result-track" aria-hidden="true"><span style={{ transform: `scaleX(${total ? option.count / total : 0})` }}/></div>
           </li>
         ))}
@@ -127,15 +128,15 @@ function VoteSection({ vote, facilitator, shared, busy, perform }: Controls & { 
     <section className="workshop-card" aria-labelledby={titleId}>
       <header className="workshop-card-heading">
         <span className="workshop-icon workshop-vote-icon"><Icon name="vote" size={17}/></span>
-        <h3 id={titleId}>Vote</h3>
-        {vote && <span className={`workshop-state${vote.active ? ' is-running' : ''}`} role="status">{vote.active ? 'Ouvert' : 'Clos'}</span>}
+        <h3 id={titleId}>{t('Vote')}</h3>
+        {vote && <span className={`workshop-state${vote.active ? ' is-running' : ''}`} role="status">{vote.active ? t('Ouvert') : t('Clos')}</span>}
       </header>
       {vote?.active ? <OpenVote key={vote.id} vote={vote} facilitator={facilitator} shared={shared} busy={busy} perform={perform}/> : (
         <>
           {vote && <VoteResults vote={vote}/>}
-          {!vote && !creating && <p className="workshop-muted">Aucun vote ouvert.</p>}
+          {!vote && !creating && <p className="workshop-muted">{t('Aucun vote ouvert.')}</p>}
           {facilitator && (creating ? <NewVoteForm busy={busy} perform={perform} finish={() => setCreating(false)}/> : (
-            <button className="button button-secondary workshop-button" type="button" disabled={busy} onClick={() => setCreating(true)}><Icon name="plus" size={15}/> Créer un vote</button>
+            <button className="button button-secondary workshop-button" type="button" disabled={busy} onClick={() => setCreating(true)}><Icon name="plus" size={15}/>{' '}{t('Créer un vote')}</button>
           ))}
         </>
       )}
@@ -148,11 +149,11 @@ export default function Workshop({ boardId, accountId, facilitator, shared }: { 
   const controls = { facilitator, shared, busy, perform };
   return (
     <div className="workshop" role="group" aria-label={workshopTitles.vote}>
-      {!snapshot && !syncError && <p className="workshop-muted" role="status">Connexion aux outils d’atelier…</p>}
+      {!snapshot && !syncError && <p className="workshop-muted" role="status">{t('Connexion aux outils d’atelier…')}</p>}
       {syncError && (
         <div className="workshop-sync-error" role="status">
-          <span>{snapshot ? 'La synchronisation est interrompue.' : 'L’atelier est indisponible.'}</span>
-          <button className="workshop-text-button" type="button" onClick={refresh}>Réessayer</button>
+          <span>{snapshot ? t('La synchronisation est interrompue.') : t('L’atelier est indisponible.')}</span>
+          <button className="workshop-text-button" type="button" onClick={refresh}>{t('Réessayer')}</button>
         </div>
       )}
       {actionError && <p className="workshop-error" role="alert">{actionError}</p>}

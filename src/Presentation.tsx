@@ -5,6 +5,7 @@ import BarMenu, { type BarCommand } from './presentation/BarMenu';
 import { useBarReveal } from './presentation/use-bar-reveal';
 import { useCompactBoard } from './use-compact-board';
 import './presentation.css';
+import { t } from './i18n/text.ts';
 
 const PresentationQuiz = lazy(() => import('./PresentationQuiz'));
 
@@ -72,8 +73,8 @@ function Icon({ name }: { name: keyof typeof icons }) {
   return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
 }
 
-function frameLabel(frame: BoardObject, index: number, noun: string) {
-  return frame.text?.trim().replace(/\s+/g, ' ') || `${noun} ${index + 1}`;
+function frameLabel(frame: BoardObject, name: string) {
+  return frame.text?.trim().replace(/\s+/g, ' ') || name;
 }
 
 function frameForKey(frames: BoardObject[], current: string, key: string) {
@@ -118,8 +119,11 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const previousControl = useRef(controlsShared);
   const canNavigate = !shared || controlsShared;
   const veiled = shared?.veiled === true;
-  const noun = titles ? 'Étape' : 'Zone';
-  const stepName = (frame: BoardObject, index: number) => titles?.get(frame.id) ?? frameLabel(frame, index, noun);
+  const words = titles
+    ? { previous: t('Étape précédente'), next: t('Étape suivante'), shown: t('Étape présentée'), none: t('Aucune étape'), loading: t('Chargement de l’étape…') }
+    : { previous: t('Zone précédente'), next: t('Zone suivante'), shown: t('Zone présentée'), none: t('Aucune zone'), loading: t('Chargement de la zone…') };
+  const numbered = (index: number) => titles ? t('Étape {number}', { number: index + 1 }) : t('Zone {number}', { number: index + 1 });
+  const stepName = (frame: BoardObject, index: number) => titles?.get(frame.id) ?? frameLabel(frame, numbered(index));
   // Les notes appartiennent aux zones : une étape du plan peut aussi être un post-it, un texte ou une sous-zone.
   const notable = active && renderNotes && (!titles || (active.type === 'frame' && active.frameParentId == null));
   const commentsKey = !veiled && comments?.available && active ? comments.key : undefined;
@@ -214,7 +218,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   }, [frameId, frames, setFrameId, shared]);
 
   // Le compte à rebours prend la place du bouton qui vient de le lancer : le clavier reste dans la barre.
-  const timerButton = onTimer && <button className="presentation__button" type="button" title="Minuteur" aria-label="Minuteur" onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
+  const timerButton = onTimer && <button className="presentation__button" type="button" title={t('Minuteur')} aria-label={t('Minuteur')} onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
   const [timed, setTimed] = useState(false);
   const timer = renderTimer(narrow ? null : timerButton, setTimed);
   const bar = useBarReveal(controls, timed || busy || menuOpen || notesOpen || commentsOpen || veiled);
@@ -305,49 +309,51 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   }
 
   // Un participant quitte la présentation d’une autre personne ; la sienne se termine, pour tous ceux qui la suivent.
-  const exit = !shared || shared.select ? { label: 'Terminer', name: 'Terminer la présentation' }
-    : { label: 'Quitter', name: 'Quitter la présentation' };
-  const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
+  const exit = !shared || shared.select ? { label: t('Terminer'), name: t('Terminer la présentation') }
+    : { label: t('Quitter'), name: t('Quitter la présentation') };
+  const fullscreenLabel = fullscreen ? t('Quitter le plein écran') : t('Plein écran');
   // Qui conduit garde devant lui la navigation et les outils d’animation ; qui suit, de quoi répondre. Le reste est derrière « … ».
   const leads = !shared || controlsShared;
   const foldable = !bar.hoverable;
   const toggleComments = () => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); };
-  const laser = onLaser && { label: 'Pointeur laser', icon: <Icon name="laser"/>, on: laserActive === true, disabled: veiled, run: onLaser };
-  const celebrate = onCelebrate && { label: 'Célébrer', icon: <Icon name="celebrate"/>, run: onCelebrate };
-  const react = onReact && { label: 'Réagir', icon: <Icon name="react"/>, run: onReact };
+  const laser = onLaser && { label: t('Pointeur laser'), icon: <Icon name="laser"/>, on: laserActive === true, disabled: veiled, run: onLaser };
+  const celebrate = onCelebrate && { label: t('Célébrer'), icon: <Icon name="celebrate"/>, run: onCelebrate };
+  const react = onReact && { label: t('Réagir'), icon: <Icon name="react"/>, run: onReact };
   const commands = ([
     narrow && laser,
-    narrow && !timed && onTimer && { label: 'Minuteur', icon: <Icon name="timer"/>, run: onTimer },
+    narrow && !timed && onTimer && { label: t('Minuteur'), icon: <Icon name="timer"/>, run: onTimer },
     narrow && celebrate,
     leads && react,
-    narrow && plan && { label: 'Plan de présentation', icon: <Icon name="plan"/>, run: plan.toggle },
-    notable && { label: 'Notes du présentateur', icon: <Icon name="notes"/>, on: !veiled && notesOpen, disabled: veiled,
+    narrow && plan && { label: t('Plan de présentation'), icon: <Icon name="plan"/>, run: plan.toggle },
+    notable && { label: t('Notes du présentateur'), icon: <Icon name="notes"/>, on: !veiled && notesOpen, disabled: veiled,
       run: () => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); } },
-    quiz?.moderator && !veiled && { label: 'Quiz de la présentation', icon: <Icon name="quiz"/>, run: () => {
+    quiz?.moderator && !veiled && { label: t('Quiz de la présentation'), icon: <Icon name="quiz"/>, run: () => {
       setNotesOpen(false);
       setOpenCommentsKey(undefined);
       setQuizAsked(true);
     } },
-    comments?.onAvailabilityChange && !veiled && { label: 'Commentaires des participants', icon: <Icon name="comments"/>, on: comments.available,
+    comments?.onAvailabilityChange && !veiled && { label: t('Commentaires des participants'), icon: <Icon name="comments"/>, on: comments.available,
       run: () => comments.onAvailabilityChange?.(!comments.available) },
-    leads && commentsKey !== undefined && { label: 'Commentaires de la zone', icon: <Icon name="comments"/>, on: commentsOpen, run: toggleComments },
-    onHandOff && { label: 'Passer la main', icon: <Icon name="handoff"/>, run: onHandOff },
-    onVeil && !veiled && { label: 'Mettre la projection en pause', icon: <Icon name="veil"/>, run: () => onVeil(true) },
-    onCanvas && { label: 'Ouvrir le canevas', icon: <Icon name="canvas"/>, disabled: veiled, run: onCanvas },
+    leads && commentsKey !== undefined && { label: t('Commentaires de la zone'), icon: <Icon name="comments"/>, on: commentsOpen, run: toggleComments },
+    onHandOff && { label: t('Passer la main'), icon: <Icon name="handoff"/>, run: onHandOff },
+    onVeil && !veiled && { label: t('Mettre la projection en pause'), icon: <Icon name="veil"/>, run: () => onVeil(true) },
+    onCanvas && { label: t('Ouvrir le canevas'), icon: <Icon name="canvas"/>, disabled: veiled, run: onCanvas },
     document.fullscreenEnabled && { label: fullscreenLabel, icon: <Icon name={fullscreen ? 'contract' : 'expand'}/>, run: () => void toggleFullscreen() },
-    narrow && foldable && !folded && { label: 'Replier les commandes', icon: <Icon name="fold"/>, run: () => setFolded(true) },
+    narrow && foldable && !folded && { label: t('Replier les commandes'), icon: <Icon name="fold"/>, run: () => setFolded(true) },
   ] satisfies (BarCommand | false | undefined)[]).filter(command => command !== false && command !== undefined);
   return (
-    <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
+    <div className="presentation" ref={controls} role="region" aria-label={t('Commandes de présentation')} tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? `Chargement de ${titles ? 'l’étape' : 'la zone'}…` : 'Tableau entier'}
+        {veiled ? t('Projection en pause.') : active ? (titles
+          ? t('Étape {number} sur {count} · {name}', { number: position + 1, count: frameCount, name: stepName(active, position) })
+          : t('Zone {number} sur {count} · {name}', { number: position + 1, count: frameCount, name: stepName(active, position) })) : shared ? words.loading : t('Tableau entier')}
       </p>
-      {!veiled && notesOpen && notable && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
+      {!veiled && notesOpen && notable && <section ref={notesPanel} className="presentation__notes" aria-label={t('Notes du présentateur')} tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
         {renderNotes(active)}
       </section>}
       {commentsOpen && comments && <section ref={commentsPanel} className="presentation__comments"
-        aria-label="Commentaires de la zone" tabIndex={-1}
+        aria-label={t('Commentaires de la zone')} tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastCommentsFocus.current = event.target; }}>
         {comments.render()}
       </section>}
@@ -360,35 +366,35 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       <div className="presentation__dock" ref={dock}>
         <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
         <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
-          <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
+          <button className="presentation__button" type="button" title={`${words.previous} (←)`} aria-label={words.previous} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
           {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
             <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>
-            <select className="presentation__select" ref={selection} value={active.id} aria-label={`${noun} présentée`} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
+            <select className="presentation__select" ref={selection} value={active.id} aria-label={words.shown} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
               {frames.map((frame, index) => {
                 const frameIndex = canNavigate ? index : position;
-                return <option key={frame.id} value={frame.id}>{veiled ? `${noun} ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
+                return <option key={frame.id} value={frame.id}>{veiled ? numbered(frameIndex) : stepName(frame, frameIndex)}</option>;
               })}
             </select>
-          </span> : <span className="presentation__empty">{shared ? `Aucune ${noun.toLowerCase()}` : 'Tableau entier'}</span>}
-          <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+          </span> : <span className="presentation__empty">{shared ? words.none : t('Tableau entier')}</span>}
+          <button className="presentation__button" type="button" title={`${words.next} (→)`} aria-label={words.next} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
           {follow && <button ref={followButton} className="presentation__button presentation__follow" type="button" aria-pressed={follow.active} disabled={Boolean(follow.unavailable)}
-            title={follow.unavailable ?? (follow.active ? 'Ne plus faire suivre' : 'Proposer aux personnes présentes de vous suivre')} onClick={follow.toggle}>Faire suivre</button>}
+            title={follow.unavailable ?? (follow.active ? t('Ne plus faire suivre') : t('Proposer aux personnes présentes de vous suivre'))} onClick={follow.toggle}>{t('Faire suivre')}</button>}
           <span className="presentation__divider" aria-hidden="true"/>
-          {!narrow && laser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label={laser.label} aria-pressed={laser.on} disabled={laser.disabled} onClick={onLaser}>{laser.icon}</button>}
+          {!narrow && laser && <button className="presentation__button" type="button" title={t('Pointeur laser (maintenir H)')} aria-label={laser.label} aria-pressed={laser.on} disabled={laser.disabled} onClick={onLaser}>{laser.icon}</button>}
           {timer}
           {!narrow && celebrate && <button className="presentation__button" type="button" title={celebrate.label} aria-label={celebrate.label} onClick={onCelebrate}>{celebrate.icon}</button>}
           {!leads && react && <button className="presentation__button" type="button" title={react.label} aria-label={react.label} onClick={event => onReact?.(event.currentTarget)}>{react.icon}</button>}
-          {!narrow && plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
+          {!narrow && plan && <button className="presentation__button" type="button" title={t('Plan de présentation')} aria-label={t('Plan de présentation')} aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
           {!leads && commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
-            title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen} onClick={toggleComments}><Icon name="comments"/></button>}
-          {onVeil && veiled && <button className="presentation__button" type="button" title="Révéler la projection" aria-label="Révéler la projection" aria-pressed="true" onClick={() => onVeil(false)}><Icon name="veil"/></button>}
+            title={t('Commentaires de la zone')} aria-label={t('Commentaires de la zone')} aria-expanded={commentsOpen} onClick={toggleComments}><Icon name="comments"/></button>}
+          {onVeil && veiled && <button className="presentation__button" type="button" title={t('Révéler la projection')} aria-label={t('Révéler la projection')} aria-pressed="true" onClick={() => onVeil(false)}><Icon name="veil"/></button>}
           <BarMenu button={menuButton} commands={commands} host={narrow && !leads ? shared?.hostName : undefined} onOpen={setMenuOpen}/>
           {!leads && (!narrow || commands.length < 2) && shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-          {foldable && (folded || !narrow) && <button ref={foldButton} className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
-          <button className="presentation__button presentation__exit" type="button" aria-label={exit.name} title={`${exit.name} (Échap)`} onClick={onExit}>{exit.label}</button>
+          {foldable && (folded || !narrow) && <button ref={foldButton} className="presentation__button presentation__fold" type="button" title={folded ? t('Déplier les commandes') : t('Replier les commandes')} aria-label={folded ? t('Déplier les commandes') : t('Replier les commandes')} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
+          <button className="presentation__button presentation__exit" type="button" aria-label={exit.name} title={t('{name} (Échap)', { name: exit.name })} onClick={onExit}>{exit.label}</button>
         </div>
       </div>
-      {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
+      {fullscreenError && <p className="presentation__error" role="status">{t('Le plein écran est indisponible.')}</p>}
     </div>
   );
 }

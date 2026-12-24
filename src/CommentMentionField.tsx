@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Member } from './model';
+import { locale, t } from './i18n/text.ts';
 
 export interface CommentMention {
   userId?: string;
@@ -26,7 +27,7 @@ const listGap = 4;
 const windowEdge = 8;
 
 function searchKey(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 }
 
 function adjustedMarks(before: string, after: string, marks: CommentMention[]) {
@@ -73,9 +74,9 @@ export default function CommentMentionField({ label, placeholder, value, mention
     nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   }
   const choices: Choice[] = activeTag ? [
-    ...(allowBoard ? [{ label: 'tableau' }] : []),
+    ...(allowBoard ? [{ label: t('tableau') }] : []),
     ...matchingMembers.map(member => ({ label: member.name, userId: member.userId,
-      detail: (nameCounts.get(searchKey(member.name)) ?? 0) > 1 ? member.email || `Compte ${member.userId.slice(0, 6)}` : undefined,
+      detail: (nameCounts.get(searchKey(member.name)) ?? 0) > 1 ? member.email || t('Compte {id}', { id: member.userId.slice(0, 6) }) : undefined,
     })),
   ].filter(choice => searchKey(choice.label).includes(activeTag.query)).slice(0, 8) : [];
   const open = choices.length > 0;
@@ -143,10 +144,10 @@ export default function CommentMentionField({ label, placeholder, value, mention
         onChange(next, adjustedMarks(value, next, mentions));
       }}
     /></label>
-    {open && createPortal(<ul id={listId} ref={list} className="comment-mention-options" role="listbox" aria-label="Suggestions de mention">
+    {open && createPortal(<ul id={listId} ref={list} className="comment-mention-options" role="listbox" aria-label={t('Suggestions de mention')}>
       {choices.map((choice, option) => <li id={`${listId}-${option}`} key={choice.userId ?? 'board'} role="option" aria-selected={option === index} ref={option === index ? activeOption : undefined}
         onPointerDown={event => event.preventDefault()} onClick={() => choose(choice)}>
-        {choice.userId ? <>{choice.label}{choice.detail && <span>{choice.detail}</span>}</> : <><strong>@tableau</strong> <span>Tous les membres</span></>}
+        {choice.userId ? <>{choice.label}{choice.detail && <span>{choice.detail}</span>}</> : <><strong>{t('@tableau')}</strong> <span>{t('Tous les membres')}</span></>}
       </li>)}
     </ul>, document.body)}
   </div>;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { t } from './i18n/text.ts';
 
 type LockMode = 'open' | 'ordinary' | 'facilitator';
 type LockState = { mode: LockMode; generation: number; token: string | null };
@@ -20,12 +21,12 @@ type Reading = { kind: 'verified'; state: LockState } | { kind: 'legacy' } | { k
 type Observation = { transport: FacilitatorLockTransport; locked: boolean; reading: Reading };
 
 export function parseLockState(input: unknown): LockState {
-  if (!input || typeof input !== 'object') throw new Error('L’état du verrou est illisible.');
+  if (!input || typeof input !== 'object') throw new Error(t('L’état du verrou est illisible.'));
   const { mode, generation, token } = input as Partial<LockState>;
   if ((mode !== 'open' && mode !== 'ordinary' && mode !== 'facilitator')
     || typeof generation !== 'number' || !Number.isSafeInteger(generation)
     || (mode === 'facilitator' ? typeof token !== 'string' || !token : token !== null)) {
-    throw new Error('L’état du verrou est illisible.');
+    throw new Error(t('L’état du verrou est illisible.'));
   }
   return { mode, generation, token: token ?? null };
 }
@@ -62,7 +63,7 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock }: {
         const input = await transport.read(controller.signal);
         reading = input === undefined ? { kind: 'legacy' } : { kind: 'verified', state: parseLockState(input) };
       } catch (failure) {
-        reading = { kind: 'failure', message: failure instanceof Error ? failure.message : 'L’état du verrou est indisponible.' };
+        reading = { kind: 'failure', message: failure instanceof Error ? failure.message : t('L’état du verrou est indisponible.') };
       }
       if (!controller.signal.aborted) setObservation({ transport, locked, reading });
     }
@@ -90,7 +91,7 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock }: {
         expectedGeneration: current.generation, expectedToken: current.token }, controller.signal);
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setFeedback(failure instanceof Error ? failure.message : 'La demande n’a pas été confirmée.');
+        setFeedback(failure instanceof Error ? failure.message : t('La demande n’a pas été confirmée.'));
       }
     } finally {
       if (request.current === controller) {
@@ -101,35 +102,35 @@ export default function FacilitatorLock({ locked, transport, onOrdinaryLock }: {
   }
 
   const status = <>
-    {writing && <p className="field-hint" role="status">Enregistrement du verrou…</p>}
-    {!writing && !reading && <p className="field-hint" role="status">Vérification du verrou…</p>}
+    {writing && <p className="field-hint" role="status">{t('Enregistrement du verrou…')}</p>}
+    {!writing && !reading && <p className="field-hint" role="status">{t('Vérification du verrou…')}</p>}
     {(reading?.kind === 'failure' || (state && !current)) && <>
-      <p className="form-error" role="alert">{reading?.kind === 'failure' ? reading.message : 'Le verrou a changé. Relisez son état.'}</p>
-      <button className="button button-secondary" type="button" onClick={() => setReload(value => value + 1)}>Relire le verrou</button>
+      <p className="form-error" role="alert">{reading?.kind === 'failure' ? reading.message : t('Le verrou a changé. Relisez son état.')}</p>
+      <button className="button button-secondary" type="button" onClick={() => setReload(value => value + 1)}>{t('Relire le verrou')}</button>
     </>}
     {feedback && <p className="form-error" role="alert">{feedback}</p>}
   </>;
-  const confirmLabel = action === 'facilitator' ? 'Confirmer le verrouillage' : 'Confirmer le déverrouillage';
+  const confirmLabel = action === 'facilitator' ? t('Confirmer le verrouillage') : t('Confirmer le déverrouillage');
 
   return <div className="stack-form">
     {current?.mode !== 'facilitator' && <label className="checkbox-field">
       <input type="checkbox" checked={locked} disabled={!ordinaryAllowed} onChange={event => {
         if (ordinaryAllowed) onOrdinaryLock(event.currentTarget.checked);
-      }}/> Verrouiller l’objet
+      }}/>{' '}{t('Verrouiller l’objet')}
     </label>}
-    {current?.mode === 'facilitator' && <p className="field-hint" role="status">Verrou d’animation actif.</p>}
+    {current?.mode === 'facilitator' && <p className="field-hint" role="status">{t('Verrou d’animation actif.')}</p>}
     {status}
     {action && !confirming && !writing && <button className="button button-secondary" type="button"
       onClick={() => setConfirmation(current)}>
-      {action === 'facilitator' ? 'Verrouiller pour l’animation' : 'Lever le verrou d’animation'}
+      {action === 'facilitator' ? t('Verrouiller pour l’animation') : t('Lever le verrou d’animation')}
     </button>}
     {confirming && <fieldset className="arrangement-controls">
-      <legend>{action === 'facilitator' ? 'Verrouiller pour l’animation' : 'Lever le verrou d’animation'}</legend>
+      <legend>{action === 'facilitator' ? t('Verrouiller pour l’animation') : t('Lever le verrou d’animation')}</legend>
       <div className="arrangement-buttons">
         <button className="button button-secondary" type="button" autoFocus onClick={() => void submit()}>
           {confirmLabel}
         </button>
-        <button className="button button-secondary" type="button" onClick={() => setConfirmation(null)}>Annuler</button>
+        <button className="button button-secondary" type="button" onClick={() => setConfirmation(null)}>{t('Annuler')}</button>
       </div>
     </fieldset>}
   </div>;
@@ -171,7 +172,7 @@ export function EditorOrdinaryUnlock({ transport, pending, unlock }: {
         if (!controller.signal.aborted) setReading({ transport: current, allowed });
       } catch (failure) {
         if (!controller.signal.aborted) setReading({ transport: current, allowed: false,
-          message: failure instanceof Error ? failure.message : 'Le verrou n’a pas pu être vérifié.' });
+          message: failure instanceof Error ? failure.message : t('Le verrou n’a pas pu être vérifié.') });
       }
     }
     void read(transport);
@@ -195,22 +196,22 @@ export function EditorOrdinaryUnlock({ transport, pending, unlock }: {
         setAttempt(value => value + 1);
       }
     }
-    if (!unlock({ accept: () => complete(), reject: message => complete(message || 'Le verrou n’a pas été levé.') })) {
-      complete('Le verrou a changé ou n’a pas pu être levé.');
+    if (!unlock({ accept: () => complete(), reject: message => complete(message || t('Le verrou n’a pas été levé.')) })) {
+      complete(t('Le verrou a changé ou n’a pas pu être levé.'));
     }
   }
 
   return <div className="stack-form">
     <label className="checkbox-field">
-      <input type="checkbox" checked={true} disabled={!allowed} onChange={submit}/> Verrouiller l’objet
+      <input type="checkbox" checked={true} disabled={!allowed} onChange={submit}/>{' '}{t('Verrouiller l’objet')}
     </label>
-    {busy ? <p className="field-hint" role="status">Attente de la confirmation du déverrouillage…</p>
-      : !transport ? <p className="field-hint">Reconnectez-vous pour vérifier le verrou.</p>
-      : !current ? <p className="field-hint" role="status">Vérification du verrou…</p>
+    {busy ? <p className="field-hint" role="status">{t('Attente de la confirmation du déverrouillage…')}</p>
+      : !transport ? <p className="field-hint">{t('Reconnectez-vous pour vérifier le verrou.')}</p>
+      : !current ? <p className="field-hint" role="status">{t('Vérification du verrou…')}</p>
       : current.message ? <>
         <p className="form-error" role="alert">{current.message}</p>
-        <button type="button" className="button button-secondary" onClick={() => setAttempt(value => value + 1)}>Relire le verrou</button>
-      </> : !current.allowed && <p className="field-hint" role="status">Déverrouillage ordinaire indisponible.</p>}
+        <button type="button" className="button button-secondary" onClick={() => setAttempt(value => value + 1)}>{t('Relire le verrou')}</button>
+      </> : !current.allowed && <p className="field-hint" role="status">{t('Déverrouillage ordinaire indisponible.')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>;
 }

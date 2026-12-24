@@ -3,6 +3,7 @@ import type { BoardObject } from './model';
 import { currentPrototypeInteractions, prototypeFrames, prototypeInteractions, prototypeNavigationTarget, samePrototypeInteractions,
   type PrototypeNavigation, type PrototypeSceneInteraction } from './prototype-layout';
 import './prototype-player.css';
+import { t } from './i18n/text.ts';
 
 type FrameArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type RenderPage = (objects: BoardObject[], area: FrameArea) => Promise<{ image: Blob; width: number; height: number }>;
@@ -62,7 +63,7 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
       const { x, y, w, h } = source.frame;
       const { image, width, height } = await source.renderPage(source.objects, { x, y, w, h });
       if (state.viewport !== source.viewport) return;
-      if (!validRaster(image, width, height)) throw new Error('Invalid prototype raster');
+      if (!validRaster(image, width, height)) throw new Error('Invalid prototype raster'); // hors traduction : erreur interne, jamais affichée
       const url = URL.createObjectURL(image);
       const candidate = { viewport: source.viewport, url, width, height, interactions: source.interactions };
       state.candidate = { image: candidate, source, decoding: false };
@@ -142,7 +143,7 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
 }
 
 function frameLabel(frame: BoardObject, index: number) {
-  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || `Zone ${index + 1}`;
+  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || t('Zone {number}', { number: index + 1 });
 }
 
 export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, sameRaster, close,
@@ -267,26 +268,26 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     event.stopPropagation();
   }
 
-  if (!selected) return <p className="dialog-subtitle">Créez une zone pour définir le premier écran du prototype.</p>;
+  if (!selected) return <p className="dialog-subtitle">{t('Créez une zone pour définir le premier écran du prototype.')}</p>;
 
-  return <section className="prototype-player" aria-label="Lecteur du prototype" onKeyDown={keyboard}>
+  return <section className="prototype-player" aria-label={t('Lecteur du prototype')} onKeyDown={keyboard}>
     <div className="prototype-player__bar">
       <div className="prototype-player__picker">
-        <label htmlFor={selectorId}>Écran du prototype</label>
+        <label htmlFor={selectorId}>{t('Écran du prototype')}</label>
         <select id={selectorId} value={selected.frame.id} onChange={event => open(event.currentTarget.value, false)}>
           {frames.map((frame, index) => <option key={frame.id} value={frame.id}>{frameLabel(frame, index)}</option>)}
         </select>
       </div>
       <div className="prototype-player__actions">
-        <button type="button" className="button button-secondary" onClick={goBack} disabled={!previous.length}>Écran précédent</button>
+        <button type="button" className="button button-secondary" onClick={goBack} disabled={!previous.length}>{t('Écran précédent')}</button>
         <button type="button" className="button button-secondary" onClick={restart}
-          disabled={!previous.length && start?.id === selected.frame.id && !checked.size}>Recommencer le prototype</button>
-        <button type="button" className="button button-primary" disabled={!next} onClick={() => next && open(next.id, true)}>Écran suivant</button>
-        {onShare && <button type="button" className="button button-secondary" disabled={copyPending} onClick={() => void share()}>Copier le lien de cet écran</button>}
+          disabled={!previous.length && start?.id === selected.frame.id && !checked.size}>{t('Recommencer le prototype')}</button>
+        <button type="button" className="button button-primary" disabled={!next} onClick={() => next && open(next.id, true)}>{t('Écran suivant')}</button>
+        {onShare && <button type="button" className="button button-secondary" disabled={copyPending} onClick={() => void share()}>{t('Copier le lien de cet écran')}</button>}
       </div>
     </div>
-    {shareStatus === 'copied' && <p className="prototype-player__status" role="status">Lien copié.</p>}
-    {shareStatus === 'failed' && <p className="form-error" role="alert">Le lien n’a pas pu être copié.</p>}
+    {shareStatus === 'copied' && <p className="prototype-player__status" role="status">{t('Lien copié.')}</p>}
+    {shareStatus === 'failed' && <p className="form-error" role="alert">{t('Le lien n’a pas pu être copié.')}</p>}
 
     <section className="prototype-player__view" aria-labelledby={screenName}>
       <h3 id={screenName} ref={heading} tabIndex={-1}>{selected.name}</h3>
@@ -294,7 +295,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
         {raster && <div className="prototype-player__screen" style={{ '--prototype-ratio': raster.width / raster.height } as CSSProperties}>
           {[preview, candidate].map(image => image && <img key={image.url} src={image.url}
             className={image === candidate ? 'prototype-player__image-pending' : undefined}
-            aria-hidden={image === candidate || undefined} alt={image === candidate ? '' : `Aperçu de l’écran ${selected.name}`}
+            aria-hidden={image === candidate || undefined} alt={image === candidate ? '' : t('Aperçu de l’écran {name}', { name: selected.name })}
             width={image.width} height={image.height} draggable={false}
             onLoad={image === candidate ? event => prepare(image, event.currentTarget) : undefined}
             onError={image === candidate ? () => discard(image) : undefined}/>)}
@@ -308,14 +309,14 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
               </label>;
           })}
         </div>}
-        {!preview && !failed && <p className="prototype-player__loading" role="status">Chargement de l’écran…</p>}
+        {!preview && !failed && <p className="prototype-player__loading" role="status">{t('Chargement de l’écran…')}</p>}
         {failed && <div className="prototype-player__failure">
-          <p role="alert">L’aperçu de cet écran est indisponible.</p>
-          <button type="button" className="button button-secondary" onClick={() => { clearError(); setAttempt(value => value + 1); }}>Réessayer le rendu</button>
+          <p role="alert">{t('L’aperçu de cet écran est indisponible.')}</p>
+          <button type="button" className="button button-secondary" onClick={() => { clearError(); setAttempt(value => value + 1); }}>{t('Réessayer le rendu')}</button>
         </div>}
       </div>
       {!!interactions.length && <details className="prototype-player__links" key={selected.frame.id}>
-        <summary>{interactions.some(item => item.kind === 'checkbox') ? 'Interactions de cet écran' : 'Liens de cet écran'}</summary>
+        <summary>{interactions.some(item => item.kind === 'checkbox') ? t('Interactions de cet écran') : t('Liens de cet écran')}</summary>
         <ul>{interactions.map(item => <li key={item.id}>
           {item.kind !== 'checkbox'
             ? <button type="button" className="button button-secondary" disabled={!destination(item)} onClick={() => follow(item)}>{item.label}</button>

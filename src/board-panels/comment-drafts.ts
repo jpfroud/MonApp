@@ -1,4 +1,5 @@
 import type { CommentMention } from '../CommentMentionField';
+import { t } from '../i18n/text.ts';
 
 export interface CommentDraft {
   text: string;
@@ -99,7 +100,7 @@ export function forgetCommentDrafts(accountId: string | undefined, boardId?: str
 export function confirmCommentLoss() {
   if (warned || !commentsAtRisk()) return;
   warned = true;
-  throw new Error('Un commentaire n’est pas encore enregistré. Déconnectez-vous encore une fois pour l’abandonner.');
+  throw new Error(t('Un commentaire n’est pas encore enregistré. Déconnectez-vous encore une fois pour l’abandonner.'));
 }
 
 export const heldRevision = 'heldrevision';
@@ -112,7 +113,7 @@ export function holdsRevision(within = '.comment-card') {
 }
 
 /** Sans réponse claire, le texte revient avec ce message ; le renvoyer tel quel n’écrit pas un second commentaire. */
-export const unconfirmed = 'Envoi à confirmer. Réessayez pour vérifier le même commentaire.';
+export const unconfirmed = t('Envoi à confirmer. Réessayez pour vérifier le même commentaire.');
 
 /** Message d’un refus. Sans réponse claire, on ne sait pas si le serveur a écrit, et il n’y a pas de message. */
 export function refusal(failure: unknown) {

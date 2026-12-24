@@ -1,5 +1,6 @@
 import type { BoardObject } from '../model';
 import { coveredView, shownPlace } from '../../server/outline-covered-view.mjs';
+import { t } from '../i18n/text.ts';
 
 export { coveredView, type CoveredView, type OutlineCover } from '../../server/outline-covered-view.mjs';
 
@@ -13,10 +14,10 @@ export const curtainObjects = (panels: readonly BoardObject[]): BoardObject[] =>
   return { id: `cover:${step.id}`, type: 'rect', x, y, w, h, fill: '#dee6ec', stroke: '#9db2c0' };
 });
 
-export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
+export const underCoverNotice = t('Rien ne peut être ajouté ici tant que cette étape est masquée.');
 /** Un retour en arrière ne se refuse pas ; mais ce qui disparaît alors de l’écran s’explique. */
-export const sentUnderCoverNotice = 'Un contenu est passé sous une étape masquée.';
-export const readableElsewhereNotice = 'Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.';
+export const sentUnderCoverNotice = t('Un contenu est passé sous une étape masquée.');
+export const readableElsewhereNotice = t('Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.');
 
 const span = (start: number, size: number) => ({ from: Math.min(start, start + size), to: Math.max(start, start + size, Math.min(start, start + size) + 1) });
 

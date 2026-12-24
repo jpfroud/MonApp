@@ -4,6 +4,7 @@ import type { OutlineInstructionAccess } from '../OutlineInstruction';
 import InstructionText from './InstructionText';
 import type { InstructionMark } from './instruction-text';
 import './instruction-editor.css';
+import { t } from '../i18n/text.ts';
 
 /** Consigne de l’étape présentée, lue en entier au-dessus de la barre. Le plan n’en garde que le début. */
 export default function StepInstruction({ id, generation, preview, refresh, read }: {
@@ -33,9 +34,9 @@ export default function StepInstruction({ id, generation, preview, refresh, read
   }, [read, id, generation, preview, refresh]);
 
   // Une longue consigne défile sur place : le clavier doit pouvoir y entrer.
-  return closed ? null : <section ref={card} className="step-instruction" aria-label="Consigne de l’étape" tabIndex={0}>
+  return closed ? null : <section ref={card} className="step-instruction" aria-label={t('Consigne de l’étape')} tabIndex={0}>
     <div className="instruction-text"><InstructionText content={shown}/></div>
-    <button type="button" className="step-instruction__close" aria-label="Masquer la consigne" title="Masquer la consigne"
+    <button type="button" className="step-instruction__close" aria-label={t('Masquer la consigne')} title={t('Masquer la consigne')}
       onClick={event => {
         event.currentTarget.closest<HTMLElement>('.presentation')?.focus({ preventScroll: true });
         setClosed(true);

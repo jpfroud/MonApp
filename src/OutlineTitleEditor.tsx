@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { OutlineInstructionTarget } from './OutlineInstruction';
+import { t } from './i18n/text.ts';
 
 export type OutlineTitleProof = { title: string | null; titleVersion: string | null; outlineVersion: string };
 export type OutlineTitleAccess = {
@@ -33,7 +34,7 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
     setError('');
     try { await work(controller.signal); }
     catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Le titre est momentanément indisponible.');
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t('Le titre est momentanément indisponible.'));
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -72,14 +73,14 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
   }} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
   }}>
-    <input ref={editor} aria-label="Titre de l’étape" value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
+    <input ref={editor} aria-label={t('Titre de l’étape')} value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
       onChange={event => setDraft(event.currentTarget.value)}/>
     {proof.title !== null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => save(null)}>
-      Revenir au texte de l’objet
+      {t('Revenir au texte de l’objet')}
     </button>}
     {error && <>
       <p className="form-error" role="alert">{error}</p>
-      <button type="button" className="button button-secondary" disabled={busy} onClick={reload}>Remplacer la saisie par le titre actuel</button>
+      <button type="button" className="button button-secondary" disabled={busy} onClick={reload}>{t('Remplacer la saisie par le titre actuel')}</button>
     </>}
   </form>;
 }

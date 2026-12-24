@@ -6,7 +6,7 @@
 
 - démarrage sans privilège et en lecture seule, comme sur OpenShift : réussi ;
 - passage depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, puis retour, avec un vote ouvert ou terminé, un mode privé et ce que seule une version récente sait écrire : conforme aux tableaux de [retour](#revenir-à-la-version-davant), base relue à l’identique dans les deux sens ;
-- interruption pendant une mise à jour roulante, de `7d206f3` ou de `7fd81ed` vers cette version, puis au retour : aucun refus, aucun texte perdu. Mesuré avec un client d’essai qui se reconnecte vite, pas avec la page ;
+- interruption pendant une mise à jour roulante, de `7d206f3` ou de `7fd81ed` vers cette version, puis au retour : une demande refusée sur 3 685, en treize remplacements, sans cause établie ni nouvelle occurrence ; aucun texte perdu. Mesuré avec un client d’essai qui se reconnecte vite, pas avec la page ;
 - cinq personnes sur un même tableau, avec les moteurs de Chrome, de Firefox et de Safari : déplacements et frappe vus en direct, quarante gestes lancés ensemble tous enregistrés, même tableau pour tous après rechargement, redémarrage et retour à `7d206f3` ;
 - visiteurs avec les réglages par défaut du modèle OpenShift, puis limités, puis coupés : conforme ;
 - lien visiteur sous connexion obligatoire : parcours complet, avec un fournisseur d’identité imité ;

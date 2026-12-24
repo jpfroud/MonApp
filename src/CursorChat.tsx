@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { BoardView, CursorChatUpdate, Point } from './model';
+import { t } from './i18n/text.ts';
 
 export type CursorBubble = CursorChatUpdate & { expiresAt: number };
 export type CursorChatLayerHandle = { position: (view: BoardView) => void };
@@ -173,7 +174,7 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, j
   }, [position, view]);
   useLayoutEffect(() => position(view.current), [messages, position, view]);
 
-  return <div className="cursor-chat-layer" ref={layer} role="group" aria-label="Messages des curseurs" aria-live="polite" aria-relevant="additions">
+  return <div className="cursor-chat-layer" ref={layer} role="group" aria-label={t('Messages des curseurs')} aria-live="polite" aria-relevant="additions">
     {messages.map(message => <button key={message.id} ref={node => {
       if (node) elements.current.set(message.id, node);
       else elements.current.delete(message.id);
@@ -197,17 +198,17 @@ export function CursorChatComposer({ value, update, submit, close, restoreFocus 
     input?.focus({ preventScroll: true });
     return () => { if (input && document.activeElement === input) restoreFocus(); };
   }, [restoreFocus]);
-  return <form className="cursor-chat-composer" aria-label="Chat du curseur" onSubmit={event => {
+  return <form className="cursor-chat-composer" aria-label={t('Chat du curseur')} onSubmit={event => {
     event.preventDefault();
     if (!composing.current) submit();
   }}>
-    <label>Message temporaire<input ref={field} value={value} maxLength={160} autoComplete="off" spellCheck={false} aria-describedby="cursor-chat-usage"
+    <label>{t('Message temporaire')}<input ref={field} value={value} maxLength={160} autoComplete="off" spellCheck={false} aria-describedby="cursor-chat-usage"
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; update(event.currentTarget.value); }}
       onChange={event => update(event.currentTarget.value, !composing.current)}
       onKeyDown={event => {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); }
       }}/></label>
-    <button type="button" aria-label="Fermer le chat du curseur" onClick={close}><span aria-hidden="true">×</span></button>
-    <small id="cursor-chat-usage">Visible pendant la frappe. Entrée libère le champ.</small>
+    <button type="button" aria-label={t('Fermer le chat du curseur')} onClick={close}><span aria-hidden="true">×</span></button>
+    <small id="cursor-chat-usage">{t('Visible pendant la frappe. Entrée libère le champ.')}</small>
   </form>;
 }

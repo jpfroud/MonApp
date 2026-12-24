@@ -277,9 +277,10 @@ test('a private round hides every guest cursor and stops following, a vote only 
   await cursors(bob, list => list.length === 0);
   marks = [member.frames.length, ana.frames.length, bob.frames.length];
   // Ni une place ni une vue envoyées pendant la manche ne ressortent, même après elle.
-  ana.send({ type: 'visitor-cursor', x: 666, y: 666 });
-  ana.send({ type: 'visitor-view', x: 666, y: 666, zoom: 1 });
-  member.send({ type: 'presence', x: 666, y: 666, active: true });
+  // « 6666.5 » ne peut pas se lire dans un identifiant ni dans une date ; « 666 » s’y trouvait parfois par hasard.
+  ana.send({ type: 'visitor-cursor', x: 6666.5, y: 6666.5 });
+  ana.send({ type: 'visitor-view', x: 6666.5, y: 6666.5, zoom: 1 });
+  member.send({ type: 'presence', x: 6666.5, y: 6666.5, active: true });
   ana.send({ type: 'visitor-follow', id: bob.id });
   assert.equal((await ana.next(({ type }) => type === 'visitor-follow-ended', marks[1])).reason, 'paused');
   const { round } = (await server.call(`/api/boards/${boardId}/private-workshop`, owner)).data;
@@ -293,7 +294,7 @@ test('a private round hides every guest cursor and stops following, a vote only 
   await share(33);
   ana.send({ type: 'visitor-view', x: 3, y: 3, zoom: 1 });
   assert.deepEqual((await bob.next(({ type }) => type === 'visitor-follow-view', marks[2])).view, { x: 3, y: 3, zoom: 1 });
-  assert.ok(!JSON.stringify([member.frames.slice(marks[0]).filter(({ type }) => type === 'presence' || type === 'follow-view'), bob.frames.slice(marks[2]), ana.frames.slice(marks[1])]).includes('666'));
+  assert.ok(!JSON.stringify([member.frames.slice(marks[0]).filter(({ type }) => type === 'presence' || type === 'follow-view'), bob.frames.slice(marks[2]), ana.frames.slice(marks[1])]).includes('6666.5'));
 });
 
 test('a vote that starts, ends or is erased is told at once, without saying anything else', async t => {

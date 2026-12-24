@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TimerSound } from './facilitation/timer-sound';
 import { getApiError } from './model';
+import { t } from './i18n/text.ts';
 
 export interface TimerState {
   endsAt: number | null;
@@ -77,7 +78,7 @@ export async function requestWorkshop(path: string, accountId: string, signal: A
     ...(action && { method: 'POST', body: JSON.stringify(action) }),
   });
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new RequestError(response.status, getApiError(data, 'Le service d’atelier est indisponible.'));
+  if (!response.ok || !data) throw new RequestError(response.status, getApiError(data, t('Le service d’atelier est indisponible.')));
   return data as WorkshopState;
 }
 
@@ -160,7 +161,7 @@ export function useWorkshop(boardId: string, accountId: string) {
     } catch (error) {
       if (!current.abort.signal.aborted) {
         if (error instanceof RequestError && [401, 403, 404].includes(error.status)) setSnapshot(null);
-        setActionError(error instanceof RequestError ? error.message : 'Action interrompue. Réessayez.');
+        setActionError(error instanceof RequestError ? error.message : t('Action interrompue. Réessayez.'));
       }
       return false;
     } finally {

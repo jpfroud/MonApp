@@ -1,5 +1,6 @@
 import { departurePoint } from '../../server/comment-places.mjs';
 import type { BoardObject, Comment, CommentPlace, Point } from '../model';
+import { locale } from '../i18n/text.ts';
 
 /** Un fil : le commentaire qui l’ouvre et ses réponses lisibles, dans l’ordre d’envoi. */
 export interface CommentThread {
@@ -83,9 +84,9 @@ export function memberColor(userId: string) {
   return memberColors[Number.parseInt(userId.slice(0, 4), 16) % memberColors.length] ?? memberColors[0];
 }
 
-const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const day = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
-const dayOfYear = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+const dayOfYear = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** L’heure pour aujourd’hui, le jour ensuite. */
 export function commentDate(value: string, now = new Date()) {
