@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { performance } from 'node:perf_hooks';
 import { connectionGeometry } from '../../src/connection-line.ts';
-import { invalidateObstacles } from '../../src/connector-detour.ts';
+import { detouredRoute, invalidateObstacles } from '../../src/connector-detour.ts';
 import { shapedConnector } from '../../src/shape-connector.ts';
 
 const shape = (id, x, y, more) => ({ id, type: 'rect', x, y, w: 120, h: 80, ...more });
@@ -81,7 +80,19 @@ test('with a thousand diverted connectors, moving one shape traces its own again
     for (const object of [from, wall, to, line]) objects.set(object.id, object);
     lines.push(line);
   }
-  const time = map => { const start = performance.now(); for (const line of lines) connectionGeometry(line, map); return performance.now() - start; };
+  // Le temps de calcul de ce fil, pas celui de l’horloge : une machine chargée le fait attendre sans qu’il travaille plus.
+  const time = map => {
+    const start = process.threadCpuUsage();
+    for (const line of lines) connectionGeometry(line, map);
+    const { user, system } = process.threadCpuUsage(start);
+    return (user + system) / 1000;
+  };
+  /** Traits qui cherchent de nouveau leur passage : eux seuls redemandent leur tracé d’origine. */
+  const searched = map => lines.filter(line => {
+    let again = false;
+    detouredRoute(line, map.get(line.fromId), map.get(line.toId), map, () => { again = true; return [{ x: 0, y: 0 }, { x: 1, y: 0 }]; });
+    return again;
+  }).map(({ id }) => id);
   const shifted = (step, moves) => new Map([...objects].map(([id, object]) => [id, moves(id) ? { ...object, x: object.x + step } : object]));
   const middle = maps => maps.map(time).sort((one, other) => one - other)[Math.floor(maps.length / 2)];
   const steps = [1, 2, 3, 4, 5];
@@ -95,4 +106,8 @@ test('with a thousand diverted connectors, moving one shape traces its own again
   // Large, pour une machine occupée : une image dure 16 ms.
   assert.ok(one < 60, `${one} ms`);
   assert.ok(all < 1000, `${all} ms`);
+  // La charge n’y change rien : un obstacle déplacé ne fait chercher que son trait.
+  assert.deepEqual(searched(shifted(6, id => id === 'm500')), ['l500']);
+  assert.deepEqual(searched(objects), ['l500']);
+  assert.equal(searched(shifted(6, id => id.startsWith('m'))).length, 1000);
 });

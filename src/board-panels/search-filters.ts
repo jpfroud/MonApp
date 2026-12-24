@@ -175,7 +175,7 @@ export function readObjectEditors(snapshot: NoteEditorSnapshot, objects: readonl
 }): ReadonlyMap<string, ObjectEditor> {
   const editors = new Map(snapshot.editors.map(editor => [editor.objectId, editor]));
   return new Map(objects.flatMap(object => {
-    if (linkedCopyIds.has(object.id) || object.type !== 'sticky' && (!snapshot.nativeObjects || !nativeEditorTypes.includes(object.type)
+    if (linkedCopyIds.has(object.id) || object.type !== 'sticky' && (!snapshot.allObjects && (!snapshot.nativeObjects || !nativeEditorTypes.includes(object.type))
       || object.opacity === 0 || bounds && !canvasBoundsContainCenter(bounds, object))) return [];
     const editor = editors.get(object.id);
     const person = editor !== undefined && 'key' in editor;

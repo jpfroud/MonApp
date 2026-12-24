@@ -163,7 +163,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T78 Lot 63 : 120 éditeurs mesurés sur ce code, plantages de Firefox expliqués
 - [x] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
 - [x] T80 Lot 65 : une invitation survit à la connexion d’entreprise
-- [ ] T81 Lot 66 : dernières lignes du relevé Mural
+- [x] T81 Lot 66 : dernières lignes du relevé Mural
 
 ## Clôture
 

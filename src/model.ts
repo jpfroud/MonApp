@@ -471,6 +471,7 @@ export interface Snapshot {
   visitorNoteComments?: true;
   noteEditorBadges?: boolean;
   nativeObjectEditors?: true;
+  objectEditors?: true;
   nativeObjectInformation?: true;
   stickyInformation?: true;
   objectActivity?: true;
@@ -608,7 +609,7 @@ export interface TableIndependentCopyReceipt {
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
-    textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
+    textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
     facilitatorLockBatches?: true;

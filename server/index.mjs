@@ -482,6 +482,8 @@ export function createMonAppServer({
   // Chaque commentaire part à toute la salle et revient à chaque ouverture ; une version ou un contenu gardé se relit en entier.
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
   const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
+  // Une page relit ses derniers éditeurs à chaque modification du tableau, quelques fois par seconde au plus.
+  const editorReadRate = createMutationRate({ limit: 900, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
@@ -2546,17 +2548,18 @@ export function createMonAppServer({
           throw new RequestError(403, 'note_editor_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         if (method === 'GET') {
+          editorReadRate(user.id);
           if (itemId) {
             const value = url.searchParams.get('observedRevision');
             const observedRevision = Number(value);
-            const native = url.searchParams.get('objects') === '1';
+            const native = { 1: true, all: 'all' }[url.searchParams.get('objects')] ?? false;
             if (url.searchParams.size !== (native ? 2 : 1) || value !== String(observedRevision)
               || !Number.isSafeInteger(observedRevision) || observedRevision < 0) throw invalid('Révision de l’objet invalide.');
             return json(response, 200, store.readStickyInformation(boardId, user.id, principal,
               identifier(segment(itemId)), observedRevision, native ? live.nativeObjectEditContextBlocked(boardId) : live.hasActiveBreakout(boardId), native));
           }
-          const badgesOnly = url.search === '?badges=1';
-          const native = url.search === '?objects=1';
+          const badgesOnly = url.search === '?badges=1' || url.search === '?badges=all';
+          const native = url.search === '?objects=1' || (url.search === '?objects=all' || url.search === '?badges=all') && 'all';
           if (url.search && !badgesOnly && !native) break;
           return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly, native, native && live.nativeObjectEditContextBlocked(boardId)));
         }

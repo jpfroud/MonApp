@@ -30,7 +30,7 @@ import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayo
 import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
-import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
+import { connectionGeometry, connectionPointAt as pointAlongLine, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, lineCorners, reuseConnectionLanes } from './connection-line';
 import { bendGrip, draggedBend } from './line-bend';
@@ -100,6 +100,7 @@ import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloa
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
+import { drawLastEditorBadges, type LastEditorBadge } from './last-editor-badge';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
@@ -567,6 +568,19 @@ function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zo
 /** Cadre d’un objet et du libellé qu’il peint au-dessous. */
 function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObject>) {
   return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))));
+}
+
+/** Bas de l’objet ; pour un trait, son milieu : le coin de son cadre serait dans le vide. */
+function lastEditorPlace(object: BoardObject, objects: Map<string, BoardObject>) {
+  if (lineObject(object)) {
+    const geometry = connectionGeometry(object, objects);
+    const { x, y } = pointAlongLine(geometry, 0.5);
+    const [before, after] = [pointAlongLine(geometry, 0.4), pointAlongLine(geometry, 0.6)];
+    // L’étiquette part du côté où le trait remonte : elle ne le couvre pas.
+    return { x, y: y + (object.text ? connectionLabelStyle(object).size : 0), width: 0, endsAtX: (after.x - before.x) * (after.y - before.y) > 0 };
+  }
+  const { x, y, width, height } = paintedObjectBounds(object, objects);
+  return { x, y: y + height, width };
 }
 
 const noObjects = new Map<string, BoardObject>();
@@ -3230,6 +3244,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     } else {
       let branchesDrawn = !mindMapBranches.current.length;
+      const editorBadges: LastEditorBadge[] = [];
       // Un objet glissé sur un tableau se montre devant lui, comme il y sera posé.
       const landing = action?.kind === 'move' ? tableLandings(action, camera.zoom) : undefined, lifted = landing?.layers;
       const receiving = new Set(landing?.landings.flatMap(({ table }) => showsLanes(table) ? [table.id] : []));
@@ -3263,6 +3278,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           context.fillRect(placed.x, placed.y, placed.w, placed.h);
           context.restore();
         } else paintObject(context, placed, litLine === placed.id ? hoveredLine(object, camera.zoom) : object, camera.zoom, alpha);
+        const lastEditor = placed.type !== 'sticky' && placed.opacity !== 0 && editingId !== placed.id && current.current.noteEditorLabels?.get(placed.id);
+        if (lastEditor) editorBadges.push({ name: lastEditor, alpha, ...lastEditorPlace(object, objects) });
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
@@ -3275,6 +3292,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }));
       }
       context.globalAlpha = 1;
+      drawLastEditorBadges(context, editorBadges, camera.zoom, BOARD_FONT);
     }
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;

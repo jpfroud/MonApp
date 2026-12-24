@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 export type NoteEditor = { objectId: string; badge?: true } & (
   { kind: 'anonymous' | 'unknown' } | { kind: 'member' | 'visitor'; key: string; name: string });
-export type NoteEditorSnapshot = { revision: number; editors: NoteEditor[]; nativeObjects?: true };
+export type NoteEditorSnapshot = { revision: number; editors: NoteEditor[]; nativeObjects?: true; allObjects?: true };
 type EditorState = NoteEditorSnapshot & { scope: string; outdated?: boolean };
 
 export function noteEditorName(editor: NoteEditor | undefined) {
