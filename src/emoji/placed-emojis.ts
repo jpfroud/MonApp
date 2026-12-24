@@ -38,6 +38,10 @@ function find(url: string) {
     if (performance.now() - emptied < emptyingPause) return null;
     emptied = performance.now();
     placed.clear();
+    // Chaque cadrage a son image : elles partent avec lui.
+    shown.clear();
+    drawn.clear();
+    pixels = 0;
   }
   entry = { url, id, crop, failures: 0, retryAt: 0 };
   placed.set(url, entry);

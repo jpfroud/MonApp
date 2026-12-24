@@ -1284,6 +1284,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     stickyLockChangedSince: `SELECT 1 FROM board_operations
       WHERE board_id = ? AND json_extract(payload, '$.objectId') = ? AND revision > ?
         AND (json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL) LIMIT 1`,
+    imageFrameChangedByOthers: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ? AND user_id <> ?
+      AND json_extract(payload, '$.objectId') = ? AND json_extract(payload, '$.kind') = 'update'
+      AND (json_type(payload, '$.patch.url') IS NOT NULL OR json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL
+        OR json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL) LIMIT 1`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
     boardOwner: 'SELECT owner_id FROM boards WHERE id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
@@ -5194,10 +5198,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function restoreImageCropAction(board, userId, state, command) {
     const { object, generation, crop } = state;
     const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
-    // Un changement de couleur défait depuis a effacé l’annexe : l’image, le cadre et le cadrage identiques suffisent alors.
+    // Un changement de couleur défait depuis a effacé l’annexe : l’image, le cadre et le cadrage identiques suffisent alors,
+    // si personne d’autre n’a écrit cette image entre-temps, même à l’identique.
     const carried = Boolean(crop) && crop.cropRevision === null;
     if (carried && previous) crop.sourceRevision = previous.journal.sourceRevision;
     const active = carried ? null : activeImageCropJournal(board.id, state);
+    if (carried && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
     if (!previous || !crop || previous.receipt.generation !== generation || !carried && (crop.cropRevision !== state.editStamp
       || active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
       || previous.journal.valueDigest !== imageCropValueDigest(crop, object) || previous.journal.sourceRevision !== crop.sourceRevision

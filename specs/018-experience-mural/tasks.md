@@ -171,6 +171,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T84 Lot 69 : langues de l’interface ; toute l’application se lit en anglais, ouvert d’après le navigateur
 - [ ] T87 Lot 72 : un tableau se rouvre là où on l’a quitté ; installation Windows en HTTPS, visiteurs et administration générale compris
 - [x] T86 Lot 71 : 28 modèles livrés, en français et en anglais, rangés par but
+- [x] T90 Lot 75 : une icône ou un émoji recadré reste net et garde sa couleur
 
 ## Clôture
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { emojiCropOf, emojiOriginalOf } from '../../server/emojis/image.mjs';
-import { iconCropOf } from '../../server/icons/color.mjs';
+import { emojiCropOf, emojiIdOf, emojiOriginalOf, encodeEmojiCrop } from '../../server/emojis/image.mjs';
+import { bytesOf, chunk, iconCropOf } from '../../server/icons/color.mjs';
 import { iconPaths } from '../../server/icons/library.mjs';
 import { encodeCroppedIcon } from '../../server/icons/png.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
@@ -218,6 +218,29 @@ test('un émoji recadré reste net et retrouve son image entière, à l’écran
   await button(bar(page), 'Image entière').click();
   await button(bar(page), 'Valider').click();
   await expect.poll(async () => (await copy.live())[0].url).toBe(whole);
+
+  // Une autre image glissée à la place de l’émoji entier n’est jamais proposée : seule l’image visible se recadre.
+  const other = await page.evaluate(() => {
+    const surface = Object.assign(document.createElement('canvas'), { width: 144, height: 144 }), context = surface.getContext('2d');
+    context.fillStyle = '#b00020';
+    context.fillRect(0, 0, 144, 144);
+    return surface.toDataURL('image/png');
+  });
+  const bytes = Buffer.from(other.split(',')[1], 'base64');
+  const hidden = 'data:image/png;base64,' + Buffer.concat([bytes.subarray(0, 33), chunk('tEXt', bytesOf('Emoji\x001f680')), bytes.subarray(33)]).toString('base64');
+  expect(emojiIdOf(hidden)).toBe('1f680');
+  const forged = encodeEmojiCrop(url, hidden, { left: 40, top: 0, width: 104, height: 94 });
+  expect(emojiOriginalOf(forged)).toBe(hidden);
+  const trapped = await open(page, [image(forged, -52, -47, 104, 94)]);
+  await canvas.click({ position: middle });
+  await button(page, 'Recadrer l’image').click();
+  await expect(cropper(page)).toBeVisible();
+  await expect(cropper(page).locator('img').first()).toHaveAttribute('src', forged);
+  await button(page, 'Bord gauche').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await trapped.live())[0].w).toBe(94);
+  expect(emojiCropOf((await trapped.live())[0].url)).toBeUndefined();
 });
 
 test('les exports d’une icône recadrée portent son tracé, coupé au cadre', async ({ page }) => {

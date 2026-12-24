@@ -184,6 +184,27 @@ test('recadrer, recolorer, puis tout défaire et refaire : chaque étape revient
   assert.deepEqual(await f.object(), { ...kept, url: cropped('rocket', blue) });
 });
 
+test('une image réécrite par une autre personne, même à l’identique, protège son travail d’une annulation', async t => {
+  const url = cropped('rocket');
+  for (const intrusion of [
+    async (f, owner) => { await owner.send(f.update({ url })); },
+    async (f, owner, paint) => { await owner.send(f.update({ url: cropped('rocket', blue) })); await owner.send(f.update({ url })); await paint(cropped('rocket', blue)); await paint(url); },
+  ]) {
+    const f = await fixture(t, libraryIcon('rocket', ink));
+    const [editor, owner] = [await f.open(f.editor), await f.open(f.owner)];
+    const paint = async next => assert.equal((await editor.send(await f.paint(next))).type, 'op');
+    const first = await f.crop(region, url);
+    await paint(cropped('rocket', blue));
+    await paint(url);
+    await intrusion(f, owner, paint);
+    const before = await f.object();
+    assert.equal(before.url, url);
+    const refused = await f.step('undo', first.data.receipt.requestId);
+    assert.deepEqual([refused.status, refused.data.code], [409, 'image_crop_changed']);
+    assert.deepEqual(await f.object(), before);
+  }
+});
+
 test('la copie d’une icône ou d’un émoji recadré retrouve son image entière', async t => {
   const smile = encodeEmojiCrop(emojiPng(60, 40), emoji('1f600'), face);
   for (const [url, originalUrl, crop] of [[cropped('rocket'), libraryIcon('rocket', ink), region], [smile, emoji('1f600'), face]]) {

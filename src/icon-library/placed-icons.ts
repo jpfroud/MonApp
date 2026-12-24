@@ -32,9 +32,10 @@ export function keepIconImages() { reachable = false; keepEmojiImages(); }
 let next: Promise<void> | undefined;
 
 function iconOf(url: string) {
-  if (!reachable || url.length > maxLength || !looksLikeIcon(url)) return null;
+  if (!reachable || url.length > maxLength) return null;
   let icon = icons.get(url);
   if (icon !== undefined) return icon;
+  if (!looksLikeIcon(url)) return null;
   const color = pictogramColor(url);
   if (icons.size >= keptUrls) {
     if (performance.now() - emptied < emptyingPause) return null;

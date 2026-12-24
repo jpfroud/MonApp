@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { drawingOffset, iconCropOf, pictogramColor, pictogramPrefix } from './icons/color.mjs';
 import { cropRows, iconRows, iconSize, rowBytes } from './icons/drawing.mjs';
 import { iconPaths } from './icons/library.mjs';
@@ -9,15 +9,14 @@ import { pictogramIdsByMask } from './pictogram-masks.mjs';
 const fingerprint = rows => createHash('sha256').update(rows).digest('base64');
 /** Empreinte des pixels de chaque icône déjà rencontrée : le serveur ne la dessine qu’une fois. */
 const drawn = new Map();
-/** Pixels des dernières icônes recadrées, 19 Ko chacune : un tableau en répète souvent quelques-unes. */
-const recent = new Map();
-const keptRows = 200;
+/** Pixels compressés des icônes déjà rencontrées recadrées, moins de 3 Ko chacune : chacune ne se dessine qu’une fois. */
+const packed = new Map();
 
 function rowsOf(id) {
-  const rows = recent.get(id) ?? iconRows(iconPaths.get(id));
-  recent.delete(id);
-  recent.set(id, rows);
-  if (recent.size > keptRows) recent.delete(recent.keys().next().value);
+  const kept = packed.get(id);
+  if (kept) return inflateSync(kept);
+  const rows = iconRows(iconPaths.get(id));
+  packed.set(id, deflateSync(rows));
   return rows;
 }
 
