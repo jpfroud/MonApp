@@ -37,7 +37,7 @@ function createCredit() {
  * le geste qui le demande : relâcher et reprendre ne coûte aucune relecture. `visitor` : le geste vient d’un visiteur, limité aux objets
  * qu’il peut déplacer. Un seul objet refusé retient tout le geste, comme son enregistrement.
  */
-export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtain, visitorMoves }) {
+export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtain, visitorMoves, visitorCarried = () => false }) {
   const read = db.prepare('SELECT payload, created_revision AS generation FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
   // La taille d’un texte se lit sans lire le texte.
   const readLight = db.prepare(`SELECT id, CASE WHEN octet_length(payload) <= ${lightBytes} THEN payload END AS payload, created_revision AS generation
@@ -115,6 +115,7 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
 
   function movable(boardId, stream, factFor) {
     let characters = 0;
+    const free = [], carried = [];
     for (const id of stream.ids) {
       const fact = factFor(id);
       const { object, generation } = fact;
@@ -123,6 +124,16 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
       if (!stream.visitor) continue;
       fact.visitor ??= visitorMoves(boardId, object) && !linkedCopy(boardId, id, generation);
       if (!fact.visitor) return false;
+      fact.carried ??= visitorCarried(boardId, object);
+      if (fact.carried) carried.push(object);
+      else if (object.type === 'frame') free.push(object);
+    }
+    if (carried.length) {
+      // Tout glisse du même pas : ni tour, ni taille, ni place propre à chacun.
+      if (stream.kind !== 'at') return false;
+      const moving = new Set(stream.ids);
+      return carried.every(object => object.gridArea ? free.some(area => area.x <= object.x && area.y <= object.y
+        && area.x + area.w >= object.x + object.w && area.y + area.h >= object.y + object.h) : moving.has(object.frameParentId));
     }
     return true;
   }

@@ -170,6 +170,41 @@ test('les colonnes s’ajoutent, se renomment, se déplacent et se suppriment', 
   await shot(page, 'rendue');
 });
 
+test('une colonne et la zone qu’elle tient, supprimées sans leur contenu, le reprennent à l’annulation', async ({ page }) => {
+  const zone = { id: randomUUID(), type: 'frame', text: 'Libre', x: 900, y: 100, w: 170, h: 170 };
+  const inner = { id: randomUUID(), type: 'text', text: 'Dedans', x: 930, y: 140, w: 90, h: 40, frameParentId: zone.id };
+  const id = await openBoard(page, [zone, inner]);
+  const { columns: [todo] } = await place(page, id);
+  // Par son bord, loin de son contenu.
+  await drag(page, { x: 1050, y: 250 }, { x: todo.x + 190, y: todo.y + 260 });
+  const holder = async objectId => (await read(page, id)).byId.get(objectId)?.frameParentId ?? null;
+  await expect.poll(() => holder(zone.id)).toBe(todo.id);
+  const { byId } = await read(page, id);
+  const offset = objects => ['x', 'y'].map(axis => Math.round(objects.get(inner.id)[axis] - objects.get(zone.id)[axis]));
+  await expect.poll(async () => (await read(page, id)).shown).toBe(true);
+  const [column, area] = [byId.get(todo.id), byId.get(zone.id)];
+  for (const [index, point] of [title(column), { x: area.x + area.w - 15, y: area.y + area.h - 15 }].entries()) {
+    const { x, y } = await at(page, point);
+    if (index) await page.keyboard.down('Shift');
+    await page.mouse.click(x, y);
+  }
+  await page.keyboard.up('Shift');
+  await page.keyboard.press('Delete');
+  await page.getByRole('dialog').getByRole('button', { name: /seules?$/u }).click();
+  const freed = () => expect.poll(async () => {
+    const { byId: now, planner } = await read(page, id);
+    return [now.has(todo.id), now.has(zone.id), now.get(inner.id).frameParentId ?? null, now.get(inner.id).y >= planner.zone.y + planner.zone.h];
+  }).toEqual([false, false, null, true]);
+  await freed();
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => [await holder(zone.id), await holder(inner.id)]).toEqual([todo.id, zone.id]);
+  expect(offset((await read(page, id)).byId)).toEqual(offset(byId));
+  await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
+  await page.keyboard.press('Control+Shift+z');
+  await freed();
+});
+
 test('le planificateur se déplace d’un bloc, se double, se supprime et se rend', async ({ page }) => {
   const id = await openBoard(page, [sticky('Devis', 1000, 60)]);
   const { zone, columns: [todo] } = await place(page, id);

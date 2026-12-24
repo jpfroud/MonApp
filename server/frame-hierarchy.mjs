@@ -87,6 +87,10 @@ function keepsSize(object, patch) {
   return (patch.w ?? object.w) === object.w && (patch.h ?? object.h) === object.h;
 }
 
+/** Deux déplacements d’un même geste, à l’arrondi près. */
+const sameStep = (from, to, object, patch) => ['x', 'y'].every(axis =>
+  translates(object[axis], patch[axis] ?? object[axis], (to[axis] ?? from[axis]) - from[axis], from[axis]));
+
 function translates(from, to, delta, anchor) {
   const target = from + delta;
   // The delta is recovered from another rounded sum in the same movement.
@@ -283,5 +287,5 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
   }
 
-  return { assign, assertCanDelete, gridContents, gridHoldsOthers, parentAreaDescendants, publishedDescendants, requireWholeGroups, validateLeafDrop, validateTranslation };
+  return { assign, assertCanDelete, gridContents, gridHoldsOthers, parentAreaDescendants, publishedDescendants, requireWholeGroups, sameStep, validateLeafDrop, validateTranslation };
 }

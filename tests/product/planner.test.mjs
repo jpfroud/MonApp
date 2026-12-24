@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { carryAttachments } from '../../src/area-release.ts';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { columnTag, isPlanner, isPlannerColumn, movedTags, newPlanner, nextColumn, plannersOf } from '../../server/planner.mjs';
 import { areaScene, prepareAreaDrag } from '../../src/frame-layout.ts';
@@ -177,6 +178,14 @@ test('a column deleted with the area it holds leaves the content of that area un
   assert.equal(reply.code, undefined, reply.message);
   const { byId, planner } = await expectArranged();
   assert.ok(byId.get('dedans').y >= planner.zone.y + planner.zone.h);
+  // L’annulation rend l’objet à sa zone et à sa place, comme la page l’envoie.
+  const back = carryAttachments([{ kind: 'create', object: todo }, { kind: 'create', object: { id: 'libre', type: 'frame', text: 'Libre', x: todo.x + 20, y: todo.y + 200, w: 150, h: 120, frameParentId: todo.id } },
+    { kind: 'update', objectId: 'dedans', patch: { frameParentId: 'libre' }, expectedFrameLayout: { x, y, parentId: null } }], id => byId.get(id));
+  const [{ object: { gridArea, ...column } }, ...rest] = back;
+  const undone = await live.batch([{ kind: 'create', object: column, gridOrder: [] }, ...rest]);
+  assert.equal(undone.code, undefined, undone.message);
+  const again = (await expectArranged()).byId;
+  assert.deepEqual([again.get('dedans').frameParentId, again.get('dedans').x - again.get('libre').x, again.get('dedans').y - again.get('libre').y], ['libre', 10, 30]);
 });
 
 test('a dragged column takes the nearest rank, undo gives it back, and resizing the planner resizes its columns', { timeout: 30_000 }, async t => {
