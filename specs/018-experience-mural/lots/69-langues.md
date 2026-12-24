@@ -48,9 +48,6 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 
 - **11 300 textes environ restent en français**, dans 620 fichiers. L’avis de la langue le dit.
 - Une langue de repli inconnue de l’installation laisse le français sans prévenir l’exploitation.
-- La recherche d’icônes et d’émojis ne connaît que les mots français.
-- Les actions récentes se retiennent par leur libellé : elles se perdent en changeant de langue.
-- `understand.ts` n’analyse que des demandes en français.
 - Canevif n’envoie aucun courriel : la tranche « courriels » se réduit au message préparé pour la messagerie de la personne, déjà traduit.
 - La traduction n’a pas été relue par une personne anglophone.
 - Ce lot n’a pas appelé de skill GStack de revue de plan ; la relecture passe par le profil de revue du dépôt.

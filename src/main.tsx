@@ -11,6 +11,7 @@ if (!container) {
 }
 
 const root = createRoot(container);
+// Les pages visiteur et participation restent entièrement en français jusqu’à leur traduction : docs/engineering/langues.md.
 if (/^\/participer\/?$/u.test(window.location.pathname)) {
   const readCode = () => {
     const fragment = new URLSearchParams(window.location.hash.slice(1));
@@ -65,7 +66,6 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     .catch(() => root.render(<main className="loading-page"><p role="alert">{t('L’aide n’a pas pu être chargée.')}</p>
       <button type="button" className="text-button" onClick={() => window.location.reload()}>{t('Réessayer')}</button></main>));
 } else {
-  // Les autres pages restent entièrement en français jusqu’à leur traduction : docs/engineering/langues.md.
   void startLanguage().then(() => {
     document.title = t('Canevif — Tableau blanc collaboratif');
     root.render(<main className="loading-page"><p role="status">{t('Ouverture de Canevif…')}</p></main>);

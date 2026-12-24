@@ -88,6 +88,8 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
   const typedWords = query.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}-]+/u);
   // « back-up » se cherche d’un seul tenant quand une icône l’écrit « backup ».
   const useful = typedWords.flatMap(typed => {
+    // Seul, « or » est le métal du français ; entre deux mots anglais, une liaison.
+    if (language === 'en' && typed === 'or' && typedWords.filter(Boolean).length > 1) return [];
     const joined = typed.replaceAll('-', '');
     return joined !== typed && spelled(joined) ? joined : wordsOf(typed);
   });

@@ -31,6 +31,8 @@ export function readTemplateFile(slug, text) {
 /** Le même dessin avec ses textes dans une autre langue. `words` : `name`, `description` et `texts`, du français vers cette langue ; les cases d’un tableau s’y trouvent une à une. */
 export function translateTemplate(text, { name, description, texts }) {
   const template = JSON.parse(text);
+  // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
+  for (const part of ['textFormats', 'stickyTags', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
   const said = value => {
     if (value && !Object.hasOwn(texts, value)) throw new Error(`Le texte « ${value} » n’est pas traduit.`);
     return value && texts[value];

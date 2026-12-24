@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { after, test } from 'node:test';
+import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { installTexts, textKey } from '../../src/i18n/text.ts';
 
 registerHooks({ resolve(specifier, context, next) {
@@ -15,6 +16,7 @@ const { helpTopics, namesShown } = await import('../../src/help/topics.ts');
 const { findTopics, highlighted } = await import('../../src/help/find-topics.ts');
 const { keyName, mac } = await import('../../src/help/key-names.ts');
 const { searchable, searchWords } = await import('../../src/help/search-words.ts');
+const { readWhole } = await import('../../src/keyboard/describe-object.ts');
 const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
 after(() => installTexts({ language: 'fr', locale: 'fr-FR', catalogues: [] }));
 
@@ -26,10 +28,11 @@ const find = query => findShortcuts(shortcutSections(everything, []), query, fal
 
 test('chaque phrase anglaise de l’aide cite les mêmes commandes et montre autant de touches que la française', () => {
   const names = text => [...text.matchAll(/«\s*([^»]+?)\s*»/gu)].map(([, name]) => textKey(name).replace(/ ⟦.*⟧$/u, '')).sort();
+  const topics = readFileSync(new URL('../../src/help/topics.ts', import.meta.url), 'utf8');
   const faults = [];
   for (const [french, english] of Object.entries(help)) {
     if (typeof english !== 'string' || !/[«`]/u.test(french + english)) continue;
-    if (english.includes('«') && names(french).join() !== names(english).join()) faults.push(`noms : ${french}`);
+    if (topics.includes(french) && names(french).join() !== names(english).join()) faults.push(`noms : ${french}`);
     if (french.split('`').length !== english.split('`').length) faults.push(`touches : ${french}`);
     if (/`[^`]*(Maj|Échap|Entrée|Suppr|Espace|Retour arrière|Origine|Fin|Page (suiv|préc)\.)`/u.test(english)) faults.push(`touche française : ${english}`);
   }
@@ -72,4 +75,9 @@ test('la liste des raccourcis se cherche en anglais, par l’action, le geste ou
   assert.ok(find('del').includes('Delete') && find('return').includes('Write in the selected object') && find('escape').includes('Finish'));
   assert.deepEqual(find('keys'), ['Open or close this list']);
   assert.deepEqual(['Mod', 'Alt', 'Shift'].map(key => keyName(key, true)), ['⌘', 'Option', 'Shift']);
+});
+
+test('la lecture d’un graphique écrit ses nombres comme la langue', () => {
+  const text = encodeBoardChart({ kind: 'bar', title: 'Sales', series: 'Year', unit: 'km', rows: [{ label: 'A', value: 1234.5 }] });
+  assert.equal(readWhole({ id: 'a', type: 'chart', x: 0, y: 0, w: 10, h: 10, text }, 'Chart', 'Sales'), 'Chart. Sales; Year; A: 1234.5 km');
 });
