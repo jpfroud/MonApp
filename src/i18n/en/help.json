@@ -1,0 +1,136 @@
+{
+  "Ajouter des connecteurs": "Add connectors",
+  "Ajouter des formes": "Add shapes",
+  "Ajouter des post-it": "Add sticky notes",
+  "Ajouter des textes": "Add text blocks",
+  "Ajouter des titres": "Add headings",
+  "Ajouter des zones": "Add areas",
+  "Ajouter du temps au minuteur": "Add time to the timer",
+  "Ajouter un commentaire": "Add a comment",
+  "Ajouter {count} connecteur | Ajouter {count} connecteurs": {
+    "one": "Add {count} connector",
+    "other": "Add {count} connectors"
+  },
+  "Ajouter {count} forme | Ajouter {count} formes": {
+    "one": "Add {count} shape",
+    "other": "Add {count} shapes"
+  },
+  "Ajouter {count} post-it | Ajouter {count} post-it": {
+    "one": "Add {count} sticky note",
+    "other": "Add {count} sticky notes"
+  },
+  "Ajouter {count} texte | Ajouter {count} textes": {
+    "one": "Add {count} text block",
+    "other": "Add {count} text blocks"
+  },
+  "Ajouter {count} titre | Ajouter {count} titres": {
+    "one": "Add {count} heading",
+    "other": "Add {count} headings"
+  },
+  "Ajouter {count} zone | Ajouter {count} zones": {
+    "one": "Add {count} area",
+    "other": "Add {count} areas"
+  },
+  "Ajouter {duration} au minuteur": "Add {duration} to the timer",
+  "Arrêter le minuteur": "Stop the timer",
+  "Aucun minuteur en cours.": "No timer is running.",
+  "Ce serveur ne sait pas ajouter cette durée.": "This server can’t add that amount of time.",
+  "Ce serveur ne sait pas mettre le minuteur en pause.": "This server can’t pause the timer.",
+  "Choisissez un nombre entier de 1 à {createManyLimit}.": "Choose a whole number from 1 to {createManyLimit}.",
+  "Choisissez une durée de 1 seconde à 2 heures.": "Choose a duration from 1 second to 2 hours.",
+  "Contient {count} objet : {kinds} | Contient {count} objets : {kinds}": {
+    "one": "Contains {count} object: {kinds}",
+    "other": "Contains {count} objects: {kinds}"
+  },
+  "Créé avec l’IA": "Created with AI",
+  "Déverrouiller la sélection": "Unlock the selection",
+  "Hors du canevas": "Outside the canvas",
+  "Il n’y a pas assez de place ici pour autant d’objets. Demandez-en moins.": "There isn’t enough room here for that many objects. Ask for fewer.",
+  "Lancer un minuteur": "Start a timer",
+  "Lancer un minuteur de {duration}": "Start a timer for {duration}",
+  "Le minuteur est déjà en pause.": "The timer is already paused.",
+  "Le minuteur n’est pas en pause.": "The timer isn’t paused.",
+  "Le minuteur reprend.": "The timer is running again.",
+  "Le tableau est vide.": "The board is empty.",
+  "Le tableau n’a pas de post-it.": "The board has no sticky notes.",
+  "Mettre le minuteur en pause": "Pause the timer",
+  "Minuteur arrêté.": "Timer stopped.",
+  "Minuteur en pause.": "Timer paused.",
+  "Minuteur lancé.": "Timer started.",
+  "Position {x}, {y}": "Position {x}, {y}",
+  "Reprendre le minuteur": "Resume the timer",
+  "Sans description": "No description",
+  "Sans texte": "No text",
+  "Sans titre": "No title",
+  "Temps ajouté au minuteur.": "Time added to the timer.",
+  "Tout déverrouiller": "Unlock everything",
+  "Tout verrouiller": "Lock everything",
+  "Tout y est déjà déverrouillé.": "Everything there is already unlocked.",
+  "Tout y est déjà verrouillé.": "Everything there is already locked.",
+  "Un commentaire a besoin de son texte : ajoutez-les un par un.": "Each comment needs its own text: add them one at a time.",
+  "Un minuteur dure deux heures au plus.": "A timer lasts two hours at most.",
+  "Un minuteur est déjà en cours : arrêtez-le d’abord.": "A timer is already running: stop it first.",
+  "Verrouiller la sélection": "Lock the selection",
+  "Verrouiller tous les post-it": "Lock all sticky notes",
+  "Verrouillé": "Locked",
+  "Vide": "Empty",
+  "`Alt` + `→` : suivant": "`Alt` + `→`: next",
+  "`Échap` : tous les objets": "`Esc`: all objects",
+  "contour {name}": "{name} outline",
+  "couleur {name}": "{name}",
+  "duree": "duration",
+  "fleche ligne lien trait": "arrow line link",
+  "idee": "idea",
+  "paragraphe": "paragraph",
+  "prolonger rallonger": "extend prolong more",
+  "relancer continuer": "restart continue unpause",
+  "suspendre": "hold suspend",
+  "vide": "empty",
+  "{at} sur {of}": "{at} of {of}",
+  "{count} colonne | {count} colonnes": {
+    "one": "{count} column",
+    "other": "{count} columns"
+  },
+  "{count} connecteur ajouté. | {count} connecteurs ajoutés.": {
+    "one": "{count} connector added.",
+    "other": "{count} connectors added."
+  },
+  "{count} forme ajoutée. | {count} formes ajoutées.": {
+    "one": "{count} shape added.",
+    "other": "{count} shapes added."
+  },
+  "{count} heure | {count} heures": {
+    "one": "{count} hour",
+    "other": "{count} hours"
+  },
+  "{count} ligne | {count} lignes": {
+    "one": "{count} row",
+    "other": "{count} rows"
+  },
+  "{count} minute | {count} minutes": {
+    "one": "{count} minute",
+    "other": "{count} minutes"
+  },
+  "{count} objets sélectionnés : {kinds}.": "{count} objects selected: {kinds}.",
+  "{count} post-it ajouté. | {count} post-it ajoutés.": {
+    "one": "{count} sticky note added.",
+    "other": "{count} sticky notes added."
+  },
+  "{count} seconde | {count} secondes": {
+    "one": "{count} second",
+    "other": "{count} seconds"
+  },
+  "{count} texte ajouté. | {count} textes ajoutés.": {
+    "one": "{count} text block added.",
+    "other": "{count} text blocks added."
+  },
+  "{count} titre ajouté. | {count} titres ajoutés.": {
+    "one": "{count} heading added.",
+    "other": "{count} headings added."
+  },
+  "{count} zone ajoutée. | {count} zones ajoutées.": {
+    "one": "{count} area added.",
+    "other": "{count} areas added."
+  },
+  "Étiquette de sa liaison : {text}": "Label on its connection: {text}"
+}
