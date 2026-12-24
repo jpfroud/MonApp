@@ -1,6 +1,19 @@
 ## Contrôles de ce paquet
 
-**Parcours automatiques** : passe complète en cours, résultats à écrire avant la mise en ligne.
+**Parcours automatiques dans le navigateur**, 2 582 par moteur ([passe publique du commit](https://github.com/jpfroud/MonApp/actions/runs/51562798083)) :
+
+| Moteur | Réussis | Échecs | Non joués |
+|---|---|---|---|
+| Chromium, celui de Chrome et d’Edge | 2 578 | 1 | 3 |
+| Firefox | 2 544 | 0 | 38 |
+| WebKit, celui de Safari | 2 545 | 1 | 36 |
+
+**Essais du serveur** : 3 511 réussis, aucun échec, 67 non joués, faute de certificats ou d’outils dans cette suite. **Détection de secrets** : aucune alerte.
+
+La passe est donc rouge, pour deux échecs :
+
+- **Chromium, enregistrement du tableau en vidéo** : l’essai lisait la couleur de la vidéo avant sa première image, et trouvait du noir. L’image juste arrivait quelques millièmes de seconde plus tard. L’essai attend maintenant cette image, et passe 120 fois sur 120 sur une machine chargée. Le produit n’a pas de défaut ici ;
+- **WebKit, fenêtre d’import** : **défaut léger du produit**. Si l’on appuie sur `Échap` juste après l’ouverture d’une fenêtre, Safari peut oublier où était le clavier : il faut alors repartir du début de la page avec `Tab`. Rien n’est perdu. Ce défaut existait déjà avant cette version. Corrigé après ce commit, donc encore présent ici.
 
 **Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51562857361) :
 

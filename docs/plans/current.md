@@ -10,10 +10,11 @@
 
 | Sujet | État | Où |
 |---|---|---|
-| Cinquième préversion, `7d206f30` | Prête derrière le bouton du propriétaire, qui publie | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
-| « Dernier éditeur » et thèmes des textes | Livrés dans `a338b27f` ; relus deux fois et bascule réelle essayée, `2f086538` ; hors de la cinquième | [lot 66](../../specs/018-experience-mural/lots/66-dernieres-lignes-du-releve.md) |
+| Sixième préversion, `c0af0de1` | Prête derrière le bouton du propriétaire, qui publie. Il essaie la cinquième, `7d206f30`, et envoie ses retours ([lot 67](../../specs/018-experience-mural/lots/67-retours-cinquieme.md)) | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| IA compatible OpenAI | Livrée dans `c0af0de1`. Aucun modèle d’entreprise essayé ; risque TM-080 à accepter par le propriétaire | [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
+| Anglais | Socle et premier parcours faits ; tranches B, C et F en cours, puis A, D, E et G. Hors de la sixième | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
-| PostgreSQL et plusieurs pods | ADR 0007 accepté par le propriétaire le 24 décembre ; tranche 1 livrée, tranche 2 en cours, essais seulement | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
+| PostgreSQL et plusieurs pods | Étape A finie ; B1 en cours : PostgreSQL choisi par réglage, SQLite reste par défaut. Puis B2, C et D | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
 | Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../project/feature-parity.md) |
 | Charge à 120 éditeurs | Une heure sans perte sur une machine d’essai ; à refaire sur l’OpenShift du propriétaire | [lot 63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) |
 
@@ -25,6 +26,6 @@
 2. Lire les remarques du propriétaire. Chacune devient un défaut reproduit, ou une ligne dans la fiche du lot touché.
 3. Relever la CI du dernier commit de la PR nº 5 avant toute livraison.
 
-**Interdit sans son accord :** fusionner, déployer, toucher à des données réelles, activer une option éteinte (réactions V2, visiteurs V13, `sqlite-v3`, administration à plusieurs, administration générale), dépenser, accepter un risque à sa place.
+**Interdit sans son accord :** fusionner, déployer, toucher à des données réelles, activer une option éteinte (réactions V2, `sqlite-v3`, administration à plusieurs, administration générale), dépenser, accepter un risque à sa place.
 
 Les plans précédents sont dans l’historique Git de ce fichier. Les décisions sont dans [decisions.md](../project/decisions.md).
