@@ -57,3 +57,16 @@ export function grownBranch(objects: readonly BoardObject[], nodeId: string, tex
   return { nodes: [...added].map(id => scene.get(id) as MindMapNode),
     moves: new Map([...moved].map(id => { const { x, y } = scene.get(id)!; return [id, { x, y }]; })) };
 }
+
+const columnSpan = 380, gutter = 32;
+/** Une zone « Compte rendu », une colonne par partie : un titre, puis son texte. */
+export function reportObjects(sections: readonly { title: string; text: string }[], write: (text: string, width: number, style?: Partial<BoardObject>) => BoardObject): BoardObject[] {
+  const zone = newId();
+  const top = 72;
+  const columns = sections.map(({ title, text }, index) => {
+    const x = gutter + index * (columnSpan + gutter);
+    const heading = { ...write(title, columnSpan, { fontSize: 24, fontWeight: 'bold' }), x, y: top, frameParentId: zone };
+    return [heading, { ...write(text, columnSpan, { fontSize: 18, fontWeight: 'normal' }), x, y: top + heading.h + 12, frameParentId: zone }];
+  }).flat();
+  return [{ id: zone, type: 'frame', text: 'Compte rendu', x: 0, y: 0, w: sections.length * (columnSpan + gutter) + gutter, h: Math.max(...columns.map(({ y, h }) => y + h)) + gutter }, ...columns];
+}

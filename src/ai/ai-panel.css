@@ -42,7 +42,7 @@
 .ai-panel__choice { position: relative; display: flex; min-height: 44px; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #8496a6; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ai-panel__choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .ai-panel__choice svg { flex: none; color: var(--accent-strong); }
-.ai-panel__choices > :first-of-type { grid-column: 1 / -1; }
+.ai-panel__choices > :nth-of-type(odd):last-of-type { grid-column: 1 / -1; }
 .ai-panel__choice:hover { background: #f4f7fa; }
 .ai-panel__choice:has(:checked) { background: #e6f3f2; outline: 2px solid var(--accent-strong); outline-offset: -2px; }
 .ai-panel__choice:has(:focus-visible) { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent-strong); }
@@ -63,7 +63,20 @@
 .ai-panel__drawing + .ai-panel__quiet { justify-self: start; margin-top: -6px; }
 .ai-panel__plain { font-size: 13px; }
 .ai-panel__plain li { overflow-wrap: anywhere; }
+.ai-panel__unread { padding: 8px 10px; border-radius: 8px; background: #fff4dc; color: #5c4210; font-size: 13px; }
+.ai-panel__section { display: grid; gap: 6px; }
+.ai-panel__section h3 { margin: 0; font-size: 14px; }
+.ai-panel__back { justify-self: start; }
+.ai-panel__thread { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.ai-panel__thread > li { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.ai-panel__passage { margin: 0; overflow-wrap: anywhere; }
+.ai-panel__passage--point { padding-inline-start: 14px; text-indent: -10px; }
+.ai-panel__passage--point::before { content: '• '; }
+.ai-panel__cite { display: inline-grid; min-width: 24px; height: 24px; place-items: center; margin-inline-start: 4px; padding: 0 5px; border: 0; border-radius: 7px; background: #d9eeec; color: #00504e; font-size: 12px; font-weight: 700; text-indent: 0; vertical-align: middle; }
+.ai-panel__cite:hover { background: #bfe2df; }
+.ai-panel__ask { display: grid; gap: 12px; }
 @media (pointer: coarse) {
+  .ai-panel__cite { min-width: 44px; height: 44px; }
   .ai-panel__prompt textarea, .ai-panel__texts textarea { font-size: 16px; }
   .ai-panel__texts .icon-button { width: 44px; height: 44px; }
   .ai-panel__language select, .ai-panel__title { min-height: 44px; font-size: 16px; }

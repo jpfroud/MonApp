@@ -18,12 +18,14 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
   let heart;
   let watch;
   try {
-    const { items, skipped, space } = boardAi.source(boardId, userId, input, principal);
+    const source = boardAi.source(boardId, userId, input, principal);
+    const { items, skipped, votes, space } = source;
     response.once('close', disconnected);
     if (response.destroyed) disconnected();
-    const check = sources => {
+    const seen = {};
+    const check = known => {
       requirePrincipalSession(request, principal);
-      boardAi.check(boardId, userId, input, principal, sources);
+      return boardAi.check(boardId, userId, input, principal, source, known);
     };
     const send = event => {
       if (response.destroyed) return;
@@ -31,22 +33,24 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
       response.write(`${JSON.stringify(event)}\n`);
     };
     heart = setInterval(() => send({ type: 'wait' }), pulse).unref();
-    watch = setInterval(() => { try { check(items); } catch (error) { lifetime.abort(error); } }, 1000).unref();
+    watch = setInterval(() => { try { check(seen); } catch (error) { lifetime.abort(error); } }, 1000).unref();
     let shown = 0;
     const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, items, person: userId, space, board: boardId, signal: lifetime.signal,
+      // Un grand tableau part en plusieurs fois : les droits et ce qui se voit se relisent avant chacune.
+      beforeNext: () => check(), onProgress: (step, steps) => send({ type: 'progress', step, steps }),
       onText(written) {
-        // Le texte entier à chaque fois, quatre fois par seconde au plus : la page remplace, sans rien recoller.
+        // Le texte entier à chaque fois, quatre fois par seconde au plus, une seule pour un grand tableau : la page remplace, sans rien recoller.
         const time = Date.now();
-        if (time - shown < 250) return;
+        if (time - shown < (items.length > 500 ? 1000 : 250)) return;
         shown = time;
         const text = written();
         if (!text) return;
-        check(items);
+        check(seen);
         send({ type: 'text', text });
       } });
     lifetime.signal.throwIfAborted();
-    check(items);
-    send({ type: 'done', result: { ...result, ...(skipped && { skipped }) } });
+    check();
+    send({ type: 'done', result: { ...result, ...(skipped && { skipped }), ...(feature === 'report' && { votes }) } });
   } catch (error) {
     if (response.destroyed) return;
     // Rien n’est encore parti : l’erreur garde son code HTTP.

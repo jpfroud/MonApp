@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, Copy, LocateFixed, Minus, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Copy, Minus, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 import AiRewrites from './AiRewrites';
+import { Source } from './AiSource';
+import type { AiKept, AiOptions, AiRewriteDraft } from './ai-kept';
 import { aiLanguages, aiNoticeRead, aiUnreachable, askAi, lastAiLanguage, rememberAiLanguage, rememberAiNotice, summaryText, type AiAnswer, type AiLanguage, type AiRewrite, type AiGroup, type AiSelectionFeature } from './ai-request';
 import './ai-panel.css';
 
 export type AiAsk = { feature: AiSelectionFeature; ids: readonly string[]; token: number; /** Seule zone choisie : un titre peut devenir le sien. */ frameId?: string };
-type Options = { length?: 'normal' | 'shorter' | 'longer'; groups?: number; language?: AiLanguage };
 type State = { kind: 'notice' } | { kind: 'choose' } | { kind: 'asking'; text: string } | { kind: 'failed'; message: string } | { kind: 'ready'; answer: AiAnswer };
 
 const waiting: Record<AiSelectionFeature, string> = { summary: 'L’IA lit la sélection…', themes: 'L’IA cherche les thèmes…', tone: 'L’IA lit le ton des post-it…',
@@ -16,7 +17,9 @@ const count = (total: number, one: string, many: string) => `${total} ${total > 
 const stay = -1;
 
 /** Une proposition de l’IA sur la sélection : on la lit, on la corrige, puis on la pose ou on la laisse. Rien n’entre seul sur le tableau. */
-export default function AiPanel({ ask, label, boardId, accountId, heading, blocked, scope, excerpt, show, place, group, current, rewrite, copy, close }: {
+export default function AiPanel({ memory, ask, label, boardId, accountId, heading, blocked, scope, excerpt, show: showOnBoard, place, group, current, rewrite, copy, close: closePanel }: {
+  /** Au téléphone, montrer un objet ferme le volet : la proposition s’y garde pour se rouvrir. */
+  memory: AiKept;
   ask: AiAsk;
   label?: string;
   boardId: string;
@@ -39,17 +42,28 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
   close: () => void;
 }) {
   const { feature, ids } = ask;
-  const [state, setState] = useState<State>(() => !aiNoticeRead(accountId, label) ? { kind: 'notice' } : feature === 'translate' ? { kind: 'choose' } : { kind: 'asking', text: '' });
+  const [kept] = useState(() => memory.proposal?.ask === ask ? memory.proposal : undefined);
+  const [state, setState] = useState<State>(() => kept ? { kind: 'ready', answer: kept.answer } : !aiNoticeRead(accountId, label) ? { kind: 'notice' } : feature === 'translate' ? { kind: 'choose' } : { kind: 'asking', text: '' });
   const [language, setLanguage] = useState(lastAiLanguage);
-  const [options, setOptions] = useState<Options>({});
-  const [text, setText] = useState('');
-  const [groups, setGroups] = useState<AiGroup[]>([]);
+  const [options, setOptions] = useState<AiOptions>(kept?.options ?? {});
+  const [text, setText] = useState(kept?.text ?? '');
+  const [groups, setGroups] = useState<AiGroup[]>(kept?.groups ?? []);
   const [problem, setProblem] = useState('');
   const [placing, setPlacing] = useState(false);
   const request = useRef<AbortController>(undefined);
   const first = useRef(state.kind);
 
-  async function send(next: Options) {
+  function show(id: string, rewrites?: AiRewriteDraft) {
+    if (state.kind === 'ready') memory.proposal = { ask, answer: state.answer, options, text, groups, rewrites };
+    showOnBoard(id);
+  }
+  function close() {
+    delete memory.proposal;
+    closePanel();
+  }
+
+  async function send(next: AiOptions) {
+    delete memory.proposal;
     request.current?.abort();
     const { signal } = request.current = new AbortController();
     setOptions(next);
@@ -168,7 +182,7 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
   if (answer.rewrites) return <div className="ai-panel">
     <p className="sr-only" role="status">{count(answer.rewrites.length, 'texte proposé', 'textes proposés')}.</p>
     {origin}
-    <AiRewrites rewrites={answer.rewrites} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} apply={rewrite} close={close}>
+    <AiRewrites rewrites={answer.rewrites} draft={answer === kept?.answer ? kept.rewrites : undefined} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} apply={rewrite} close={close}>
       <div className="ai-panel__refine" role="group" aria-label="Refaire la demande">
         {feature === 'translate' ? <>{languageChoice}<button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={translate}><RefreshCw size={14} aria-hidden="true"/>Traduire de nouveau</button></> : again}
       </div>
@@ -231,11 +245,6 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
       <button type="button" className="button button-secondary" disabled={placing} onClick={close}>Ne rien poser</button>
     </div>
   </div>;
-}
-
-function Source({ id, text, show }: { id: string; text: string; show: (id: string) => void }) {
-  return <button type="button" className="ai-panel__source" onClick={() => show(id)} aria-label={`Montrer « ${text} » sur le tableau`}>
-    <span>{text}</span><LocateFixed size={14} aria-hidden="true"/></button>;
 }
 
 function Group({ group: { title, ids }, index, groups, fixed, excerpt, show, move, rename }: {

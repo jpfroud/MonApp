@@ -222,7 +222,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 | Restreindre les types de fichiers | L’entreprise limite, par type de fichier, le téléchargement par les personnes extérieures, et l’envoi par ses membres dans l’espace d’une autre. [aide](https://support.mural.co/s/article/file-type-restrictions) | D’après le code : absent. | 3 | 18 |
 | Icônes AWS, Azure, Google Cloud | Dans Formes, offres payantes. [aide](https://support.mural.co/s/article/working-with-shapes) | Absentes. | 3 | externe |
 | Drive, Dropbox, OneDrive | On choisit un fichier dans son compte. [aide](https://support.mural.co/s/article/import-files-onto-your-canvas) | Absents. | 3 | externe |
-| Services reliés, schémas par IA | Hub d’intégrations, schéma à partir d’une demande. [aide](https://support.mural.co/s/article/Integrations-hub) | Absents. | 3 | externe |
+| Services reliés, schémas par IA | Hub d’intégrations, schéma à partir d’une demande. [aide](https://support.mural.co/s/article/Integrations-hub) | Schéma par IA fait au lot 68 ; hub absent. | 3 | externe |
 
 ### Zones et canevas
 
@@ -285,7 +285,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 | Replier des nœuds | Un − sur le nœud, puis le nombre de nœuds cachés, qui les rouvre. [aide](https://support.mural.co/s/article/About-mind-maps) | Par la barre seulement. Nœud désélectionné, rien n’indique les deux nœuds cachés ; tout se rouvre au rechargement. | 2 | 41 |
 | Mettre en forme une liaison | Style, épaisseur, couleur, pointes et étiquette. [aide](https://support.mural.co/s/article/About-mind-maps) | Clic sans effet ; le double-clic pose un post-it. Le style est codé mais éteint ; aucune étiquette, même une fois allumé. | 2 | 41 ; style : après accord |
 | Barre d’un nœud | Place non précisée. [aide](https://support.mural.co/s/article/About-mind-maps) | À 60 px au-dessus, elle couvre le nœud voisin : un clic visant « Projet » a verrouillé « Deux ». | 2 | 41 |
-| Carte proposée par une IA | Des idées partent d’un nœud ; on les accepte ou non. [aide](https://support.mural.co/s/article/AI-powered-mind-maps) | Absente ; prévue au [lot 68](../../specs/018-experience-mural/lots/68-ia.md). | 3 | externe |
+| Carte proposée par une IA | Des idées partent d’un nœud ; on les accepte ou non. [aide](https://support.mural.co/s/article/AI-powered-mind-maps) | Faite au [lot 68](../../specs/018-experience-mural/lots/68-ia.md), avec le LLM de l’organisation. | 3 | externe |
 
 ### Animation, présence, commentaires et présentation
 
@@ -511,7 +511,7 @@ Aucune fiche : le propriétaire décide. Ces fonctions existent chez Mural d’a
 
 | Fonction de Mural | Ce qu’elle apporterait | Ce qu’il faut |
 |---|---|---|
-| Idées, cartes mentales et schémas à partir d’une demande | Démarrer sans page blanche | LLM interne branché le 24 décembre 2026 : à construire au [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
+| Idées, cartes mentales et schémas à partir d’une demande | Démarrer sans page blanche | Fait au [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
 | Corriger, réécrire, raccourcir, traduire | Mettre au propre après un atelier | Fait au lot 68 |
 | Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Fait au lot 68 |
 | Photo de post-it en papier vers des notes | Ne plus retaper après un atelier en salle | Fournisseur de reconnaissance d’images |

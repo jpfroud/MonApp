@@ -21,6 +21,8 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import AiMenu from './ai/AiMenu';
 import type { AiAsk } from './ai/AiPanel';
+import type { AiKept } from './ai/ai-kept';
+import type { AiReportSection } from './ai/AiReport';
 import type { AiStart } from './ai/AiStudio';
 import type { AiRewrite } from './ai/ai-request';
 import { aiObjectId, isAiObject } from '../server/ai/object-mark.mjs';
@@ -4993,6 +4995,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [aiStudioModule, aiStudioLoadError] = useBoardModule(aiStudioOpen, loadAiStudio);
   const AiStudio = aiStudioModule?.default;
   const aiHeading = useRef<HTMLHeadingElement>(null);
+  const aiKept = useRef<AiKept>({});
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
@@ -20325,6 +20328,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       })}
       ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, frameId, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
   }
+  /** Montrer un objet cité a fermé le volet : la proposition revient telle qu’elle était. */
+  function reopenAiProposal(ask: AiAsk) {
+    setToolPanel(null);
+    setAiAsk(ask);
+    setPanel('ai');
+  }
   function openAiStudio(start: AiStart) {
     setToolPanel(null);
     setAiAsk(current => ({ ...start, token: (current?.token ?? 0) + 1 }));
@@ -20332,7 +20341,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
   /** Ce que la personne peut poser ici : l’animation n’a pas retiré l’outil correspondant. */
   function aiCreates(feature: string) {
-    const allowed = feature === 'ideas' ? offered('sticky') : feature === 'mindmap' ? offered('mindMaps') : feature === 'diagram' ? offered('shapes') : feature === 'grid' && offered('tables');
+    const allowed = feature === 'ideas' ? offered('sticky') : feature === 'mindmap' ? offered('mindMaps') : feature === 'diagram' ? offered('shapes') : feature === 'grid' ? offered('tables') : feature === 'report' || feature === 'question';
     return allowed && Boolean(aiOffer?.features.includes(feature));
   }
   function sendAiOperations(operations: ReturnType<typeof newOperation>[], atomic: boolean) {
@@ -20354,6 +20363,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     show();
     onSelection(made.map(({ id }) => id));
     setTool('select');
+  }
+  const aiText = (text: string, w: number, style: Partial<BoardObject> = {}): BoardObject => {
+    const made = { ...canvasModule.createCanvasObjectAt({ x: 0, y: 0 }, 'paragraph'), id: aiObjectId(), text, w, ...style };
+    return { ...made, h: canvasModule.fittedTextHeight(made) };
+  };
+  async function placeAiReport(sections: AiReportSection[]) {
+    if (!offered('tables', 'text')) throw new Error(workshopToolUnavailable);
+    const { reportObjects } = await loadAiScene();
+    await placeAiObjects(reportObjects(sections, aiText));
+  }
+  function placeAiText(text: string, title = false) {
+    const { made, show } = landing.land(getViewCenter(), at => {
+      const note = aiText(text, 480, { fontSize: title ? 36 : 18 });
+      return { ...note, x: at.x - note.w / 2, y: at.y - note.h / 2 };
+    }, object => [object]);
+    if (!createObjects([made])) return false;
+    show();
+    return true;
   }
   async function growBranch(nodeId: string, texts: string[]) {
     const { grownBranch } = await loadAiScene();
@@ -20393,21 +20420,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!ready()) throw new Error(blocked ?? 'Ce tableau n’est pas modifiable pour l’instant.');
       await run(...values);
     };
-    if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
-      pose={whenReady(placeAiObjects)} grow={whenReady(growBranch)}/>;
-    return AiPanel && <AiPanel key={aiAsk.token} {...shared} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
+    if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} memory={aiKept.current} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
+      show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined} pose={whenReady(placeAiObjects)} grow={whenReady(growBranch)}
+      poseReport={offered('tables', 'text') ? whenReady(placeAiReport) : undefined} placeText={offered('text') ? text => Boolean(ready()) && placeAiText(text) : undefined}/>;
+    return AiPanel && <AiPanel key={aiAsk.token} {...shared} memory={aiKept.current} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
       current={id => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id)?.text}
       rewrite={rewriteTexts}
       place={(text, title) => {
         if (!ready() || !workshopToolAllowed('text')) { setNotice(blocked ?? workshopToolUnavailable); return false; }
-        const { made, show } = landing.land(getViewCenter(), at => {
-          const note = { ...canvasModule.createCanvasObjectAt(at, 'paragraph'), id: aiObjectId(), text, w: 480, fontSize: title ? 36 : 18 };
-          const h = canvasModule.fittedTextHeight(note);
-          return { ...note, h, x: at.x - note.w / 2, y: at.y - h / 2 };
-        }, object => [object]);
-        if (!createObjects([made])) return false;
-        show();
-        return true;
+        return placeAiText(text, title);
       }}
       group={async (feature, groups) => {
         const draftScope = ready();
@@ -21150,8 +21171,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
   const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
       run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
-  const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid'].some(aiCreates) ? [{ id: 'ai', label: 'Créer avec l’IA', icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
-    run: () => { if (aiStudioOpen) closeBoardPanel(); else openAiStudio({ kind: 'home' }); } }] : [];
+  const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid', 'report', 'question'].some(aiCreates) ? [{ id: 'ai', label: 'Assistant IA', icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
+    run: () => { if (aiStudioOpen) closeBoardPanel(); else if (compactBoard && aiKept.current.proposal) reopenAiProposal(aiKept.current.proposal.ask); else openAiStudio({ kind: 'home' }); } }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
     ...(compactBoard ? [] : [...aiTools, ...templateTools]),
     ...stickyTools,

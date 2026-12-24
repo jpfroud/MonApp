@@ -1,15 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, GitBranch, Network, Pencil, RefreshCw, Sparkles, StickyNote, Table2, Trash2, Workflow, X, ZoomIn } from 'lucide-react';
+import { ChevronDown, ClipboardList, GitBranch, MessageCircleQuestionMark, Network, Pencil, RefreshCw, Sparkles, StickyNote, Table2, Trash2, Workflow, X, ZoomIn } from 'lucide-react';
 import { renderBoardSvg } from '../board-svg';
 import type { BoardObject } from '../model';
 import { aiNoticeOf, aiNoticeRead, rememberAiNotice, type AiCreation } from './ai-request';
 import { diagramObjects, gridObject, ideaNotes, treeObjects } from './ai-scene';
+import type { AiKept } from './ai-kept';
+import AiQuestions from './AiQuestions';
+import AiReport, { type AiReportSection } from './AiReport';
 import { useAiRequest, type AiQuery } from './use-ai-request';
 import './ai-panel.css';
 
 /** Ouvert depuis la barre de gauche, sans objet choisi, ou depuis un nœud de carte mentale à prolonger. */
 export type AiStart = { kind: 'home' } | { kind: 'branch'; ids: readonly string[] };
-type Choice = 'ideas' | 'mindmap' | 'flow' | 'org' | 'grid';
+type Choice = 'ideas' | 'mindmap' | 'flow' | 'org' | 'grid' | 'report' | 'question';
 
 const creations: { id: Choice; feature: AiCreation; label: string; icon: typeof Sparkles; example: string; working: string }[] = [
   { id: 'ideas', feature: 'ideas', label: 'Idées en post-it', icon: StickyNote, example: 'Des idées pour accueillir une nouvelle personne dans l’équipe', working: 'L’IA cherche des idées…' },
@@ -18,10 +21,14 @@ const creations: { id: Choice; feature: AiCreation; label: string; icon: typeof 
   { id: 'org', feature: 'diagram', label: 'Organigramme', icon: GitBranch, example: 'Une direction, trois services et leurs équipes', working: 'L’IA dessine l’organigramme…' },
   { id: 'grid', feature: 'grid', label: 'Tableau', icon: Table2, example: 'Comparer trois lieux de séminaire : prix, accès, capacité', working: 'L’IA prépare le tableau…' },
 ];
+const readings: { id: Choice; label: string; icon: typeof Sparkles }[] = [
+  { id: 'report', label: 'Compte rendu', icon: ClipboardList }, { id: 'question', label: 'Question', icon: MessageCircleQuestionMark },
+];
 const counts = [5, 8, 12, 20];
 const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
 
-export default function AiStudio({ start, labels, available, boardId, accountId, heading, blocked, scope, excerpt, stickyColor, pose, grow, close }: {
+export default function AiStudio({ memory, start, labels, available, boardId, accountId, heading, blocked, scope, excerpt, show, copy, stickyColor, pose, grow, poseReport, placeText, close }: {
+  memory: AiKept;
   start: AiStart;
   labels?: Readonly<Record<string, string>>;
   /** L’installation propose la fonction, et la personne peut poser ce qu’elle crée. */
@@ -32,15 +39,19 @@ export default function AiStudio({ start, labels, available, boardId, accountId,
   blocked?: string;
   scope: () => string | undefined;
   excerpt: (id: string) => string | undefined;
+  show: (id: string) => void;
+  copy?: (text: string) => void;
   stickyColor: string;
   /** Pose les objets en une étape ; refuse en disant pourquoi. */
   pose: (objects: BoardObject[]) => Promise<void>;
   grow: (nodeId: string, texts: string[]) => Promise<void>;
+  poseReport?: (sections: AiReportSection[]) => Promise<void>;
+  placeText?: (text: string) => boolean;
   close: () => void;
 }) {
   const offers = creations.filter(({ feature }) => available(feature));
   const branch = start.kind === 'branch' ? start.ids : undefined;
-  const [choice, setChoice] = useState<Choice | undefined>(offers[0]?.id);
+  const [choice, setChoice] = useState<Choice | undefined>(memory.last && available(memory.last) && (memory.last === 'question' ? memory.thread : memory.report) ? memory.last : offers[0]?.id ?? readings.find(({ id }) => available(id))?.id);
   const [prompt, setPrompt] = useState('');
   const [ideas, setIdeas] = useState(8);
   const [texts, setTexts] = useState<string[]>([]);
@@ -48,7 +59,7 @@ export default function AiStudio({ start, labels, available, boardId, accountId,
   const [problem, setProblem] = useState('');
   const { state, ask, stop, reset } = useAiRequest({ boardId, accountId, scope, blocked });
   const latest = useRef<AiQuery>(undefined);
-  const group = useId();
+  const choices = useId();
   const picked = offers.find(({ id }) => id === choice);
   const label = labels?.[branch ? 'branch' : picked?.feature ?? ''];
   // Prolonger envoie du texte du tableau, comme les fonctions de la sélection : le même avis suffit.
@@ -127,13 +138,19 @@ export default function AiStudio({ start, labels, available, boardId, accountId,
     </div>
   </div>;
 
-  if (!answer) return offers.length ? <form className="ai-panel" onSubmit={submit}>
-    <fieldset className="ai-panel__choices">
-      <legend>Créer sur le tableau</legend>
-      {offers.map(({ id, label: name, icon: Icon }) => <label key={id} className="ai-panel__choice">
-        <input type="radio" name={group} value={id} checked={id === choice} onChange={() => setChoice(id)}/>
-        <Icon size={17} aria-hidden="true"/><span>{name}</span></label>)}
-    </fieldset>
+  const group = (legend: string, list: readonly { id: Choice; label: string; icon: typeof Sparkles }[]) => list.length > 0 && <fieldset className="ai-panel__choices">
+    <legend>{legend}</legend>
+    {list.map(({ id, label: name, icon: Icon }) => <label key={id} className="ai-panel__choice">
+      <input type="radio" name={choices} value={id} checked={id === choice} onChange={() => setChoice(id)}/>
+      <Icon size={17} aria-hidden="true"/><span>{name}</span></label>)}
+  </fieldset>;
+  const chooser = <>{group('Créer sur le tableau', offers)}{group('Comprendre le tableau', readings.filter(({ id }) => available(id)))}</>;
+  const reading = { kept: memory, chooser, label: labels?.[choice ?? ''], boardId, accountId, blocked, scope, excerpt, show, copy };
+  if (choice === 'report') return <AiReport {...reading} heading={heading} pose={poseReport} close={close}/>;
+  if (choice === 'question') return <AiQuestions {...reading} place={placeText}/>;
+
+  if (!answer) return picked ? <form className="ai-panel" onSubmit={submit}>
+    {chooser}
     <label className="ai-panel__prompt">Votre demande
       <textarea rows={4} maxLength={2000} value={prompt} placeholder={`Par exemple : ${picked?.example}`} onChange={event => setPrompt(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }}/>

@@ -249,7 +249,7 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
   }
 
   return {
-    name: settings.name, label: settings.label, contextTokens: settings.contextTokens, outputTokens: settings.outputTokens,
+    name: settings.name, label: settings.label, timeoutMs: settings.timeoutMs, contextTokens: settings.contextTokens, outputTokens: settings.outputTokens,
     /** Ce que la dernière réponse et les refus ont appris de ce serveur. */
     traits: () => ({ without: [...learned], thinks, streamed }),
     /** La vérification repart du seul réglage. */
@@ -259,6 +259,8 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
         try { return await once(request, signal); }
         catch (error) {
           if (!(error instanceof AiFailure) || error.reason !== 'refused' || !await adapt(request, signal)) throw error;
+          // L’essai sans contenu a pris du temps : les droits se relisent avant de renvoyer le texte.
+          request.recheck?.();
           return once(request, signal);
         }
       }, outer);

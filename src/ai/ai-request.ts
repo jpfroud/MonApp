@@ -5,11 +5,16 @@ export type AiCreation = 'ideas' | 'mindmap' | 'diagram' | 'grid';
 export type AiTreeNode = { label: string; parent: number | null; depth: number };
 export type AiDiagram = { nodes: { id: string; label: string; shape: 'rect' | 'rounded' | 'diamond' | 'ellipse' }[]; edges: { from: string; to: string; label?: string }[] };
 export type AiPassage = { kind: 'paragraph' | 'point'; text: string; sources: string[] };
+/** Un point et les objets dont il vient. */
+export type AiPoint = { text: string; sources: string[] };
+export type AiReport = { summary: AiPoint[]; decisions: AiPoint[]; actions: AiPoint[] };
+export type AiVote = { name: string; results: { id: string; count: number }[] };
 export type AiGroup = { title: string; ids: string[] };
 export type AiRewrite = { id: string; before: string; text: string };
 export type AiAnswer = {
   passages?: AiPassage[]; groups?: AiGroup[]; rest?: string[]; titles?: string[]; rewrites?: AiRewrite[]; unchanged?: number;
   ideas?: string[]; tree?: AiTreeNode[]; diagram?: AiDiagram; grid?: string[][]; branches?: string[];
+  report?: AiReport; votes?: AiVote[]; /** Objets lus, puis objets du tableau que cette personne peut faire lire. */ read?: number; total?: number;
   /** Textes que l’IA n’a pas rendus : ils restent tels quels. */
   missing?: number;
   /** Objets choisis mais pas envoyés, textes raccourcis, réponse arrêtée avant la fin. */
@@ -23,9 +28,11 @@ const silence = 35_000;
 export class AiError extends Error {}
 
 /** Envoie une demande et rend la proposition. `onText` reçoit tout le texte déjà écrit, à chaque avancée. */
-export async function askAi({ boardId, accountId, draftScope, feature, objectIds, prompt, options, signal, onText }: {
+export async function askAi({ boardId, accountId, draftScope, feature, objectIds, prompt, options, signal, onText, onProgress }: {
   boardId: string; accountId: string; draftScope: string; feature: string; objectIds?: readonly string[]; prompt?: string; options?: object;
   signal: AbortSignal; onText: (text: string) => void;
+  /** Un grand tableau se lit en plusieurs parties. */
+  onProgress?: (step: number, steps: number) => void;
 }): Promise<AiAnswer> {
   const quiet = new AbortController();
   let timer = window.setTimeout(() => quiet.abort(), silence);
@@ -36,8 +43,9 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
   let answer: AiAnswer | undefined;
   const read = (line: string) => {
     if (!line) return;
-    const event = JSON.parse(line) as { type: string; text?: string; result?: AiAnswer; message?: string };
+    const event = JSON.parse(line) as { type: string; text?: string; step?: number; steps?: number; result?: AiAnswer; message?: string };
     if (event.type === 'text' && event.text) onText(event.text);
+    else if (event.type === 'progress' && event.step && event.steps) onProgress?.(event.step, event.steps);
     else if (event.type === 'error') throw new AiError(event.message ?? aiUnreachable);
     else if (event.type === 'done') answer = event.result;
   };
