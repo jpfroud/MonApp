@@ -145,6 +145,40 @@ test('renaming a column renames the tag of its notes, and a full column can leav
   assert.ok(doing && over && read);
 });
 
+test('a deleted column leaves its area and mind map under the planner, whole', { timeout: 30_000 }, async t => {
+  const { columns: [todo], expectArranged, open, owner, read } = await plannerBoard(t);
+  const live = await open(owner);
+  const inside = { frameParentId: todo.id };
+  const y = todo.y + 200;
+  for (const object of [{ id: 'libre', type: 'frame', text: 'Libre', x: todo.x + 20, y, w: 150, h: 120, ...inside }, sticky('dedans', { x: todo.x + 30, y: y + 30, w: 60, h: 60, frameParentId: 'libre' }),
+    { id: 'sujet', type: 'rect', text: 'Sujet', x: todo.x + 20, y: y + 200, w: 60, h: 40, mindMapParentId: null, ...inside }, { id: 'idee', type: 'rect', text: 'Idée', x: todo.x + 100, y: y + 250, w: 60, h: 40, mindMapParentId: 'sujet', ...inside }]) {
+    assert.equal((await live.operate({ kind: 'create', object })).code, undefined, object.id);
+  }
+  const { byId } = await read(owner);
+  const release = id => ({ kind: 'update', objectId: id, patch: { frameParentId: null }, expectedFrameLayout: { x: byId.get(id).x, y: byId.get(id).y, parentId: todo.id } });
+  const reply = await live.batch([...['libre', 'sujet', 'idee'].map(release), { kind: 'delete', objectId: todo.id }]);
+  assert.equal(reply.code, undefined, reply.message);
+  const { byId: after, planner } = await expectArranged();
+  const gap = (map, a, b) => [map.get(a).x - map.get(b).x, map.get(a).y - map.get(b).y];
+  for (const [a, b] of [['dedans', 'libre'], ['idee', 'sujet'], ['sujet', 'libre']]) assert.deepEqual(gap(after, a, b), gap(byId, a, b));
+  assert.ok(after.get('libre').y >= planner.zone.y + planner.zone.h);
+  assert.equal(after.get('dedans').frameParentId, 'libre');
+});
+
+test('a column deleted with the area it holds leaves the content of that area under the planner', { timeout: 30_000 }, async t => {
+  const { columns: [todo], expectArranged, open, owner, read } = await plannerBoard(t);
+  const live = await open(owner);
+  for (const object of [{ id: 'libre', type: 'frame', text: 'Libre', x: todo.x + 20, y: todo.y + 200, w: 150, h: 120, frameParentId: todo.id }, sticky('dedans', { x: todo.x + 30, y: todo.y + 230, w: 60, h: 60, frameParentId: 'libre' })]) {
+    assert.equal((await live.operate({ kind: 'create', object })).code, undefined, object.id);
+  }
+  const { x, y } = (await read(owner)).byId.get('dedans');
+  const reply = await live.batch([{ kind: 'update', objectId: 'dedans', patch: { frameParentId: null }, expectedFrameLayout: { x, y, parentId: 'libre' } },
+    { kind: 'delete', objectId: 'libre' }, { kind: 'delete', objectId: todo.id }]);
+  assert.equal(reply.code, undefined, reply.message);
+  const { byId, planner } = await expectArranged();
+  assert.ok(byId.get('dedans').y >= planner.zone.y + planner.zone.h);
+});
+
 test('a dragged column takes the nearest rank, undo gives it back, and resizing the planner resizes its columns', { timeout: 30_000 }, async t => {
   const { columns: [todo, , over], zone, expectArranged, move, organize, done, open, owner } = await plannerBoard(t);
   done(await move('p1', todo.id));

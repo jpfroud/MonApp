@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fitsUnderGrid, gatheredOthers, insideGrid, layoutGridArea, otherBox } from '../../server/grid-area-layout.mjs';
 import { nativeGridAreasFromObjects } from '../../server/board-native-grid-areas.mjs';
+import { newPlanner } from '../../server/planner.mjs';
+import { gridMembers } from '../../server/grid-area-settle.mjs';
+import { gridAreaVisual } from '../../src/grid-area.ts';
 import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 
 const text = (id, x, y, fields = {}) => ({ id, type: 'text', text: `Texte ${id}`, x, y, w: 120, h: 40, ...fields });
@@ -86,6 +89,137 @@ test('two people act at once: the last note leaves while a text arrives', async 
   assert.ok(byId.get('dehors').y >= byId.get('t').y);
 });
 
+/** Une carte mentale de trois nœuds et une zone libre avec un post-it et un texte, posées sous les quatre post-it. */
+async function blockBoard(t) {
+  const node = (id, x, y, parent, fields) => ({ id, type: 'rect', text: id, x, y, w: 80, h: 40, mindMapParentId: parent, frameParentId: 'grille', ...fields });
+  const f = await mixedBoard(t);
+  const line = await f.line();
+  const send = async objects => { for (const object of objects) assert.equal((await f.editorLive.operate({ kind: 'create', object })).code, undefined, object.id); };
+  await send([node('sujet', 340, line + 300, null), node('idee', 450, line + 260, 'sujet'), node('suite', 450, line + 340, 'sujet'),
+    { id: 'libre', type: 'frame', text: 'Libre', x: 340, y: line + 420, w: 300, h: 240, frameParentId: 'grille' },
+    sticky('dedans', { x: 360, y: line + 460, frameParentId: 'libre' }), text('mot', 480, line + 600, { frameParentId: 'libre' })]);
+  const names = ['sujet', 'idee', 'suite', 'libre', 'dedans', 'mot'];
+  const shape = async () => {
+    const { byId } = await f.scene();
+    const below = await f.line();
+    return Object.fromEntries(names.map(id => [id, [byId.get(id).x, byId.get(id).y - below, byId.get(id).frameParentId]]));
+  };
+  return { ...f, shape };
+}
+
+test('a grid keeps a whole mind map and an area with its content under its notes', async t => {
+  const f = await blockBoard(t);
+  const { editorLive: editor } = f;
+  const start = await f.shape();
+  assert.deepEqual(start, { sujet: [340, 300, 'grille'], idee: [450, 260, 'grille'], suite: [450, 340, 'grille'], libre: [340, 420, 'grille'], dedans: [360, 460, 'libre'], mot: [480, 600, 'libre'] });
+  const { grid, byId } = await f.scene();
+  assert.equal(grid.h, byId.get('libre').y + 240 - grid.y + 20, 'la grille va jusqu’au bas de la zone');
+  // Une rangée part puis revient : tout le bloc suit, contenu de la zone compris.
+  const line = await f.line();
+  assert.equal((await editor.operate({ kind: 'delete', objectId: 'n4' })).code, undefined);
+  assert.notEqual(await f.line(), line);
+  assert.deepEqual(await f.shape(), start);
+  await editor.operate({ kind: 'create', object: byId.get('n4'), gridPlace: place('n3', 3) });
+  assert.deepEqual(await f.shape(), start);
+  assert.deepEqual((await f.scene()).order, ids(4));
+  // Un nœud poussé sur les post-it fait descendre la carte entière, sans la déformer.
+  const node = (await f.scene()).byId.get('idee');
+  await editor.operate({ kind: 'update', objectId: 'idee', patch: { x: 450, y: node.y - 300 } });
+  const lowered = await f.shape();
+  assert.deepEqual([lowered.idee[1], lowered.sujet[1], lowered.suite[1]], [0, 340, 380]);
+  assert.deepEqual(lowered.mot, start.mot);
+});
+
+/** Le geste d’un post-it entre la grille et une zone qu’elle tient, puis ce que montre la page avant la réponse. */
+async function moveNote(f, id, noteIds, outside) {
+  const { byId, revision, draftScope } = await f.read(f.owner);
+  const grid = byId.get('grille');
+  const observe = id => { const { x, y, w, h, frameParentId } = byId.get(id); return { id, expected: { x, y, w, h, parentId: frameParentId ?? null } }; };
+  const { x, y, w, h, text } = grid;
+  const plan = { observedRevision: revision, areas: [{ id: 'grille', expected: { x, y, w, h, text, noteIds: grid.gridArea.noteIds }, next: { x, y, w, text, noteIds } }],
+    notes: [...new Set([...grid.gridArea.noteIds, ...noteIds])].map(note => ({ ...observe(note), ...(note === id && outside && { outside }) })) };
+  const shown = gridAreaVisual(plan, byId);
+  const reply = await f.call(f.owner, `${f.path}/grid-areas`, 'POST', { id: randomUUID(), draftScope, ...plan });
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  const { byId: after } = await f.scene();
+  for (const [name, place] of shown) for (const field of ['x', 'y']) if (place[field] !== undefined) assert.ok(Math.abs(after.get(name)[field] - place[field]) < 1e-6, `${name}.${field}`);
+  return { draftScope, inverse: reply.data.receipt.inverse };
+}
+const apply = async (f, { draftScope, inverse }) => {
+  const reply = await f.call(f.owner, `${f.path}/grid-areas`, 'POST', { id: randomUUID(), draftScope, ...inverse });
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  return { draftScope, inverse: reply.data.receipt.inverse };
+};
+const roughly = byId => Object.fromEntries([...byId.values()].map(({ id, x, y, w, h, frameParentId }) => [id, [x, y, w, h].map(value => Math.round(value * 1000) / 1000).concat(frameParentId ?? '')]));
+
+test('a note goes from the grid to an area it keeps, and back, with the rows that change on the way', async t => {
+  const f = await blockBoard(t);
+  const start = await f.scene();
+  const { x, y, w, h } = start.byId.get('libre');
+  const frame = { x, y, w, h, parentId: 'grille' };
+  // Le dernier post-it de sa rangée part : la zone remonte, et il garde sa place par rapport à elle.
+  const left = await moveNote(f, 'n4', ids(3), { x: x + 180, y: y + 40, parentId: 'libre', frame });
+  const inside = await f.scene();
+  const area = inside.byId.get('libre'), note = inside.byId.get('n4');
+  assert.notEqual(area.y, y);
+  assert.deepEqual([note.x - area.x, note.y - area.y, note.frameParentId], [180, 40, 'libre']);
+  const redo = await apply(f, left);
+  assert.deepEqual(roughly((await f.scene()).byId), roughly(start.byId));
+  await apply(f, redo);
+  assert.deepEqual(roughly((await f.scene()).byId), roughly(inside.byId));
+  // Le chemin inverse : une rangée s’ajoute, la zone descend, et l’annulation remet tout en place.
+  const entered = await moveNote(f, 'n4', ids(4));
+  assert.deepEqual((await f.scene()).order, ids(4));
+  await apply(f, entered);
+  assert.deepEqual(roughly((await f.scene()).byId), roughly(inside.byId));
+});
+
+test('the limit of a grid counts its own notes only, and an area under it cannot become a grid', async t => {
+  const f = await blockBoard(t);
+  const { editorLive: editor } = f;
+  await editor.operate({ kind: 'create', object: { id: 'fond', type: 'frame', text: 'Fond', x: 360, y: (await f.scene()).byId.get('libre').y + 150, w: 80, h: 60, frameParentId: 'libre' } });
+  const { byId, revision, draftScope } = await f.read(f.owner);
+  const { x, y, w, h } = byId.get('fond');
+  const expected = { x, y, w, h, parentId: 'libre', noteIds: null, notes: [] };
+  const reply = await f.call(f.owner, `${f.path}/area-layouts`, 'POST', { id: randomUUID(), draftScope, observedRevision: revision, areaId: 'fond', expected, next: { ...expected, parentId: null, noteIds: [] } });
+  assert.equal(reply.status, 409, JSON.stringify(reply.data));
+  assert.equal(reply.data.code, 'area_layout_unavailable');
+  const notes = Array.from({ length: 200 }, (_, index) => ({ type: 'sticky', id: `s${index}`, x: 0, y: 0, w: 10, h: 10, frameParentId: 'libre' }));
+  assert.equal(gridMembers([{ id: 'libre', type: 'frame', frameParentId: 'grille' }, ...notes, sticky('n1', { frameParentId: 'grille' })]).notes.length, 1);
+});
+
+test('a hidden step stays hidden once its area has entered a grid', async t => {
+  const f = await mixedBoard(t);
+  const { editorLive: editor } = f;
+  await editor.operate({ kind: 'create', object: { id: 'libre', type: 'frame', text: 'Libre', x: 3000, y: 0, w: 300, h: 240 } });
+  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const plan = `${f.path}/presentation-outline`;
+  const { revision, draftScope } = await f.read(f.owner);
+  const empty = (await f.call(f.owner, plan, 'GET', undefined, headers)).data.outline;
+  const pinned = await f.call(f.owner, plan, 'PATCH', { action: 'add', kind: 'frame', objectId: 'libre', observedRevision: revision, expectedVersion: empty.version, draftScope }, headers);
+  assert.equal(pinned.status, 200, JSON.stringify(pinned.data));
+  const { generation } = pinned.data.outline.steps[0];
+  assert.equal((await f.call(f.owner, `${plan}/covers`, 'PATCH', { action: 'hide', objectId: 'libre', generation, draftScope }, headers)).status, 200);
+  const covers = async () => (await f.open(f.reader, ['presentationOutline', 'outlineCovers'])).snapshot.outlineCovers.map(({ id }) => id);
+  assert.deepEqual(await covers(), ['libre']);
+  const entered = await f.enter(await f.open(f.owner), 'libre', { x: 340, y: await f.line() + 200 });
+  assert.equal(entered.code, undefined);
+  assert.equal((await f.scene()).byId.get('libre').frameParentId, 'grille');
+  assert.deepEqual(await covers(), ['libre']);
+});
+
+test('a grid holding a mind map and an area goes through an archive and a copy', async t => {
+  const f = await blockBoard(t);
+  const { objects } = await f.read(f.owner);
+  assert.deepEqual(nativeGridAreasFromObjects(objects), [{ objectId: 'grille', noteIds: ids(4) }]);
+  const copy = await f.call(f.owner, `${f.path}/duplicate`, 'POST', {});
+  assert.equal(copy.status, 201, JSON.stringify(copy.data));
+  const copied = (await f.call(f.owner, `/api/boards/${copy.data.board.id}`)).data.objects;
+  assert.deepEqual(copied.find(object => object.gridArea)?.gridArea.noteIds.length, 4);
+  const home = name => copied.find(({ id }) => id === copied.find(({ text }) => text === name).frameParentId)?.text;
+  assert.deepEqual([home('sujet'), home('Texte mot')], [copied.find(object => object.gridArea).text, 'Libre']);
+});
+
 test('resizing, moving and reordering a grid carry its block, and undo returns the same scene', async t => {
   const f = await mixedBoard(t);
   const picture = async () => Object.fromEntries([...(await f.scene()).byId.values()].map(object => [object.id, object]));
@@ -117,10 +251,10 @@ test('a locked object follows its grid, and refuses to leave it', async t => {
   await f.expectOthers({ t: [520, 0], r: [680, 80] });
 });
 
-test('areas, mind maps and strangers stay out of a grid', async t => {
+test('planners, other grids and strangers stay out of a grid', async t => {
   const f = await mixedBoard(t);
   const { editorLive: editor } = f;
-  await editor.operate({ kind: 'create', object: { id: 'zone', type: 'frame', text: 'Zone', x: 3000, y: 0, w: 200, h: 200 } });
+  await editor.operate({ kind: 'create', object: { id: 'zone', type: 'frame', text: 'Zone', x: 3000, y: 0, w: 200, h: 200, points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points } });
   assert.equal((await f.enter(editor, 'zone', { x: 320, y: 500 })).code, 'grid_area_managed');
   const reader = await f.open(f.reader);
   assert.equal((await reader.operate({ kind: 'update', objectId: 'r', patch: { x: 320 } })).type, 'error');
@@ -152,5 +286,7 @@ test('gathering closes the empty bands but keeps rows and groups whole', () => {
   assert.equal(insideGrid({ x: 0, w: 300 }, { x: 280, w: 100 }), 180);
   assert.equal(insideGrid({ x: 0, w: 300 }, { x: 0, w: 301 }), undefined);
   assert.deepEqual(otherBox({ id: 'l', type: 'line', x: 100, y: 100, w: -40, h: -30 }), { x: 60, y: 70, w: 40, h: 30 });
-  assert.equal(fitsUnderGrid({ type: 'rect', mindMapParentId: null }), false);
+  assert.equal(fitsUnderGrid({ type: 'rect', mindMapParentId: null }), true);
+  assert.equal(fitsUnderGrid({ type: 'frame' }), true);
+  assert.equal(fitsUnderGrid({ type: 'frame', gridArea: { version: 1, noteIds: [] } }), false);
 });

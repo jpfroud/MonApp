@@ -1,5 +1,5 @@
 import { fitsUnderGrid, gridAreaLimit } from './grid-area-layout.mjs';
-import { gridBelow, settleGridArea } from './grid-area-settle.mjs';
+import { gridBelow, gridMembers, settleGridArea } from './grid-area-settle.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 /** Un seul geste ne déplace pas plus de post-it qu’une connexion n’écrit d’objets en une seconde. */
@@ -125,7 +125,7 @@ export function createGridAreaWrites({ readObject, readMembers, holdsOthers, wit
       const grid = readObject(boardId, id);
       if (!grid?.gridArea) continue;
       const members = readMembers(boardId, grid);
-      if (members.filter(({ type }) => type === 'sticky').length > gridAreaLimit) throw gridAreaFull();
+      if (gridMembers(members).notes.length > gridAreaLimit) throw gridAreaFull();
       const { patch, moves } = settleGridArea(grid, members, places, { before: lines.get(id), placed });
       const settled = { ...grid, ...patch };
       // Une grille déjà hors bornes peut toujours s’alléger, mais elle ne reçoit plus rien.

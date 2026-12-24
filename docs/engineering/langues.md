@@ -37,7 +37,7 @@ node scripts/texts.mjs list src/Activities.tsx        # ce qui reste écrit en d
 node scripts/texts.mjs wrap src/Activities.tsx        # enrobe les cas simples, liste les autres
 node scripts/texts.mjs missing en                     # numérote les phrases sans traduction
 node scripts/texts.mjs add en animation < textes.tsv  # « numéro<tabulation>traduction »
-node scripts/texts.mjs record                         # abaisse la liste d’attente
+node scripts/texts.mjs record                         # abaisse la liste d’attente, y compris après une fusion
 pnpm check:texts                                      # le contrôle de la CI
 ```
 
@@ -60,7 +60,9 @@ Les icônes et les émojis se cherchent avec les mots de `src/i18n/<code>/words/
 - une phrase sans traduction anglaise, une traduction qui ne sert plus, des trous différents, une forme de pluriel absente ;
 - une liste d’attente, `src/i18n/pending.json`, qui remonte. Elle se compare à toutes ses versions dans l’historique Git.
 
-**Limites.** Un mot seul en minuscules, hors d’une balise, ou une phrase française sans accent peut lui échapper, comme un refus du serveur qui traverse plusieurs fonctions. Un fichier passé sous son nombre garde cette marge tant que personne ne lance `record`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
+**Français sans accent.** Le contrôle le reconnaît à ses mots courants (`frenchWords`, dans `scripts/texts.mjs`), au nom d’un composant, aux deux mots entre lesquels une phrase choisit et au texte posé dans du SVG ou du XML. S’il apprend à voir davantage de textes, augmenter `searchRules` puis lancer `record` : la liste d’attente repart une seule fois de ce qu’il trouve.
+
+**Limites.** Un mot seul en minuscules, hors d’une balise, peut lui échapper, comme un refus du serveur qui traverse plusieurs fonctions ou un message du serveur qui n’est ni un refus ni une raison. Un fichier passé sous son nombre garde cette marge tant que personne ne lance `record`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
 
 ## Langue inachevée
 

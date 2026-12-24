@@ -110,6 +110,7 @@
   "Ces lignes contiennent des objets. Voulez-vous les garder sur le tableau blanc ?": "These rows contain objects. Do you want to keep them on the whiteboard?",
   "Ces tableaux contiennent des objets. Voulez-vous les garder sur le tableau blanc ?": "These tables contain objects. Do you want to keep them on the whiteboard?",
   "Ces zones contiennent des objets. Voulez-vous les garder sur le tableau ?": "These areas contain objects. Do you want to keep them on the board?",
+  "Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.": "This object is wider than the grid area, so it stays on the board. Widen the area to place the object in it.",
   "Cet ordre sert à la présentation, au PDF, à PowerPoint et aux versions présentées. Un plan qui a des étapes passe avant lui quand on présente.": "This order is used for presenting, PDF, PowerPoint and presented versions. An outline that has steps takes priority over it when you present.",
   "Cette sélection ne peut pas être rangée pour le moment.": "This selection can’t be arranged right now.",
   "Cette sélection n’est pas groupée.": "This selection isn’t grouped.",
@@ -166,6 +167,7 @@
   "Classeur Excel": "Excel workbook",
   "Classification": "Classification",
   "Classification du tableau": "Board classification",
+  "Cliquer pour renommer": "Click to rename",
   "Cliquez ou tracez sur le tableau · Échap pour annuler": "Click or drag on the board · Esc to cancel",
   "Cliquez sur le tableau · Échap pour annuler": "Click on the board · Esc to cancel",
   "Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.": "Click a template: it lands in the center of the view. Undo removes it in one go.",
@@ -736,6 +738,8 @@
   "Un vote est déjà en cours sur ce tableau.": "A voting session is already running on this board.",
   "Une commande de connecteur attend sa confirmation.": "A connector command is waiting for confirmation.",
   "Une feuille devient un tableau": "A sheet becomes a table",
+  "Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.": "A grid area cannot contain another one. Move this area out before changing its layout.",
+  "Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.": "A grid area cannot contain another one. Move out the area that holds a grid before changing the layout.",
   "Une ligne par post-it": "One line per sticky note",
   "Une note révélée. | {count} notes révélées.": {
     "one": "One note revealed.",
@@ -785,6 +789,7 @@
   "disque volume objet storage disk bucket": "disk volume object storage bucket",
   "docker kubernetes container pod": "docker kubernetes container pod",
   "fichiers partage folder files": "files share folder",
+  "indisponible": "unavailable",
   "interface passerelle gateway": "interface gateway",
   "lancer presentation commune diaporama faire suivre plusieurs": "start presentation slideshow present follow several",
   "logs traces audit": "logs traces audit",
@@ -814,6 +819,14 @@
   "trait entier": "whole stroke",
   "téléphone application mobile phone": "phone application mobile smartphone",
   "web site domaine dns cdn": "web site domain dns cdn",
+  "{count} autre personne | {count} autres personnes": {
+    "one": "{count} other person",
+    "other": "{count} other people"
+  },
+  "{count} personne | {count} personnes": {
+    "one": "{count} person",
+    "other": "{count} people"
+  },
   "{count} personnes suivent votre vue": "{count} people are following your view",
   "{count} post-it lié ou dans un groupe incompatible. | {count} post-it liés ou dans des groupes incompatibles.": {
     "one": "{count} sticky note linked or in an incompatible group.",
@@ -829,6 +842,7 @@
   "{markedName} vous propose de suivre sa vue.": "{markedName} is asking you to follow their view.",
   "{name} a ouvert le canevas.": "{name} opened the canvas.",
   "{name} a réagi avec « {label} ».": "{name} reacted with “{label}”.",
+  "{name} garde votre vue. Recommencez pour la quitter.": "{name} is keeping you in their view. Try again to leave.",
   "{name} guide votre vue": "{name} is guiding your view",
   "{name} guide votre vue.": "{name} is guiding your view.",
   "{name} présente ce tableau.": "{name} is presenting this board.",

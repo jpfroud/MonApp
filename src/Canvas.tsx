@@ -48,7 +48,7 @@ import { fitToView } from './view-fit';
 import { isCompactBoard } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
-import { othersOf } from './grid-others';
+import { gridAbove, othersOf, overGrid, wideForGridNotice } from './grid-others';
 import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
@@ -6493,8 +6493,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function currentAreas() {
-    const { layoutObjects, linkedCopyIds, areaGrids, gridOthers, areaLockedContent, tableContents } = current.current;
-    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)), areaGrids, gridOthers, areaLockedContent, tableContents);
+    const { layoutObjects, linkedCopyIds, areaGrids, gridOthers, gridBlocks, areaLockedContent, tableContents } = current.current;
+    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)), areaGrids, gridOthers, areaLockedContent, tableContents, false, gridBlocks);
   }
 
   /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */
@@ -6535,7 +6535,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const updates = areaUpdates(scene.objects, drop.parents,
       new Map(objects.map(({ id, x, y }) => [id, drop.places?.get(id) ?? { x: x + dx, y: y + dy }])));
     if (!updates.ok) return onInteractionError?.(updates.error.message);
-    if (drop.wide) onInteractionError?.('Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.');
+    if (drop.wide) onInteractionError?.(wideForGridNotice());
     if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
     if (operations.length > 1) onOperations?.(operations, true);
@@ -6726,12 +6726,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!area || candidate.w * candidate.h < area.w * area.h) area = candidate;
     }
     if (!area) return undefined;
+    // Lâché dans une zone posée sous les post-it de la grille, il entre dans cette zone.
+    const place = bounds({ ...source, x: source.x + dx, y: source.y + dy });
+    const surface = area.w * area.h;
+    if (!keepParent && othersOf(objectsById.current.values(), area.id).some(frame => frame.type === 'frame' && !frame.locked && frame.w * frame.h < surface
+      && place.x >= frame.x && place.y >= frame.y && place.x + place.width <= frame.x + frame.w && place.y + place.height <= frame.y + frame.h)) return undefined;
     const notes = gridAreaNotes(area, source.id);
     const index = gridAreaInsertionIndex(notes, target, area);
     // Un dépôt que la grille refusera n’écarte rien.
     const refused = notes.length >= gridAreaLimit || !notes.every(canOrganizeGridNote);
     notes.splice(index, 0, source);
-    const others = othersOf(objectsById.current.values(), area.id);
+    const others = othersOf(objectsById.current.values(), area.id).filter(({ id }) => id !== source.id);
     const carried = carriedOthers(others, { x: area.x, below: layoutGridArea(area, gridAreaNotes(area)).below },
       { x: area.x, below: layoutGridArea(area, notes).below });
     const { w, h, placements } = layoutGridArea(area, notes, carried);
@@ -6907,7 +6912,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       || current.current.linkedCopyIds?.has(object.id)) return { patch };
     // Sous les post-it d’une grille, l’objet y reste : c’est elle qui s’agrandit.
     if (object.frameParentId && isGridArea(objectsById.current.get(object.frameParentId))) return { patch };
-    const parentId = frameDropParent(orderedObjects.current, object, box, areaLimit())?.id ?? null;
+    const around = object.type !== 'sticky' && current.current.gridBlocks ? gridAbove(object.id, id => objectsById.current.get(id)) : undefined;
+    // Sorti d’une zone que tient une grille, il reste à cette grille s’il est encore dessus.
+    const parentId = frameDropParent(orderedObjects.current, object, box, areaLimit())?.id ?? (around && !around.locked && overGrid(around, box) ? around.id : null);
     if (parentId === (object.frameParentId ?? null)) return { patch };
     return { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(object) };
   }

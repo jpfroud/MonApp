@@ -1,5 +1,5 @@
 import type { BoardObject, BoardOperation } from './model';
-import { gridBelow, settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
+import { contentOfArea, gridBelow, settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
 import { isGridArea, staticGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
@@ -109,8 +109,8 @@ export function pendingGridLayout(pending: Iterable<BoardOperation>, confirmed: 
     // Une zone qui emporte la grille la montre déjà ailleurs.
     const seen = shown.find(object => object.id === source.id);
     if (!isGridArea(seen)) continue;
-    const { patch, moves } = settleGridArea(seen, shown.filter(object => object.frameParentId === seen.id), places,
-      { before: gridBelow(source, [...confirmed.values()].filter(object => object.frameParentId === source.id)), placed });
+    const { patch, moves } = settleGridArea(seen, contentOfArea(shown, seen.id), places,
+      { before: gridBelow(source, contentOfArea(confirmed.values(), source.id)), placed });
     if (patch) preview.set(seen.id, { h: patch.h });
     for (const { id, x, y } of moves) preview.set(id, { x, y });
   }

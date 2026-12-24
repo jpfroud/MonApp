@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { newPlanner } from '../../server/planner.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { settledGridOrder, settleGridArea } from '../../server/grid-area-settle.mjs';
 import { gridBoard as board, ids, place, sticky } from './grid-board-support.mjs';
@@ -194,7 +195,7 @@ test('only a note may ask for a place, and only while it is created in an area',
     [{ kind: 'create', object: sticky('libre'), gridPlace: place(null, 0) }, 'invalid_request'],
     ...[place('n1', -1), place('n1', 199), place('n1', 0.5), { after: 'n1' }, { ...place('n1', 1), rang: 1 }, 'n1', null]
       .map(gridPlace => [{ kind: 'create', object: inside('nouveau'), gridPlace }, 'invalid_request']),
-    [{ kind: 'create', object: { id: 'petite', type: 'frame', x: 0, y: 0, w: 80, h: 80, frameParentId: 'grille' } }, 'grid_area_managed'],
+    [{ kind: 'create', object: { id: 'petite', type: 'frame', x: 0, y: 0, w: 80, h: 80, frameParentId: 'grille', points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points } }, 'grid_area_managed'],
     [{ kind: 'create', object: inside('groupe', { groupId: 'g' }) }, 'grid_area_managed'],
   ];
   for (const [body, code] of refused) {

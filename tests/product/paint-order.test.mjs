@@ -25,6 +25,14 @@ test('a grid is painted after the free areas, even one drawn around it later', (
   assert.deepEqual(names(orderObjects([grid, second, area('around')])), ['around', 'second', 'grid'], 'entre deux grilles, le calque décide');
 });
 
+test('an area kept by a grid is painted over it, with the areas it holds', () => {
+  const grid = area('grid', { gridArea: { version: 1, noteIds: [] } });
+  const objects = [area('leaf', { frameParentId: 'kept' }), area('kept', { frameParentId: 'grid', layer: -5 }), area('free', { layer: 9 }), grid, note('note')];
+  assert.deepEqual(names(orderObjects(objects)), ['free', 'grid', 'kept', 'leaf', 'note']);
+  const laid = area('laid', { x: 10, y: 10, w: 50, h: 50, gridArea: { version: 1, noteIds: [] } });
+  assert.deepEqual(names(orderObjects([laid, ...objects])), ['free', 'grid', 'kept', 'leaf', 'laid', 'note'], 'une grille posée sur cette zone se voit');
+});
+
 test('an area is painted after a larger one drawn around it later, though nothing ties them', () => {
   const box = (x, y, w, h) => ({ x, y, w, h });
   // Verrouillée, une zone reste hors de celle que l’on trace autour d’elle, dont le fond plein la cacherait.
