@@ -218,6 +218,11 @@ export class DatabaseSync extends PostgresDatabase {
   _grouping() { return grouping; }
   _call(operation, input, statement) { return call(operation, input, statement); }
   _tell(operation, input) { tell(operation, input); }
+  /**
+   * Un essai ouvre souvent sa propre connexion, qui n’attend rien. Après un refus, le serveur envoie son ROLLBACK sans en attendre la réponse :
+   * sur une machine chargée, le verrou se rend quelques millisecondes plus tard. Un verrou vraiment tenu se refuse toujours, un peu après.
+   */
+  _leastWait() { return 250; }
   _footprints() {
     const key = this._hash + this._temps.join();
     if (!footprints.has(key)) footprints.set(key, footprintsOf(this._shadow, this._temps));

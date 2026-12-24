@@ -53,6 +53,8 @@ export class PostgresDatabase {
   [Symbol.dispose]() { if (this._open) this.close(); }
 
   // Ce que le pont des essais remplace.
+  /** PostgreSQL lit zéro comme « attendre sans fin ». */
+  _leastWait() { return 1; }
   _grouping() { return true; }
   _call(operation, input, statement) { return call(operation, input, statement); }
   _tell(operation, input) { tell(operation, input); }
@@ -94,7 +96,7 @@ export class PostgresDatabase {
   }
   _settings(reading) {
     // Un poste attend les autres postes du même processus, jamais une personne : il peut attendre plus longtemps que le fil principal.
-    return `SET lock_timeout = ${this._slot ? deskPatience : Math.max(1, this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
+    return `SET lock_timeout = ${this._slot ? deskPatience : Math.max(this._leastWait(), this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
       SELECT set_config('cv.temps', '${this._temps.length ? `,${this._temps.join(',')},` : ''}', false)`;
   }
 
