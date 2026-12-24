@@ -140,6 +140,7 @@ import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObje
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
+import { pictogramColor, recolorPictogram } from './icons/color.mjs';
 import { isPictogram, recolorsPictogram } from './pictogram-png.mjs';
 import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
 import { drawingFrame, requireHonestCrop } from './image-crop-drawing.mjs';
@@ -5045,6 +5046,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || !imageSizeWithinCanvas(object, boardCanvasBounds.read(board.id).bounds)) throw pictogramChanged();
     // Only the palette may change. The known pixel data, dimensions and every checksum must match.
     if (!recolorsPictogram(url, operation.patch.url)) throw invalid('La couleur doit conserver le pictogramme d’origine.');
+    const crop = imageCrops.read(board.id, object.id, generation, url);
+    return crop && { objectId: object.id, generation, crop };
+  }
+
+  /** L’original enregistré suit la couleur : une version précédente retrouve ainsi l’icône entière. */
+  function recolorRecordedCrop(boardId, { objectId, generation, crop }, url, revision) {
+    const originalUrl = recolorPictogram(crop.originalUrl, pictogramColor(url));
+    if (isPictogram(originalUrl)) imageCrops.write(boardId, objectId, generation, revision, crop.sourceRevision, originalUrl, url, crop);
   }
 
   function carriedCrop(url) {
@@ -5198,11 +5207,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function restoreImageCropAction(board, userId, state, command) {
     const { object, generation, crop } = state;
     const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
-    // Un changement de couleur défait depuis a effacé l’annexe : l’image, le cadre et le cadrage identiques suffisent alors,
+    // Après un changement de couleur défait, l’annexe ne vient plus d’un recadrage : l’image, le cadre et le cadrage identiques suffisent alors,
     // si personne d’autre n’a écrit cette image entre-temps, même à l’identique.
-    const carried = Boolean(crop) && crop.cropRevision === null;
-    if (carried && previous) crop.sourceRevision = previous.journal.sourceRevision;
-    const active = carried ? null : activeImageCropJournal(board.id, state);
+    const active = activeImageCropJournal(board.id, state);
+    const carried = Boolean(crop) && !active && Boolean(carriedCrop(object.url));
+    if (previous && crop?.cropRevision === null) crop.sourceRevision = previous.journal.sourceRevision;
     if (carried && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
     if (!previous || !crop || previous.receipt.generation !== generation || !carried && (crop.cropRevision !== state.editStamp
       || active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
@@ -6001,8 +6010,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const threadsBefore = objectThreads.mark();
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
-      if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
-      const write = () => writeWithGrids(board, userId, operation, payload, revision, time);
+      const recorded = operation.expectedFrameLayout?.pictogramColor && checkPictogramColor(board, operation);
+      const write = () => {
+        const written = writeWithGrids(board, userId, operation, payload, revision, time);
+        if (recorded) recolorRecordedCrop(boardId, recorded, operation.patch.url, revision);
+        return written;
+      };
       if (operation.boardTags) ({ written: changes, tags } = boardTags.write(boardId, operation.boardTags, write));
       else changes = write();
     }
