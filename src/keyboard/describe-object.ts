@@ -91,18 +91,21 @@ export function describeObject(object: BoardObject, { type, label, contents, ran
   ].filter(Boolean).map(part => /[.!?…;:]$/u.test(part) ? part : `${part}.`).join(' ');
 }
 
-const inOneLine = (text?: string) => text?.trim().replace(/\s*\n\s*/gu, ' ; ').replace(/\s+/gu, ' ');
+/** Un nombre comme on l’écrit dans cette langue, sans séparateur de milliers : un lecteur d’écran le lit d’un trait. */
+const written = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 });
+const between = t(' ; ');
+const inOneLine = (text?: string) => text?.trim().replace(/\s*\n\s*/gu, between).replace(/\s+/gu, ' ');
 function writtenInside(object: BoardObject) {
   const document = object.type === 'document' && decodeBoardDocument(object.text);
   if (document) return boardDocumentText(document);
   const chart = object.type === 'chart' && decodeBoardChart(object.text);
-  return chart ? [chart.title, chart.series, ...chart.rows.map(({ label, value }) => `${label} : ${String(value).replace('.', ',')} ${chart.unit}`.trim())]
+  return chart ? [chart.title, chart.series, ...chart.rows.map(({ label, value }) => t('{label} : {value}', { label, value: `${written.format(value)} ${chart.unit}`.trim() }))]
     .filter(Boolean).join('\n') : undefined;
 }
 
 /** Texte entier d’un objet, sans sa description ; un tableau, un document ou un graphique se lit ligne par ligne. */
 export function readWhole(object: BoardObject, type: string, label?: string) {
-  const cells = tableRows(object)?.map(row => row.map(cell => cell.replace(/\s+/gu, ' ').trim() || t('vide')).join(', ')).join(' ; ');
+  const cells = tableRows(object)?.map(row => row.map(cell => cell.replace(/\s+/gu, ' ').trim() || t('vide')).join(', ')).join(between);
   const text = cells ?? inOneLine(writtenInside(object)) ?? label?.replace(/\s+/gu, ' ').trim();
   return `${type}. ${text || `${missingText(object) || t('Sans texte')}.`}`;
 }

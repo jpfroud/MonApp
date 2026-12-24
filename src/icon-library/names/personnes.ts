@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 baby|Bébé|enfant, nourrisson, naissance, petite enfance, crèche, famille, parentalité
 tb-baby-carriage|Landau|poussette, bébé, nouveau-né, parentalité, crèche

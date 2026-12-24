@@ -19,7 +19,7 @@ const ceilings = {
   'un visiteur colle 200': 20, 'un visiteur déplace 200': 20, 'un visiteur annule 200': 24,
 };
 /** Tâches de fond du serveur, réveillées par une horloge : elles tombent parfois pendant un geste, sans lui appartenir. */
-const periodic = / < tick \S+ \d+|\bpruneExpired\w* /u;
+const periodic = / < tick \S+ \d+|\bprune(?:Expired|DeletedObjects)\w* /u;
 const measured = [];
 async function atMost(t, name, work, repeats = 3) {
   let least = Infinity;

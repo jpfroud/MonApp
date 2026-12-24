@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 balcony|Balcon|terrasse, balustrade, logement, immeuble, hébergement, réservation
 binoculars|Jumelles|observer, voir loin, veille, exploration, vision, nature, prospective, observation

@@ -27,8 +27,9 @@ export function recentActions(items: readonly ActionItem[], accountId: string): 
   const known = new Map(items.map(item => [item.label, item]));
   // Une commande retenue dans une autre langue se retrouve par ses phrases françaises.
   const named = items.map(item => ({ item, names: frenchSources(item.label) }));
-  const resolve = (used: readonly Used[]) => used.flatMap(({ label, names = [label], amount }) => {
-    const item = known.get(label) ?? named.find(entry => entry.names.some(name => names.includes(name)))?.item;
+  const resolve = (used: readonly Used[]) => used.flatMap(({ label, names, amount }) => {
+    const kept = names?.length ? names : [label];
+    const item = known.get(label) ?? named.find(entry => entry.names.some(name => kept.includes(name)))?.item;
     return item ? [offer(item, item.amount && amount)] : [];
   });
   const recent = resolve(read(accountId));
@@ -36,8 +37,15 @@ export function recentActions(items: readonly ActionItem[], accountId: string): 
 }
 
 export function rememberAction({ item: { label }, amount }: OfferedAction, accountId: string) {
-  const names = frenchSources(label);
-  const same = (other: Used) => other.label === label || (other.names ?? [other.label]).some(name => names.includes(name));
-  const used = [{ label, names, amount }, ...read(accountId).filter(other => !same(other))].slice(0, kept);
+  // Un libellé pas encore traduit s’affiche en français : il est sa propre phrase.
+  const found = frenchSources(label);
+  const sources = found.length ? found : [label];
+  const namesOf = (other: Used) => other.names?.length ? other.names : [other.label];
+  const same = (other: Used) => other.label === label || namesOf(other).some(name => sources.includes(name));
+  const before = read(accountId);
+  // « Group » traduit « Groupe » et « Grouper » : ce qui était déjà retenu dit lequel des deux.
+  const known = before.filter(same).flatMap(namesOf);
+  const told = sources.filter(name => known.includes(name));
+  const used = [{ label, names: told.length ? told : sources, amount }, ...before.filter(other => !same(other))].slice(0, kept);
   try { window.localStorage.setItem(key(accountId), JSON.stringify(used)); } catch { /* Sans stockage, la liste de départ reste. */ }
 }

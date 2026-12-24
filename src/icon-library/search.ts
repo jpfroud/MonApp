@@ -1,14 +1,18 @@
+import { language } from '../i18n/text.ts';
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog.ts';
+import { englishSmallWords, englishSingular } from './english-words.ts';
 
 /** Une icône, son nom réduit aux mots utiles et son rang à score égal. */
 type Entry = { icon: LibraryIcon; name: string; rank: number };
 
 // Poids d’un mot selon l’endroit où il se trouve.
-const weights = { label: 10, synonym: 7, id: 4, family: 3, category: 2 };
+// L’identifiant est un nom anglais : dans cette langue, il vaut presque le nom affiché.
+const weights = { label: 10, synonym: 7, french: 5, id: language === 'en' ? 8 : 4, family: 3, category: 2 };
 /** Au-delà, c’est un texte collé : chaque mot de plus reparcourt tout l’index. */
 const longest = 12;
-const small = new Set(('a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers '
-  + 'ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre').split(' '));
+// hors traduction : les mots de liaison d’une autre langue s’y ajoutent.
+const french = 'a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre'.split(' ');
+const small = new Set(language === 'en' ? [...french.filter(word => word.length > 1), ...englishSmallWords] : french);
 
 /** Sans casse, accent, ligature ni ponctuation : « Cœur brisé » devient « coeur brise ». */
 function plain(text: string) {
@@ -24,6 +28,8 @@ function singular(word: string) {
   const bare = word.length > 3 ? word.replace(/[sx]$/u, '') : word;
   return bare.length > 3 ? bare.replace(/a(?:il|l|u)$/u, 'a') : bare;
 }
+/** En anglais, les mots français restent dans l’index : chaque mot porte la clé de l’une et de l’autre langue. */
+const other = language === 'en' ? englishSingular : singular;
 
 function buildIndex() {
   const index = new Map<string, [Entry, number][]>();
@@ -57,12 +63,13 @@ function buildIndex() {
       add(words, weights.synonym - (words.length > 1 ? 1.5 : 0) - Math.min(position, 10) / 10);
     });
     add(icon.id.replace(/^tb-/u, '').split('-'), weights.id);
+    if (icon.french) add(spellings(icon.french), weights.french);
     add(inherited(icon.id), weights.family);
     add(categories.get(icon.category)!, weights.category);
   }
   const rows = Array.from(index, ([accented, owners]) => {
     const word = plain(accented);
-    return { word, key: singular(word), accented: singular(accented), owners };
+    return { word, key: singular(word), other: other(word), accented: singular(accented), owners };
   });
   const keys = new Set(rows.map(({ key }) => key));
   return { rows, spelled: (word: string) => keys.has(singular(plain(word))) };
@@ -81,6 +88,8 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
   const typedWords = query.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}-]+/u);
   // « back-up » se cherche d’un seul tenant quand une icône l’écrit « backup ».
   const useful = typedWords.flatMap(typed => {
+    // Seul, « or » est le métal du français ; entre deux mots anglais, une liaison.
+    if (language === 'en' && typed === 'or' && typedWords.filter(Boolean).length > 1) return [];
     const joined = typed.replaceAll('-', '');
     return joined !== typed && spelled(joined) ? joined : wordsOf(typed);
   });
@@ -88,12 +97,12 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
   const phrase = plain(wordsOf(typedWords.join(' ')).slice(0, longest).join(' '));
   const found = new Map<Entry, { terms: number; score: number }>();
   for (const typed of terms) {
-    const term = plain(typed), key = singular(term);
+    const term = plain(typed), key = singular(term), otherKey = other(term);
     const accented = typed === term ? undefined : singular(typed);
     const best = new Map<Entry, number>();
     for (const row of rows) {
       // Des accents tapés départagent « marché » et « marche ». Sans accent, les deux conviennent.
-      const quality = row.key === key ? !accented || row.accented === accented ? 1 : 0.5 : row.word.startsWith(term) ? 0.6 : 0;
+      const quality = row.key === key || row.other === otherKey ? !accented || row.accented === accented ? 1 : 0.5 : row.word.startsWith(term) ? 0.6 : 0;
       // Un mot entier passe toujours devant un début de mot : « or » trouve le lingot avant l’ordinateur.
       const base = quality === 1 ? 20 : 0;
       if (quality) for (const [entry, weight] of row.owners) best.set(entry, Math.max(base + quality * weight, best.get(entry) ?? 0));

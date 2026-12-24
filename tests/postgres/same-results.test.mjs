@@ -114,3 +114,24 @@ test('a null character or half an emoji in one field does not hide the others', 
   run("INSERT INTO notes (id, payload) VALUES ('nul', ?)", JSON.stringify({ type: 'text', text: 'a\0b', other: '\ud83d', ok: '😀', back: '\\u0000' }));
   same("SELECT json_extract(payload, '$.type') AS type, json_extract(payload, '$.ok') AS ok, json_extract(payload, '$.back') AS back, payload FROM notes WHERE id = 'nul'");
 });
+
+test('a trigger that compares JSON fields fires on the same writes, whatever their type', t => {
+  const { both, run, same } = pair(t);
+  const field = (row, path) => `json_extract(${row}.payload, '$.${path}')`;
+  const conditions = {
+    change: `${field('NEW', 'v')} IS NOT ${field('OLD', 'v')}`, brut: "NEW.payload -> '$.v' IS NOT OLD.payload -> '$.v'", mot: `${field('NEW', 'v')} = 'mot'`, autre: `${field('NEW', 'v')} <> 'mot'`,
+    pas: `NOT (${field('NEW', 'v')} = 'mot')`, est: `${field('NEW', 'v')} IS NOT 'mot'`, un: `${field('NEW', 'v')} = 1`, douze: `${field('NEW', 'v')} = 12`, plus: `${field('NEW', 'v')} > 5`,
+    present: "json_type(NEW.payload, '$.v') IS NOT NULL", absent: "json_type(NEW.payload, '$.v') IS NULL", objet: "json_type(NEW.payload, '$.v') = 'object'", texte: "json_type(NEW.payload, '$.v') = 'text'",
+    entier: "json_type(NEW.payload, '$.v') = 'integer'", reel: "json_type(NEW.payload, '$.v') = 'real'", vrai: "json_type(NEW.payload, '$.v') = 'true'", dedans: "json_type(NEW.payload, '$.v.dans') IS NOT NULL",
+    garde: `CASE WHEN json_valid(NEW.payload) THEN ${field('NEW', 'v')} IS NOT ${field('OLD', 'v')} ELSE 0 END`, lie: `EXISTS (SELECT 1 FROM notes WHERE id = ${field('NEW', 'v')})`,
+  };
+  for (const db of both) for (const [name, when] of Object.entries(conditions)) db.exec(`CREATE TRIGGER essai_${name} AFTER UPDATE OF payload ON notes WHEN ${when} BEGIN INSERT INTO trace (line) VALUES ('${name} ' || coalesce(json_extract(NEW.payload, '$.rang'), '?')); END`);
+  const values = [undefined, null, true, false, 0, 1, 12, '12', 1.5, 1e21, 1e-7, 'mot', 'a', '', 'é "q" \\ 😀', '\u0001', 'a\0b', { dans: 1 }, { dans: null, b: 2 }, [1, 'mot'], []];
+  let rank = 0;
+  for (const before of values) for (const after of values) {
+    run("UPDATE notes SET payload = ? WHERE id = 'b'", JSON.stringify({ n: 1, v: before }));
+    run("UPDATE notes SET payload = ? WHERE id = 'b'", JSON.stringify({ n: 1, rang: ++rank, v: after }));
+  }
+  // Après coup, dans l’ordre des noms : chaque base joue ses déclencheurs dans le sien.
+  same('SELECT line, count(*) AS total FROM trace GROUP BY line ORDER BY line');
+});

@@ -9,6 +9,7 @@ import type { PlaceChoice } from '../use-placement-drag';
 import PanelSearch from './PanelSearch';
 import ToolPanel from './ToolPanel';
 import './icons-panel.css';
+import { loadWords } from '../i18n/language.ts';
 import { t } from '../i18n/text.ts';
 
 export type { PictogramChoice };
@@ -71,7 +72,7 @@ export default function IconsPanel({ place, surface, close }: {
   const [IconBrowser, setIconBrowser] = useState<typeof Browser | null>();
   useEffect(() => {
     let active = true;
-    void import('../icon-library/IconBrowser').then(module => { if (active) setIconBrowser(() => module.default); },
+    void loadWords('icons').then(() => import('../icon-library/IconBrowser')).then(module => { if (active) setIconBrowser(() => module.default); },
       () => { if (active) setIconBrowser(null); });
     return () => { active = false; };
   }, []);

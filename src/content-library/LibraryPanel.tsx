@@ -11,6 +11,8 @@ import type { PlaceChoice } from '../use-placement-drag';
 import { drawLibraryItem, forgetLibraryItem, isGone, knownDrawing, libraryMessage, listLibrary, removeLibraryItem, renameLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits } from './library-scene';
 import './content-library.css';
+import { plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 /** Le dessin se charge quand la tuile approche de l’écran. */
 function Drawing({ accountId, item }: { accountId: string; item: LibraryItem }) {
@@ -46,12 +48,12 @@ function RenameItem({ item, save, close }: { item: LibraryItem; save: (name: str
     setError('');
     try { await save(name); } catch (failure) { setError(libraryMessage(failure)); setBusy(false); }
   }
-  return <Dialog title="Renommer le contenu" initialFocus={field} dismissible={!busy} onClose={close}>
+  return <Dialog title={t('Renommer le contenu')} initialFocus={field} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={rename}>
-      <label>Nom<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={item.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
+      <label>{t('Nom')}<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={item.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>
     </form>
   </Dialog>;
 }
@@ -65,11 +67,11 @@ function RemoveItem({ item, remove, close }: { item: LibraryItem; remove: () => 
     setError('');
     try { await remove(); } catch (failure) { setError(libraryMessage(failure)); setBusy(false); }
   }
-  return <Dialog title={`Retirer « ${item.name} » ?`} initialFocus={cancel} dismissible={!busy} onClose={close}>
-    <p>Ce contenu disparaît de votre bibliothèque. Les copies déjà posées restent sur leurs tableaux.</p>
+  return <Dialog title={t('Retirer « {name} » ?', { name: item.name })} initialFocus={cancel} dismissible={!busy} onClose={close}>
+    <p>{t('Ce contenu disparaît de votre bibliothèque. Les copies déjà posées restent sur leurs tableaux.')}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="dialog-actions"><button type="button" className="button button-secondary" ref={cancel} disabled={busy} onClick={close}>Annuler</button>
-      <button type="button" className="button button-danger" disabled={busy} onClick={() => void confirm()}>{busy ? 'Retrait…' : 'Retirer'}</button></div>
+    <div className="dialog-actions"><button type="button" className="button button-secondary" ref={cancel} disabled={busy} onClick={close}>{t('Annuler')}</button>
+      <button type="button" className="button button-danger" disabled={busy} onClick={() => void confirm()}>{busy ? t('Retrait…') : t('Retirer')}</button></div>
   </Dialog>;
 }
 
@@ -128,14 +130,14 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   function gone(id: string) {
     forgetLibraryItem(id);
     setItems(current => current?.filter(item => item.id !== id));
-    setAnnouncement('Ce contenu n’est plus dans votre bibliothèque.');
+    setAnnouncement(t('Ce contenu n’est plus dans votre bibliothèque.'));
   }
 
   async function rename(item: LibraryItem, name: string) {
     try {
       const renamed = await renameLibraryItem(accountId, item.id, name, lifetime.current!.signal);
       setItems(current => current?.map(entry => entry.id === item.id ? renamed : entry));
-      setAnnouncement(`Contenu renommé « ${renamed.name} ».`);
+      setAnnouncement(t('Contenu renommé « {name} ».', { name: renamed.name }));
     } catch (failure) {
       if (!isGone(failure)) throw failure;
       gone(item.id);
@@ -150,7 +152,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
     try { await removeLibraryItem(accountId, item.id, lifetime.current!.signal); }
     catch (failure) { if (!isGone(failure)) throw failure; }
     gone(item.id);
-    setAnnouncement(`« ${item.name} » retiré de votre bibliothèque.`);
+    setAnnouncement(t('« {name} » retiré de votre bibliothèque.', { name: item.name }));
     returnTo.current = { id: next?.id };
     setDialog(undefined);
   }
@@ -158,10 +160,10 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   // La taille vient avec la liste ; le dessin arrive parfois pendant le glisser.
   const drawing = preview && knownDrawing(accountId, preview.choice.id);
   const margin = drawing ? drawing.margin * (preview.width + preview.height) / (preview.choice.w + preview.choice.h) || 0 : 0;
-  return <><ToolPanel id="library-panel" title="Bibliothèque de contenu" className="library-panel" close={close}
-    hint={items?.length ? <><span className="library-panel__mouse">Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.</span>
-      <span className="library-panel__touch">Touchez un contenu pour le poser. Maintenez-le pour le glisser.</span></> : undefined}>
-    {Boolean(items?.length) && <PanelSearch ref={search} label="Rechercher dans la bibliothèque" placeholder="Nom du contenu" value={query} change={value => { setQuery(value); setAnnouncement(''); }} onKeyDown={event => {
+  return <><ToolPanel id="library-panel" title={t('Bibliothèque de contenu')} className="library-panel" close={close}
+    hint={items?.length ? <><span className="library-panel__mouse">{t('Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.')}</span>
+      <span className="library-panel__touch">{t('Touchez un contenu pour le poser. Maintenez-le pour le glisser.')}</span></> : undefined}>
+    {Boolean(items?.length) && <PanelSearch ref={search} label={t('Rechercher dans la bibliothèque')} placeholder={t('Nom du contenu')} value={query} change={value => { setQuery(value); setAnnouncement(''); }} onKeyDown={event => {
       if (event.key !== 'ArrowDown' || !found.length) return;
       event.preventDefault();
       focusTile();
@@ -171,25 +173,25 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
         <button type="button" className="button button-secondary" onClick={() => {
           setAttempt(value => value + 1);
           focusTile();
-        }}>Réessayer</button></div>}
-      {!items && !error && <p className="tool-panel__empty" role="status">Chargement…</p>}
+        }}>{t('Réessayer')}</button></div>}
+      {!items && !error && <p className="tool-panel__empty" role="status">{t('Chargement…')}</p>}
       {items && !items.length && <div className="library-panel__welcome">
         <LibraryBig size={30} aria-hidden="true"/>
-        <p><strong>Retrouvez ici ce que vous réutilisez.</strong></p>
-        <p>Dans le menu d’un objet du tableau, choisissez <strong>Ajouter à</strong>, puis <strong>Bibliothèque de contenu</strong>.</p>
-        <p>Votre bibliothèque est personnelle et vous suit dans tous vos tableaux.</p>
+        <p><strong>{t('Retrouvez ici ce que vous réutilisez.')}</strong></p>
+        <p>{rich('Dans le menu d’un objet du tableau, choisissez {add}, puis {library}.', { add: <strong>{t('Ajouter à')}</strong>, library: <strong>{t('Bibliothèque de contenu')}</strong> })}</p>
+        <p>{t('Votre bibliothèque est personnelle et vous suit dans tous vos tableaux.')}</p>
       </div>}
-      {Boolean(items?.length) && !found.length && <p className="tool-panel__empty">Aucun contenu ne porte ce nom.</p>}
-      <ul ref={grid} className="library-panel__grid" aria-label="Contenus enregistrés" hidden={!found.length}
+      {Boolean(items?.length) && !found.length && <p className="tool-panel__empty">{t('Aucun contenu ne porte ce nom.')}</p>}
+      <ul ref={grid} className="library-panel__grid" aria-label={t('Contenus enregistrés')} hidden={!found.length}
         onKeyDown={event => navigateChoiceGrid(event, '[data-library-item]')}>
         {found.map(item => <li key={item.id} className="library-tile">
           <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name}
             data-held={held?.id === item.id || undefined}
-            aria-label={`${item.name}, ${item.objects === 1 ? '1 objet' : `${item.objects} objets`}`} {...handlers(item)}>
+            aria-label={`${item.name}, ${plural(item.objects, '1 objet', '{count} objets', { count: item.objects })}`} {...handlers(item)}>
             <Drawing accountId={accountId} item={item}/>
             <span className="library-tile__name">{item.name}</span>
           </button>
-          <button type="button" className="library-tile__more" aria-label={`Actions pour ${item.name}`} title="Actions" aria-haspopup="menu" aria-expanded={menu?.item.id === item.id}
+          <button type="button" className="library-tile__more" aria-label={t('Actions pour {name}', { name: item.name })} title={t('Actions')} aria-haspopup="menu" aria-expanded={menu?.item.id === item.id}
             onClick={event => {
               cancel();
               const anchor = menuButton.current = event.currentTarget;
@@ -197,16 +199,16 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
             }}><EllipsisVertical size={17} aria-hidden="true"/></button>
         </li>)}
       </ul>
-      {restricted > 0 && <p className="library-panel__note">{restricted === 1 ? 'Un contenu vient d’une organisation qui demande de vous identifier de nouveau.'
-        : `${restricted} contenus viennent d’une organisation qui demande de vous identifier de nouveau.`}</p>}
+      {restricted > 0 && <p className="library-panel__note">{plural(restricted, 'Un contenu vient d’une organisation qui demande de vous identifier de nouveau.',
+        '{count} contenus viennent d’une organisation qui demande de vous identifier de nouveau.', { count: restricted })}</p>}
     </div>
-    <span className="sr-only" role="status">{announcement || (query && items ? found.length === 1 ? '1 résultat' : `${found.length} résultats` : '')}</span>
-    {menu && <BoardContextMenu anchor={menu.anchor} align="start" downward label={`Actions pour ${menu.item.name}`} close={restoreFocus => {
+    <span className="sr-only" role="status">{announcement || (query && items ? plural(found.length, '1 résultat', '{count} résultats', { count: found.length }) : '')}</span>
+    {menu && <BoardContextMenu anchor={menu.anchor} align="start" downward label={t('Actions pour {name}', { name: menu.item.name })} close={restoreFocus => {
       setMenu(undefined);
       if (restoreFocus) menu.anchor.focus({ preventScroll: true });
     }} actions={[
-      { group: 'Contenu', label: 'Renommer', icon: <PencilLine size={16}/>, run: () => setDialog({ kind: 'rename', item: menu.item }) },
-      { group: 'Contenu', label: 'Retirer de la bibliothèque', icon: <Trash2 size={16}/>, danger: true, run: () => setDialog({ kind: 'remove', item: menu.item }) },
+      { group: t('Contenu'), label: t('Renommer'), icon: <PencilLine size={16}/>, run: () => setDialog({ kind: 'rename', item: menu.item }) },
+      { group: t('Contenu'), label: t('Retirer de la bibliothèque'), icon: <Trash2 size={16}/>, danger: true, run: () => setDialog({ kind: 'remove', item: menu.item }) },
     ]}/>}
     <PlacementPreview surface={surface} className="placement-preview--area library-preview"
       box={preview && { x: preview.x - margin, y: preview.y - margin, width: preview.width + 2 * margin, height: preview.height + 2 * margin }}>

@@ -5,6 +5,7 @@ import { ApiError } from '../home/workspace-api';
 import { drawScene, libraryMessage, renameLibraryItem, saveLibraryItem, withdrawLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits, type LibraryScene } from './library-scene';
 import './content-library.css';
+import { plural, t } from '../i18n/text.ts';
 
 /** Ce que l’on s’apprête à garder, dessiné comme dans la bibliothèque. L’enregistrement relit la sélection : ce dessin n’est qu’un aperçu. */
 function Preview({ capture }: { capture: (signal: AbortSignal) => Promise<LibraryScene> }) {
@@ -25,7 +26,7 @@ function Preview({ capture }: { capture: (signal: AbortSignal) => Promise<Librar
     };
   }, []);
   return <span className="library-tile__art library-save__preview" data-loading={image === undefined || undefined}>
-    {image ? <img alt="Aperçu du contenu" src={image} draggable={false}/> : image === '' && <><LibraryBig size={26} aria-hidden="true"/><small>Aperçu indisponible</small></>}
+    {image ? <img alt={t('Aperçu du contenu')} src={image} draggable={false}/> : image === '' && <><LibraryBig size={26} aria-hidden="true"/><small>{t('Aperçu indisponible')}</small></>}
   </span>;
 }
 
@@ -98,19 +99,19 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, contents
   }
 
   // Un clic à côté, pendant l’envoi, jetterait le contenu sans que la personne l’ait voulu.
-  return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} onClose={cancel} guarded={busy}>
+  return <Dialog title={t('Ajouter à la bibliothèque')} initialFocus={field} onClose={cancel} guarded={busy}>
     <form className="stack-form" onSubmit={save}>
       <Preview key={(sent ?? { contents }).contents} capture={capture}/>
-      <label>Nom du contenu<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder="Fiche persona"
+      <label>{t('Nom du contenu')}<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder={t('Fiche persona')}
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      <p className="field-hint">Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes, réactions et personnes chargées d’une carte n’en font pas partie.</p>
-      <p className="field-hint">{librarySceneLimits.objects} objets et {librarySceneLimits.bytes / 1024 / 1024} Mo au plus par contenu, 100 contenus et 100 Mo en tout.</p>
-      {omitted > 0 && <p className="field-hint" role="note">{omitted === 1 ? 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.'
-        : `${omitted} vidéos ou copies liées de la sélection restent sur ce tableau.`}</p>}
-      {(sent ?? { covered }).covered && <p className="field-hint" role="note">Le contenu que le plan masque n’est pas enregistré.</p>}
+      <p className="field-hint">{t('Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes, réactions et personnes chargées d’une carte n’en font pas partie.')}</p>
+      <p className="field-hint">{t('{objects} objets et {megabytes} Mo au plus par contenu, 100 contenus et 100 Mo en tout.', { objects: librarySceneLimits.objects, megabytes: librarySceneLimits.bytes / 1024 / 1024 })}</p>
+      {omitted > 0 && <p className="field-hint" role="note">{plural(omitted, 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.',
+        '{count} vidéos ou copies liées de la sélection restent sur ce tableau.', { count: omitted })}</p>}
+      {(sent ?? { covered }).covered && <p className="field-hint" role="note">{t('Le contenu que le plan masque n’est pas enregistré.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
-        <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>
     </form>
   </Dialog>;
 }

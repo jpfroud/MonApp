@@ -7,6 +7,8 @@ import { mac } from './key-names';
 import { Keys } from './Keys';
 import { findShortcuts, shortcutSections, type ShortcutRights, type ShortcutTool } from './shortcuts';
 import './shortcuts-panel.css';
+import { plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 /** Rubriques laissées ouvertes, le temps de la visite. */
 let lastOpened: ReadonlySet<string> = new Set(['general']);
@@ -53,13 +55,13 @@ export default function ShortcutsPanel({ can, tools, heading, close, focusBoard 
   }
 
   return <div className="shortcuts-panel" onKeyDown={keyDown}>
-    <PanelSearch ref={search} label="Rechercher un raccourci" placeholder="Une action ou une touche" value={query} change={setQuery} onKeyDown={event => {
+    <PanelSearch ref={search} label={t('Rechercher un raccourci')} placeholder={t('Une action ou une touche')} value={query} change={setQuery} onKeyDown={event => {
       if (event.key !== 'Escape' || !query) return;
       event.preventDefault();
       setQuery('');
     }}/>
     <p className={searching && !count ? 'shortcuts-panel__none' : 'sr-only'} role="status">
-      {!searching ? '' : count > 1 ? `${count} raccourcis trouvés.` : count ? 'Un raccourci trouvé.' : 'Aucun raccourci ne correspond.'}</p>
+      {!searching ? '' : count ? plural(count, 'Un raccourci trouvé.', '{count} raccourcis trouvés.', { count }) : t('Aucun raccourci ne correspond.')}</p>
     <div className="shortcuts-panel__list">
       {found.map(({ id: section, title, hint, shortcuts }) => {
         const shown = searching || opened.has(section);
@@ -73,6 +75,6 @@ export default function ShortcutsPanel({ can, tools, heading, close, focusBoard 
         </section>;
       })}
     </div>
-    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">Ouvrir la documentation<span className="sr-only"> dans un nouvel onglet</span><ExternalLink size={15} aria-hidden="true"/></a>
+    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">{rich('Ouvrir la documentation<span> dans un nouvel onglet</span>', { span: text => <span className="sr-only">{text}</span> })}<ExternalLink size={15} aria-hidden="true"/></a>
   </div>;
 }

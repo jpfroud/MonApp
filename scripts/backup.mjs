@@ -4,7 +4,7 @@ import { link, mkdir, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { copyDatabase, openDatabase } from '../server/database.mjs';
+import { copyDatabase, openDatabase, requireSqliteFile } from '../server/database.mjs';
 
 const run = promisify(execFile);
 const moveWithoutOverwrite = `
@@ -40,7 +40,7 @@ export async function publishBackup(temporary, destination) {
 }
 
 export async function backupMonApp(source, output) {
-  const input = resolve(source);
+  const input = resolve(requireSqliteFile(source, 'scripts/backup.mjs'));
   const destination = resolve(output);
   if (!(await stat(input)).isFile()) throw new Error('La base MonApp doit être un fichier.');
   await mkdir(dirname(destination), { recursive: true });

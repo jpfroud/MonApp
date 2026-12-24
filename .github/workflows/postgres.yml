@@ -1,10 +1,12 @@
-# La suite du produit sur un vrai PostgreSQL (ADR 0007). Rien en service ne l’emploie encore :
-# ce contrôle est visible, mais n’entre pas dans « CI Success » et ne tourne que si la traduction ou le pont changent.
+# La suite du produit sur un vrai PostgreSQL (ADR 0007), par le pont d’essai, puis les essais du service lui-même.
+# SQLite reste la base par défaut : ce contrôle est visible et n’entre pas encore dans « CI Success ». Il y entrera quand SQLite quittera le service.
 name: PostgreSQL
 on:
   push: # Sur une PR, le filtre porterait sur toute la branche ; sur un push, il porte sur ce qui vient d’être poussé.
     branches: ['codex/**']
-    paths: ['server/postgres/**', 'server/database.mjs', 'tests/postgres/**', 'pnpm-lock.yaml', '.github/workflows/postgres.yml']
+    paths: ['server/**', 'scripts/postgres-schema.mjs', 'tests/postgres/**', 'pnpm-lock.yaml', '.github/workflows/postgres.yml']
+  pull_request: # Dépendances et contributions ; une branche codex/** a déjà son contrôle à chaque push.
+    paths: ['server/**', 'scripts/postgres-schema.mjs', 'tests/postgres/**', 'pnpm-lock.yaml', '.github/workflows/postgres.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   suite:
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'codex/') }}
     name: Suite produit sur PostgreSQL (${{ matrix.shard }}/6)
     runs-on: ubuntu-24.04
     timeout-minutes: 25

@@ -5,6 +5,7 @@ import { holdsBoardFocus } from '../typing/typed-keys';
 import { followingStep, guideRecord, guideSteps, isNewcomer, readProgress, recordGuide, saveProgress, stepOfCreation,
   type GuideView, type StepId, type StepPlace } from './first-steps';
 import { watchView } from './watch-view';
+import { t } from '../i18n/text.ts';
 
 const praiseTime = 1500;
 /** Un clic sur « Suivant » parti au moment où l’étape changeait seule ne saute pas la nouvelle. */
@@ -197,12 +198,12 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
       if (from?.isConnected) from.focus({ preventScroll: true });
       else focusBoard();
     }
-    if (step !== 'end') notify(compact ? 'Le guide reste dans « Plus de commandes », rubrique Aide.' : 'Le guide reste dans le menu Aide.');
+    if (step !== 'end') notify(compact ? t('Le guide reste dans « Plus de commandes », rubrique Aide.') : t('Le guide reste dans le menu Aide.'));
   }, [account, compact, focusBoard, notify, step]);
   const giveUp = useCallback(() => {
     setGuide(undefined);
     saveProgress(account, undefined);
-    notify('Le guide de démarrage n’a pas pu être chargé. Vérifiez la connexion, puis rouvrez-le depuis l’Aide.');
+    notify(t('Le guide de démarrage n’a pas pu être chargé. Vérifiez la connexion, puis rouvrez-le depuis l’Aide.'));
   }, [account, notify]);
 
   useEffect(() => {
