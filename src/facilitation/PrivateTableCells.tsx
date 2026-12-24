@@ -18,6 +18,18 @@ export default function PrivateTableCells({ object, from, save, close, refuse }:
   const written = useRef({ draft, cell: box, text: object.text });
   written.current = { draft, cell: box, text: object.text };
   const last = useRef(object.text);
+  const base = useRef(object.text);
+  if (base.current !== object.text) last.current = base.current = object.text;
+  // Le tableau écrit entre-temps sur un autre appareil : une cellule que personne n’a touchée ici suit, une frappe reste.
+  const under = useRef(box);
+  if (under.current !== box) {
+    const { current: before } = under;
+    under.current = box;
+    if (before.row === box.row && before.column === box.column && before.text !== box.text && draft === before.text) {
+      setDraft(box.text);
+      written.current.draft = box.text;
+    }
+  }
   function commit() {
     const { draft, cell, text } = written.current;
     if (draft === cell.text) return;

@@ -373,30 +373,38 @@ test('a failed reading or a content lost by the server never loses the image', a
   } finally { await close(); }
 });
 
+/** Le même compte, sur un autre appareil, écrit la première case de son tableau privé. */
+async function otherDevice(page) {
+  const second = await page.context().newPage();
+  await second.goto('/');
+  const path = `/api/boards/${new URL(page.url()).searchParams.get('board')}/private-workshop`;
+  return text => second.evaluate(async ([path, text]) => {
+    const me = await (await fetch('/api/auth/me')).json();
+    const accountId = (me.user ?? me).id;
+    const headers = { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId };
+    const { round, notes: [note] } = await (await fetch(path, { headers })).json();
+    const { object } = await (await fetch(`${path}/${note.id}`, { headers })).json();
+    // Un en-tête, un retour, puis les lignes en JSON : la première case seule change.
+    const [head, rows] = object.text.split('\n');
+    const cells = JSON.parse(rows);
+    cells[0][0] = text;
+    const words = `${head}\n${JSON.stringify(cells)}`;
+    const answer = await fetch(path, { method: 'POST', headers, body: JSON.stringify({ action: 'save-note', roundId: round.id, noteId: note.id, text: '', x: note.x, y: note.y,
+      object: { ...object, w: note.object.w, h: note.object.h, text: words } }) });
+    return { status: answer.status, content: (await answer.json()).notes?.[0].object.content };
+  }, [path, text]);
+}
+
 test('a table moved offline keeps the words written meanwhile on another device', async ({ browser, baseURL }) => {
   test.setTimeout(75_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
-  const second = await member.context().newPage();
   try {
     await startRound(host);
     await expect(bar(member)).toBeVisible();
     await placeTable(member);
     await expect(privateTable(member)).toHaveCount(1);
     await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
-    const write = text => second.evaluate(async ([path, text]) => {
-      const me = await (await fetch('/api/auth/me')).json();
-      const accountId = (me.user ?? me).id;
-      const headers = { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId };
-      const { round, notes: [note] } = await (await fetch(path, { headers })).json();
-      const { object } = await (await fetch(`${path}/${note.id}`, { headers })).json();
-      // Une cellule par tabulation, une ligne par retour : la première seule change.
-      const words = text + object.text.slice(object.text.search(/[\t\n]/u));
-      const answer = await fetch(path, { method: 'POST', headers, body: JSON.stringify({ action: 'save-note', roundId: round.id, noteId: note.id, text: '', x: note.x, y: note.y,
-        object: { ...object, w: note.object.w, h: note.object.h, text: words } }) });
-      return { status: answer.status, content: (await answer.json()).notes?.[0].object.content };
-    }, [path, text]);
-    const path = `/api/boards/${new URL(member.url()).searchParams.get('board')}/private-workshop`;
-    await second.goto('/');
+    const write = await otherDevice(member);
     const [{ x }] = await mineOf(read, member);
     // Aucune lecture ni écriture ne passe chez la première page pendant ce temps.
     await member.route('**/private-workshop', route => route.abort());
@@ -414,6 +422,130 @@ test('a table moved offline keeps the words written meanwhile on another device'
     await member.keyboard.press('Control+z');
     await expect.poll(async () => (await mineOf(read, member))[0].x, { timeout: 15_000 }).toBe(x);
     expect((await mineOf(read, member))[0].object.content).toBe(content);
+  } finally { await close(); }
+});
+
+test('a cell being written keeps its words, and those written meanwhile on another device', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await placeTable(member);
+    await expect(privateTable(member)).toHaveCount(1);
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    const write = await otherDevice(member);
+    await privateTable(member).focus();
+    await member.keyboard.press('Enter');
+    await expect(member.locator('.private-cell')).toBeFocused();
+    await member.keyboard.press('Tab');
+    await member.keyboard.type('Écrit ici');
+    const { status, content } = await write('Écrit ailleurs');
+    expect(status).toBe(200);
+    // Le contenu de l’autre appareil se lit sans fermer le champ.
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs/u, { timeout: 15_000 });
+    await expect(member.locator('.private-cell')).toBeFocused();
+    await expect(member.locator('.private-cell')).toHaveValue('Écrit ici');
+    await member.keyboard.press('Escape');
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs, Écrit ici/u);
+    await expect.poll(async () => (await mineOf(read, member))[0].object.content).not.toBe(content);
+    await member.reload();
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs, Écrit ici/u, { timeout: 15_000 });
+  } finally { await close(); }
+});
+
+test('undoing a move made before the other device’s words arrive keeps those words', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await placeTable(member);
+    await expect(privateTable(member)).toHaveCount(1);
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    const write = await otherDevice(member);
+    const [{ x }] = await mineOf(read, member);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await member.route('**/private-workshop/*', async route => { await held; await route.continue(); });
+    const asked = member.waitForRequest(request => /\/private-workshop\/./u.test(request.url()));
+    const { content } = await write('Écrit ailleurs');
+    await asked;
+    await privateTable(member).focus();
+    await member.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x + 1);
+    release();
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs/u, { timeout: 15_000 });
+    await member.keyboard.press('Control+z');
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x);
+    expect((await mineOf(read, member))[0].object.content).toBe(content);
+    await member.keyboard.press('Control+y');
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x + 1);
+    expect((await mineOf(read, member))[0].object.content).toBe(content);
+  } finally { await close(); }
+});
+
+test('undoing a move made while a cell was being saved keeps the other device’s words', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await placeTable(member);
+    await expect(privateTable(member)).toHaveCount(1);
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    const write = await otherDevice(member);
+    const [{ x, object: { content: empty } }] = await mineOf(read, member);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await member.route('**/private-workshop', async route => { if (route.request().method() === 'POST') await held; await route.continue(); });
+    const saving = member.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/private-workshop'));
+    await privateTable(member).focus();
+    await member.keyboard.press('Enter');
+    await member.keyboard.press('Tab');
+    await member.keyboard.type('Écrit ici');
+    await member.keyboard.press('Escape');
+    await saving;
+    await privateTable(member).focus();
+    await member.keyboard.press('ArrowRight');
+    release();
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x + 1);
+    const { content } = await write('Écrit ailleurs');
+    expect(content).not.toBe(empty);
+    await expect(privateTable(member)).toHaveAttribute('aria-label', /Écrit ailleurs, Écrit ici/u, { timeout: 15_000 });
+    await member.keyboard.press('Control+z');
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x);
+    expect((await mineOf(read, member))[0].object.content).toBe(content);
+    // Annuler ensuite sa propre case ramène bien le tableau d’avant.
+    await member.keyboard.press('Control+z');
+    await expect.poll(async () => (await mineOf(read, member))[0].object.content).toBe(empty);
+  } finally { await close(); }
+});
+
+test('a removed image whose content the server lost blocks nothing once restored', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await bring(member, 'paste', ['colle.png']);
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    await member.route('**/private-workshop/*', route => route.fulfill({ status: 404, json: { code: 'private_note_not_found', error: 'Note privée introuvable.' } }));
+    const lost = member.waitForResponse(response => response.status() === 404 && response.url().includes('/private-workshop/'));
+    await member.reload();
+    await lost;
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await expect(async () => {
+      await privateImage(member).focus({ timeout: 1000 });
+      await member.keyboard.press('Delete');
+      await expect(privateImage(member)).toHaveCount(0, { timeout: 1000 });
+    }).toPass();
+    await expect.poll(async () => (await mineOf(read, member)).length).toBe(0);
+    await member.keyboard.press('Control+z');
+    await expect(privateImage(member)).toHaveCount(1);
+    await armTool(member, 'r');
+    await drag(member, [300, 300], [420, 380]);
+    await expect.poll(async () => (await mineOf(read, member)).map(({ object }) => object?.type), { timeout: 15_000 }).toEqual(['rect']);
   } finally { await close(); }
 });
 
