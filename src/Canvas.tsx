@@ -146,6 +146,7 @@ import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { attachmentPoints, connectedCell } from './connector-cells';
+import { invalidateObstacles } from './connector-detour';
 import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { scaledAreaContent, scaledAreaMembers } from './area-scale';
@@ -4728,6 +4729,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       captureDamage = false;
       needsDraw = true;
     }
+    invalidateObstacles(objectsById.current);
     if (mindMapChanged) {
       mindMapBranches.current = deriveMindMapBranches(next);
       captureDamage = false;

@@ -8,7 +8,8 @@ import { handRoutePoints } from './hand-route.ts';
 
 export type ConnectionSide = 'n' | 'e' | 's' | 'w';
 type Box = { x: number; y: number; w: number; h: number };
-type End = { point: Point; normal?: Point; box?: Box };
+export type RouteStart = { point: Point; normal?: Point; box?: Box };
+type End = RouteStart;
 type CurvePoints = readonly [Point, Point, Point, Point];
 export type ConnectorRoute = { labelCenter: Point; path: { kind: 'polyline'; points: readonly Point[] } | { kind: 'curve'; points: CurvePoints } };
 
@@ -107,7 +108,7 @@ export function edgePlace(node: BoardObject, point: Point, reach: number): { sid
   return gap <= reach ? nearest : undefined;
 }
 
-function attachments(node: BoardObject | undefined, side: ConnectionSide | undefined, free: Point, share?: number): End[] {
+export function attachments(node: BoardObject | undefined, side: ConnectionSide | undefined, free: Point, share?: number): End[] {
   if (!node) return [{ point: free }];
   return side ? [attachment(node, side, share)] : connectionSides.map(candidate => attachment(node, candidate));
 }
@@ -140,12 +141,15 @@ export function tidy(points: readonly Point[]) {
   return path;
 }
 
-function crosses(a: Point, b: Point, box?: Box) {
+export function crosses(a: Point, b: Point, box?: Box) {
   return Boolean(box && Math.max(a.x, b.x) > box.x + 1 && Math.min(a.x, b.x) < box.x + box.w - 1
     && Math.max(a.y, b.y) > box.y + 1 && Math.min(a.y, b.y) < box.y + box.h - 1);
 }
 
-function elbow(from: End, to: End) {
+/** `around` : objets à contourner, à `berth` de distance. Sans passage simple, le coût dépasse `blockedRoute`. */
+export const blockedRoute = 1e5;
+const berth = 16;
+export function elbow(from: End, to: End, around: readonly Box[] = [], beside: readonly Box[] = around) {
   const straighten = ({ point, normal }: End) => normal ? advance(point, normals[sideOf(normal)!], lead) : point;
   const first = straighten(from), last = straighten(to);
   const middle = between(first, last);
@@ -157,15 +161,19 @@ function elbow(from: End, to: End) {
   const alongX = (x: number) => [{ x, y: first.y }, { x, y: last.y }];
   const alongY = (y: number) => [{ x: first.x, y }, { x: last.x, y }];
   let best: { points: Point[]; cost: number } | undefined;
-  for (const bends of [alongX(last.x), alongX(first.x), alongX(middle.x), alongY(middle.y), alongX(left), alongX(right), alongY(top), alongY(bottom)]) {
+  for (const bends of [alongX(last.x), alongX(first.x), alongX(middle.x), alongY(middle.y), alongX(left), alongX(right), alongY(top), alongY(bottom),
+    ...beside.flatMap(box => [alongX(box.x - berth), alongX(box.x + box.w + berth), alongY(box.y - berth), alongY(box.y + box.h + berth)])]) {
     const points = tidy([from.point, first, ...bends, last, to.point]);
     let cost = points.length * 40;
+    for (let index = 1; index < points.length; index += 1) cost += distance(points[index - 1], points[index]);
+    // Déjà plus long qu’un autre : inutile de chercher ce qu’il traverse.
+    if (best && cost >= best.cost) continue;
     for (let index = 1; index < points.length; index += 1) {
       const start = points[index - 1], end = points[index];
-      cost += distance(start, end);
-      if (index > 1 && crosses(start, end, from.box) || index < points.length - 1 && crosses(start, end, to.box)) cost += 1e5;
+      if (index > 1 && crosses(start, end, from.box) || index < points.length - 1 && crosses(start, end, to.box)
+        || around.some(box => crosses(start, end, box))) cost += blockedRoute;
       const before = points[index - 2];
-      if (before && (start.x - before.x) * (end.x - start.x) + (start.y - before.y) * (end.y - start.y) < 0) cost += 1e5;
+      if (before && (start.x - before.x) * (end.x - start.x) + (start.y - before.y) * (end.y - start.y) < 0) cost += blockedRoute;
     }
     if (!best || cost < best.cost) best = { points, cost };
   }
@@ -188,7 +196,7 @@ function straight(from: End, to: End) {
   return { points: [from.point, to.point], cost: Math.hypot(dx, dy) + backwards * 1e5 };
 }
 
-function halfway(points: readonly Point[]): Point {
+export function halfway(points: readonly Point[]): Point {
   let remaining = points.reduce((sum, point, index) => index ? sum + distance(points[index - 1], point) : 0, 0) / 2;
   for (let index = 1; index < points.length; index += 1) {
     const length = distance(points[index - 1], points[index]);
