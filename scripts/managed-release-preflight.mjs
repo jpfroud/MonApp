@@ -51,7 +51,7 @@ function returnNotices(db, knows) {
       WHERE hold.id >= '${holdRow}' AND hold.id < ':hold;' AND hold.deleted = 1 AND object.deleted = 0 AND ${heldObjectSql('object')}
       GROUP BY object.board_id ORDER BY object.board_id`)),
     ...(knows('server/private-held-content.mjs') ? [] : announce('private_contents_ignored', `SELECT board_id AS board, count(*) AS count FROM board_objects
-      WHERE id >= '${heldPrefix}' AND id < ':private;' AND deleted = 1 GROUP BY board_id ORDER BY board_id`)),
+      WHERE id >= '${heldPrefix}' AND id < '${heldPrefix.slice(0, -1)};' AND deleted = 1 GROUP BY board_id ORDER BY board_id`)),
   ];
 }
 

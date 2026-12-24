@@ -176,7 +176,7 @@ test('a visitor learns nothing of a picture or a table kept private during a rou
   assert.deepEqual(data.objects, before.data.objects);
   assert.equal(data.revision, before.data.revision);
   assert.deepEqual(Object.keys(data), Object.keys(before.data));
-  assert.doesNotMatch(JSON.stringify(data), /Quartz|iVBOR|:private:|outline/iu);
+  assert.doesNotMatch(JSON.stringify(data), /Quartz|iVBOR|[:~]private:|outline/iu);
   for (const path of ['', '/photo']) assert.notEqual((await f.call(`/api/boards/${board.id}/private-workshop${path}`, { cookie })).status, 200);
 });
 

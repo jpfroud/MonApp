@@ -116,7 +116,7 @@ Au retour de la version récente, un objet resté verrouillé retrouve son nivea
 
 ### Images et tableaux du mode privé
 
-Une image ou un tableau posé pendant une manche occupe une ligne masquée de `board_objects`, nommée `:private:` suivi de la manche, de la personne et de la note. Ni DDL, ni option.
+Une image ou un tableau posé pendant une manche occupe une ligne masquée de `board_objects`, nommée `~private:` suivi de la manche, de la personne et de la note. Ni DDL, ni option.
 
 **Terminer les manches avant un retour arrière.** Les images `63cd2828` et `7fd81eda` ignorent ces lignes : elles montrent à l’auteur un post-it vide à la place et publient ce post-it vide si la manche s’y termine. Elles ne montrent jamais le contenu. Il est alors perdu, et la version récente en efface le reste à son prochain démarrage. Le contrôle préalable au retour annonce ces tableaux sous le code `private_contents_ignored`, sans refuser le retour. Essai : `node --test tests/product/private-contents.test.mjs`, qui relance les deux images depuis l’historique Git.
 

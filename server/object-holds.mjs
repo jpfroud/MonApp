@@ -15,6 +15,10 @@ export const heldObjectSql = object => `EXISTS (SELECT 1 FROM board_objects AS h
       AND json_extract(hold.payload, '$.generation') = ${object}.created_revision AND json_type(hold.payload, '$.removed') IS NULL
       AND json_extract(${object}.payload, '$.locked') = 1)`;
 
+/** Tous les verrous d’un tableau : l’objet et sa création. Pour qui lit tous les objets, car chercher un verrou à la fois relit les images voisines. */
+export const boardHoldsSql = `SELECT substr(id, ${holdRow.length + 1}) AS id, json_extract(payload, '$.generation') AS generation FROM board_objects
+    WHERE board_id = ? AND id >= '${holdRow}' AND id < '${holdRow.slice(0, -1)};' AND deleted = 1 AND json_type(payload, '$.removed') IS NULL`;
+
 /** Même ligne cherchée par sa seule clé, sans relire l’objet : pour ce qui se montre en direct et revient à chaque envoi. */
 export const holdAtSql = `EXISTS (SELECT 1 FROM board_objects AS hold WHERE hold.board_id = :boardId AND hold.id = '${holdRow}' || :id
     AND hold.deleted = 1 AND json_extract(hold.payload, '$.generation') = :generation AND json_type(hold.payload, '$.removed') IS NULL)`;

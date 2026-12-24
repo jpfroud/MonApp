@@ -6,10 +6,10 @@ import { boardObjectInput, invalid, requireRecord, RequestError } from './valida
  *
  * La note de la manche ne garde que leur nature, leur place et leur taille. Leur contenu occupe une ligne masquée de `board_objects`
  * (`deleted = 1`), le schéma étant figé pendant une bascule. Aucune requête ne peut viser son identifiant : `identifier` refuse un nom qui
- * commence par « : ». La ligne porte la manche, l’auteur et la note : seul ce module la lit, pour son auteur ou pour la révélation.
+ * commence par « ~ ». Ce signe se range après tous les objets : sous « : », chaque recherche de verrou ou de surlignage relisait ces images. La ligne porte la manche, l’auteur et la note : seul ce module la lit, pour son auteur ou pour la révélation.
  * Une version plus ancienne ne la voit pas ; elle montrerait à la place un post-it vide.
  */
-export const heldPrefix = ':private:';
+export const heldPrefix = '~private:';
 const range = prefix => [prefix, `${prefix.slice(0, -1)};`];
 const roundPrefix = roundId => `${heldPrefix}${roundId}:`;
 const authorPrefix = (roundId, userId) => `${roundPrefix(roundId)}${userId}:`;
@@ -69,7 +69,7 @@ export function createHeldContent(db) {
   function shares(round) {
     const taken = new Map();
     for (const { id, bytes } of sizes.all(round.board_id, ...range(roundPrefix(round.id)))) {
-      const author = id.split(':')[3];
+      const author = id.split(':')[2];
       taken.set(author, (taken.get(author) ?? 0) + bytes);
     }
     return taken;
@@ -112,6 +112,11 @@ export function createHeldContent(db) {
     read(round, userId, noteId) {
       const row = read.get(round.board_id, key(round, userId, noteId));
       return row && JSON.parse(row.payload);
+    },
+    /** Octets gardés pour chaque note, sans les lire. */
+    weights(round) {
+      const known = new Map(sizes.all(round.board_id, ...range(roundPrefix(round.id))).map(({ id, bytes }) => [id, bytes]));
+      return ({ user_id: userId, id }) => known.get(key(round, userId, id)) ?? 0;
     },
     /** Restes d’une manche close par une version qui ignore ces lignes : personne ne peut les lire, elles partent à la suivante. */
     sweep: boardId => clear.run(boardId, ...range(heldPrefix)),

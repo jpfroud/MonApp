@@ -446,7 +446,7 @@ test('a return to a release that ignores animation locks and private contents na
     // Levé, ou posé sur un objet recréé depuis : ce niveau ne tient plus rien.
     lock(boards[1], 'libre', { locked: false });
     lock(boards[1], 'ancien', { generation: 2 });
-    place.run(boards[2], ':private:manche:personne:note', '{"type":"image"}', 0, 1);
+    place.run(boards[2], '~private:manche:personne:note', '{"type":"image"}', 0, 1);
     db.exec('BEGIN IMMEDIATE');
     restoreFacilitatorLocksV1(db);
     db.exec('COMMIT');

@@ -120,3 +120,7 @@ export const versionHighlightBytes = version => `coalesce((SELECT octet_length(h
 /** Pour une lecture SQL directe : colonne de surlignage à passer à `joinHighlights`. */
 export const highlightColumn = object => `(SELECT h.payload FROM board_objects h WHERE h.board_id = ${object}.board_id
   AND h.id = '${objectRow}' || ${object}.id AND json_extract(h.payload, '$.generation') = ${object}.created_revision)`;
+
+/** Tous les surlignages d’un tableau, pour qui lit tous ses objets : l’objet, sa création et la colonne ci-dessus. */
+export const boardHighlightsSql = `SELECT substr(id, ${objectRow.length + 1}) AS id, json_extract(payload, '$.generation') AS generation, payload FROM board_objects
+  WHERE board_id = ? AND id >= '${objectRow}' AND id < '${after(objectRow)}'`;

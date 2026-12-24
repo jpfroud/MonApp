@@ -3505,6 +3505,22 @@ export function createMonAppServer({
             live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
             return state;
           };
+          if (['close', 'reveal-own'].includes(action.action)) {
+            let started = false;
+            try {
+              for (;;) {
+                requirePrincipalSession(request, principal);
+                const commits = store.privateWorkshop.revealPart(boardId, user.id, action, principal);
+                if (!commits) return json(response, 200, change());
+                started = true;
+                await live.publishRevealPart(boardId, commits);
+              }
+            } catch (error) {
+              // Les notes déjà parties ne sont plus privées : chacun relit les siennes.
+              if (started) live.publishPrivateWorkshop(boardId, [], store.privateWorkshop.isActive(boardId));
+              throw error;
+            }
+          }
           if (!groupCalls || action.action !== 'start') return json(response, 200, change());
 
           requirePrincipalSession(request, principal);

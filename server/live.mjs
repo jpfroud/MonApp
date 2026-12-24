@@ -80,6 +80,10 @@ const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
+/** Une manche privée pleine, avec ses autres notes. */
+const sharedLimit = 48 * 1024 * 1024;
+/** Attente la plus longue entre deux parts d’une révélation, quand une liaison lente n’a pas fini de recevoir. */
+const revealPauseMs = 250;
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
 
 function rejectUpgrade(socket, status, reason) {
@@ -313,6 +317,25 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const queued = client.socket.bufferedAmount;
     // Parti du serveur, ce contenu n’excuse plus aucun retard.
     if (send(client, content, false, () => { client.snapshotBytes = 0; })) client.snapshotBytes = client.socket.bufferedAmount - queued;
+  }
+
+  /** Un contenu lourd dont tous reçoivent les mêmes octets : chaque part s’ajoute à ce que ce client n’a pas à rattraper, jusqu’à `sharedLimit`. */
+  function sendShared(client, content) {
+    if ((client.snapshotBytes ?? 0) > sharedLimit) return send(client, content);
+    const queued = client.socket.bufferedAmount;
+    let excused = 0;
+    const sent = () => { client.snapshotBytes = Math.max(0, client.snapshotBytes - excused); };
+    if (!send(client, content, false, sent)) return;
+    excused = client.socket.bufferedAmount - queued;
+    client.snapshotBytes = (client.snapshotBytes ?? 0) + excused;
+  }
+
+  /** Une révélation, images comprises : encodée une fois pour tous, comme un collage d’images. */
+  function broadcastRevealed(room, operations) {
+    broadcastOperationBatch(room, operations, (_room, message) => {
+      const payload = Buffer.from(JSON.stringify(message));
+      for (const client of room.clients) if (canReceiveContribution(client)) sendShared(client, payload);
+    });
   }
 
   function copiesTables({ richCopy, richTextFeatures }) {
@@ -566,7 +589,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.socket.readyState === WebSocket.OPEN) client.socket.close(code, reason);
   }
 
-  let lastLegacyBranchPayload;
+  let lastLegacyBranchPayload, lastSearched, lastStyled;
+  /** Le même contenu part à toute la salle : on n’y cherche qu’une fois, une révélation pouvant peser trente mégaoctets. */
+  function carriesBranchStyle(message) {
+    if (lastSearched?.deref() !== message) {
+      lastSearched = new WeakRef(message);
+      lastStyled = message.includes('"mindMapBranchStyle"');
+    }
+    return lastStyled;
+  }
   function send(client, message, ephemeral = false, sent = undefined) {
     if (!canDeliver(client)) return;
     if (client.session.expiresAt <= Date.now()) {
@@ -582,8 +613,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (queued > ephemeralBufferLimit) return ephemeralBackpressure;
       if (typeof message === 'function') message = message();
     }
-    if (!client.mindMapBranchStyles && !ephemeral && (typeof message === 'string' || Buffer.isBuffer(message))
-      && message.includes('"mindMapBranchStyle"')) {
+    if (!client.mindMapBranchStyles && !ephemeral && (typeof message === 'string' ? message.includes('"mindMapBranchStyle"') : Buffer.isBuffer(message) && carriesBranchStyle(message))) {
       if (lastLegacyBranchPayload?.source !== message) {
         lastLegacyBranchPayload = { source: message, payload: JSON.stringify(legacyMindMapBranchProjection(JSON.parse(message.toString()))) };
       }
@@ -2483,6 +2513,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
     },
+    /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
+    async publishRevealPart(boardId, operations) {
+      const room = rooms.get(boardId);
+      if (room) broadcastRevealed(room, operations);
+      const limit = performance.now() + revealPauseMs;
+      do await new Promise(resolve => setTimeout(resolve, 20));
+      while (performance.now() < limit && [...rooms.get(boardId)?.clients ?? []].some(({ socket }) => socket.bufferedAmount > ephemeralBufferLimit));
+    },
     publishPrivateWorkshop(boardId, operations, active, authorId) {
       const room = rooms.get(boardId);
       if (!room) return;
@@ -2503,12 +2541,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (room.sharedPresentation) presentations.pause(room);
         for (const client of room.clients) sendCursorChatPolicy(client, sendGroupEvent);
       }
-      // Images comprises, une révélation peut dépasser à elle seule le retard admis.
-      broadcastOperationBatch(room, operations, (_room, message) => {
-        // Encodé une fois pour tous, comme un collage d’images.
-        const payload = Buffer.from(JSON.stringify(message));
-        for (const client of room.clients) if (canReceiveContribution(client)) sendWhole(client, payload);
-      });
+      broadcastRevealed(room, operations);
       const change = JSON.stringify({ type: 'private-workshop-changed', active });
       if (authorId) {
         for (const client of room.clientsByUser.get(authorId) ?? []) sendGroupEvent(client, change);

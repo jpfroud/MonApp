@@ -71,7 +71,7 @@ let server;
 
 async function boot() {
   const child = fork(new URL('./load-session-server.mjs', import.meta.url), [JSON.stringify({ dbPath: database.path, certificates,
-    httpPort: server?.httpPort ?? 0, httpsPort: server?.httpsPort ?? 0 })], { execArgv: ['--expose-gc'] });
+    httpPort: server?.httpPort ?? 0, httpsPort: server?.httpsPort ?? 0 })], { execArgv: ['--expose-gc', ...values.profile ? ['--cpu-prof', `--cpu-prof-dir=${values.output}.serveur`] : []] });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(([code]) => { throw new Error(`Le serveur s’est arrêté : ${code}.`); })]);
   server = { child, url: ready.url, origin: ready.origin, host: new URL(ready.origin).host, httpPort: Number(new URL(ready.url).port), httpsPort: Number(new URL(ready.origin).port),
     /** Mémoire du processus, lue du système : le serveur figé ne répondrait pas. */
@@ -237,7 +237,7 @@ function emit(operation) {
 function modify(person) {
   const n = sequence++, now = Date.now(), kind = n % 20;
   const [objectId, patch] = kind < 14 ? [stickies[n * 17 % stickies.length].id, { x: n % 600 * 4, y: n % 450 * 4 }]
-    : kind < 16 ? [stickies[n * 13 % stickies.length].id, current === 'prive' ? { color: n % 2 ? '#fff1a5' : '#cbdcfa' } : { text: `Reprise ${n}` }]
+    : kind < 16 ? [stickies[n * 13 % stickies.length].id, (current === 'prive' || current === heavyPhase) ? { color: n % 2 ? '#fff1a5' : '#cbdcfa' } : { text: `Reprise ${n}` }]
       : kind < 18 ? [shapes[n * 7 % shapes.length].id, { x: n % 700 * 4, y: n % 500 * 4 }]
         : [elbows[n * 3 % elbows.length].id, { handRoute: { axis: 'x', turns: [[(n % 60 + 20) / 100, 7]] } }];
   const operation = { person, sentAt: now, op: { id: `s${person.index}-${n}-${now}`, kind: 'update', objectId, patch } };

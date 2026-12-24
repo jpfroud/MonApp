@@ -38,6 +38,8 @@ export const privateWorkshopSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
+const roundChanged = () => new RequestError(409, 'private_round_changed', 'Ce tour privé a changé ou est terminé.');
+
 export const anonymousWorkshopIdentity = { userId: 'private-workshop', authorName: 'Participant anonyme' };
 
 const noteLimit = 1000;
@@ -50,6 +52,8 @@ const authorStoredLimit = 1_600_000;
 const mutationWindow = 10_000;
 const mutationLimit = 30;
 const maxTrackedUsers = 8192;
+/** Au-delà de ce poids, une révélation se publie par parts : écrite d’un bloc, une manche pleine d’images arrêtait le serveur plusieurs secondes. */
+const revealPartBytes = 1_250_000;
 const gridColumns = 4;
 const coordinateLimit = 1e8;
 const gridGap = 24;
@@ -232,7 +236,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     statement.deleteNote.run(existing.ordinal);
   }
 
-  function revealNotes(board, round, rows, time) {
+  /** `part` : ne garde que le début de l’ordre de publication, le reste attend la part suivante. */
+  function revealNotes(board, round, rows, time, part = undefined) {
     if (!rows.length) return [];
     const originOf = round.anonymous ? coarse : ({ x, y }) => ({ x, y });
     const originKey = ({ x, y }) => `${x},${y}`;
@@ -250,6 +255,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     // À la même place, le plus grand passe dessous : un texte reste lisible sur sa forme.
     const area = ({ object, style: { w, h } }) => object ? object.w * object.h : w * h;
     if (round.anonymous) rows = rows.map(row => ({ row, tie: randomInt(2 ** 32) })).sort((a, b) => a.row.y - b.row.y || a.row.x - b.row.x || area(b.row) - area(a.row) || a.tie - b.tie).map(({ row }) => row);
+    if (part) rows = part(rows);
     for (const row of rows) {
       if (row.object) {
         // Un texte resté vide ne se verrait pas : il ne rejoint pas le tableau.
@@ -279,6 +285,12 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     return publish(board, notes, Boolean(round.anonymous), time);
   }
 
+  function rowsToReveal(board, round, userId, { action }) {
+    const allowed = permissions(board, round, userId);
+    if (!(action === 'close' ? allowed.canClose : allowed.canRevealOwn)) throw forbidden();
+    return action === 'close' ? statement.pending.all(round.id) : statement.pendingByAuthor.all(round.id, userId);
+  }
+
   function apply(board, round, userId, input) {
     const allowed = permissions(board, round, userId);
     const time = new Date().toISOString();
@@ -289,7 +301,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         Number(input.allowSelfReveal), time);
       return { notify: 'all', commits: [] };
     }
-    if (round?.id !== input.roundId) throw new RequestError(409, 'private_round_changed', 'Ce tour privé a changé ou est terminé.');
+    if (round?.id !== input.roundId) throw roundChanged();
 
     switch (input.action) {
       case 'settings':
@@ -303,11 +315,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         deleteNote(round, userId, input.noteId);
         return { notify: 'author', commits: [] };
       case 'reveal-own':
-        if (!allowed.canRevealOwn) throw forbidden();
-        return { notify: 'author', commits: revealNotes(board, round, statement.pendingByAuthor.all(round.id, userId), time) };
+        return { notify: 'author', commits: revealNotes(board, round, rowsToReveal(board, round, userId, input), time) };
       case 'close': {
-        if (!allowed.canClose) throw forbidden();
-        const commits = revealNotes(board, round, statement.pending.all(round.id), time);
+        const commits = revealNotes(board, round, rowsToReveal(board, round, userId, input), time);
         statement.close.run(board.id);
         return { notify: 'all', commits };
       }
@@ -355,6 +365,27 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         rateLimit(userId, false);
         requireStart(board, userId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
+    },
+    /**
+     * Publie la première part d’une révélation lourde, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
+     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant.
+     */
+    revealPart(boardId, userId, input, principal) {
+      return transaction(() => {
+        const board = requireOwnPage(boardId, userId, canEdit, principal);
+        rateLimit(userId, false);
+        const round = statement.round.get(boardId);
+        if (round?.id !== input.roundId) throw roundChanged();
+        const rows = rowsToReveal(board, round, userId, input);
+        const heldBytes = held.weights(round);
+        const weights = new Map(rows.map(row => [row.ordinal, Buffer.byteLength(row.text) + heldBytes(row)]));
+        if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes) return null;
+        return revealNotes(board, round, rows, new Date().toISOString(), ordered => {
+          let bytes = 0;
+          const end = ordered.findIndex(({ ordinal }) => (bytes += weights.get(ordinal)) > revealPartBytes);
+          return end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
+        });
+      });
     },
     change(boardId, userId, input, principal) {
       return transaction(() => {

@@ -46,7 +46,7 @@ async function fixture(t) {
     sockets,
     hidden() {
       using db = new DatabaseSync(database.path, { readOnly: true });
-      return db.prepare("SELECT id, payload FROM board_objects WHERE id >= ':private:' AND id < ':private;'").all();
+      return db.prepare("SELECT id, payload FROM board_objects WHERE id >= '~private:' AND id < '~private;'").all();
     },
   };
   return f;
@@ -164,7 +164,7 @@ test('no single note can hold back the reveal of everyone', { timeout: 30_000 },
   // Un contenu disparu de la base se répare par un envoi complet.
   {
     using db = new DatabaseSync(f.database.path);
-    db.prepare("DELETE FROM board_objects WHERE id LIKE ':private:%:grille'").run();
+    db.prepare("DELETE FROM board_objects WHERE id LIKE '~private:%:grille'").run();
   }
   const { content: gone } = (await f.round(f.owner)).data.notes[0].object;
   assert.equal((await f.round(f.owner, save(roundId, 'grille', { type: 'table', w: 300, h: 150, content: gone }))).data.code, 'private_content_missing');
@@ -194,7 +194,7 @@ test('the shared limit counts by steps, so a refusal does not measure the files 
   t.after(() => db.close());
   // D’autres personnes ont presque rempli la manche.
   const fill = (author, bytes) => db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1) ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload')
-    .run(f.boardId, `:private:${roundId}:${author}:photo`, JSON.stringify('x'.repeat(bytes - 2)));
+    .run(f.boardId, `~private:${roundId}:${author}:photo`, JSON.stringify('x'.repeat(bytes - 2)));
   const probe = async bytes => {
     fill('d', bytes);
     // Le nom d’une note retirée ne resert pas.
@@ -208,7 +208,7 @@ test('the shared limit counts by steps, so a refusal does not measure the files 
   assert.deepEqual([await probe(7_750_001), await probe(7_999_000), await probe(7_999_990)], [409, 409, 409]);
   assert.deepEqual([await probe(7_250_001), await probe(7_499_990)], [200, 200]);
   // Une salle entière pose chacun une petite image.
-  for (const author of ['a', 'b', 'c', 'd']) db.prepare('DELETE FROM board_objects WHERE id = ?').run(`:private:${roundId}:${author}:photo`);
+  for (const author of ['a', 'b', 'c', 'd']) db.prepare('DELETE FROM board_objects WHERE id = ?').run(`~private:${roundId}:${author}:photo`);
   for (let index = 0; index < 120; index++) fill(`personne-${index}`, 400);
   assert.equal((await f.round(f.owner, save(roundId, 'sonde', image))).status, 200);
 });
@@ -251,7 +251,7 @@ for (const release of ['63cd2828', '7fd81eda']) {
 test('leftovers never prevent a start while another server holds the database', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   using db = new DatabaseSync(f.database.path);
-  db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ':private:finie:personne:note', '{}', 0, 1)").run(f.boardId);
+  db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, '~private:finie:personne:note', '{}', 0, 1)").run(f.boardId);
   const writing = { exec: sql => { throw Object.assign(new Error(`database is locked: ${sql.slice(0, 20)}`), { code: 'ERR_SQLITE_ERROR', errcode: 5 }); } };
   // Seule l’écriture est refusée : les lectures et les déclencheurs passent.
   const contents = createHeldContent({ prepare: sql => db.prepare(sql), exec: sql => sql.startsWith('DELETE') ? writing.exec(sql) : db.exec(sql) });

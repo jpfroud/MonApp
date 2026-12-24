@@ -449,7 +449,7 @@ function readStickyGeometryReceipt(patch) {
 const auditRole = contribution => contribution ? 'editor' : 'viewer';
 
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
-  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
+  iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
@@ -832,6 +832,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         bytes += value;
         if (bytes > snapshotByteLimit) throw snapshotTooLarge();
       }
+      // Un tableau trop lourd se refuse sans le lire : chaque visiteur redemande tant qu’il reste ouvert.
+      if (objectBytes(board.id) > snapshotByteLimit) throw snapshotTooLarge();
       const objects = [];
       const notes = [];
       const textFormats = [];

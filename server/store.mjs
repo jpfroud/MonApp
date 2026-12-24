@@ -28,7 +28,7 @@ import { tableCopyShift } from './table-copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
 import { carryHighlights, hasRichTextLinks, isEditableRichTextLabelType, keepUnseenHighlights, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks, seesFormat } from './board-rich-text.mjs';
-import { highlightBytes, highlightColumn } from './board-text-highlights.mjs';
+import { highlightBytes, boardHighlightsSql, highlightColumn } from './board-text-highlights.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats, projectTableRichCellFormat,
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
@@ -88,7 +88,7 @@ import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { strokeCutChanged } from './stroke-cut.mjs';
 import { isHoldTarget } from './hold-target.mjs';
-import { heldObjectSql, objectHoldGuard } from './object-holds.mjs';
+import { boardHoldsSql, heldObjectSql, objectHoldGuard } from './object-holds.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -1234,7 +1234,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     setTextBackground: `INSERT INTO board_text_backgrounds (board_id, object_id, generation, applied_revision, color) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (board_id, object_id) DO UPDATE SET generation = excluded.generation, applied_revision = excluded.applied_revision, color = excluded.color`,
     clearTextBackground: 'DELETE FROM board_text_backgrounds WHERE board_id = ? AND object_id = ?',
-    visitorObjects: `SELECT object.payload, ${visitorObjectProjection} FROM board_objects object
+    boardHolds: boardHoldsSql,
+    boardHighlights: boardHighlightsSql,
+    visitorObjectBytes: 'SELECT coalesce(sum(octet_length(payload)), 0) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0',
+    visitorObjects: `SELECT object.id, object.payload, object.created_revision, rich.format AS text_format,
+      EXISTS (SELECT 1 FROM board_facilitator_locks lock WHERE lock.board_id = object.board_id AND lock.object_id = object.id) AS facilitator_locked,
+      EXISTS (SELECT 1 FROM board_synced_copies copy
+        WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) AS linked FROM board_objects object
       ${visitorObjectFormats}
       WHERE object.board_id = :boardId AND object.deleted = 0 ORDER BY object.created_revision, object.id`,
     visitorProjectionRevisions: `SELECT revision, NULL AS object_id,
@@ -3902,6 +3908,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const objectSnapshots = new Map();
   const tableLayoutsByScene = new WeakMap();
+  /** Les lignes que `visitorObjectProjection` donnerait objet par objet : verrous et surlignages se lisent une seule fois, sans relire les images. */
+  function* visitorObjects(boardId, contribution) {
+    const highlights = new Map(statement.boardHighlights.all(boardId).map(row => [row.id, row]));
+    const holds = contribution && new Map(statement.boardHolds.all(boardId).map(({ id, generation }) => [id, generation]));
+    for (const { id, ...row } of statement.visitorObjects.iterate({ boardId })) {
+      const highlight = highlights.get(id);
+      row.text_highlight = highlight?.generation === row.created_revision ? highlight.payload : null;
+      if (!contribution) row.facilitator_locked = row.linked = 0;
+      else if (!row.facilitator_locked && holds.get(id) === row.created_revision && JSON.parse(row.payload).locked === true) row.facilitator_locked = 1;
+      yield row;
+    }
+  }
+
   function snapshotObjects(board) {
     const cached = objectSnapshots.get(board.id);
     if (cached?.revision === board.revision) return cached.objects;
@@ -5685,7 +5704,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     hidesObject: presentationOutline.hides,
     requireCommentTarget: (boardId, objectId, generation) => requireVisitorReceiptTarget(boardId, objectId, generation, 'update', 'sticky'),
     readBackground: boardAppearance.read, readStartView: startViews.read, readTags,
-    iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
+    iterateObjects: visitorObjects,
+    objectBytes: boardId => statement.visitorObjectBytes.get(boardId).bytes,
     projectionRevisions: (boardId, after, through, limit) => statement.visitorProjectionRevisions.iterate({ boardId, after, through, limit }),
     projectionObjects: (boardId, ids, maxPayloadBytes) => statement.visitorProjectionObjects.iterate({
       boardId, ids: JSON.stringify(ids), maxPayloadBytes, contribution: 1,
