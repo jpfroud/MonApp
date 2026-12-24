@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background';
 import type { BoardObject, Point } from './model';
 import { drawMiniature, miniatureArea, type Area } from './minimap-drawing';
+import { t } from './i18n/text.ts';
 
 export type MinimapViewport = Area;
 export type MinimapHandle = { setViewport: (view: MinimapViewport) => void };
@@ -243,11 +244,11 @@ export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ object
   }
 
   return (
-    <div className="monapp-minimap" role="group" aria-label="Mini-carte du tableau" aria-describedby={helpId} tabIndex={0} data-testid="board-minimap"
+    <div className="monapp-minimap" role="group" aria-label={t('Mini-carte du tableau')} aria-describedby={helpId} tabIndex={0} data-testid="board-minimap"
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={event => finishPointer(event, true)}
       onPointerCancel={event => finishPointer(event, false)} onLostPointerCapture={event => finishPointer(event, false)} onKeyDown={keyDown}>
       <canvas ref={canvas} aria-hidden="true"/>
-      <span id={helpId} className="monapp-minimap__help">Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Origine pour centrer le tableau.</span>
+      <span id={helpId} className="monapp-minimap__help">{t('Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Origine pour centrer le tableau.')}</span>
     </div>
   );
 });

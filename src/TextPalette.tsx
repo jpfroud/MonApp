@@ -6,10 +6,11 @@ import { navigateChoiceGrid } from './board-shell/grid-navigation';
 import { newTexts } from './canvas-object-style';
 import { usePlacementDrag, type PlacementBox, type PlacementPointer, type PlaceChoice } from './use-placement-drag';
 import './text-palette.css';
+import { t } from './i18n/text.ts';
 
 const choices = [
-  { variant: 'heading', label: 'Titre', shortcut: 'Ctrl+Alt+H' },
-  { variant: 'paragraph', label: 'Paragraphe', shortcut: 'Ctrl+Alt+T' },
+  { variant: 'heading', label: t('Titre'), shortcut: 'Ctrl+Alt+H' },
+  { variant: 'paragraph', label: t('Paragraphe'), shortcut: 'Ctrl+Alt+T' },
 ] as const;
 export type TextChoice = typeof choices[number]['variant'];
 
@@ -29,8 +30,8 @@ export default function TextPalette({ controls, place, placeComment, close, susp
 
   if (suspended) return null;
   return <>
-    {createPortal(<ToolPanel title="Texte" label="Ajouter du texte" className="text-palette" closeLabel="Quitter l’outil Texte" close={close}
-      hint="Ajoutez un titre pour structurer, un paragraphe pour en dire plus."
+    {createPortal(<ToolPanel title={t('Texte')} label={t('Ajouter du texte')} className="text-palette" closeLabel={t('Quitter l’outil Texte')} close={close}
+      hint={t('Ajoutez un titre pour structurer, un paragraphe pour en dire plus.')}
       onKeyDown={event => {
         if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing
           || event.getModifierState('AltGraph') || (event.code !== 'KeyH' && event.code !== 'KeyT')) return;
@@ -47,9 +48,9 @@ export default function TextPalette({ controls, place, placeComment, close, susp
             <span className="tool-tile__art" aria-hidden="true">{variant === 'heading' ? 'Aa' : <><i/><i/><i/></>}</span>
             <span>{label}</span>
           </button>)}
-        {placeComment && <button type="button" className="tool-tile" title="Commentaire" data-variant="comment" {...handlers('comment')}>
+        {placeComment && <button type="button" className="tool-tile" title={t('Commentaire')} data-variant="comment" {...handlers('comment')}>
           <span className="tool-tile__art" aria-hidden="true"><MessageCircle size={32} strokeWidth={1.7}/></span>
-          <span>Commentaire</span>
+          <span>{t('Commentaire')}</span>
         </button>}
       </div>
     </ToolPanel>, controls)}

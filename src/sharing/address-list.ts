@@ -1,4 +1,5 @@
 import { isAddress } from './access';
+import { t } from '../i18n/text.ts';
 
 /** Un tableau garde 50 invitations actives : une liste n’en demande pas plus. */
 export const mostListedAddresses = 50;
@@ -8,8 +9,8 @@ export type AddressRefusal = 'invalid' | 'columns' | 'double' | 'self' | 'presen
 export interface AddressLine { /** Rang dans le fichier, à partir de 1. */ line: number; address: string; refusal?: AddressRefusal }
 
 const refusals: Record<AddressRefusal, string> = {
-  invalid: 'adresse incomplète', columns: 'une seule colonne attendue', double: 'déjà dans la liste',
-  self: 'votre adresse', present: 'a déjà accès', beyond: `au-delà des ${mostListedAddresses} premières`,
+  invalid: t('adresse incomplète'), columns: t('une seule colonne attendue'), double: t('déjà dans la liste'),
+  self: t('votre adresse'), present: t('a déjà accès'), beyond: t('au-delà des {mostListedAddresses} premières', { mostListedAddresses }),
 };
 export const refusalLabel = (refusal: AddressRefusal) => refusals[refusal];
 

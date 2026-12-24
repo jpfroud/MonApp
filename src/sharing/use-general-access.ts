@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
 import type { GrantedRole } from './access';
+import { t } from '../i18n/text.ts';
 
 export type Audience = 'restricted' | 'members' | 'accounts';
 export interface GeneralAccess {
@@ -49,7 +50,7 @@ export function useGeneralAccess({ boardId, accountId, request, supported }: { b
         AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId });
       if (controller.signal.aborted) return;
       setState(next);
-      setNotice(next.general ? 'Accès général modifié.' : 'L’entrée par le lien est fermée. Les personnes déjà entrées restent dans la liste : retirez celles qui ne doivent plus avoir accès.');
+      setNotice(next.general ? t('Accès général modifié.') : t('L’entrée par le lien est fermée. Les personnes déjà entrées restent dans la liste : retirez celles qui ne doivent plus avoir accès.'));
     } catch (failure) {
       if (controller.signal.aborted) return;
       // La réponse a pu se perdre après l’enregistrement : l’état affiché se relit, il ne se devine pas.
@@ -77,8 +78,8 @@ export type GeneralAccessState = ReturnType<typeof useGeneralAccess>;
 
 /** Ce que fait vraiment l’adresse du tableau, pour la personne qui la copie. */
 export function linkEffect({ supported, state, failed }: GeneralAccessState) {
-  if (supported && !state) return failed ? 'Impossible de vérifier qui peut entrer avec ce lien.' : 'Vérification de l’accès par ce lien…';
-  if (!state?.general?.active) return 'Le lien est réservé aux personnes qui ont déjà accès.';
-  return state.general.audience === 'accounts' ? 'Toute personne qui a ce lien peut entrer : il suffit de créer un compte.'
-    : `Tous les membres de ${state.organizationName} qui ont ce lien peuvent entrer, même hors du salon.`;
+  if (supported && !state) return failed ? t('Impossible de vérifier qui peut entrer avec ce lien.') : t('Vérification de l’accès par ce lien…');
+  if (!state?.general?.active) return t('Le lien est réservé aux personnes qui ont déjà accès.');
+  return state.general.audience === 'accounts' ? t('Toute personne qui a ce lien peut entrer : il suffit de créer un compte.')
+    : t('Tous les membres de {organizationName} qui ont ce lien peuvent entrer, même hors du salon.', { organizationName: state.organizationName ?? '' });
 }

@@ -11,15 +11,16 @@ import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
 import ShapeIcon from './ShapeIcon';
 import ToolPanel from './ToolPanel';
+import { t } from '../i18n/text.ts';
 
 export type ConnectorChoice = { id: string; label: string; style: NonNullable<CanvasProps['connectorStyle']> };
 export type ShapePanelChoice = ShapeChoice | ConnectorChoice;
 
 export const connectorChoices: readonly ConnectorChoice[] = [
-  { id: 'line', label: 'Ligne', style: { lineRoute: 'straight', lineEndArrow: 'none' } },
-  { id: 'arrow', label: 'Flèche droite', style: { lineRoute: 'straight', lineEndArrow: 'arrow' } },
-  { id: 'elbow', label: 'Connecteur coudé', style: { lineRoute: 'elbow', lineEndArrow: 'arrow' } },
-  { id: 'curve', label: 'Connecteur courbe', style: { lineRoute: 'curve', lineEndArrow: 'arrow' } },
+  { id: 'line', label: t('Ligne'), style: { lineRoute: 'straight', lineEndArrow: 'none' } },
+  { id: 'arrow', label: t('Flèche droite'), style: { lineRoute: 'straight', lineEndArrow: 'arrow' } },
+  { id: 'elbow', label: t('Connecteur coudé'), style: { lineRoute: 'elbow', lineEndArrow: 'arrow' } },
+  { id: 'curve', label: t('Connecteur courbe'), style: { lineRoute: 'curve', lineEndArrow: 'arrow' } },
 ];
 
 const connectorPaths: Record<string, string> = {
@@ -41,12 +42,12 @@ function ConnectionPointsSwitch({ enabled, change }: { enabled: boolean; change:
   const [hidden, setHidden] = useState(false);
   const choose = (next: boolean) => { change(next); setHidden(!next); };
   return <>
-    <div className="tool-panel__switch" title="Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.">
-      <span id={id}>Points de connexion</span>
+    <div className="tool-panel__switch" title={t('Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.')}>
+      <span id={id}>{t('Points de connexion')}</span>
       <input ref={input} type="checkbox" role="switch" aria-labelledby={id} checked={enabled} onChange={event => choose(event.target.checked)}/>
     </div>
-    <div role="status">{hidden && !enabled && <p className="tool-panel__undo"><span>Les points ne paraissent plus autour des objets.</span>
-      <button type="button" onClick={() => { choose(true); input.current?.focus(); }}>Annuler</button></p>}</div>
+    <div role="status">{hidden && !enabled && <p className="tool-panel__undo"><span>{t('Les points ne paraissent plus autour des objets.')}</span>
+      <button type="button" onClick={() => { choose(true); input.current?.focus(); }}>{t('Annuler')}</button></p>}</div>
   </>;
 }
 
@@ -79,13 +80,13 @@ export default function ShapesPanel({ place, placeIcon, surface, active, figures
   const sections = shapeSections.map(section => ({ ...section,
     choices: offeredShapes(section.choices, figures).filter(({ label, shape }) => matchesSearch(`${label} ${section.label} ${shapeWords[shape] ?? ''}`, query)) })).filter(section => section.choices.length);
   const previewShape = preview && !isConnectorChoice(preview.choice) ? preview.choice : undefined;
-  return <ToolPanel id="shapes-panel" title="Formes et connecteurs" className="shapes-panel" close={close}
-    hint="Reliez vos idées et dessinez vos schémas.">
-    <PanelSearch label="Rechercher une forme" placeholder="Rechercher une forme" value={query} change={setQuery}/>
+  return <ToolPanel id="shapes-panel" title={t('Formes et connecteurs')} className="shapes-panel" close={close}
+    hint={t('Reliez vos idées et dessinez vos schémas.')}>
+    <PanelSearch label={t('Rechercher une forme')} placeholder={t('Rechercher une forme')} value={query} change={setQuery}/>
     <div className="tool-panel__body">
       {connectors.length > 0 && <details className="tool-panel__section" open>
-        <summary>Connecteurs<ChevronDown size={16} aria-hidden="true"/></summary>
-        <div className="tool-panel__grid" role="group" aria-label="Connecteurs" onKeyDown={navigateChoiceGrid}>
+        <summary>{t('Connecteurs')}<ChevronDown size={16} aria-hidden="true"/></summary>
+        <div className="tool-panel__grid" role="group" aria-label={t('Connecteurs')} onKeyDown={navigateChoiceGrid}>
           {connectors.map(connector => <button key={connector.id} type="button" aria-label={connector.label} title={connector.label}
             aria-pressed={active === connector.id} {...handlers(connector)}><ConnectorIcon id={connector.id}/></button>)}
         </div>
@@ -99,7 +100,7 @@ export default function ShapesPanel({ place, placeIcon, surface, active, figures
         </div>
       </details>)}
       {Infrastructure && placeIcon && <Infrastructure query={query} place={placeIcon} surface={surface} found={setSymbolsFound}/>}
-      {!connectors.length && !sections.length && !symbolsFound && <p className="tool-panel__empty" role="status">Aucune forme trouvée.</p>}
+      {!connectors.length && !sections.length && !symbolsFound && <p className="tool-panel__empty" role="status">{t('Aucune forme trouvée.')}</p>}
     </div>
     {connectionPoints && <ConnectionPointsSwitch {...connectionPoints}/>}
     <PlacementPreview surface={surface} box={preview} className={previewShape ? 'placement-preview--shape' : 'placement-preview--connector'}>

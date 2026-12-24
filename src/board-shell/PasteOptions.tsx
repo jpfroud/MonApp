@@ -4,16 +4,17 @@ import { Dialog, Icon } from '../ui';
 import { navigateChoiceGrid } from './grid-navigation';
 import './tool-panel.css';
 import './paste-options.css';
+import { t } from '../i18n/text.ts';
 
 const kinds: readonly ExternalPasteKind[] = ['link-cards', 'table', 'cell-notes', 'row-notes', 'paragraphs', 'block'];
 
 const cards: Record<ExternalPasteKind, { action: string; detail: string }> = {
-  'link-cards': { action: 'Coller en cartes', detail: 'Chaque adresse devient une carte à ouvrir.' },
-  table: { action: 'Coller en tableau', detail: 'Garde les lignes et les colonnes.' },
-  'cell-notes': { action: 'Un post-it par cellule', detail: 'Chaque cellule remplie devient un post-it.' },
-  'row-notes': { action: 'Coller en post-it', detail: 'Chaque ligne devient un post-it.' },
-  paragraphs: { action: 'Coller en paragraphes', detail: 'Chaque ligne devient un bloc de texte.' },
-  block: { action: 'Coller en un paragraphe', detail: 'Tout le texte reste dans un seul bloc.' },
+  'link-cards': { action: t('Coller en cartes'), detail: t('Chaque adresse devient une carte à ouvrir.') },
+  table: { action: t('Coller en tableau'), detail: t('Garde les lignes et les colonnes.') },
+  'cell-notes': { action: t('Un post-it par cellule'), detail: t('Chaque cellule remplie devient un post-it.') },
+  'row-notes': { action: t('Coller en post-it'), detail: t('Chaque ligne devient un post-it.') },
+  paragraphs: { action: t('Coller en paragraphes'), detail: t('Chaque ligne devient un bloc de texte.') },
+  block: { action: t('Coller en un paragraphe'), detail: t('Tout le texte reste dans un seul bloc.') },
 };
 
 /** Traits qui figurent le texte : x, y, longueur. */
@@ -76,9 +77,9 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
     choose(mode.kind === 'table' && !headers && mode.unheaded ? { ...mode, ...mode.unheaded } : mode);
   }
 
-  return <Dialog title="Options de collage" icon="paste" wide initialFocus={first} restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={t('Options de collage')} icon="paste" wide initialFocus={first} restoreFocus={restoreFocus} onClose={close}>
     <div className="paste-options__intro">
-      <p>Choisissez la forme de votre texte.</p>
+      <p>{t('Choisissez la forme de votre texte.')}</p>
       <p className="paste-options__preview">{plan.preview}</p>
       {plan.notice && <p className="paste-options__notice" role="note">{plan.notice}</p>}
     </div>
@@ -89,19 +90,19 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
         const { action, detail } = cards[kind];
         return <li key={kind} className={`paste-card${mode ? '' : ' is-refused'}`} data-kind={kind}>
           <Drawing kind={kind} headers={headers}/>
-          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && ' Une ligne d’en-têtes en plus n’y tient pas.'}
-            {mode && 'styles' in mode && mode.styles?.some(({ lost }) => lost) && ' Sans la mise en forme, trop riche pour cette forme.'}</p>
+          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && t(' Une ligne d’en-têtes en plus n’y tient pas.')}
+            {mode && 'styles' in mode && mode.styles?.some(({ lost }) => lost) && t(' Sans la mise en forme, trop riche pour cette forme.')}</p>
           {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch">
-            <span>Première ligne comme en-têtes</span>
+            <span>{t('Première ligne comme en-têtes')}</span>
             <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
               aria-describedby={unheaded ? undefined : `${id}-${kind}`} onChange={event => setHeaders(event.target.checked)}/>
           </label>}
           <button type="button" className="button button-secondary" ref={kind === plan.modes[0]?.kind ? first : undefined} disabled={!mode}
             aria-describedby={`${id}-${kind}`} onClick={() => { if (mode) pick(mode); }}>
-            {kind === 'row-notes' && cells ? 'Un post-it par ligne' : action}</button>
+            {kind === 'row-notes' && cells ? t('Un post-it par ligne') : action}</button>
         </li>;
       })}
     </ul>
-    {pasteImage && <button type="button" className="button button-secondary paste-options__image" onClick={pasteImage}><Icon name="image"/>Coller comme image</button>}
+    {pasteImage && <button type="button" className="button button-secondary paste-options__image" onClick={pasteImage}><Icon name="image"/>{t('Coller comme image')}</button>}
   </Dialog>;
 }

@@ -5,6 +5,7 @@ import { getApiError } from './model';
 import { forgetTableViews } from './table-saved-view-storage';
 import { Dialog } from './ui';
 import './leave-board.css';
+import { serverText, t } from './i18n/text.ts';
 
 type Membership = { canLeave: boolean; reason?: string };
 
@@ -17,7 +18,7 @@ async function callMembership(boardId: string, accountId: string, method: 'GET' 
   // La réponse d’un premier départ s’est perdue : la personne n’a déjà plus accès. Un serveur qui ne connaît pas le départ
   // répond aussi 404, avec un autre code : rien n’a alors été fait.
   if (method === 'DELETE' && response.status === 404 && codeOf(data) === 'board_not_found') return null;
-  if (!response.ok) throw new Error(getApiError(data, 'Le service est indisponible. Réessayez.'));
+  if (!response.ok) throw new Error(getApiError(data, t('Le service est indisponible. Réessayez.')));
   return data;
 }
 
@@ -65,21 +66,21 @@ export default function LeaveBoardDialog({ board, accountId, restoreFocus, obsta
     onLeft();
   }
 
-  return <Dialog title="Quitter le tableau" icon="boards" restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
+  return <Dialog title={t('Quitter le tableau')} icon="boards" restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     {membership?.canLeave ? <>
-      <p className="dialog-subtitle">Vous n’aurez plus accès à « {board.name} ». Pour y revenir, il faudra une nouvelle invitation.</p>
+      <p className="dialog-subtitle">{t('Vous n’aurez plus accès à « {name} ». Pour y revenir, il faudra une nouvelle invitation.', { name: board.name })}</p>
       <dl className="leave-board">
-        <dt>Effacé</dt>
-        <dd>Votre favori, vos brouillons, vos post-it privés, vos notes de présentation, vos propositions dans les documents et votre suivi des commentaires. Les cartes qui vous sont confiées n’auront plus de responsable.</dd>
-        <dt>Gardé</dt>
-        <dd>Vos objets, commentaires, réactions et votes, toujours à votre nom.</dd>
+        <dt>{t('Effacé')}</dt>
+        <dd>{t('Votre favori, vos brouillons, vos post-it privés, vos notes de présentation, vos propositions dans les documents et votre suivi des commentaires. Les cartes qui vous sont confiées n’auront plus de responsable.')}</dd>
+        <dt>{t('Gardé')}</dt>
+        <dd>{t('Vos objets, commentaires, réactions et votes, toujours à votre nom.')}</dd>
       </dl>
-    </> : membership ? <p className="dialog-subtitle" role="status">{membership.reason}</p>
-      : !error && <p className="field-hint" role="status">Vérification de votre accès…</p>}
+    </> : membership ? <p className="dialog-subtitle" role="status">{serverText({ message: membership.reason })}</p>
+      : !error && <p className="field-hint" role="status">{t('Vérification de votre accès…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={busy} onClick={close} autoFocus>{membership?.canLeave ? 'Annuler' : 'Fermer'}</button>
-      {membership?.canLeave && <button type="button" className="button button-danger" disabled={busy} onClick={() => void leave()}>{busy ? 'Départ en cours…' : 'Quitter le tableau'}</button>}
+      <button type="button" className="button button-secondary" disabled={busy} onClick={close} autoFocus>{membership?.canLeave ? t('Annuler') : t('Fermer')}</button>
+      {membership?.canLeave && <button type="button" className="button button-danger" disabled={busy} onClick={() => void leave()}>{busy ? t('Départ en cours…') : t('Quitter le tableau')}</button>}
     </div>
   </Dialog>;
 }
@@ -88,6 +89,6 @@ export default function LeaveBoardDialog({ board, accountId, restoreFocus, obsta
 const interrupted = (failure: unknown) => failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'TimeoutError');
 
 function readable(failure: unknown) {
-  if (interrupted(failure)) return 'Connexion interrompue. Vérifiez votre réseau, puis réessayez.';
-  return failure instanceof Error ? failure.message : 'Le service est indisponible. Réessayez.';
+  if (interrupted(failure)) return t('Connexion interrompue. Vérifiez votre réseau, puis réessayez.');
+  return failure instanceof Error ? failure.message : t('Le service est indisponible. Réessayez.');
 }

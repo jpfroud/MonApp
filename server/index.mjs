@@ -111,6 +111,8 @@ import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
 import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
+import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
+import { spoken } from './phrase.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
@@ -318,7 +320,7 @@ async function fileInfo(path) {
   }
 }
 
-async function serveStatic(request, response, url, root, memberPage, rollingAsset) {
+async function serveStatic(request, response, url, root, memberPage, rollingAsset, { defaultLanguage, secureCookies } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
@@ -342,6 +344,8 @@ async function serveStatic(request, response, url, root, memberPage, rollingAsse
     ...(memberPage ? ['media-src blob:'] : []),
     "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
   ].join('; '));
+  // Un repli retiré par l’exploitation s’efface aussi des navigateurs qui le gardaient.
+  if (ext === '.html' && (defaultLanguage || request.headers.cookie?.includes('canevif_fallback_language='))) response.setHeader('Set-Cookie', fallbackLanguageCookie(defaultLanguage, secureCookies));
   response.writeHead(200, {
     'Content-Type': mimeTypes.get(ext) ?? 'application/octet-stream', 'Content-Length': info.size,
     'Cache-Control': /[/\\]assets[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -360,6 +364,7 @@ export function createMonAppServer({
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
 } = {}) {
   const env = oidcTest?.env ?? process.env;
+  const defaultLanguage = fallbackLanguage(env);
   let maintenance = !rollingAsset;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
@@ -630,7 +635,7 @@ export function createMonAppServer({
   }
 
   function commentUpdateResponse(response, boardId, { comment, conflict, changed, replies, notificationRecipients = [], followRecipients = [] }) {
-    if (conflict) return json(response, conflict.status, { code: conflict.code, message: conflict.message, comment });
+    if (conflict) return json(response, conflict.status, { code: conflict.code, ...spoken(conflict.spoken ?? conflict.message), comment });
     if (changed) {
       for (const next of [comment, ...replies ?? []]) live.broadcastContribution(boardId, { type: 'comment', comment: next });
       live.publishNotifications(notificationRecipients, boardId);
@@ -749,7 +754,7 @@ export function createMonAppServer({
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
       response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
-      return serveStatic(request, response, url, staticRoot, memberPage, rollingAsset);
+      return serveStatic(request, response, url, staticRoot, memberPage, rollingAsset, { defaultLanguage, secureCookies });
     }
     if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
       const { location, previous } = ingress.allowsHost(request)
@@ -3643,7 +3648,7 @@ export function createMonAppServer({
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
-        code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
+        code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
       });
     });
     handlers.add(handler);

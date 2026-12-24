@@ -1,3 +1,4 @@
+import { t } from '../i18n/text.ts';
 type Failure = { status?: number };
 const statusOf = (failure: unknown) => typeof failure === 'object' && failure !== null ? (failure as Failure).status : undefined;
 
@@ -17,7 +18,7 @@ export async function enterBoard<Opening extends { generalAccessRaise?: true }>(
     try { if ((await join()).arrived) arrivals.add(visit); }
     catch (failure) {
       const limited = statusOf(failure) === 429;
-      if (limited && refusal instanceof Error) refusal.message += ' Trop d’essais : réessayez dans quelques minutes.';
+      if (limited && refusal instanceof Error) refusal.message += t(' Trop d’essais : réessayez dans quelques minutes.');
       // Le refus d’origine garde la demande d’accès et la lecture d’un tableau archivé.
       throw limited || statusOf(failure) === 404 ? refusal : failure;
     }

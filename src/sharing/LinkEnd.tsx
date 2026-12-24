@@ -1,8 +1,9 @@
 import { useId } from 'react';
+import { plural, t } from '../i18n/text.ts';
 
 const hour = 3_600_000;
-const choices: [string, string, string][] = [['1', '1 heure', 'Dans 1 heure'], ['24', '24 heures', 'Dans 24 heures'], ['168', '7 jours', 'Dans 7 jours'],
-  ['720', '30 jours', 'Dans 30 jours'], ['2160', '90 jours', 'Dans 90 jours'], ['8760', '1 an', 'Dans 1 an']];
+const choices: [string, string, string][] = [['1', t('1 heure'), t('Dans 1 heure')], ['24', t('24 heures'), t('Dans 24 heures')], ['168', t('7 jours'), t('Dans 7 jours')],
+  ['720', t('30 jours'), t('Dans 30 jours')], ['2160', t('90 jours'), t('Dans 90 jours')], ['8760', t('1 an'), t('Dans 1 an')]];
 /** Un tableau personnel n’a pas d’autre limite : la dire n’apprendrait rien. */
 const longestHours = 8_760;
 
@@ -24,6 +25,7 @@ export function endRequest({ choice, day }: LinkEnd, maxHours: number) {
   if (choice !== 'date') return { durationHours: Number(choice) };
   const end = endOfDay(day);
   const latest = Date.now() + maxHours * hour;
+  const longest = maxHours % 24 ? t('{maxHours} heures', { maxHours }) : plural(maxHours / 24, '1 jour', '{days} jours', { days: maxHours / 24 });
   if (!Number.isFinite(end) || end <= Date.now() || dayOf(end) > dayOf(latest)) return null;
   // Le dernier jour permis s’arrête à l’heure du maximum, avec une marge pour l’horloge du serveur.
   return { expiresAt: new Date(Math.min(end, latest - 5 * 60_000)).toISOString() };
@@ -44,14 +46,15 @@ export function LinkEndField({ label, value, maxHours, current, disabled, onChan
   const hint = useId();
   const limited = maxHours < longestHours;
   const latest = Date.now() + maxHours * hour;
+  const longest = maxHours % 24 ? t('{maxHours} heures', { maxHours }) : plural(maxHours / 24, '1 jour', '{days} jours', { days: maxHours / 24 });
   return <>
     <label>{label}<select value={value.choice} disabled={disabled} aria-describedby={limited ? hint : undefined} onChange={event => onChange({ choice: event.currentTarget.value, day: value.day })}>
       {current && <option value="">{current}</option>}
       {choices.filter(([hours]) => Number(hours) <= maxHours).map(([hours, name, later]) => <option key={hours} value={hours}>{current ? later : name}</option>)}
-      <option value="date">Choisir une date…</option>
+      <option value="date">{t('Choisir une date…')}</option>
     </select></label>
-    {value.choice === 'date' && <label>Dernier jour<input type="date" required value={value.day} min={dayOf(Date.now())} max={dayOf(latest)} disabled={disabled}
+    {value.choice === 'date' && <label>{t('Dernier jour')}<input type="date" required value={value.day} min={dayOf(Date.now())} max={dayOf(latest)} disabled={disabled}
       onChange={event => onChange({ choice: 'date', day: event.currentTarget.value })}/></label>}
-    {limited && <p id={hint} className="field-hint">L’organisation limite un lien à {maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`}{current ? ', à partir de sa création' : ''}.</p>}
+    {limited && <p id={hint} className="field-hint">{current ? t('L’organisation limite un lien à {duration}, à partir de sa création.', { duration: longest }) : t('L’organisation limite un lien à {duration}.', { duration: longest })}</p>}
   </>;
 }

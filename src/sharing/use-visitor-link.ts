@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
 import { allowedEnd, endOf, endRequest, type LinkEnd } from './LinkEnd';
+import { locale, t } from '../i18n/text.ts';
 
 export type VisitorAccess = 'none' | 'read' | 'contribute';
 export type VisitorLinkCapacity = 50 | 120;
@@ -21,11 +22,11 @@ type Replacement = { access: VisitorAccess; from: 'access' | 'settings' };
 const defaultSettings: VisitorLinkSettings = { end: { choice: '720', day: '' }, capacity: 50, noteComments: false, protect: false };
 /** Ce que permet un serveur qui n’annonce pas de maximum. */
 const standardMaximum = 168;
-export const linkDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+export const linkDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 const longestTimer = 2 ** 31 - 1;
 const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const controls = /[\p{Cc}\p{Bidi_Control}]/u;
-const segments = new Intl.Segmenter('fr', { granularity: 'grapheme' });
+const segments = new Intl.Segmenter(locale, { granularity: 'grapheme' });
 
 /** L’adresse à diffuser. Elle nomme le tableau, pour qu’une personne qui y a déjà accès entre avec son compte plutôt qu’en visiteur. */
 function visitorAddress(token: string, boardId: string) {
@@ -111,7 +112,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
         setMaxHours(maximum);
-      }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.')); })
+      }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, t('Le lien visiteur est momentanément indisponible.'))); })
       .finally(() => { if (!current.signal.aborted) setLoading(false); });
     return () => {
       current.abort();
@@ -140,14 +141,14 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     const secret = next !== 'none' && settings.protect ? passphrase.current?.value ?? '' : null;
     setNotice('');
     if (secret !== null && !acceptsPassphrase(secret)) {
-      setFailure(link ? 'La phrase secrète doit compter au moins 12 caractères visibles.' : 'Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.');
+      setFailure(link ? t('La phrase secrète doit compter au moins 12 caractères visibles.') : t('Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.'));
       if (!passphrase.current?.checkVisibility()) flushSync(showSettings);
       passphrase.current?.focus();
       return;
     }
     const end = next === 'none' ? null : endRequest(settings.end, maxHours);
     if (next !== 'none' && !end) {
-      setFailure('Choisissez une date de fin valable dans les réglages avancés.');
+      setFailure(t('Choisissez une date de fin valable dans les réglages avancés.'));
       showSettings();
       return;
     }
@@ -166,11 +167,11 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     try {
       if (link) {
         await send(`${path}/${encodeURIComponent(link.id)}`, 'DELETE');
-        closed = 'L’ancien lien est retiré ; le nouveau n’a pas pu être créé. ';
+        closed = t('L’ancien lien est retiré ; le nouveau n’a pas pu être créé. ');
         report(() => { setLink(null); setAddress(''); });
       }
       if (next === 'none') {
-        report(() => { setNotice('Lien retiré.'); setRefresh(value => value + 1); });
+        report(() => { setNotice(t('Lien retiré.')); setRefresh(value => value + 1); });
         return;
       }
       const result = await send<{ link: VisitorLink; token: string }>(path, 'POST', { ...end,
@@ -178,13 +179,13 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         ...(comments && { noteComments: true }), ...(secret !== null && { passphrase: secret }) });
       const granted = linkAccess(result.link);
       if (granted !== (contribute ? 'contribute' : 'read') || (result.link.noteComments === true) !== comments || (result.link.maxSessions ?? 50) !== capacity) {
-        report(() => { setLink(result.link); setFailure('Le lien obtenu ne correspond pas aux réglages choisis. Repassez sur « Aucun accès », puis recommencez.'); });
+        report(() => { setLink(result.link); setFailure(t('Le lien obtenu ne correspond pas aux réglages choisis. Repassez sur « Aucun accès », puis recommencez.')); });
         return;
       }
-      report(() => { setLink(result.link); setAddress(visitorAddress(result.token, boardId)); setNotice('Lien visiteur créé.'); });
+      report(() => { setLink(result.link); setAddress(visitorAddress(result.token, boardId)); setNotice(t('Lien visiteur créé.')); });
     } catch (error) {
       report(() => {
-        setFailure(closed + errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+        setFailure(closed + errorText(error, t('Le lien visiteur est momentanément indisponible.')));
         setAddress('');
         const refused = typeof error === 'object' && error !== null && 'status' in error && error.status === 400;
         if (!refused) setLink(undefined);
@@ -200,13 +201,13 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     if (!current || running.current || loading || !link) return false;
     setNotice('');
     if ('passphrase' in change && !acceptsPassphrase(change.passphrase)) {
-      setFailure('La phrase secrète doit compter au moins 12 caractères visibles.');
+      setFailure(t('La phrase secrète doit compter au moins 12 caractères visibles.'));
       return false;
     }
     const comments = 'role' in change && change.role === 'contribute' && commentsAvailable && settings.noteComments;
     const body = 'end' in change ? endRequest(change.end, maxHours) : { ...change, ...(comments && { noteComments: true }) };
     if (!body) {
-      setFailure('Choisissez une date de fin valable.');
+      setFailure(t('Choisissez une date de fin valable.'));
       return false;
     }
     running.current = true;
@@ -220,7 +221,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       expiryChecked.current = null;
       setLink(result.link);
       setSettings(value => ({ ...value, protect: result.link.protected === true }));
-      setNotice('role' in change ? 'Droit enregistré. Le lien reste le même.' : 'passphrase' in change ? 'Phrase secrète enregistrée. Les visiteurs présents doivent la saisir.' : `Durée enregistrée : jusqu’au ${linkDate.format(new Date(result.link.expiresAt))}. Le lien reste le même.`);
+      setNotice('role' in change ? t('Droit enregistré. Le lien reste le même.') : 'passphrase' in change ? t('Phrase secrète enregistrée. Les visiteurs présents doivent la saisir.') : t('Durée enregistrée : jusqu’au {value}. Le lien reste le même.', { value: linkDate.format(new Date(result.link.expiresAt)) }));
       saved = true;
     } catch (error) {
       if (current.signal.aborted) return false;
@@ -230,7 +231,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         setReplacement({ access: change.role, from: 'access' });
         return false;
       }
-      setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+      setFailure(errorText(error, t('Le lien visiteur est momentanément indisponible.')));
       // Sans réponse sûre, le droit a peut-être changé : montrer l’ancien laisserait croire à un lien réduit, ou l’inverse.
       if (code === 'visitor_link_changed' || 'role' in change && (status === undefined || status >= 500)) {
         setLink(undefined);

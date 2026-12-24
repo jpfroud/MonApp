@@ -4,8 +4,9 @@ import BoardContextMenu from '../BoardContextMenu';
 import type { ExternalPasteKind, ExternalPasteMode } from '../external-board-paste';
 import { pasteForms, type PastedForm } from '../paste-change';
 import './paste-change.css';
+import { t } from '../i18n/text.ts';
 
-const label = 'Changer le collage';
+const label = t('Changer le collage');
 const icons: Record<ExternalPasteKind, typeof Text> = { 'link-cards': LayoutGrid, table: LayoutGrid, block: Text, 'row-notes': StickyNote, 'cell-notes': LayoutGrid, paragraphs: Rows3 };
 
 /** Au coin d’un collage qui vient d’être posé : le même texte, sous une autre forme, à la même place. */

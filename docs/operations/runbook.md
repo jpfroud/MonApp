@@ -12,6 +12,8 @@ Le serveur regroupe par défaut les modifications WebSocket individuelles de tex
 
 Les membres d’un tableau voient qui a réagi à un post-it. `MONAPP_STICKY_REACTION_NAMES=0` retire ces noms au prochain démarrage ; les réactions et leurs nombres restent.
 
+`MONAPP_DEFAULT_LANGUAGE` fixe la langue de repli, par exemple `en`. Elle sert quand la personne n’a rien choisi et que son navigateur ne demande aucune langue offerte. Sans ce réglage, c’est le français. Une valeur qui n’est pas un code de langue arrête le démarrage ; une langue absente de l’installation laisse le français. Une langue encore inachevée posée ici s’affiche d’office, avec du français dedans : à éviter tant que la liste dit « in progress ».
+
 ## Installer le paquet de livraison
 
 Vérifier l’inventaire SHA-256 de `monapp-production`, puis installer ses dépendances avec `pnpm install --prod --frozen-lockfile --ignore-scripts`. Le paquet contient `dist`, `server`, les scripts de sauvegarde et de contrôle du retour arrière ainsi que les fichiers pnpm. Lancer la CLI avec `NODE_ENV=production`, `MONAPP_DB` sur le volume persistant et l’écoute sur l’interface privée du proxy. Le contrôle `runtime-package` de la CI vérifie le paquet depuis un dossier vierge, le lance et exerce les scripts livrés.
