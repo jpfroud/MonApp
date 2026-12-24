@@ -3,7 +3,7 @@ import type { GrantedRole } from './access';
 import type { InvitationHours, InvitationsState } from './invitations';
 
 export interface InvitedPerson { userId: string; name: string; email: string }
-/** `entered` : cette personne a accès ; `invitation` : un lien l’attend, à envoyer soi-même. `replaced` : le lien précédent avait déjà servi. */
+/** `entered` : cette personne a accès ; `invitation` : un lien l’attend, à envoyer soi-même. `replaced` : le lien précédent ne valait plus. */
 export type InvitedAddress = { entered: string; already?: boolean } | { invitation: string; token?: string; replaced: boolean };
 
 /** Une adresse inconnue laisse une chance aux suivantes ; tout autre refus arrête la liste. */

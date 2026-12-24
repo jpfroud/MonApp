@@ -146,6 +146,8 @@ import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { attachmentPoints, connectedCell } from './connector-cells';
+import { invalidateObstacles } from './connector-detour';
+import { plannerObstacles } from './planner';
 import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { scaledAreaContent, scaledAreaMembers } from './area-scale';
@@ -3681,7 +3683,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     // Le nom et les vues d’un tableau dynamique tiennent entre lui et la barre.
     const named = toolbarAnchor && selected.size === 1 && dynamicStyleOf(objects.get([...selected][0])) ? { ...toolbarAnchor, y: toolbarAnchor.y - 38, height: toolbarAnchor.height + 38 } : toolbarAnchor;
-    positionSelectionToolbar(named ?? undefined, parentTop, mindMapObstacles(selected, objects, camera), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined);
+    positionSelectionToolbar(named ?? undefined, parentTop, mindMapObstacles(selected, objects, camera) ?? plannerObstacles(selected, objects)?.map(({ x, y, w, h }) =>
+      ({ ...toScreen({ x, y }, camera), width: w * camera.zoom, height: h * camera.zoom })), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined);
     const cornerShown = (!action || action.kind === 'move' || action.kind === 'spacing') && !editing.current && !touchGesture.current.navigating;
     // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
     if (!cornerShown || whole) positionSelectionCorner(cornerShown ? whole : null, camera);
@@ -4728,6 +4731,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       captureDamage = false;
       needsDraw = true;
     }
+    invalidateObstacles(objectsById.current);
     if (mindMapChanged) {
       mindMapBranches.current = deriveMindMapBranches(next);
       captureDamage = false;

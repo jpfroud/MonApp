@@ -1,3 +1,4 @@
+import { withFixedSigns } from './french-signs.ts';
 import { boardImageSides } from './board-export/largest-image.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
@@ -316,7 +317,10 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
       if (paragraph.runs.map(run => run.text).join('') !== lines[markup.length]) {
         throw new Error('Le texte mis en forme ne correspond pas au texte de la forme.');
       }
-      const runs = paragraph.runs.map(run => editableRun(run, fontSize, links)).join('');
+      // La ligne entière décide : le mot et son signe peuvent appartenir à deux passages.
+      const fixed = withFixedSigns(lines[markup.length]);
+      let at = 0;
+      const runs = paragraph.runs.map(run => editableRun({ ...run, text: fixed.slice(at, at += run.text.length) }, fontSize, links)).join('');
       if (paragraph.list && !paragraph.list.marker) {
         if (!markup.length) throw new Error('Une continuation de liste doit suivre un paragraphe.');
         markup.push('<a:br/>' + runs);
@@ -329,7 +333,7 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
     paragraphs = markup.join('') + '</a:p>';
   } else {
     paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
-      + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
+      + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(withFixedSigns(line)).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
   }
   const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
   return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}"${anchor} vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;

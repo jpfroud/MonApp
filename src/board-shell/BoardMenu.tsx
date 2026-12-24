@@ -13,6 +13,8 @@ export type BoardMenuAction = {
   disabled?: boolean;
   /** Réglage à cocher : le menu reste ouvert pour en changer plusieurs. */
   checked?: boolean;
+  /** Coché tant que son volet est ouvert : choisir ferme quand même le menu. */
+  closes?: boolean;
   badge?: ReactNode;
   run: () => void;
 };
@@ -105,11 +107,11 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
           setSelected({ label: entry.label, focus: true });
         }}>{entry.icon}<span>{entry.label}</span><i className="board-menu__chevron" aria-hidden="true"/></button>;
       }
-      const { label: name, icon, shortcut, title, hint, opensDialog, danger, disabled, checked, badge, run } = entry;
+      const { label: name, icon, shortcut, title, hint, opensDialog, danger, disabled, checked, closes, badge, run } = entry;
       return <button key={name} type="button" title={title} disabled={disabled} aria-haspopup={opensDialog ? 'dialog' : undefined} aria-describedby={hint ? `${hintId}-${name}`.replace(/\s/gu, '-') : undefined}
         aria-label={hint ? name : undefined} aria-pressed={checked} className={danger ? 'board-menu__danger' : undefined} aria-keyshortcuts={shortcut?.replace('Ctrl', 'Control').replace('Maj', 'Shift')}
         onClick={() => {
-          if (checked === undefined) dismiss(false);
+          if (checked === undefined || closes) dismiss(false);
           run();
         }}>{checked === undefined ? icon : <span className="board-menu__check" aria-hidden="true"/>}<span>{name}{hint && <small id={`${hintId}-${name}`.replace(/\s/gu, '-')}>{hint}</small>}</span>{badge}
         {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}</button>;

@@ -268,7 +268,7 @@ test('one Excel cell pastes as a sticky with the literal plain text and undoes i
   expect(requested).toEqual([]);
 });
 
-test('a sparse or merged Excel range always requires confirmation and is blocked during a private round', async ({ page }) => {
+test('a sparse or merged Excel range always requires confirmation, and becomes a private table during a private round', async ({ page }) => {
   await registerByApi(page, 'Jules Plage');
   const { id, canvas } = await openEmptyBoard(page, 'Plage avec une valeur');
   const sparse = excelHtml.replace('</tr>', '</tr><tr><td></td></tr>');
@@ -284,8 +284,14 @@ test('a sparse or merged Excel range always requires confirmation and is blocked
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
+  // Des lignes de texte deviendraient des post-it publics : elles restent refusées.
+  expect(await paste(canvas, 'Un\nDeux')).toBe(true);
+  await expect(page.getByText('Terminez la réflexion privée avant de coller ces données dans le tableau.', { exact: true })).toBeVisible();
+  // Une plage de tableur devient un tableau privé, sans choix de forme.
+  const held = page.locator('.private-note');
+  await expect(held).toHaveCount(0);
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);
-  await expect(page.getByText('Terminez la réflexion privée avant de coller des données dans le tableau.', { exact: true })).toBeVisible();
+  await expect(held).toHaveCount(1);
   await expect(windowOf(page)).toHaveCount(0);
   expect((await snapshot(page, id)).objects).toEqual([]);
 });

@@ -97,3 +97,11 @@ test('editable PowerPoint checks slide, object and XML budgets and cancellation'
     Array(18).fill({ ...rect, text: 'x\n'.repeat(limits.textUnits / 2) }))]), /taille de l’export/u);
   await assert.rejects(renderEditableBoardPresentationPptx([valid], AbortSignal.abort()), { name: 'AbortError' });
 });
+
+test('une espace insécable tient le signe à son mot, même entre deux passages mis en forme', async () => {
+  const run = (text, extra) => ({ text, color: '#29263d', ...extra });
+  const bytes = await renderEditableBoardPresentationPptx([slide('Zone', [{ ...rect, text: 'Vraiment ? Oui',
+    paragraphs: () => [{ runs: [run('Vraiment', { fontWeight: 700 }), run(' ? Oui')] }] }])]);
+  const xml = strFromU8(unzipSync(new Uint8Array(bytes instanceof Blob ? await bytes.arrayBuffer() : bytes))['ppt/slides/slide1.xml']);
+  assert.match(xml, /<a:t>\u00a0\? Oui<\/a:t>/u);
+});

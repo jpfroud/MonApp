@@ -277,9 +277,14 @@ test('un post-it plus ancien que le tableau passe devant lui, seul ou à plusieu
   // Annulé aussitôt lâché, avant toute réponse : rien ne remonte après coup.
   await drag(page, board, { x: 340, y: -60 }, { x: -240, y: -60 });
   await page.keyboard.press('ControlOrMeta+z');
-  await page.waitForTimeout(1500); console.log("NIV", JSON.stringify(await layers()));
-  expect(await places(board)).toEqual(start);
-  expect(await layers()).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+  // Le dépôt, le niveau et la cellule se défont l’un après l’autre : le temps dépend du réseau, le résultat non. Il doit ensuite tenir.
+  await expect(async () => {
+    for (const pause of [0, 1500]) {
+      await page.waitForTimeout(pause);
+      expect(await places(board)).toEqual(start);
+      expect(await layers()).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+    }
+  }).toPass({ timeout: 15000 });
 });
 
 test('un post-it s’ajoute dans la cellule choisie, par la barre, le clic droit ou Alt+double-clic', async ({ page }) => {

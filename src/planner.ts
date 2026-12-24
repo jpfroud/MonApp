@@ -1,6 +1,10 @@
 import { isPlanner, isPlannerColumn, newPlanner, nextColumn, plannerLimit, plannersOf } from '../server/planner.mjs';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
+import { frameBox } from '../server/frame-appearance.mjs';
 import type { BoardObject, Point } from './model';
+
+/** Écart entre deux cartes d’une colonne. */
+const cardGap = 24;
 
 export { isPlanner, isPlannerColumn, gridAreaLimit };
 
@@ -28,6 +32,15 @@ export function plannerAround(objects: Iterable<BoardObject>, selected: BoardObj
   return planner && { ...planner, index: planner.columns.findIndex(({ id }) => id === selected!.id) };
 }
 export type PlannerPlace = NonNullable<ReturnType<typeof plannerAround>>;
+
+/** Ce que la barre d’une carte ne couvre pas : les titres du planificateur et de la colonne, qui les déplacent, et la place de la carte suivante. */
+export function plannerObstacles(selected: ReadonlySet<string>, objects: ReadonlyMap<string, BoardObject>) {
+  const card = selected.size === 1 ? objects.get([...selected][0]) : undefined;
+  const column = card?.type === 'sticky' && card.frameParentId ? objects.get(card.frameParentId) : undefined;
+  if (!card || !column || !isPlannerColumn(column)) return undefined;
+  const { x, y, w } = frameBox(plannersOf([...objects.values()].filter(({ type }) => type === 'frame')).find(({ columns }) => columns.includes(column))?.zone ?? column);
+  return [{ x, y, w, h: Math.max(0, card.y - y) }, { ...card, y: card.y + card.h, h: card.h + cardGap }];
+}
 
 /** Colonne à créer au bout du planificateur, avec un nom qu’aucune autre ne porte ; rien s’il est plein. */
 export function addedColumn({ zone, columns }: PlannerPlace): BoardObject | undefined {

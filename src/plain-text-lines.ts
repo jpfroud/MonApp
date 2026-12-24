@@ -1,4 +1,5 @@
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
+import { keepTextSigns } from './french-signs.ts';
 
 export const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
@@ -20,7 +21,7 @@ export function plainCanvasLines(text: string, box: { width: number; height: num
   const fits = (value: string) => measure(value.replaceAll('\t', '    ')) <= box.width;
   for (const paragraph of normalizeBoardRichTextLines(text).split('\n')) {
     let line = '';
-    for (const token of paragraph.match(/[ \t]+|[^ \t]+/gu) ?? []) {
+    for (const token of keepTextSigns(paragraph.match(/[ \t]+|[^ \t]+/gu) ?? [], fits)) {
       if (fits(line + token)) { line += token; continue; }
       if (line.trimEnd()) {
         lines.push(line.trimEnd());

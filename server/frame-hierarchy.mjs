@@ -1,12 +1,15 @@
+import { heldColumns } from './planner.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 export const frameHierarchyLimits = Object.freeze({ depth: 12, members: 600 });
 
+/** Zones à présenter une à une : ni une zone contenue dans une autre, ni une colonne de planificateur. */
 export function frameRootFrames(objects) {
   const frames = objects.filter(object => object.type === 'frame');
-  if (!frames.some(frame => frame.frameParentId != null)) return frames;
+  const columns = heldColumns(frames);
+  if (!columns.size && !frames.some(frame => frame.frameParentId != null)) return frames;
   const ids = new Set(frames.map(frame => frame.id));
-  return frames.filter(frame => frame.frameParentId == null || frame.frameParentId === frame.id || !ids.has(frame.frameParentId));
+  return frames.filter(frame => !columns.has(frame.id)).filter(frame => frame.frameParentId == null || frame.frameParentId === frame.id || !ids.has(frame.frameParentId));
 }
 
 const parentId = "json_extract(payload, '$.frameParentId')";

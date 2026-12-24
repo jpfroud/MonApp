@@ -1,6 +1,7 @@
 import { createTextMeasure } from './text-measure.ts';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
+import { keepSigns, signShrink } from './french-signs.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { graphemes, visibleLines } from './plain-text-lines.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -13,7 +14,11 @@ const smallestWholeWordSize = 10;
 const leading = 1.35;
 
 /** Sans taille choisie, le texte d’une forme rétrécit pour se voir en entier. Un nœud de carte mentale grandit, lui. */
-export const fitsShapeText = (object: BoardObject) => object.fontSize === undefined && object.mindMapParentId === undefined && centersShapeLabel(object);
+export const fitsShapeText = (object: BoardObject) => object.fontSize === undefined && takesAutomaticSize(object);
+
+/** Une forme dont la taille « Auto » suit la place ; un libellé écrit hors de sa forme n’en a pas besoin. */
+export const takesAutomaticSize = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse')
+  && object.mindMapParentId === undefined && centersShapeLabel(object);
 
 type Word = { text: string; width: number; letters?: number[] };
 type Context = Pick<CanvasRenderingContext2D, 'font' | 'measureText'> | null;
@@ -27,14 +32,25 @@ function measureText(text: string) {
   return context?.measureText(text).width ?? [...text].length * shapeTextSize * 0.55;
 }
 
+function joined(parts: Word[], width: number): Word | undefined {
+  const total = parts.reduce((sum, part) => sum + part.width, 0);
+  return total <= width ? { text: parts.map(({ text }) => text).join(''), width: total } : undefined;
+}
+
 /** Une ligne par retour choisi ; largeurs à la taille de base, les autres s’en déduisent. */
 function wrap(paragraphs: Word[][], width: number, limit: number) {
   let lines = 0;
   let breaksWord = false;
+  let strandsSign = false;
   for (const words of paragraphs) {
     let used = 0;
     lines += 1;
-    for (const word of words) {
+    const kept = keepSigns(words, ({ text }) => text, (...parts) => {
+      const whole = joined(parts, width);
+      strandsSign ||= !whole;
+      return whole;
+    });
+    for (const word of kept) {
       const space = !word.text.trim();
       if (used + word.width <= width) { used += word.width; continue; }
       if (used > 0) { lines += 1; used = 0; }
@@ -47,9 +63,9 @@ function wrap(paragraphs: Word[][], width: number, limit: number) {
         used += letter;
       }
     }
-    if (lines > limit) return { complete: false, breaksWord };
+    if (lines > limit) return { complete: false, breaksWord, strandsSign };
   }
-  return { complete: true, breaksWord };
+  return { complete: true, breaksWord, strandsSign };
 }
 
 function fit(object: BoardObject, text: string, width: number, height: number) {
@@ -58,15 +74,24 @@ function fit(object: BoardObject, text: string, width: number, height: number) {
   const paragraphs = text.split('\n').map(line => (line.match(/[ \t]+|[^ \t]+/gu) ?? [])
     .map(word => ({ text: word, width: measureText(word.replaceAll('\t', '    ')) })));
   let broken: number | undefined;
+  let stranded: number | undefined;
   for (let size = shapeTextSize; size >= smallestShapeTextSize; size -= 1) {
     // Un demi pour cent de marge : une largeur déduite n’est pas tout à fait celle qui sera peinte.
     const room = width * (size === shapeTextSize ? 1 : 0.995) * shapeTextSize / size;
-    const { complete, breaksWord } = wrap(paragraphs, room, visibleLines(height, size * leading));
-    if (complete && !breaksWord) return size;
+    const { complete, breaksWord, strandsSign } = wrap(paragraphs, room, visibleLines(height, size * leading));
+    if (complete && !breaksWord) {
+      if (!strandsSign) return size;
+      stranded ??= size;
+    }
+    // Un signe resté seul : une taille à peine plus petite le garde souvent avec son mot.
+    if (stranded !== undefined) {
+      if (size - 1 < stranded * signShrink) return stranded;
+      continue;
+    }
     if (complete) broken ??= size;
     if (broken !== undefined && size <= smallestWholeWordSize) return broken;
   }
-  return broken ?? smallestShapeTextSize;
+  return stranded ?? broken ?? smallestShapeTextSize;
 }
 
 /** Taille qui montre tout le texte de la forme. `padding` : retrait que `textStyle` donne à la même forme. */

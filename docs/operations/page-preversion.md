@@ -19,7 +19,7 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 ## À savoir avant un atelier
 
 - **Le texte de chacun se voit pendant qu’il l’écrit**, avec son nom, sauf en mode privé.
-- **Le mode privé** couvre aussi textes, formes, dessins, images et tableaux. Chaque personne valide une fenêtre d’explication avant de commencer.
+- **Le mode privé** couvre aussi textes, formes et dessins. Chaque personne valide une fenêtre d’explication avant de commencer.
 - **Tout éditeur peut déverrouiller un objet**, sauf si le verrou est réservé aux animateurs.
 - **Un document déposé est lisible par tous les membres du tableau.** Canevif ne cherche pas les virus.
 - **Un visiteur dont le lien dit « Peut modifier » a presque les mêmes outils qu’un membre.** Si vous venez de `21e63d8` ou de `856a63a`, retirer avant la mise à jour les liens déjà donnés qui permettent d’écrire.

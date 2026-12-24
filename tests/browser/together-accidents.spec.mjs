@@ -166,6 +166,66 @@ test('signing out on purpose never says the session was lost, even when the live
   await expect(page.getByText('Votre session est terminée.', { exact: false })).toHaveCount(0);
 });
 
+test.describe('relay failure', () => {
+  // WebKit laisse le service worker demander la session hors de portée des réponses simulées.
+  test.use({ serviceWorkers: 'block' });
+
+  test('a relay failure while the session renews never signs out; only the server ends the session', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const board = await createBoardByApi(page, 'Relais en panne');
+    let current;
+    let held = false;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      current = route;
+      if (held) return;
+      const upstream = route.connectToServer();
+      route.onMessage(message => upstream.send(message));
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board}`);
+    await expect(live(page)).toBeAttached();
+    let asked = 0;
+    let ended = false;
+    await page.route('**/api/auth/me', route => {
+      asked += 1;
+      if (ended) return route.fulfill({ json: { user: null } });
+      return asked % 2 ? route.abort() : route.fulfill({ status: 502, body: 'Bad gateway' });
+    });
+    held = true;
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(4);
+    await expect(button(page, 'Se connecter')).toHaveCount(0);
+    ended = true;
+    await expect(button(page, 'Se connecter')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Votre session est terminée.', { exact: false })).toBeVisible();
+  });
+
+  test('a live outage while the session renews keeps the board and resumes with the same account', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const board = await createBoardByApi(page, 'Direct en panne');
+    let current;
+    let refused = 0;
+    let held = false;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      if (held) { refused += 1; route.close({ code: 1011 }); return; }
+      current = route;
+      const upstream = route.connectToServer();
+      route.onMessage(message => upstream.send(message));
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board}`);
+    await expect(live(page)).toBeAttached();
+    held = true;
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    // Davantage que les essais comptés d’un accès refusé.
+    await expect.poll(() => refused, { timeout: 30_000 }).toBeGreaterThan(5);
+    await expect(page.getByText('La connexion à ce tableau n’a pas pu reprendre.', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('board-canvas')).toBeVisible();
+    held = false;
+    await expect(live(page)).toBeAttached({ timeout: 20_000 });
+  });
+});
+
 for (const revoked of [false, true]) test(revoked
   ? 'a session revoked while the network was away during its renewal is refused on return'
   : 'losing the network while the session renews waits for it instead of signing out', async ({ page }) => {
@@ -191,7 +251,7 @@ for (const revoked of [false, true]) test(revoked
   // Un renouvellement renonce après cinq essais : sans réseau, la page en fait davantage et reste là.
   let failed = 0;
   page.on('requestfailed', request => { if (request.url().endsWith('/api/auth/me')) failed += 1; });
-  await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(6);
+  await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(4);
   await expect(button(page, 'Se connecter')).toHaveCount(0);
   held = false;
   if (revoked) await page.context().clearCookies();

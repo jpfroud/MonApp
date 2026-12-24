@@ -391,7 +391,7 @@ test('des gestes annulés ne retiennent pas un contenu posé', async ({ page }) 
     'encre d’un texte surligné': async () => { await click('Surligné'); await button(bar, 'Couleur du texte').click(); await button(bar, 'Appliquer la couleur Rouge').click(); },
     'texte modifié': async () => { await type('canvas-text-editor', ['Note'], 'Autre'); await page.keyboard.press('Escape'); },
     'cellule modifiée': async () => { await type('table-cell-editor', ['table', 0.25, 0.75], '9'); await page.keyboard.press('Escape'); },
-    verrou: () => command('Étape 2', 'Verrouiller'),
+    verrou: () => command('Étape 2', 'Tout membre peut déverrouiller'),
   };
   const revision = () => revisionOf(page, id);
   for (const [name, gesture] of Object.entries(gestures)) await test.step(name, async () => {

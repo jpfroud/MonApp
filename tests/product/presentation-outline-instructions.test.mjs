@@ -436,3 +436,47 @@ test('rolling back to the paragraph server cannot overwrite a frame pin or its m
   assert.deepEqual(await status(f.read(viewer, step, allKinds), 200), saved);
   assert.equal((await f.scene(editor)).objects.find(item => item.id === area.id).text, 'Nouvelle zone');
 });
+
+test('la mise en forme d’une consigne suit sa version, survit au plan et reste facultative', async t => {
+  const f = await fixture(t);
+  const [first, second] = f.outline.steps;
+  const marked = { 'X-MonApp-Outline-Marks': '1' };
+  const text = '• Lire la question\n• Répondre seul\n1. Voter';
+  const marks = [[2, 6, 1], [20, 28, 6]];
+  assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, { text: null, version: null, marks: [] });
+  const saved = await status(f.change(f.editor, { ...f.instruction(first, text), marks }), 200);
+  assert.deepEqual(saved, { instruction: { text, version: saved.instruction.version, marks }, outlineVersion: f.outline.version });
+  assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, saved.instruction);
+  // Une page plus ancienne ne reçoit que le texte, listes comprises, et le plan reste le même.
+  assert.deepEqual((await status(f.read(f.viewer, first), 200)).instruction, { text, version: saved.instruction.version });
+  assert.deepEqual((await status(f.readOutline(f.viewer), 200)).outline, f.outline);
+
+  const { version } = saved.instruction;
+  for (const wrong of ['x', [[0, 0, 1]], [[3, 2, 1]], [[0, 301, 1]], [[0, 2, 8]], [[0, 2, 0]], [[0, 5, 1], [4, 6, 2]], [[0, 1.5, 1]], [[0, 1]], [null],
+    Array.from({ length: 201 }, (_, index) => [index, index + 1, 1])]) {
+    await status(f.change(f.editor, { ...f.instruction(first, 'A'.repeat(300), version), marks: wrong }), 400);
+  }
+  await status(f.change(f.editor, { ...f.instruction(first, ' décalé', version), marks }), 400);
+  await status(f.change(f.viewer, { ...f.instruction(first, text, version), marks: [] }), 403);
+  await status(f.read(f.viewer, first, { 'X-MonApp-Outline-Marks': '2' }), 400);
+
+  // Déplacer une étape, en habiller une autre ou redémarrer ne touche pas à celle-ci.
+  const { outline } = await status(f.outlineCommand(f.editor, f.editorScene, f.outline, 'move', first.id, { anchorId: second.id, side: 'after' }), 200);
+  await status(f.change(f.editor, { ...f.instruction(second, 'Autre étape', null, outline), marks: [[0, 5, 2]] }), 200);
+  await f.restart();
+  assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, saved.instruction);
+
+  // Le même texte sans gras est une nouvelle version ; le renvoyer tel quel n’en est pas une.
+  const again = { ...f.instruction(first, text, version, outline), marks };
+  assert.equal((await status(f.change(f.editor, again), 200)).instruction.version, version);
+  const plain = await status(f.change(f.editor, { ...again, marks: [] }), 200);
+  assert.notEqual(plain.instruction.version, version);
+  await status(f.change(f.editor, again), 409, 'presentation_outline_instruction_changed');
+
+  // Un texte réécrit par une page plus ancienne ne garde pas des passages qui ne lui vont plus.
+  const bold = await status(f.change(f.editor, { ...again, expectedVersion: plain.instruction.version }), 200);
+  const legacy = await status(f.change(f.editor, f.instruction(first, 'Tout autre texte', bold.instruction.version, outline)), 200);
+  assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, { ...legacy.instruction, marks: [] });
+  const cleared = await status(f.change(f.editor, { ...f.instruction(first, null, legacy.instruction.version, outline), marks: [] }), 200);
+  assert.equal(cleared.instruction.text, null);
+});

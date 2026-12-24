@@ -179,7 +179,8 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         {error && <div className="templates__message" role="alert"><p>{error}</p>
           <button type="button" className="button button-secondary" onClick={() => { setAttempt(value => value + 1); search.current?.focus(); }}>Réessayer</button></div>}
         {failure && <p className="form-error" role="alert">{failure}</p>}
-        {!list && !error && <p className="templates__message" role="status">Chargement…</p>}
+        {!list && !error && <><p className="sr-only" role="status">Chargement…</p>
+          <ul className="templates__grid" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <li key={index} className="template-card__art" data-loading=""/>)}</ul></>}
         {list && !shown.length && <p className="templates__message">Aucun modèle ne correspond à cette recherche.</p>}
         {shown.map(entry => <section key={entry.id} aria-labelledby={`templates-${entry.id}`}>
           <h3 id={`templates-${entry.id}`}>{entry.name}</h3>

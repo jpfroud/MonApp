@@ -26,7 +26,7 @@ Ce qui suit était déjà dans `63cd282`.
 
 **Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
 
-**Le mode privé couvre plus de choses.** Textes, formes, lignes, dessins, images et tableaux de cellules y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Images et tableaux sont enregistrés tout de suite, 8 Mo par personne : recharger la page ne les perd pas. Si l’un d’eux n’a pas pu partir avant la fin, un bandeau propose de le poser ou de l’abandonner.
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Une image ou un tableau de cellules ajouté pendant la manche est gardé : à la fin, un bandeau propose de le poser ou de l’abandonner. Il se perd si l’on ferme l’onglet avant.
 
 **Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
 
@@ -398,7 +398,7 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
 
 1. **Ne plus lancer de mode privé sensible après le retour.** Les quatre versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés dans celle-ci seulement.
-2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine. Une image ou un tableau privé y devient un post-it vide.
+2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
 3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
 4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
 
@@ -498,7 +498,7 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
 - **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
-- **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
+- **Mode privé** : les images et les tableaux de cellules attendent la fin de la manche.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.

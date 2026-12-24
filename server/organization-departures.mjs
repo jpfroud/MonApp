@@ -127,10 +127,11 @@ export function createOrganizationDepartures(db, {
   }
 
   return {
-    /** Nom et description. Sans `description`, elle ne change pas. */
-    renameSpace(spaceId, userId, { name, description }, principal) {
+    /** Nom et description ; un champ absent ne change pas. */
+    renameSpace(spaceId, userId, { name: wanted, description }, principal) {
       return transaction(() => {
         const space = organizations.requireAdministeredSpace(spaceId, userId, principal);
+        const name = wanted ?? space.name;
         const isRenamed = space.name !== name;
         const isDescribed = description !== undefined && roomNotes.describe(spaceId, userId, description);
         if (isRenamed) {

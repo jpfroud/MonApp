@@ -110,7 +110,8 @@ test('remote position batches keep the canvas and outline consistent through mix
     const lastMove = await writer.next(message => message.op?.id === lastId);
     revision += operations.length;
     expect(lastMove.revision).toBe(revision);
-    await expect.poll(() => scenePixels(canvas, [[lastCrowd.x + 50, 935]])).toEqual([[236, 141, 42, 255]]);
+    // Sous le libellé, écrit en entier sur trois lignes.
+    await expect.poll(() => scenePixels(canvas, [[lastCrowd.x + 50, 960]])).toEqual([[236, 141, 42, 255]]);
     const [vacated, overlap, observedWitness] = await scenePixels(canvas, [oldPoint, destination, witnessPoint]);
     expect(vacated[3]).toBeLessThan(oldPixel[3]);
     for (const [channel, expected] of [149, 60, 125, 255].entries()) {

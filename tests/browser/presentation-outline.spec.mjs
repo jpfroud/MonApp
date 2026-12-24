@@ -221,9 +221,9 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await draft.fill('Mon brouillon local');
     await save.click();
     await expect(editing.getByRole('alert')).toContainText('La consigne a changé');
-    await expect(draft).toHaveValue('Mon brouillon local');
+    await expect(draft).toHaveText('Mon brouillon local');
     await button(editing, 'Remplacer la saisie par la consigne actuelle').click();
-    await expect(draft).toHaveValue(concurrent);
+    await expect(draft).toHaveText(concurrent);
 
     await chooseOutlineAction(editorPlan, note.text, 'Retirer du plan');
     await expect(editing).toHaveCount(0);

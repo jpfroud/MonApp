@@ -21,7 +21,7 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
-import TableControls from './object-bar/TableControls';
+import TableControls, { AddCellNote } from './object-bar/TableControls';
 import { pasteInCell } from './table-cells/cell-clipboard';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
@@ -212,6 +212,7 @@ import Celebration from './Celebration';
 import Snow from './snow/Snow';
 import { sourceLabel, stepLabel } from './outline/step-label';
 import StepInstruction from './presentation/StepInstruction';
+import type { InstructionContent } from './presentation/instruction-text';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
 import type { DocumentSuggestionTransport } from './DocumentSuggestions';
@@ -276,7 +277,7 @@ import type { BoardClassification, ClassificationLabel } from './board-classific
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
-import { fitsShapeText } from './shape-text-size.ts';
+import { fitsShapeText, takesAutomaticSize } from './shape-text-size.ts';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { accountSections, type AccountSection } from './account/account-place';
@@ -344,7 +345,7 @@ import ExportDialog from './board-export/ExportDialog';
 import type { BoardImageLook } from './Canvas';
 import { imageSize, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
-import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { connectionGeometry, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { connectorCells, followedCells } from './connector-cells';
 import { automaticRoute } from './shape-connector';
 import { rankChange, relinkedStep, type RankChange } from './connector-history';
@@ -5580,7 +5581,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const readOutlineInstruction = useCallback((id: string, generation: number, signal: AbortSignal) => {
     const target = new URLSearchParams({ objectId: id, generation: String(generation) });
     return request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions?${target}`, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Marks': '1' });
   }, [presentationOutlinePath, outlineHeaders]);
 
   useLayoutEffect(() => () => { outlineAction.current?.controller.abort(); }, [activeOutlineScope]);
@@ -6650,6 +6651,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         void recover();
       }
 
+      /** Panne : la reprise recommence, de plus en plus espacée, sans compter d’essai. */
+      function retryRenewal() {
+        renewalAttempt = 0;
+        resumeRenewedSession(delay);
+        delay = Math.min(delay * 2, 8000);
+      }
+
       function resumeRenewedSession(wait?: number) {
         const attempt = renewalAttempt++;
         const finalCheck = attempt === renewalDelays.length - 1;
@@ -6662,18 +6670,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
             const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
-            answered = true;
+            answered = response.status === 401 || response.status === 403;
             if (response.ok) {
-              const { user: current } = await response.json() as { user: User | null };
+              const { user: current } = await response.json() as { user?: User | null };
+              answered = current !== undefined;
               accountId = typeof current?.id === 'string' ? current.id : undefined;
             }
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (!answered && !navigator.onLine) {
-            // Sans réseau, un essai resté sans réponse ne compte pas : la session est peut-être toujours valable.
-            renewalAttempt = 0;
-            resumeRenewedSession(1000);
+          if (!answered) {
+            // Seul le serveur dit qu’une session est finie : ni une absence de réponse, ni une panne du relais ne comptent.
+            retryRenewal();
           } else if (accountId === user.id && !finalCheck) {
             connect(true);
           } else if (accountId || finalCheck) {
@@ -6842,12 +6850,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
         const renewingBeforeSnapshot = renewed && !receivedSnapshot;
-        if (event.code === 1006 && navigator.onLine) {
+        let refused = event.code === 1008;
+        if (event.code === 1006 && (navigator.onLine || renewingBeforeSnapshot)) {
           const url = `/api/boards/${encodeURIComponent(initialBoard.id)}${boardOpeningQuery}`;
           const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(3000),
             headers: { 'X-MonApp-Account': user.id } }).catch(() => null);
           if (response?.status !== 403 && response?.body) void response.body.cancel().catch(() => {});
           if (!alive || socket.current !== connection) return;
+          refused = Boolean(response && [401, 403, 404].includes(response.status));
           if (response?.status === 403) {
             if (!renewingBeforeSnapshot) setAccessLost(true);
             const details: unknown = await response.json().catch(() => undefined);
@@ -6874,7 +6884,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         }
         if (renewingBeforeSnapshot) {
-          resumeRenewedSession();
+          // Un refus du serveur garde ses essais comptés ; un direct en panne n’a rien refusé.
+          if (refused) resumeRenewedSession();
+          else retryRenewal();
           return;
         }
         retryTimer = window.setTimeout(connect, delay);
@@ -9715,7 +9727,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }, error => setOutlineOrderStatus(errorText(error)));
   }
 
-  async function saveOutlineInstruction(target: OutlineInstructionTarget, current: OutlineInstructionRecord, text: string, signal: AbortSignal) {
+  async function saveOutlineInstruction(target: OutlineInstructionTarget, current: OutlineInstructionRecord, { text, marks }: InstructionContent, signal: AbortSignal) {
     const scope = outlineScope.current;
     const draftScope = sync.draftScope;
     if (!scope || !canEditOutline || !draftScope || !sync.ready || !replication.current.allowed || !checkOrganizationProof.current()
@@ -9726,7 +9738,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const result = await onCurrentPlan(current.outlineVersion,
         async () => (await readOutlineInstruction(target.id, target.generation, signal)).outlineVersion,
         expectedOutlineVersion => request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
-          { objectId: target.id, generation: target.generation, text, expectedVersion: current.instruction.version,
+          { objectId: target.id, generation: target.generation, text, ...(current.instruction.marks && { marks }), expectedVersion: current.instruction.version,
             expectedOutlineVersion, observedRevision: sync.revision, draftScope },
           AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
       signal.throwIfAborted();
@@ -19472,7 +19484,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function connectableObjects(line: BoardObject, edge: LineEdge) {
     const other = edge === 'from' ? line.toId : line.fromId;
-    const { x, y } = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])))[edge === 'from' ? 0 : 1];
+    const { x, y } = connectionGeometry(line, new Map(objects.map(object => [object.id, object])))[edge === 'from' ? 'start' : 'end'];
     const away = (object: BoardObject) => Math.hypot(object.x + object.w / 2 - x, object.y + object.h / 2 - y);
     return objects.filter(object => object.id !== other && object.type !== 'pen' && !isConnectionLine(object) && object.opacity !== 0
       && !mindMapView.hidden.has(object.id)).sort((a, b) => away(a) - away(b)).slice(0, 200);
@@ -19481,7 +19493,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function attachLineEnd(line: BoardObject, edge: LineEdge, targetId: string) {
     const target = targetId ? getProjectedObject(sync, targetId) : undefined;
     if (targetId && !target) { setNotice('Cet objet n’est plus sur le tableau.'); return false; }
-    const [from, to] = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])));
+    const { start: from, end: to } = connectionGeometry(line, new Map(objects.map(object => [object.id, object])));
     const end = target ? { x: target.x + target.w / 2, y: target.y + target.h / 2 } : edge === 'from' ? from : to;
     return enqueue(newOperation({ kind: 'update', objectId: line.id,
       patch: lineEndPatch(line, { edge, end, fixed: edge === 'from' ? to : from, targetId: target?.id }) }));
@@ -19891,7 +19903,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function labelControls(object: BoardObject, size: string) {
     const label = wholeLabel(object);
     return <TextControls objectId={object.id} whole={label}
-      size={<FontSizeControl label={size} maximum={textSizeLimit} value={textStyle(object).fontSize} busy={labelSizePending} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
+      size={<FontSizeControl label={size} maximum={textSizeLimit} auto={takesAutomaticSize(object)} value={takesAutomaticSize(object) ? object.fontSize : textStyle(object).fontSize} shown={textStyle(object).fontSize} busy={labelSizePending}
+        change={fontSize => { if (fontSize !== null || takesAutomaticSize(object)) updateObject({ fontSize }); }}/>}
       ink={canonicalFillColor(object.type === 'text' && selectedParagraphInk || label.ink?.foreground || canvasInk)}
       align={<AlignControl value={textStyle(object, isBpmnShape(object.shape)).textAlign} change={textAlign => updateObject({ textAlign })}/>}/>;
   }
@@ -19955,10 +19968,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     };
     return <>
+      {cellSelection && tableCells?.addNote && !dynamicStyleOf(object) && <AddCellNote table={object} selection={cellSelection} busy={busy} add={cell => tableCells.addNote?.(object.id, cell)}/>}
       <TableTextControls table={object} selection={cellSelection} busy={busy} change={change}
         update={look => { if (look.fontSize === undefined) updateObject(look); else void changeTable(object.id, () => ({ look })); }}/>
-      <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}
-        addNote={dynamicStyleOf(object) ? undefined : cell => tableCells?.addNote?.(object.id, cell)}/>
+      <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}/>
     </>;
   }
 
@@ -20139,7 +20152,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
     const noted = objects.some(object => object.type === 'sticky');
     const shownSize = (object: BoardObject) => object.type === 'sticky' ? stickyFontSize(object) : textStyle(object).fontSize;
-    const size = common(shownSize);
+    const automaticSizes = objects.every(object => object.type === 'sticky' || takesAutomaticSize(object));
+    const size = common(automaticSizes ? object => object.fontSize : shownSize);
     const color = common(object => canonicalFillColor(labelInkAppearance(object, paperOf(object)).foreground));
     const bold = common(object => object.fontWeight === 'bold');
     const italic = common(object => object.fontStyle === 'italic');
@@ -20150,8 +20164,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (patch.family) applyObjectFamily(patch.family);
           else formatObjects(() => labelStylePatch(patch));
         } })}
-        size={<FontSizeControl label="Taille du texte" value={size ?? undefined} mixed={size === null} busy={groupBusy}
-          change={fontSize => { if (fontSize !== null) formatObjects(() => ({ fontSize })); }}
+        size={<FontSizeControl label="Taille du texte" auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null} busy={groupBusy}
+          change={fontSize => { if (fontSize !== null || automaticSizes) formatObjects(() => ({ fontSize })); }}
           step={direction => formatObjects(object => {
             const fontSize = steppedFontSize(shownSize(object), direction);
             return fontSize === undefined ? undefined : { fontSize };
@@ -20615,7 +20629,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       [
         { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
           badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
-        { label: 'Journal d’activité', icon: <ListChecks size={16}/>, run: () => {
+        { label: 'Journal d’activité', checked: panel === 'history', closes: true, run: () => {
+          if (panel === 'history') { setPanel(null); return; }
           setPanel('history');
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
@@ -20943,10 +20958,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       run();
     };
     return [
-      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
-        run: leaving(() => chooseLocalImage()) }] : []),
       ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', icon: <Upload size={18}/>,
         run: leaving(() => fileInput.current?.click()) }] : []),
+      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
+        run: leaving(() => chooseLocalImage()) }] : []),
       { id: 'files', label: 'Fichiers du tableau', hint: 'Liste complète, téléchargement et pages d’un PDF', icon: <Paperclip size={18}/>, opensDialog: true,
         run: leaving(() => openAttachments(origin)) },
       ...(offered('tables') ? [

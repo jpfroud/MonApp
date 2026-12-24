@@ -99,7 +99,7 @@
   touch-action: pan-y;
 }
 .object-bar__menu { min-width: 176px; padding: 6px; }
-.object-bar__sizes { min-width: 78px; }
+.object-bar__sizes { min-width: 92px; }
 .object-bar__sizes .object-bar__choice-text { flex: 1; text-align: center; }
 .object-bar__sizes .object-bar__choice-check { position: absolute; right: 8px; }
 .object-bar__icons { display: flex; gap: 2px; padding: 5px; overflow: visible; }

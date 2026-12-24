@@ -2,7 +2,7 @@ import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { visitorCreationFields, visitorRemovalLimit } from '../../server/visitor-edit-fields.mjs';
 import { boardAreaScene } from '../board-areas';
 import { copyObjects } from '../clipboard';
-import { connectionEndpoints, isConnectionLine } from '../connection-line';
+import { connectionGeometry, isConnectionLine } from '../connection-line';
 import { areaMemberLimit, areaUpdates, createArea, frameContentSelection, joinAreas, releaseAreas } from '../frame-layout';
 import { isGridArea } from '../grid-area';
 import { lineEndPatch } from '../line-end';
@@ -83,7 +83,7 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
     const loose = (['from', 'to'] as const).filter(edge => gone.has((edge === 'from' ? line.fromId : line.toId) ?? ''));
     if (!loose.length) continue;
     if (line.locked) return { refusal: visitorRefusal('visitor_edit_referenced') };
-    const [from, to] = connectionEndpoints(line, byId);
+    const { start: from, end: to } = connectionGeometry(line, byId);
     const patch: VisitorPatch = {};
     for (const edge of loose) {
       Object.assign(patch, lineEndPatch(applyBoardObjectPatch(line, patch), { edge, end: edge === 'from' ? from : to, fixed: edge === 'from' ? to : from }));

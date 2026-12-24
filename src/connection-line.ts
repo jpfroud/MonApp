@@ -9,6 +9,7 @@ import { figureVertices } from './figure-shapes.ts';
 import { tippedLine, type LinePath as ConnectionPath, type TipShape } from './line-tips.ts';
 import { connectedCell, connectorCells } from './connector-cells.ts';
 import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
+import { detouredRoute } from './connector-detour.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type LabelArea = Box & { center: Point; size: number; padding: number; text: string };
@@ -338,8 +339,13 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
   const family = from && to && connectionLanePair(object);
   const lane = family ? connectionLanes(objects).get(object.id) : undefined;
-  const separated: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)
+  const chosen: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)
     ?? (lane && from && to ? separatedConnection(from, to, lane) : undefined);
+  const separated: SeparatedRoute | undefined = detouredRoute(object, from, to, objects, () => {
+    if (chosen) return chosen.path.points;
+    const [start, end, horizontal] = connectionEndpoints(object, objects);
+    return connectionPath(start, end, 'elbow', horizontal).points;
+  }) ?? chosen;
   const [start, end, horizontal] = separated
     ? [separated.path.points[0], separated.path.points.at(-1)!, undefined] : connectionEndpoints(object, objects);
   const loop = !separated && from && from === to ? from : undefined;

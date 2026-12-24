@@ -1,3 +1,4 @@
+import { heldColumns, plannerColumnFields, plannerFrame } from './planner.mjs';
 import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 
@@ -69,7 +70,7 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
     ORDER BY created_revision, id LIMIT ${frameLimit + 1}`;
   const liveRows = db.prepare(`SELECT id, created_revision AS generation ${liveFrames}`);
   const parentColumn = "json_extract(payload, '$.frameParentId') AS parentId";
-  const sharedRows = db.prepare(`SELECT id, created_revision AS generation, ${parentColumn} ${liveFrames}`);
+  const sharedRows = db.prepare(`SELECT id, created_revision AS generation, ${parentColumn}, ${plannerColumnFields} ${liveFrames}`);
   const oneFrame = db.prepare(`SELECT created_revision AS generation, ${parentColumn} FROM board_objects
     WHERE board_id = ? AND id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`);
   const readManifest = db.prepare('SELECT frames FROM board_presentation_sequences WHERE board_id = ?');
@@ -96,7 +97,9 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
     if (frames.length > frameLimit) {
       throw new RequestError(409, 'presentation_sequence_limit', 'La séquence accepte jusqu’à 10 000 zones actives.');
     }
-    return frames.map(frame => ({ ...frame, omitted: false }));
+    if (statement !== sharedRows) return frames.map(frame => ({ ...frame, omitted: false }));
+    const columns = heldColumns(frames.map(plannerFrame));
+    return frames.map(({ id, generation, parentId }) => ({ id, generation, parentId, column: columns.has(id), omitted: false }));
   }
 
   function currentFrames(boardId, live) {
@@ -124,14 +127,14 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
     },
     editableRootOrder(boardId) {
       return publicSequence(boardId, currentFrames(boardId, readLiveFrames(boardId, sharedRows))
-        .filter(frame => frame.parentId == null && !frame.omitted));
+        .filter(frame => frame.parentId == null && !frame.omitted && !frame.column));
     },
     sharedDeck(boardId) {
       return transaction(() => {
         const frames = readLiveFrames(boardId, sharedRows);
         const frameIds = new Set(frames.map(frame => frame.id));
-        return currentFrames(boardId, frames).filter(({ id, parentId, omitted }) =>
-          !omitted && (parentId == null || parentId === id || !frameIds.has(parentId)))
+        return currentFrames(boardId, frames).filter(({ id, parentId, omitted, column }) =>
+          !omitted && !column && (parentId == null || parentId === id || !frameIds.has(parentId)))
           .map(({ id, generation }) => ({ id, generation }));
       }, 'DEFERRED');
     },
