@@ -14,6 +14,8 @@ const receiptModes = {
   tags: { table: 'board_note_tag_cluster_receipts', domain: 'note-tag-cluster' },
   authors: { table: 'board_note_author_cluster_receipts', domain: 'note-author-cluster' },
   keywords: { table: 'board_note_keyword_cluster_receipts', domain: 'note-keyword-cluster' },
+  // Même table, sans changer le schéma ; le domaine sépare les demandes, et `requireThemes` les reçus.
+  themes: { table: 'board_note_keyword_cluster_receipts', domain: 'note-theme-cluster' },
 };
 
 const receiptSchema = table => `
@@ -28,7 +30,7 @@ const receiptSchema = table => `
   ) STRICT;
   CREATE INDEX IF NOT EXISTS ${table}_by_board ON ${table}(board_id, ordinal DESC);
 `;
-export const noteClusterSchema = Object.values(receiptModes).map(({ table }) => receiptSchema(table)).join('');
+export const noteClusterSchema = [...new Set(Object.values(receiptModes).map(({ table }) => table))].map(receiptSchema).join('');
 
 export const noteClusterChanged = () => new RequestError(409, 'note_cluster_changed', 'Les notes ou leur zone ont changé. Vérifiez de nouveau la sélection.');
 const requestChanged = () => new RequestError(409, 'note_cluster_request_changed', 'Cette tentative désigne un autre regroupement.');
@@ -70,7 +72,7 @@ function encodeReceipt(state, mode) {
 export function noteClusterInput(value, action, mode = 'manual') {
   const body = requireRecord(value);
   const commonKeys = ['draftScope', 'requestId'];
-  const groupingFields = { manual: ['title'], color: ['titles'], tags: [], authors: ['publishNames'], keywords: [] }[mode];
+  const groupingFields = { manual: ['title'], color: ['titles'], tags: [], authors: ['publishNames'], keywords: [], themes: ['groups'] }[mode];
   const keys = action === 'history' ? [...commonKeys, 'previousRequestId', 'direction'] :
     [...commonKeys, 'noteIds', ...groupingFields, ...(action === 'apply' ? ['previewToken'] : [])];
   const parentArea = mode === 'manual' && action !== 'history' && body.parentArea === true;
@@ -102,9 +104,25 @@ export function noteClusterInput(value, action, mode = 'manual') {
     if (typeof body.publishNames !== 'boolean') throw invalid('Indiquez si les noms doivent être inscrits dans les titres.');
     normalized.publishNames = body.publishNames;
   }
+  if (mode === 'themes') normalized.groups = themeGroupsInput(body.groups, noteIds);
   if (action === 'preview') return normalized;
   if (typeof body.previewToken !== 'string' || !tokenPattern.test(body.previewToken)) throw noteClusterChanged();
   return { ...normalized, previewToken: body.previewToken };
+}
+
+/** Le tri que la personne vient d’accepter : chaque note dans un groupe et un seul, sous un titre qu’elle a pu corriger. */
+function themeGroupsInput(value, noteIds) {
+  const wrong = () => invalid('Chaque note doit figurer dans un groupe, et un seul.');
+  if (!Array.isArray(value) || value.length < 1 || value.length > 13) throw wrong();
+  const left = new Set(noteIds);
+  const groups = value.map(candidate => {
+    const group = requireRecord(candidate);
+    if (Object.keys(group).length !== 2 || !Array.isArray(group.noteIds) || !group.noteIds.length) throw wrong();
+    for (const id of group.noteIds) if (!left.delete(id)) throw wrong();
+    return { title: requiredText(group.title, 'Le titre du groupe', 120), noteIds: [...group.noteIds] };
+  });
+  if (left.size) throw wrong();
+  return groups;
 }
 
 function colorTitlesInput(value) {
@@ -157,7 +175,7 @@ export function createNoteClusterReceipts(db, mode = 'manual') {
       const row = read.get(boardId, actorId, requestId);
       if (!row) throw noteClusterChanged();
       const state = JSON.parse(row.state);
-      if (state.draftScope !== draftScope) throw noteClusterChanged();
+      if (state.draftScope !== draftScope || (mode === 'themes') !== Boolean(state.options?.groups)) throw noteClusterChanged();
       return state;
     },
     replay(boardId, actorId, action, input) {

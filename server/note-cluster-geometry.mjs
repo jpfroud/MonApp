@@ -60,14 +60,32 @@ function frameForGroup(id, title, x, y, w, h) {
   }
 }
 
-export function placeClusterFrames(groups, frameIdFor, titleFor) {
+/** Place libre la plus proche, vers le bas ou vers la droite, à l’écart de ce qui est déjà sur le tableau. */
+function clearOrigin(origin, { width, height }, obstacles) {
+  // Un seul passage, dans l’ordre des bords : la recherche reste courte sur un très grand tableau.
+  const slide = (axis, size, room, across, acrossSize, acrossRoom) => {
+    const met = obstacles.filter(object => object[across] < origin[across] + acrossRoom + frameGap && object[across] + object[acrossSize] + frameGap > origin[across])
+      .sort((left, right) => left[axis] - right[axis]);
+    let at = origin[axis];
+    for (const object of met) {
+      if (object[axis] >= at + room + frameGap) break;
+      at = Math.max(at, object[axis] + object[size] + frameGap);
+    }
+    return { ...origin, [axis]: at };
+  };
+  const down = slide('y', 'h', height, 'x', 'w', width);
+  const right = slide('x', 'w', width, 'y', 'h', height);
+  return right.x - origin.x < down.y - origin.y ? right : down;
+}
+
+export function placeClusterFrames(groups, frameIdFor, titleFor, obstacles = []) {
   const layouts = groups.map(group => {
     const members = [...group.members].sort((left, right) => left.y - right.y || left.x - right.x || compareClusterKeys(left.id, right.id));
     const grid = packGrid(members, noteGap);
     return { group, w: grid.width + 2 * frameMargin, h: newFrameTitleRoom + grid.height + frameMargin, members: grid.placements };
   });
   const grid = packGrid(layouts, frameGap);
-  const origin = centeredOrigin(grid, groups);
+  const origin = clearOrigin(centeredOrigin(grid, groups), grid, obstacles);
   return grid.placements.map(({ item, x, y }) => {
     const { group, w, h, members } = item;
     const frame = frameForGroup(frameIdFor(group), titleFor(group), origin.x + x, origin.y + y, w, h);

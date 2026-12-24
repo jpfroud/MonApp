@@ -1,7 +1,8 @@
+import { diagnoseAi } from './ai/diagnose.mjs';
 import { applicationAccountInput, applicationListQuery, applicationOwnerInput, applicationSettingsInput, applicationSpaceInput } from './application-administration.mjs';
 
 /** Routes `/api/application/…`. Sans le rôle, même réponse qu’une adresse inconnue, avant de lire la demande. */
-export async function answerApplicationAdministration({ request, response, url, administration, json, readJson, segment, failNotFound, principal: identify, requirePrincipalSession,
+export async function answerApplicationAdministration({ request, response, url, administration, assistant, json, readJson, segment, failNotFound, principal: identify, requirePrincipalSession,
   limit, endSessions, visitorsChanged, spaceChanged }) {
   const { method } = request;
   const [section, encodedId, action, ...rest] = url.pathname.slice('/api/application/'.length).split('/');
@@ -56,6 +57,26 @@ export async function answerApplicationAdministration({ request, response, url, 
       const ended = administration.endSessions(session, id);
       endSessions(ended);
       return json(response, 200, { endedCount: ended.length });
+    }
+  }
+  // Sans aucun réglage, cette rubrique n’existe pas.
+  if (section === 'ai' && !id && assistant?.config.configured) {
+    const { settings } = assistant.config;
+    if (method === 'GET') return json(response, 200, { ai: { enabled: assistant.enabled, ...(settings && { limits: settings.limits, models: Array.from(settings.models.values(), ({ name, label, url, model }) => ({ name: label ?? name, model, host: url.host, ...(name === settings.first && { first: true }) })) }) } });
+    if (method === 'POST') {
+      await readJson(request, true, 256);
+      requirePrincipalSession(request, session);
+      const lifetime = new AbortController();
+      const left = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
+      response.once('close', left);
+      try {
+        const diagnosis = await diagnoseAi(assistant, lifetime.signal);
+        if (!response.destroyed) return json(response, 200, { diagnosis });
+        return undefined;
+      } catch (error) {
+        if (response.destroyed) return undefined;
+        throw error;
+      } finally { response.off('close', left); }
     }
   }
   if (section === 'audit' && !id && method === 'GET') return json(response, 200, administration.audit(session, applicationListQuery(url.searchParams)));

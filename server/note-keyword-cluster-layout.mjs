@@ -6,7 +6,8 @@ import { boardObjectInput, identifier, invalid, RequestError, requireRecord } fr
 
 const maximumOperations = 200;
 const unmatchedTitle = 'Aucun mot-clé commun';
-function selectableNotes(notes) {
+/** Notes que l’on peut ranger ensemble : hors des groupes, sans verrou, toutes distinctes. */
+export function selectableNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
     throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
   }

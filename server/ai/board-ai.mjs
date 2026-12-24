@@ -1,0 +1,143 @@
+import { identifier, invalid, RequestError, requireRecord } from '../validation.mjs';
+import { parseTableText } from '../table-text.mjs';
+import { withoutPeople } from '../template-scene.mjs';
+import { aiObjectLimit, features } from './features.mjs';
+
+// Ce que l’IA peut lire d’un tableau, et qui peut le lui demander. Le réglage d’un espace tient dans une ligne de `boards` à l’état 3,
+// comme la bibliothèque de contenu : aucune lecture de tableau ne la voit, et une version antérieure l’ignore et la garde.
+const hiddenState = 3;
+const untouched = Object.freeze({ enabled: true, blockedLabels: [], revision: 0 });
+const labelPattern = /^[a-z0-9_-]{1,64}$/u;
+const labelLimit = 30;
+const invalidPolicy = () => invalid('Le réglage de l’IA est invalide.');
+
+export const aiOff = () => new RequestError(403, 'ai_unavailable_here', 'L’IA n’est pas disponible sur ce tableau.');
+
+export function aiRequestInput(feature, value) {
+  const definition = Object.hasOwn(features, feature) ? features[feature] : undefined;
+  if (!definition) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
+  const { draftScope, objectIds, options = {}, ...rest } = requireRecord(value);
+  if (Object.keys(rest).length || !Array.isArray(objectIds) || objectIds.length > aiObjectLimit || new Set(objectIds).size !== objectIds.length) {
+    throw invalid(`Choisissez au plus ${aiObjectLimit} objets.`);
+  }
+  return { feature, draftScope: identifier(draftScope), objectIds: objectIds.map(identifier), options: definition.options(requireRecord(options)) };
+}
+
+export function aiPolicyInput(value) {
+  const { enabled, blockedLabels, expectedRevision, ...rest } = requireRecord(value);
+  if (Object.keys(rest).length || typeof enabled !== 'boolean' || !Array.isArray(blockedLabels) || blockedLabels.length > labelLimit
+    || new Set(blockedLabels).size !== blockedLabels.length || !blockedLabels.every(id => typeof id === 'string' && labelPattern.test(id))
+    || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw invalidPolicy();
+  return { enabled, blockedLabels: [...blockedLabels].sort(), expectedRevision };
+}
+
+/** Le texte tel qu’il se lit ; les cellules d’un tableau se suivent, ligne par ligne, sans les personnes choisies dans une colonne « Personne ». */
+function readableText(object) {
+  const { type, text } = object.type === 'table' ? withoutPeople(object) : object;
+  if (typeof text !== 'string') return '';
+  const shown = type === 'table' ? parseTableText(text).map(row => row.filter(cell => cell.trim()).join(' | ')).filter(Boolean).join('\n') : text;
+  return shown.trim();
+}
+
+export function createBoardAi(db, { transaction, access, organizations, requireCurrentSession, requireWriteBoard, canEdit, privateRound, curtain, mayReveal, linkedCopy,
+  replicationRestricted, labelOf, labelsOf, recordEvent, now = Date.now }) {
+  const key = organizationId => `space-ai:${organizationId}`;
+  const statement = {
+    read: db.prepare("SELECT payload FROM board_objects WHERE board_id = ? AND id = 'settings'"),
+    host: db.prepare(`INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived) VALUES (?, 'Réglage de l’IA', ?, ?, ?, '#ffffff', ${hiddenState})
+      ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at`),
+    write: db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, 'settings', ?, 0)
+      ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`),
+    object: db.prepare('SELECT payload, created_revision FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0'),
+  };
+  function policy(organizationId) {
+    const row = statement.read.get(key(organizationId));
+    if (!row) return untouched;
+    const { enabled, blockedLabels, revision } = JSON.parse(row.payload);
+    return { enabled, blockedLabels, revision };
+  }
+
+  /** Ni visiteur, ni invité de l’espace, ni lecteur. Une classification qui réserve la copie au propriétaire réserve aussi l’envoi. */
+  function permitted(board, userId, personalBoards) {
+    if (!canEdit(board.role)) return false;
+    const organizationId = board.organization_id;
+    if (!organizationId) return personalBoards;
+    if (organizations.roleOf(organizationId, userId) === 'guest' || replicationRestricted(board)) return false;
+    const { enabled, blockedLabels } = policy(organizationId);
+    if (!enabled) return false;
+    const label = blockedLabels.length ? labelOf(board.id, organizationId)?.id : undefined;
+    return !label || !blockedLabels.includes(label);
+  }
+
+  function requireAllowed(boardId, userId, { draftScope, personalBoards }, principal) {
+    const board = requireWriteBoard(boardId, userId, draftScope, principal);
+    if (!permitted(board, userId, personalBoards)) throw aiOff();
+    if (privateRound(boardId)) throw new RequestError(409, 'ai_private_round', 'L’IA attend la fin du mode privé.');
+    return board;
+  }
+
+  function administers(organizationId, principal) {
+    requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
+    organizations.requireMembership(organizationId, principal.accountId, principal, 'administrator');
+    return organizations.roleOf(organizationId, principal.accountId) === 'owner';
+  }
+
+  return {
+    /** Après la lecture du tableau, dont le droit est déjà établi. */
+    offered: (boardId, userId, personalBoards) => { const board = access(boardId, userId); return Boolean(board) && permitted(board, userId, personalBoards); },
+    /** Le droit se relit pendant l’attente et avant chaque envoi ; avec `items`, ce qui a été lu doit aussi être resté visible. */
+    check(boardId, userId, input, principal, items = []) {
+      transaction(() => {
+        requireAllowed(boardId, userId, input, principal);
+        const hides = items.length && !mayReveal(boardId, userId) ? curtain(boardId) : null;
+        if (hides && items.some(({ id }) => hides(id))) throw new RequestError(409, 'ai_source_hidden', 'Une étape masquée cache maintenant une partie de la sélection. Refaites la demande.');
+      }, 'DEFERRED');
+    },
+    /**
+     * Les textes choisis, et eux seuls. Ce qu’une étape masquée cache à cette personne n’en fait pas partie, ni le double d’une carte qui
+     * appartient à un autre tableau. Aucun nom d’auteur n’est lu ici.
+     */
+    source(boardId, userId, input, principal) {
+      const { feature, objectIds } = input;
+      return transaction(() => {
+        const board = requireAllowed(boardId, userId, input, principal);
+        const { minimum, accepts = () => true } = features[feature];
+        const hides = mayReveal(boardId, userId) ? null : curtain(boardId);
+        let skipped = 0;
+        const items = objectIds.flatMap(id => {
+          const row = statement.object.get(boardId, id);
+          const object = row && JSON.parse(row.payload);
+          const text = object && readableText(object);
+          if (!text || !accepts(object.type) || hides?.(id) || linkedCopy(boardId, id, row.created_revision)) { skipped += 1; return []; }
+          return [{ id, type: object.type, text, raw: object.text }];
+        });
+        if (items.length < minimum) {
+          const what = minimum > 1 ? 'post-it qui contiennent du texte' : 'objet qui contienne du texte';
+          throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? `Choisissez au moins ${minimum} ${what}.` : `Choisissez au moins un ${what}.`);
+        }
+        return { items, skipped, space: board.organization_id };
+      }, 'DEFERRED');
+    },
+    readPolicy(organizationId, principal) {
+      return transaction(() => {
+        const owner = administers(organizationId, principal);
+        return { ...policy(organizationId), mayChange: owner, labels: labelsOf(organizationId) };
+      }, 'DEFERRED');
+    },
+    changePolicy(organizationId, principal, input) {
+      const { enabled, blockedLabels, expectedRevision } = aiPolicyInput(input);
+      return transaction(() => {
+        if (!administers(organizationId, principal)) throw new RequestError(403, 'ai_policy_owner_only', 'Seul le propriétaire de l’espace règle l’IA.');
+        const previous = policy(organizationId);
+        if (previous.revision !== expectedRevision) throw new RequestError(409, 'ai_policy_changed', 'Le réglage de l’IA a changé. Vérifiez-le avant d’enregistrer de nouveau.');
+        if (previous.enabled === enabled && previous.blockedLabels.join() === blockedLabels.join()) return { ...previous, mayChange: true, labels: labelsOf(organizationId) };
+        const next = { enabled, blockedLabels, revision: previous.revision + 1 };
+        const time = new Date(now()).toISOString();
+        statement.host.run(key(organizationId), principal.accountId, time, time);
+        statement.write.run(key(organizationId), JSON.stringify({ id: 'settings', ...next }));
+        recordEvent(organizationId, { type: 'organization.ai_policy.changed', actorId: principal.accountId });
+        return { ...next, mayChange: true, labels: labelsOf(organizationId) };
+      });
+    },
+  };
+}

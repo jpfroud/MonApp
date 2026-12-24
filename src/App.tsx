@@ -19,6 +19,10 @@ import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
 import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
+import AiMenu from './ai/AiMenu';
+import type { AiAsk } from './ai/AiPanel';
+import type { AiRewrite } from './ai/ai-request';
+import { aiObjectId, isAiObject } from '../server/ai/object-mark.mjs';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls, { AddCellNote } from './object-bar/TableControls';
@@ -468,6 +472,7 @@ const loadTimeline = () => import('./BoardTimeline');
 const loadRoomChat = () => import('./RoomChatPanel');
 const loadFirstSteps = () => import('./first-steps/FirstSteps');
 const loadShortcuts = () => import('./help/ShortcutsPanel');
+const loadAiPanel = () => import('./ai/AiPanel');
 const loadBoardSettings = () => import('./board-settings/BoardSettings');
 const loadBoardAppearance = () => import('./BoardAppearance');
 const loadBoardCover = () => import('./BoardCoverDialog');
@@ -2444,7 +2449,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 }
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
-type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop' | 'shortcuts';
+type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop' | 'shortcuts' | 'ai';
 
 type NativeInformationType = Exclude<BoardObject['type'], 'sticky'>;
 type StickyInformationTarget = { id: string; type: 'sticky' | NativeInformationType; observedRevision: number; connection: WebSocket; role: Role };
@@ -2471,6 +2476,7 @@ type NoteClusterTransport = {
   'note-tag-clusters': { input: NoteTagClusterInput; preview: NoteTagClusterPreview };
   'note-author-clusters': { input: NoteAuthorClusterInput; preview: NoteAuthorClusterPreview };
   'note-keyword-clusters': { input: NoteKeywordClusterInput; preview: NoteKeywordClusterPreview };
+  'note-theme-clusters': { input: { requestId: string; groups: { title: string; noteIds: string[] }[] }; preview: { token: string } };
 };
 type NoteClusterEndpoint = keyof NoteClusterTransport;
 const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
@@ -2479,6 +2485,7 @@ const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
   'note-tag-clusters': 'Notes regroupées par étiquette.',
   'note-author-clusters': 'Notes regroupées par auteur.',
   'note-keyword-clusters': 'Notes regroupées par mots-clés.',
+  'note-theme-clusters': 'Post-it regroupés.',
 };
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
   | { action: 'undo' | 'redo'; previousRequestId: string };
@@ -4973,6 +4980,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const shortcutsHeading = useRef<HTMLHeadingElement>(null);
   const [shortcutsModule, shortcutsLoadError] = useBoardModule(panel === 'shortcuts', loadShortcuts);
   const ShortcutsPanel = shortcutsModule?.default;
+  const [aiAsk, setAiAsk] = useState<AiAsk>();
+  const [aiModule, aiLoadError] = useBoardModule(panel === 'ai', loadAiPanel);
+  const AiPanel = aiModule?.default;
+  const aiHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
@@ -12608,22 +12619,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (binding?.draftScope !== draftScope || binding.endpoint !== endpoint || binding.requestId !== input.requestId) {
       throw new ApiRequestError(409, 'Le regroupement doit être prévisualisé avec les droits actuels.');
     }
+    if (!await poseNoteCluster(endpoint, { ...input, noteIds: noteClusterIds }, draftScope, parentArea)) return;
+    setNotice(parentArea?.outline ? 'Zone ajoutée à la fin du plan de présentation.'
+      : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
+  }
+
+  /** Écrit un regroupement déjà vu par la personne : une demande, une étape d’historique. */
+  async function poseNoteCluster(endpoint: NoteClusterEndpoint, input: { requestId: string; noteIds: string[]; previewToken: string }, draftScope: string, area?: typeof parentArea) {
     const order = ++sync.historyOrder;
     const { origin } = commands;
-    const receipt = await writeNoteCluster(endpoint, '', { ...input, noteIds: noteClusterIds }, draftScope);
-    if (sync.draftScope !== draftScope || sync.terminal) return;
-    if (parentArea?.outline && (receipt?.requestId !== input.requestId || receipt.frameId !== input.requestId
+    const receipt = await writeNoteCluster(endpoint, '', input, draftScope);
+    if (sync.draftScope !== draftScope || sync.terminal) return false;
+    if (area?.outline && (receipt?.requestId !== input.requestId || receipt.frameId !== input.requestId
       || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.lastRevision)
-      || receipt.firstRevision < 1 || receipt.lastRevision !== receipt.firstRevision + noteClusterIds.length)) {
+      || receipt.firstRevision < 1 || receipt.lastRevision !== receipt.firstRevision + input.noteIds.length)) {
       throw new Error('La création de cette zone n’a pas pu être confirmée.');
     }
     const entry: HistoryEntry = { undo: [], redo: [], atomic: false, order, afterRevision: receipt.lastRevision,
-      noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(parentArea && { parentArea: true as const }) } };
+      noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(area && { parentArea: true as const }) } };
     setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
     setRedoHistory([]);
-    setPlacedNoteCluster({ ...receipt, inPlace: !!parentArea, origin });
-    setNotice(parentArea?.outline ? 'Zone ajoutée à la fin du plan de présentation.'
-      : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
+    setPlacedNoteCluster({ ...receipt, inPlace: !!area, origin });
+    return true;
   }
 
   /** Groupe demandé, ou défait, qui attend encore l’enregistrement précédent : une copie faite entre-temps en tient déjà compte. */
@@ -16484,12 +16501,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canRedo = redoHistory.length > 0 || commands.undoing;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Journal d’activité', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection], shortcuts: 'Raccourcis clavier' };
+    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Journal d’activité', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection], shortcuts: 'Raccourcis clavier', ai: 'IA' };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
-    properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people', shortcuts: 'keyboard' };
+    properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people', shortcuts: 'keyboard', ai: 'spark' };
   function changeGrid(preferences: GridPreferences) {
     if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
     setGrid(preferences);
@@ -18442,6 +18459,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
+  /** Un texte proposé par l’IA vient du tableau : le copier demande les mêmes droits que ses objets. */
+  async function copyAiText(text: string) {
+    try {
+      requireExportAccess();
+      await navigator.clipboard.writeText(text);
+      setNotice('Texte copié.');
+    } catch (error) { setNotice(error instanceof DOMException ? 'Impossible de copier le texte. Vérifiez l’accès au presse-papiers dans votre navigateur.' : errorText(error)); }
+  }
+
   /** `cut` : la suppression qui suit la copie, et compte pour une seule action. */
   async function copyBoardContext(cut?: OpenAction) {
     const { origin } = commands;
@@ -20247,6 +20273,65 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </>;
   }
 
+  const aiOffer = canEdit && !accessLost ? initialSnapshot.ai : undefined;
+  /** Le contenu d’une zone choisie compte avec elle ; ce qu’une étape masque ici ne compte pas. */
+  function aiMenu() {
+    if (!aiOffer || privateRoundActive || presenting || !selectedIds.length) return null;
+    const chosen = frameContentSelection(Array.from(sync.objects.values()), selectedIds).filter(({ id }) => !coveredSteps.hidden.has(id) && !linkedCopyIds.has(id));
+    const rewritableIds = new Set(replaceableObjects(chosen, linkedCopyIds, sync.richTextFormats).map(({ id }) => id));
+    const frameId = selectedIds.length === 1 && getProjectedObject(sync, selectedIds[0])?.type === 'frame' && rewritableIds.has(selectedIds[0]) ? selectedIds[0] : undefined;
+    return <AiMenu objects={chosen} features={aiOffer.features} sorts={offered('tables')} rewritable={({ id }) => rewritableIds.has(id)}
+      ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, frameId, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
+  }
+  /** Les textes acceptés, en une seule étape d’historique. Un texte changé entre-temps refuse l’ensemble. */
+  function rewriteTexts(rewrites: readonly AiRewrite[]) {
+    const objects = rewrites.map(({ id }) => getProjectedObject(sync, id));
+    if (syncingBatch || rewrites.some(({ id }) => sync.pendingByObject.has(id))) return 'Ces objets s’enregistrent encore. Réessayez dans un instant.';
+    if (rewrites.some(({ before }, index) => objects[index]?.text !== before)) return 'Un texte a changé depuis la demande. Vérifiez la liste, puis recommencez.';
+    if (replaceableObjects(objects.filter(object => object !== undefined), linkedCopyIds, sync.richTextFormats).length < rewrites.length) return 'Un objet choisi est verrouillé ou a une mise en forme à garder. Écartez-le, puis recommencez.';
+    const operations = rewrites.map(({ id, before, text }) => newOperation({ kind: 'update', objectId: id, patch: { text }, expectedText: before }));
+    const sent = enqueueOperations(operations, true, { accept: () => setNotice(rewrites.length > 1 ? `Texte remplacé dans ${rewrites.length} objets.` : 'Texte remplacé.') });
+    return sent ? undefined : 'Les textes n’ont pas pu être remplacés. Réessayez dans un instant.';
+  }
+  function aiPanel() {
+    if (!aiAsk || !aiOffer) return <p className="panel-empty">Choisissez des objets, puis « IA » dans leur barre.</p>;
+    if (!AiPanel) return <p className="panel-empty" role={aiLoadError ? 'alert' : 'status'}>{aiLoadError ? 'L’IA n’a pas pu s’ouvrir. Rechargez le tableau pour réessayer.' : 'Ouverture…'}</p>;
+    const blocked = privateRoundActive ? 'L’IA attend la fin du mode privé.' : status !== 'live' ? 'Attendez le retour de la connexion.'
+      : !sync.writeAllowed || !sync.ready || presenting || navigationFrame ? 'Ce tableau n’est pas modifiable pour l’instant.' : undefined;
+    const ready = () => blocked || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current ? undefined : sync.draftScope;
+    return <AiPanel key={aiAsk.token} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} boardId={board.id} accountId={user.id} heading={aiHeading} blocked={blocked}
+      scope={ready} close={closeBoardPanel} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
+      excerpt={id => {
+        const object = coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id);
+        return object && (outlineObjectLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
+      }}
+      current={id => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id)?.text}
+      rewrite={rewriteTexts}
+      place={(text, title) => {
+        if (!ready() || !workshopToolAllowed('text')) { setNotice(blocked ?? workshopToolUnavailable); return false; }
+        const { made, show } = landing.land(getViewCenter(), at => {
+          const note = { ...canvasModule.createCanvasObjectAt(at, 'paragraph'), id: aiObjectId(), text, w: 480, fontSize: title ? 36 : 18 };
+          const h = canvasModule.fittedTextHeight(note);
+          return { ...note, h, x: at.x - note.w / 2, y: at.y - h / 2 };
+        }, object => [object]);
+        if (!createObjects([made])) return false;
+        show();
+        return true;
+      }}
+      group={async (feature, groups) => {
+        const draftScope = ready();
+        if (!draftScope) throw new Error(blocked ?? 'Ce tableau n’est pas modifiable pour l’instant.');
+        const noteIds = groups.flatMap(group => group.noteIds);
+        if (noteIds.some(id => sync.pendingByObject.has(id))) throw new Error('Ces post-it s’enregistrent encore. Réessayez dans un instant.');
+        const input = { requestId: crypto.randomUUID(), noteIds, groups };
+        const endpoint = 'note-theme-clusters';
+        const { preview } = await request<{ preview: NoteClusterTransport[typeof endpoint]['preview'] }>(`${noteClusterPath}/${endpoint}/preview`, 'POST',
+          { ...input, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+        await poseNoteCluster(endpoint, { ...input, previewToken: preview.token }, draftScope);
+        setNotice(feature === 'tone' ? 'Post-it regroupés par ton.' : 'Post-it regroupés par thème.');
+      }}/>;
+  }
+
   /** Une même barre, dans le même ordre, pour chaque famille d’objets. */
   function selectionControls() {
     if (mindMapBranchFormatting?.request !== undefined) {
@@ -20293,11 +20378,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               : selected?.type === 'video' && selected.attachmentId ? fileControls(selected)
                 : selected?.type === 'pen' && lockTarget && !selected.locked ? drawingControls(selected)
                   : toolbarReactionNote ? <BarGroup>{reactionControl()}</BarGroup> : null;
-    if (!lead && !content) return;
+    const ai = aiMenu();
+    if (!lead && !content && !ai) return;
     const chosen = getSelection();
     const badge = chosen.length === selectedIds.length && chosen.some(object => object.type !== 'sticky') && chosen.every(object => !object.locked)
       ? editorBadgeControl(chosen) : null;
-    return <>{lead}{content}{badge && <BarGroup>{badge}</BarGroup>}</>;
+    return <>{lead}{ai}{content}{badge && <BarGroup>{badge}</BarGroup>}</>;
   }
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const selectionName = useSelectionName(selectedIds, id => getProjectedObject(sync, id) !== undefined);
@@ -21539,7 +21625,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' || panel === 'comments' ? 'plain' : undefined)}
-        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' || panel === 'ai' ? 'idle' : undefined}>
+        {panel === 'ai' && aiPanel()}
         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
             : canEdit && (!privateRoundActive || (privateKeepsObjects ? privateTools.has(id) : id === 'sticky')) && canvasToolAllowed(hiddenFromMe, id)))}
@@ -22148,6 +22235,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {activeStickyInformation && stickyInformationObjectNow && <Dialog title={activeStickyInformation.type === 'sticky' ? 'Informations du post-it' : 'Informations de l’objet'} icon="people" onClose={closeStickyInformation}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
       <p><strong>Type</strong> {activeStickyInformation.type === 'sticky' ? 'Post-it' : objectLabel(stickyInformationObjectNow)}</p>
+      {isAiObject(stickyInformationObjectNow.id) && <p><strong>Origine</strong> Créé avec l’IA</p>}
       <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>Libellé</strong> {stickyInformationLabel}</p>
       <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
         ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>

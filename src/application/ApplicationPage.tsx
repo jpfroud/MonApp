@@ -1,4 +1,5 @@
 import SettingsBlock, { Feedback, useRead } from '../admin/shared';
+import AiConnection from './AiConnection';
 import ApplicationAccounts from './ApplicationAccounts';
 import ApplicationJournal from './ApplicationJournal';
 import ApplicationSpaces from './ApplicationSpaces';
@@ -29,6 +30,7 @@ export default function ApplicationPage({ accountId, section, onVerifyIdentity }
         </ul>
         <p className="workspace-help">La connexion et l’annuaire se règlent sur le serveur, par la personne qui exploite Canevif. Aucun secret n’est affiché ici. Les personnes qui administrent Canevif sont désignées de la même façon.</p>
       </SettingsBlock>}
+      {data && section === 'connexion' && <AiConnection accountId={accountId}/>}
       {data && section === 'journal' && <ApplicationJournal accountId={accountId}/>}
     </div>
   </div>;

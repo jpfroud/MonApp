@@ -285,7 +285,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 | Replier des nœuds | Un − sur le nœud, puis le nombre de nœuds cachés, qui les rouvre. [aide](https://support.mural.co/s/article/About-mind-maps) | Par la barre seulement. Nœud désélectionné, rien n’indique les deux nœuds cachés ; tout se rouvre au rechargement. | 2 | 41 |
 | Mettre en forme une liaison | Style, épaisseur, couleur, pointes et étiquette. [aide](https://support.mural.co/s/article/About-mind-maps) | Clic sans effet ; le double-clic pose un post-it. Le style est codé mais éteint ; aucune étiquette, même une fois allumé. | 2 | 41 ; style : après accord |
 | Barre d’un nœud | Place non précisée. [aide](https://support.mural.co/s/article/About-mind-maps) | À 60 px au-dessus, elle couvre le nœud voisin : un clic visant « Projet » a verrouillé « Deux ». | 2 | 41 |
-| Carte proposée par une IA | Des idées partent d’un nœud ; on les accepte ou non. [aide](https://support.mural.co/s/article/AI-powered-mind-maps) | Absente. | 3 | externe |
+| Carte proposée par une IA | Des idées partent d’un nœud ; on les accepte ou non. [aide](https://support.mural.co/s/article/AI-powered-mind-maps) | Absente ; prévue au [lot 68](../../specs/018-experience-mural/lots/68-ia.md). | 3 | externe |
 
 ### Animation, présence, commentaires et présentation
 
@@ -511,9 +511,9 @@ Aucune fiche : le propriétaire décide. Ces fonctions existent chez Mural d’a
 
 | Fonction de Mural | Ce qu’elle apporterait | Ce qu’il faut |
 |---|---|---|
-| Idées, cartes mentales et schémas à partir d’une demande | Démarrer sans page blanche | Fournisseur d’IA : clé, coût à l’usage, accord sur l’envoi du contenu |
-| Corriger, réécrire, raccourcir, traduire | Mettre au propre après un atelier | Même fournisseur |
-| Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Même fournisseur |
+| Idées, cartes mentales et schémas à partir d’une demande | Démarrer sans page blanche | LLM interne branché le 24 décembre 2026 : à construire au [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
+| Corriger, réécrire, raccourcir, traduire | Mettre au propre après un atelier | Fait au lot 68 |
+| Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Fait au lot 68 |
 | Photo de post-it en papier vers des notes | Ne plus retaper après un atelier en salle | Fournisseur de reconnaissance d’images |
 | Compte rendu de réunion vers un tableau d’actions | Garder une suite après la réunion | IA et accès à la transcription |
 | Assistant extérieur qui lit et modifie un tableau (connecteur MCP, Copilot) | Travailler sur un tableau depuis un autre outil | Règles d’accès à décider ; Copilot demande un accord d’administrateur |

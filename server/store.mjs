@@ -23,6 +23,8 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   from './visitor-note-operations.mjs';
 import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
+import { createBoardAi } from './ai/board-ai.mjs';
+import { planNoteThemeClusters } from './note-theme-cluster-layout.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
@@ -3982,6 +3984,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const noteTagClusterReceipts = createNoteClusterReceipts(db, 'tags');
   const noteAuthorClusterReceipts = createNoteClusterReceipts(db, 'authors');
   const noteKeywordClusterReceipts = createNoteClusterReceipts(db, 'keywords');
+  const noteThemeClusterReceipts = createNoteClusterReceipts(db, 'themes');
   const noteAuthorAttribution = createNoteAuthorAttribution(db, {
     activeName: (boardId, authorId) => access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined,
   });
@@ -4196,6 +4199,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requirePlan(board, _options, { groups }) {
       if (groups.some(({ keyword }) => keyword !== null)) notePartitionPolicy.requireCopy(board);
     },
+  });
+
+  const placedObjects = db.prepare(`SELECT id, json_extract(payload, '$.type') AS type, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y,
+    json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h FROM board_objects WHERE board_id = ? AND deleted = 0`);
+  const noteThemeClusters = createNotePartitionClusterCommands(noteThemeClusterReceipts, { ...notePartitionPolicy,
+    namespace: 'note-theme-cluster', planNotes: planNoteThemeClusters, readOptions: ({ groups }) => ({ groups }),
+    readSource(boardId, selection) {
+      const chosen = new Set(selection.map(({ anchor }) => anchor.id));
+      // Le reste du tableau ne fait que repousser les zones : il peut changer sans invalider la proposition.
+      const data = placedObjects.all(boardId).filter(({ id, type, x, y, w, h }) => !chosen.has(id) && !['connector', 'line', 'arrow'].includes(type) && [x, y, w, h].every(Number.isFinite));
+      return { data, evidence: selection.map(({ anchor, object }) => ({ id: anchor.id, text: object.text ?? '' })) };
+    },
+    requirePlan: notePartitionPolicy.requireCopy,
   });
 
   function clusterSelection(boardId, noteIds) {
@@ -5614,6 +5630,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
     recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId),
   });
+  const boardAi = createBoardAi(db, {
+    transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
+    privateRound: privateWorkshop.isActive, curtain: presentationOutline.curtain, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+    mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
+    labelOf: boardClassification.label, recordEvent: organizationAudit.record,
+    labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
+  });
   const liveTargets = { privateRoundActive: privateWorkshop.isActive, curtain: createCurtainReader(db, presentationOutline.curtain),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) };
   // Les gestes des visiteurs se préparent plus bas : cette règle ne se lit qu’à l’envoi.
@@ -6987,7 +7010,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardTemplates,
     organizationVisitorOptions, spaceOpenings,
     applicationAdministration, administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
-    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
+    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, noteThemeClusters, boardAi, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
         requireOrganizationAdministratorWithSso(organizationId, userId, principal);
