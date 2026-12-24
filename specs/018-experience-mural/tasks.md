@@ -42,7 +42,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [62 Derniers écarts connus](lots/62-derniers-ecarts.md) | T77 | 59 | `medium` | en cours |
 | [63 Tenue en charge et Firefox](lots/63-tenue-en-charge.md) | T78 | 59 | `medium` | en cours |
 | [64 Frappe et finitions](lots/64-frappe-et-finitions.md) | T79 | 60 | `medium` | en cours |
-| [65 Invitation après connexion](lots/65-invitation-apres-connexion.md) | T80 | 61 | `medium` | en cours |
+| [65 Invitation après connexion](lots/65-invitation-apres-connexion.md) | T80 | 61 | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
