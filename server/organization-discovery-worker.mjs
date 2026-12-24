@@ -1,6 +1,5 @@
-import { resolve } from 'node:path';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
-import { openDatabase } from './database.mjs';
+import { databaseAddress, openDatabase } from './database.mjs';
 import { createOrganizationDiscovery } from './organization-discovery.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
@@ -36,7 +35,7 @@ export function createOrganizationDiscoveryExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
     throw new TypeError('L’analyse parallèle exige une base SQLite persistante.');
   }
-  const absolutePath = resolve(databasePath);
+  const absolutePath = databaseAddress(databasePath);
   const workers = new Set();
   let closing;
   async function scanSnapshot(boardId, organizationId, signal) {

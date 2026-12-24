@@ -10,14 +10,17 @@ started=
 if [ ! -d "$folder/data" ]; then tests/postgres/start.sh "$folder" || { echo 'PostgreSQL n’a pas démarré.'; exit 1; }; started=1; fi
 results=.local/logs/postgres
 mkdir -p "$results"
-[ $# -gt 0 ] || { set -- tests/product/*.test.mjs tests/postgres/*.test.mjs; rm -f "$results"/*.tap; }
+[ $# -gt 0 ] || { set -- tests/product/*.test.mjs tests/postgres/*.test.mjs tests/postgres/service/*.test.mjs; rm -f "$results"/*.tap; }
 if [ -n "${SHARD:-}" ]; then mapfile -t files < <(printf '%s\n' "$@" | awk -v part="${SHARD%/*}" -v total="${SHARD#*/}" 'NR % total == part % total'); set -- "${files[@]}"; fi
 node tests/postgres/janitor.mjs "$folder" & janitor=$!
 # N’arrête et n’efface que ce que ce passage a démarré.
+export CANEVIF_TEST_POSTGRES="$folder"
 finish() { kill "$janitor" 2>/dev/null; [ -z "$started" ] || [ -n "${KEEP_POSTGRES:-}" ] || tests/postgres/stop.sh "$folder"; }
 trap finish EXIT
 trap 'exit 130' INT TERM
-export NODE_OPTIONS="--import=file://$PWD/tests/postgres/register.mjs?$folder --disable-warning=ExperimentalWarning"
-printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c 'timeout "${FILE_SECONDS:-180}" node --test --test-reporter=tap "$1" > "$2/$(basename "$1" .test.mjs).tap" 2>&1' _ {} "$results"
-unset NODE_OPTIONS
+bridge="--import=file://$PWD/tests/postgres/register.mjs?$folder --disable-warning=ExperimentalWarning"
+printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c '
+  # Les essais du service entrent par MONAPP_DB, sans le pont.
+  case "$1" in tests/postgres/service/*) ;; *) export NODE_OPTIONS="$3" ;; esac
+  timeout "${FILE_SECONDS:-180}" node --test --test-reporter=tap "$1" > "$2/$(basename "$1" .test.mjs).tap" 2>&1' _ {} "$results" "$bridge"
 node tests/postgres/report.mjs "$results" "$@"

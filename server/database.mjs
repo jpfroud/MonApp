@@ -1,12 +1,34 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+export { databaseLinkLost, databaseTaken } from './postgres/codes.mjs';
 
 /**
  * La seule porte vers la base (ADR-0007) : le reste de server/ et scripts/ n’importe pas node:sqlite et n’écrit
  * aucun BEGIN, COMMIT ou ROLLBACK, ce que vérifie tests/product/database-gate.test.mjs.
  * La connexion rendue est celle de SQLite, sans enveloppe : une requête ne coûte rien de plus.
  */
-export function openDatabase(path, { readOnly = false } = {}) {
+export function openDatabase(path, { readOnly = false, serves = false } = {}) {
+  if (isPostgres(path)) return new (postgres('./postgres/connection.mjs').ServedDatabase)(path, { readOnly, serves });
   return new DatabaseSync(path, { readOnly });
+}
+
+/** MONAPP_DB désigne un fichier SQLite, par défaut, ou une base PostgreSQL (server/postgres/location.mjs). */
+export const isPostgres = path => /^postgres(?:ql)?:/iu.test(path);
+/** Chargé seulement si la base est PostgreSQL : une installation SQLite n’en lit rien. */
+const postgres = createRequire(import.meta.url);
+
+/** Une adresse PostgreSQL n’est pas un chemin : elle passe telle quelle aux fils annexes. */
+export const databaseAddress = path => isPostgres(path) ? path : resolve(path);
+
+/** Un fichier de l’application qui n’entre pas dans la base : à côté d’elle sous SQLite, dans le dossier prévu sous PostgreSQL. */
+export function besideDatabase(path, name) {
+  return isPostgres(path) ? postgres('./postgres/location.mjs').fileBeside(path, name) : `${path}.${name}`;
+}
+/** Pour une commande ou un mode qui travaille sur le fichier SQLite lui-même. */
+export function requireSqliteFile(path, what) {
+  if (isPostgres(path)) throw new Error(`${what} travaille sur un fichier SQLite et ne s’applique pas à PostgreSQL. Voir docs/operations/postgresql.md.`);
+  return path;
 }
 
 /** Une base jetable en mémoire, pour comparer un schéma à sa référence. */

@@ -1,0 +1,34 @@
+/** Fil du relais (support.mjs) : à part, car le fil qui appelle la base dort pendant l’échange. */
+import { connect, createServer } from 'node:net';
+import { parentPort, workerData } from 'node:worker_threads';
+
+const { from, to } = workerData;
+const pairs = new Set();
+const state = { open: true, marker: undefined, deliver: true, cuts: 0 };
+const server = createServer(client => {
+  if (!state.open) return client.destroy();
+  const base = connect(to);
+  const pair = [client, base];
+  pairs.add(pair);
+  let silent = false;
+  client.on('data', chunk => {
+    if (state.marker && chunk.includes(state.marker)) {
+      state.marker = undefined;
+      state.cuts++;
+      silent = true;
+      if (!state.deliver) { client.destroy(); base.destroy(); return; }
+      // La base répond : sa transaction est finie, mais personne ne le saura.
+      base.once('data', () => setTimeout(() => { client.destroy(); base.destroy(); }, 200));
+    }
+    base.write(chunk);
+  });
+  base.on('data', chunk => { if (!silent) client.write(chunk); });
+  for (const [one, other] of [pair, pair.toReversed()]) one.on('error', () => {}).on('close', () => { other.destroy(); pairs.delete(pair); });
+});
+const cut = () => { for (const pair of pairs) for (const socket of pair) socket.destroy(); };
+parentPort.on('message', ({ rank, set, cut: now }) => {
+  Object.assign(state, set);
+  if (now) cut();
+  parentPort.postMessage({ rank, cuts: state.cuts });
+});
+server.listen(from, () => parentPort.postMessage({ rank: 0 }));
