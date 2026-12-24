@@ -41,7 +41,7 @@ export function addressInviter({ boardId, accountId, request, directGrants, work
     const person = await workspaceMember(email);
     if (person) return { already: await join(person, role), entered: person.name };
     // Inviter de nouveau remplace : l’ancien lien, peut-être plus permissif, ne reste pas valable à côté du nouveau.
-    const former = invitations.invitations.find(item => item.email?.toLowerCase() === email.toLowerCase());
+    const former = invitations.preparedFor(email);
     const replaced = former !== undefined && !await invitations.cancel(former);
     const { id, token } = await invitations.create({ role, hours, email, message });
     return { invitation: id, token, replaced };

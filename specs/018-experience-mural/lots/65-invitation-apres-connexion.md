@@ -20,6 +20,8 @@ Livré. Ouvrir un lien sans session, se connecter, arriver sur **Votre invitatio
 - **Messages** : lien expiré ou déjà utilisé ; compte étranger à l’espace du tableau ; compte remplacé dans un autre onglet ; session finie.
 - **Serveur** : lecture seule `POST /api/invites/preview` et `/api/organization-invites/preview`, règle SSO avant le nom, compte affiché exigé. L’acceptation refuse aussi un compte affiché qui n’est plus l’actif (`invitation_account_changed`). Aucun changement de schéma.
 
+- **Ajout du pilotage** : réinviter une adresse dont l’invitation a servi le redit. Depuis le lot 61, la liste relue à l’arrivée de la personne effaçait cette invitation, et le message avec elle. L’essai avait raison ; le produit est corrigé, et une invitation annulée ne passe pas pour utilisée (`board-sharing-secure`).
+
 **Contrôles.** Parcours à deux personnes avec le fournisseur imité, `invitation-after-sign-in`, `identity-invitation*` et `oidc-automatic`, sous les trois moteurs ; `invitation-preview`, `oidc` et `organization-guests` côté serveur ; écrans regardés à 1440 et 390 px. Relecture de sécurité par un agent : rien de bloquant ; un défaut important corrigé avec son essai (« Précédent » rejouait une invitation annulée sous un autre compte) et des essais serveur ajoutés. Une relecture humaine reste à faire.
 
 **Limites.**
