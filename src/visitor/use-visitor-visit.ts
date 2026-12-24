@@ -4,6 +4,7 @@ import { useVisitorLive, type VisitorLiveConnection } from '../use-visitor-live'
 import { passphraseRequiredCode, visitorRequest as request, VisitorRequestError, type UnchangedVisitorSnapshot, type VisitorSnapshot,
   type VisitorSnapshotRead } from '../visitor-board-api';
 import { applyVisitorProjection, type VisitorProjectionDelta } from '../visitor-projection';
+import { t } from '../i18n/text.ts';
 
 type CanvasModule = typeof import('../Canvas');
 const visitorLinkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -182,7 +183,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
             retryAt = error.retryAt ?? Date.now() + 60000;
             queued ||= retryAt > Date.now();
           }
-          setFailure('La synchronisation du tableau est en attente.');
+          setFailure(t('La synchronisation du tableau est en attente.'));
           return;
         }
         version.current = null;
@@ -190,7 +191,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
         setSnapshot(null);
         setActive(false);
         setState('retry');
-        setFailure('Le tableau est momentanément indisponible.');
+        setFailure(t('Le tableau est momentanément indisponible.'));
       } finally {
         reading = false;
         if (queued) {
@@ -264,7 +265,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
         currentSnapshot.current = null;
         setSnapshot(null);
         setState('retry');
-        setFailure('Le canevas n’a pas pu être chargé. Rechargez cette page pour réessayer.');
+        setFailure(t('Le canevas n’a pas pu être chargé. Rechargez cette page pour réessayer.'));
       });
     return () => { cancelled = true; };
   }, [canvasModule, hasBoard]);
@@ -290,15 +291,15 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
       if (controller.signal.aborted) return;
       if (error instanceof VisitorRequestError && error.code === passphraseRequiredCode) {
         setNeedsPassphrase(true);
-        if (passphrase !== undefined) setFailure('La phrase secrète est incorrecte. Réessayez.');
+        if (passphrase !== undefined) setFailure(t('La phrase secrète est incorrecte. Réessayez.'));
       } else if (error instanceof VisitorRequestError && accessStatuses.includes(error.status)) {
         setToken(null);
         setNeedsPassphrase(false);
         setState('closed');
       } else if (error instanceof VisitorRequestError && error.status === 429) {
-        setFailure(error.code === 'visitor_session_limit' ? 'Ce lien est complet. Réessayez lorsqu’une place se libère.'
-          : 'Trop de tentatives. Réessayez dans un instant.');
-      } else setFailure('L’ouverture n’a pas abouti. Réessayez dans un instant.');
+        setFailure(error.code === 'visitor_session_limit' ? t('Ce lien est complet. Réessayez lorsqu’une place se libère.')
+          : t('Trop de tentatives. Réessayez dans un instant.'));
+      } else setFailure(t('L’ouverture n’a pas abouti. Réessayez dans un instant.'));
     } finally {
       if (redemption.current === controller) {
         redemption.current = null;
@@ -317,7 +318,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
       closeVisit();
     } catch (error) {
       if (error instanceof VisitorRequestError && error.status === 401) closeVisit();
-      else setFailure('La session de visite n’a pas pu être fermée.');
+      else setFailure(t('La session de visite n’a pas pu être fermée.'));
     } finally {
       submitting.current = false;
       setBusy(false);

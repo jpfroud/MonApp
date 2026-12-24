@@ -1,6 +1,7 @@
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { applyOperation, type BoardObject, type BoardOperation } from '../model';
 import { workshopToolUnavailable } from '../facilitation/participant-limits';
+import { t } from '../i18n/text.ts';
 
 /** `h` : hauteur d’une zone de texte, enregistrée avec le contenu qui la fixe. */
 export type VisitorLabel = { text: string | null; format: BoardLabelTextFormat | null; h?: number };
@@ -93,34 +94,34 @@ export function visitorEditOperations(edits: readonly VisitorEdit[], { objects }
 }
 
 const messages = new Map(Object.entries({
-  visitor_edit_changed: 'Un objet vient de changer. Vérifiez sa version actuelle avant de recommencer.',
-  visitor_edit_unavailable: 'Cet objet n’est plus sur le tableau.',
-  object_replaced: 'Cet objet a été remplacé. Reprenez à partir de sa version actuelle.',
-  object_locked: 'Cet objet est verrouillé.',
-  visitor_edit_protected: 'Cet objet est protégé pendant votre visite.',
-  visitor_edit_refused: 'Cette modification n’est pas ouverte aux visiteurs.',
-  visitor_edit_referenced: 'Un commentaire ou un autre objet dépend encore de cet objet.',
-  visitor_edit_bounds: 'Déposez l’objet entièrement dans le canevas.',
+  visitor_edit_changed: t('Un objet vient de changer. Vérifiez sa version actuelle avant de recommencer.'),
+  visitor_edit_unavailable: t('Cet objet n’est plus sur le tableau.'),
+  object_replaced: t('Cet objet a été remplacé. Reprenez à partir de sa version actuelle.'),
+  object_locked: t('Cet objet est verrouillé.'),
+  visitor_edit_protected: t('Cet objet est protégé pendant votre visite.'),
+  visitor_edit_refused: t('Cette modification n’est pas ouverte aux visiteurs.'),
+  visitor_edit_referenced: t('Un commentaire ou un autre objet dépend encore de cet objet.'),
+  visitor_edit_bounds: t('Déposez l’objet entièrement dans le canevas.'),
   workshop_tool_restricted: workshopToolUnavailable,
-  visitor_connector_anchor_unavailable: 'Cette extrémité n’est plus disponible.',
-  visitor_private_workshop: 'La contribution par lien reprend à la fin de l’atelier privé.',
-  visitor_board_full: 'Ce tableau a atteint la taille prévue pour ses visiteurs. Supprimez du contenu, puis recommencez.',
-  visitor_link_full: 'Ce lien a enregistré tout ce qu’il pouvait. Demandez un nouveau lien à la personne qui partage le tableau.',
-  visitor_table_cells: 'Les colonnes ou les cellules de ce tableau ont un format : elles se modifient avec un compte.',
-  rich_cell_edit_required: 'Ce tableau contient des cellules mises en forme : il reste en place pendant votre visite.',
-  visitor_edit_unrecoverable: 'Supprimez moins d’objets à la fois : au-delà, la suppression ne pourrait pas être annulée.',
-  visitor_history_conflict: 'Cette action ne peut plus être reprise : un objet a changé depuis.',
-  visitor_rich_text_read_only: 'Ce texte contient un lien : seul son style peut changer pendant la visite.',
-  synced_copy_read_only: 'Cet objet est lié à un autre tableau : il reste en lecture seule.',
-  grid_area_managed: 'Cet objet est rangé dans un tableau : son animateur le déplace.',
-  frame_move_incomplete: 'Cette zone contient un objet protégé et ne peut pas être déplacée.',
-  frame_has_children: 'Cette zone contient encore des objets.',
-  presentation_outline_step_hidden: 'Une étape est masquée ici. Seules les personnes qui animent le tableau peuvent la supprimer ou en sortir un objet.',
-  body_too_large: 'Cet envoi est trop volumineux.',
+  visitor_connector_anchor_unavailable: t('Cette extrémité n’est plus disponible.'),
+  visitor_private_workshop: t('La contribution par lien reprend à la fin de l’atelier privé.'),
+  visitor_board_full: t('Ce tableau a atteint la taille prévue pour ses visiteurs. Supprimez du contenu, puis recommencez.'),
+  visitor_link_full: t('Ce lien a enregistré tout ce qu’il pouvait. Demandez un nouveau lien à la personne qui partage le tableau.'),
+  visitor_table_cells: t('Les colonnes ou les cellules de ce tableau ont un format : elles se modifient avec un compte.'),
+  rich_cell_edit_required: t('Ce tableau contient des cellules mises en forme : il reste en place pendant votre visite.'),
+  visitor_edit_unrecoverable: t('Supprimez moins d’objets à la fois : au-delà, la suppression ne pourrait pas être annulée.'),
+  visitor_history_conflict: t('Cette action ne peut plus être reprise : un objet a changé depuis.'),
+  visitor_rich_text_read_only: t('Ce texte contient un lien : seul son style peut changer pendant la visite.'),
+  synced_copy_read_only: t('Cet objet est lié à un autre tableau : il reste en lecture seule.'),
+  grid_area_managed: t('Cet objet est rangé dans un tableau : son animateur le déplace.'),
+  frame_move_incomplete: t('Cette zone contient un objet protégé et ne peut pas être déplacée.'),
+  frame_has_children: t('Cette zone contient encore des objets.'),
+  presentation_outline_step_hidden: t('Une étape est masquée ici. Seules les personnes qui animent le tableau peuvent la supprimer ou en sortir un objet.'),
+  body_too_large: t('Cet envoi est trop volumineux.'),
 }));
 
 /** Supprimer soi-même du contenu effacerait ce qu’on veut rétablir, ou passerait devant ce qu’on veut annuler. */
-const historyFull = 'Ce tableau a atteint la taille prévue pour ses visiteurs. Cette action pourra être reprise quand une autre personne aura supprimé du contenu.';
+const historyFull = t('Ce tableau a atteint la taille prévue pour ses visiteurs. Cette action pourra être reprise quand une autre personne aura supprimé du contenu.');
 
 export const visitorRefusal = (code: string | undefined, resumes = false) =>
-  (code && (resumes && code === 'visitor_board_full' ? historyFull : messages.get(code))) ?? 'Cette modification n’a pas été enregistrée.';
+  (code && (resumes && code === 'visitor_board_full' ? historyFull : messages.get(code))) ?? t('Cette modification n’a pas été enregistrée.');

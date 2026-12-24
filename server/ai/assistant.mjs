@@ -134,10 +134,10 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       return () => { running.delete(person); };
     },
     /**
-     * `space` compte pour tout l’espace ; absent, le tableau est hors d’un espace. `onText` reçoit de quoi lire le texte déjà écrit et nettoyé,
+     * `language` : langue de la personne, un code de `languages`. `space` compte pour tout l’espace ; absent, le tableau est hors d’un espace. `onText` reçoit de quoi lire le texte déjà écrit et nettoyé,
      * à appeler seulement quand il va se montrer.
      */
-    async run({ feature, options, prompt, items, person, space, board, signal, onText, onProgress, beforeNext }) {
+    async run({ feature, options, prompt, language, items, person, space, board, signal, onText, onProgress, beforeNext }) {
       const definition = features[feature];
       const provider = providerFor(feature);
       const chosen = definition.options(options);
@@ -180,7 +180,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       try {
         const { shortened = fitted.shortened, ...result } = definition.reads === 'board'
           ? await readWhole(definition, { chosen, prompt, provider, next() { perPerson(person, false); const gone = again(); perPerson(person); return gone; }, onProgress, use, onText: written }, items)
-          : await use({ messages: definition.messages(fitted.lines, chosen, { prompt, items }), schema: definition.schema?.(items, chosen), onText: written }, text => definition.read(text, items, chosen));
+          : await use({ messages: definition.messages(fitted.lines, chosen, { prompt, language, items }), schema: definition.schema?.(items, chosen), onText: written }, text => definition.read(text, items, chosen));
         return { ...result, ...(shortened && { shortened }) };
       } catch (error) {
         if (bounded?.aborted && !signal?.aborted) { outcome = 'timeout'; throw publicFailure('timeout', definition.reads); }

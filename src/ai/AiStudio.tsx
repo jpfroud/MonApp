@@ -9,23 +9,23 @@ import AiQuestions from './AiQuestions';
 import AiReport, { type AiReportSection } from './AiReport';
 import { useAiRequest, type AiQuery } from './use-ai-request';
 import './ai-panel.css';
+import { plural, t, tc } from '../i18n/text.ts';
 
 /** Ouvert depuis la barre de gauche, sans objet choisi, ou depuis un nœud de carte mentale à prolonger. */
 export type AiStart = { kind: 'home' } | { kind: 'branch'; ids: readonly string[] };
 type Choice = 'ideas' | 'mindmap' | 'flow' | 'org' | 'grid' | 'report' | 'question';
 
 const creations: { id: Choice; feature: AiCreation; label: string; icon: typeof Sparkles; example: string; working: string }[] = [
-  { id: 'ideas', feature: 'ideas', label: 'Idées en post-it', icon: StickyNote, example: 'Des idées pour accueillir une nouvelle personne dans l’équipe', working: 'L’IA cherche des idées…' },
-  { id: 'mindmap', feature: 'mindmap', label: 'Carte mentale', icon: Network, example: 'Organiser une journée portes ouvertes', working: 'L’IA dessine la carte…' },
-  { id: 'flow', feature: 'diagram', label: 'Schéma', icon: Workflow, example: 'Le circuit d’une demande d’achat, avec validation au-delà de 500 €', working: 'L’IA dessine le schéma…' },
-  { id: 'org', feature: 'diagram', label: 'Organigramme', icon: GitBranch, example: 'Une direction, trois services et leurs équipes', working: 'L’IA dessine l’organigramme…' },
-  { id: 'grid', feature: 'grid', label: 'Tableau', icon: Table2, example: 'Comparer trois lieux de séminaire : prix, accès, capacité', working: 'L’IA prépare le tableau…' },
+  { id: 'ideas', feature: 'ideas', label: t('Idées en post-it'), icon: StickyNote, example: t('Par exemple : Des idées pour accueillir une nouvelle personne dans l’équipe'), working: t('L’IA cherche des idées…') },
+  { id: 'mindmap', feature: 'mindmap', label: t('Carte mentale'), icon: Network, example: t('Par exemple : Organiser une journée portes ouvertes'), working: t('L’IA dessine la carte…') },
+  { id: 'flow', feature: 'diagram', label: t('Schéma'), icon: Workflow, example: t('Par exemple : Le circuit d’une demande d’achat, avec validation au-delà de 500 €'), working: t('L’IA dessine le schéma…') },
+  { id: 'org', feature: 'diagram', label: tc('hiérarchie', 'Organigramme'), icon: GitBranch, example: t('Par exemple : Une direction, trois services et leurs équipes'), working: t('L’IA dessine l’organigramme…') },
+  { id: 'grid', feature: 'grid', label: tc('à cases', 'Tableau'), icon: Table2, example: t('Par exemple : Comparer trois lieux de séminaire : prix, accès, capacité'), working: t('L’IA prépare le tableau…') },
 ];
 const readings: { id: Choice; label: string; icon: typeof Sparkles }[] = [
-  { id: 'report', label: 'Compte rendu', icon: ClipboardList }, { id: 'question', label: 'Question', icon: MessageCircleQuestionMark },
+  { id: 'report', label: t('Compte rendu'), icon: ClipboardList }, { id: 'question', label: t('Question'), icon: MessageCircleQuestionMark },
 ];
 const counts = [5, 8, 12, 20];
-const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
 
 export default function AiStudio({ memory, start, labels, available, boardId, accountId, heading, blocked, scope, excerpt, show, copy, stickyColor, pose, grow, poseReport, placeText, close }: {
   memory: AiKept;
@@ -94,47 +94,47 @@ export default function AiStudio({ memory, start, labels, available, boardId, ac
     setPlacing(true);
     setProblem('');
     try {
-      if (picked && !branch && !available(picked.feature)) throw new Error('L’animation a retiré l’outil nécessaire. Rien n’a été posé.');
+      if (picked && !branch && !available(picked.feature)) throw new Error(t('L’animation a retiré l’outil nécessaire. Rien n’a été posé.'));
       if (branch) await grow(branch[0], kept);
       else await pose(scene ?? ideaNotes(kept, stickyColor));
       close();
     } catch (error) {
-      setProblem(error instanceof Error && error.message || 'La proposition n’a pas pu être posée. Réessayez.');
+      setProblem(error instanceof Error && error.message || t('La proposition n’a pas pu être posée. Réessayez.'));
       setPlacing(false);
     }
   }
 
   if (state.kind === 'asking') return <div className="ai-panel" aria-busy="true">
-    <p className="ai-panel__lead" role="status"><Sparkles size={16} className="ai-panel__spark" aria-hidden="true"/>{branch ? 'L’IA prolonge la branche…' : picked?.working}</p>
+    <p className="ai-panel__lead" role="status"><Sparkles size={16} className="ai-panel__spark" aria-hidden="true"/>{branch ? t('L’IA prolonge la branche…') : picked?.working}</p>
     {!branch && <p className="ai-panel__asked">{prompt}</p>}
-    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={() => { stop(); focusHeading(); }}><X size={15} aria-hidden="true"/>Annuler</button></div>
+    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={() => { stop(); focusHeading(); }}><X size={15} aria-hidden="true"/>{t('Annuler')}</button></div>
   </div>;
 
   const retry = () => { if (latest.current) void send(latest.current); };
   if (state.kind === 'failed') return <div className="ai-panel">
     <p role="alert">{state.message}</p>
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={retry}><RefreshCw size={15} aria-hidden="true"/>Réessayer</button>
-      {!branch && <button type="button" className="button button-secondary" onClick={() => { reset(); focusHeading(); }}><Pencil size={15} aria-hidden="true"/>Modifier la demande</button>}
-      <button type="button" className="button button-secondary" onClick={close}>Fermer</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={retry}><RefreshCw size={15} aria-hidden="true"/>{t('Réessayer')}</button>
+      {!branch && <button type="button" className="button button-secondary" onClick={() => { reset(); focusHeading(); }}><Pencil size={15} aria-hidden="true"/>{t('Modifier la demande')}</button>}
+      <button type="button" className="button button-secondary" onClick={close}>{t('Fermer')}</button>
     </div>
     {blocked && <p className="field-hint">{blocked}</p>}
   </div>;
 
-  const target = <>{label ? <>l’IA « {label} », choisie par votre organisation</> : 'l’IA choisie par votre organisation'}</>;
-  const facts = (sent: ReactNode) => <ul className="ai-panel__facts">
+  const facts = (sent: string) => <ul className="ai-panel__facts">
     <li>{sent}</li>
-    <li>Canevif ne garde ni la demande ni la réponse dans ses journaux.</li>
-    <li>L’IA propose et peut se tromper. Rien n’entre sur le tableau sans votre accord.</li>
+    <li>{t('Canevif ne garde ni la demande ni la réponse dans ses journaux.')}</li>
+    <li>{t('L’IA propose et peut se tromper. Rien n’entre sur le tableau sans votre accord.')}</li>
   </ul>;
 
   if (!answer && growQuery) return <div className="ai-panel">
-    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>Prolonger « {excerpt(growQuery.objectIds[0])} »</p>
-    {facts(<>Le texte de ce nœud, des nœuds qui mènent à lui et de ses sous-nœuds va partir vers {target}. Rien d’autre du tableau ne part.</>)}
+    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{t('Prolonger « {excerpt} »', { excerpt: excerpt(growQuery.objectIds[0]) ?? '' })}</p>
+    {facts(label ? t('Le texte de ce nœud, des nœuds qui mènent à lui et de ses sous-nœuds va partir vers l’IA « {label} », choisie par votre organisation. Rien d’autre du tableau ne part.', { label })
+      : t('Le texte de ce nœud, des nœuds qui mènent à lui et de ses sous-nœuds va partir vers l’IA choisie par votre organisation. Rien d’autre du tableau ne part.'))}
     {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={() => void send(growQuery)}>Envoyer</button>
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={() => void send(growQuery)}>{t('Envoyer')}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
     </div>
   </div>;
 
@@ -144,48 +144,50 @@ export default function AiStudio({ memory, start, labels, available, boardId, ac
       <input type="radio" name={choices} value={id} checked={id === choice} onChange={() => setChoice(id)}/>
       <Icon size={17} aria-hidden="true"/><span>{name}</span></label>)}
   </fieldset>;
-  const chooser = <>{group('Créer sur le tableau', offers)}{group('Comprendre le tableau', readings.filter(({ id }) => available(id)))}</>;
+  const chooser = <>{group(t('Créer sur le tableau'), offers)}{group(t('Comprendre le tableau'), readings.filter(({ id }) => available(id)))}</>;
   const reading = { kept: memory, chooser, label: labels?.[choice ?? ''], boardId, accountId, blocked, scope, excerpt, show, copy };
   if (choice === 'report') return <AiReport {...reading} heading={heading} pose={poseReport} close={close}/>;
   if (choice === 'question') return <AiQuestions {...reading} place={placeText}/>;
 
   if (!answer) return picked ? <form className="ai-panel" onSubmit={submit}>
     {chooser}
-    <label className="ai-panel__prompt">Votre demande
-      <textarea rows={4} maxLength={2000} value={prompt} placeholder={`Par exemple : ${picked?.example}`} onChange={event => setPrompt(event.target.value)}
+    <label className="ai-panel__prompt">{t('Votre demande')}
+      <textarea rows={4} maxLength={2000} value={prompt} placeholder={picked?.example} onChange={event => setPrompt(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }}/>
     </label>
-    {choice === 'ideas' && <label className="ai-panel__language">Nombre d’idées
+    {choice === 'ideas' && <label className="ai-panel__language">{t('Nombre d’idées')}
       <select value={ideas} onChange={event => setIdeas(Number(event.target.value))}>{counts.map(value => <option key={value}>{value}</option>)}</select></label>}
-    {!noticed && facts(<>Votre demande va partir vers {target}. Le contenu du tableau ne part pas.</>)}
+    {!noticed && facts(label ? t('Votre demande va partir vers l’IA « {label} », choisie par votre organisation. Le contenu du tableau ne part pas.', { label })
+      : t('Votre demande va partir vers l’IA choisie par votre organisation. Le contenu du tableau ne part pas.'))}
     {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
-    <div className="ai-panel__actions"><button className="button button-primary" disabled={Boolean(blocked) || !prompt.trim()}><Sparkles size={15} aria-hidden="true"/>Proposer</button></div>
-  </form> : <p className="panel-empty">L’animation a retiré les outils que l’IA utilise ici.</p>;
+    <div className="ai-panel__actions"><button className="button button-primary" disabled={Boolean(blocked) || !prompt.trim()}><Sparkles size={15} aria-hidden="true"/>{t('Proposer')}</button></div>
+  </form> : <p className="panel-empty">{t('L’animation a retiré les outils que l’IA utilise ici.')}</p>;
 
   const editable = answer.ideas ?? answer.branches;
-  const [one, many] = branch ? ['sous-nœud', 'sous-nœuds'] : ['post-it', 'post-it'];
   return <div className="ai-panel">
-    <p className="sr-only" role="status">{editable ? `${count(editable.length, `${one} proposé`, `${many} proposés`)}.` : 'Proposition prête.'}</p>
-    <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>Proposé par l’IA, à vérifier</p>
+    <p className="sr-only" role="status">{editable ? branch ? plural(editable.length, '{count} sous-nœud proposé.', '{count} sous-nœuds proposés.', { count: editable.length })
+      : plural(editable.length, '{count} post-it proposé.', '{count} post-it proposés.', { count: editable.length }) : t('Proposition prête.')}</p>
+    <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>{t('Proposé par l’IA, à vérifier')}</p>
     {editable ? <ul className="ai-panel__texts">{texts.map((text, index) => <li key={index}>
-      <textarea rows={branch ? 1 : 2} maxLength={branch ? 120 : 600} value={text} aria-label={`${branch ? 'Sous-nœud' : 'Post-it'} ${index + 1}, modifiable`}
+      <textarea rows={branch ? 1 : 2} maxLength={branch ? 120 : 600} value={text} aria-label={branch ? t('Sous-nœud {number}, modifiable', { number: index + 1 }) : t('Post-it {number}, modifiable', { number: index + 1 })}
         onChange={event => setTexts(texts.map((other, at) => at === index ? event.target.value : other))}/>
-      <button type="button" className="icon-button" aria-label={`Retirer ${branch ? 'le sous-nœud' : 'le post-it'} ${index + 1}`} onClick={() => { setTexts(texts.filter((_, at) => at !== index)); focusHeading(); }}><Trash2 size={15} aria-hidden="true"/></button>
+      <button type="button" className="icon-button" aria-label={branch ? t('Retirer le sous-nœud {number}', { number: index + 1 }) : t('Retirer le post-it {number}', { number: index + 1 })} onClick={() => { setTexts(texts.filter((_, at) => at !== index)); focusHeading(); }}><Trash2 size={15} aria-hidden="true"/></button>
     </li>)}</ul>
-      : answer.grid ? <div className="ai-panel__grid" tabIndex={0} role="region" aria-label="Aperçu du tableau"><table>
+      : answer.grid ? <div className="ai-panel__grid" tabIndex={0} role="region" aria-label={t('Aperçu du tableau')}><table>
         <thead><tr>{answer.grid[0].map((cell, index) => <th key={index} scope="col">{cell}</th>)}</tr></thead>
         <tbody>{answer.grid.slice(1).map((row, index) => <tr key={index}>{row.map((cell, at) => <td key={at}>{cell}</td>)}</tr>)}</tbody></table></div>
       : scene && <Drawing objects={scene} name={picked?.label ?? ''}/>}
-    <div className="ai-panel__refine" role="group" aria-label="Affiner la demande">
-      {!branch && <button type="button" className="ai-panel__quiet" disabled={placing} onClick={() => { reset(); focusHeading(); }}><Pencil size={14} aria-hidden="true"/>Modifier la demande</button>}
-      <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing} onClick={retry}><RefreshCw size={14} aria-hidden="true"/>Refaire</button>
+    <div className="ai-panel__refine" role="group" aria-label={t('Affiner la demande')}>
+      {!branch && <button type="button" className="ai-panel__quiet" disabled={placing} onClick={() => { reset(); focusHeading(); }}><Pencil size={14} aria-hidden="true"/>{t('Modifier la demande')}</button>}
+      <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing} onClick={retry}><RefreshCw size={14} aria-hidden="true"/>{t('Refaire')}</button>
     </div>
-    {answer.cut && <p className="field-hint">La proposition dépassait la taille prévue : la fin manque.</p>}
+    {answer.cut && <p className="field-hint">{t('La proposition dépassait la taille prévue : la fin manque.')}</p>}
     {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
     <div className="ai-panel__actions">
       <button type="button" className="button button-primary" disabled={Boolean(blocked) || placing || Boolean(editable) && !kept.length} onClick={() => void place()}>
-        {placing ? 'Pose en cours…' : editable ? `Poser ${count(kept.length, one, many)}` : 'Poser sur le tableau'}</button>
-      <button type="button" className="button button-secondary" disabled={placing} onClick={close}>Ne rien poser</button>
+        {placing ? t('Pose en cours…') : !editable ? t('Poser sur le tableau') : branch ? plural(kept.length, 'Poser {count} sous-nœud', 'Poser {count} sous-nœuds', { count: kept.length })
+          : plural(kept.length, 'Poser {count} post-it', 'Poser {count} post-it', { count: kept.length })}</button>
+      <button type="button" className="button button-secondary" disabled={placing} onClick={close}>{t('Ne rien poser')}</button>
     </div>
   </div>;
 }
@@ -201,10 +203,10 @@ function Drawing({ objects, name }: { objects: BoardObject[]; name: string }) {
   }, [objects]);
   const shown = objects.filter(({ type, text }) => type !== 'connector' && text);
   return <>
-    <div className={`ai-panel__drawing${large ? ' ai-panel__drawing--large' : ''}`} tabIndex={large ? 0 : undefined} role={large ? 'region' : undefined} aria-label={large ? 'Aperçu en taille réelle' : undefined}>
-      {url && <img src={url} alt={`Aperçu : ${name}`}/>}</div>
-    <button type="button" className="ai-panel__quiet" aria-pressed={large} onClick={() => setLarge(!large)}><ZoomIn size={14} aria-hidden="true"/>Taille réelle</button>
-    <details className="ai-panel__group"><summary><ChevronDown size={15} aria-hidden="true"/><span>{count(shown.length, 'texte', 'textes')}</span></summary>
+    <div className={`ai-panel__drawing${large ? ' ai-panel__drawing--large' : ''}`} tabIndex={large ? 0 : undefined} role={large ? 'region' : undefined} aria-label={large ? t('Aperçu en taille réelle') : undefined}>
+      {url && <img src={url} alt={t('Aperçu : {name}', { name })}/>}</div>
+    <button type="button" className="ai-panel__quiet" aria-pressed={large} onClick={() => setLarge(!large)}><ZoomIn size={14} aria-hidden="true"/>{t('Taille réelle')}</button>
+    <details className="ai-panel__group"><summary><ChevronDown size={15} aria-hidden="true"/><span>{plural(shown.length, '{count} texte', '{count} textes', { count: shown.length })}</span></summary>
       <ul className="ai-panel__plain">{shown.map(({ id, text }) => <li key={id}>{text}</li>)}</ul></details>
   </>;
 }

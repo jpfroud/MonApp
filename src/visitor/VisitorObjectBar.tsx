@@ -34,15 +34,16 @@ import { layoutTable, tableRange } from '../table-style';
 import { visitorEditLimit, type VisitorPatch } from './edits';
 import type { VisitorEditing } from './use-visitor-edits';
 import type { VisitorGestures } from './use-visitor-gestures';
+import { t } from '../i18n/text.ts';
 
 const alignments: ReadonlyArray<[Arrangement, string, string]> = [
-  ['left', 'Aligner à gauche', 'Horizontal'], ['center', 'Aligner au centre', 'Horizontal'],
-  ['right', 'Aligner à droite', 'Horizontal'], ['spread-x', 'Espacer horizontalement', 'Horizontal'],
-  ['top', 'Aligner en haut', 'Vertical'], ['middle', 'Aligner au milieu', 'Vertical'],
-  ['bottom', 'Aligner en bas', 'Vertical'], ['spread-y', 'Espacer verticalement', 'Vertical'],
+  ['left', t('Aligner à gauche'), t('Horizontal')], ['center', t('Aligner au centre'), t('Horizontal')],
+  ['right', t('Aligner à droite'), t('Horizontal')], ['spread-x', t('Espacer horizontalement'), t('Horizontal')],
+  ['top', t('Aligner en haut'), t('Vertical')], ['middle', t('Aligner au milieu'), t('Vertical')],
+  ['bottom', t('Aligner en bas'), t('Vertical')], ['spread-y', t('Espacer verticalement'), t('Vertical')],
 ];
-const packings: ReadonlyArray<[Arrangement, string]> = [['pack-row', 'Ranger en rangée'], ['pack-column', 'Ranger en colonne'],
-  ['pack-grid', 'Ranger en grille'], ['pack-type', 'Ranger par type']];
+const packings: ReadonlyArray<[Arrangement, string]> = [['pack-row', t('Ranger en rangée')], ['pack-column', t('Ranger en colonne')],
+  ['pack-grid', t('Ranger en grille')], ['pack-type', t('Ranger par type')]];
 const defaultLine = '#8065e9';
 
 const isShape = (object: BoardObject) => object.type === 'rect' || object.type === 'ellipse';
@@ -107,10 +108,10 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   }
 
   // Bordure, étiquettes et format d’un post-it existant : le serveur ne les ouvre qu’avec son option.
-  const noteFormats = (): BarChoice[] => ([['square', 'Post-it carré', 1, 1], ['rectangle', 'Post-it rectangulaire', 5, 3], ['round', 'Post-it rond', 1, 1]] as const)
+  const noteFormats = (): BarChoice[] => ([['square', t('Post-it carré'), 1, 1], ['rectangle', t('Post-it rectangulaire'), 5, 3], ['round', t('Post-it rond'), 1, 1]] as const)
     .map(([format, name, w, h]) => {
       const checked = selection.every(note => stickyFormat(note) === format);
-      return { label: name, group: 'Post-it', checked, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
+      return { label: name, group: t('Post-it'), checked, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
         run: () => change(note => stickyFormat(note) === format ? undefined : stickyFormatPatch(note, format)) };
     });
   function noteTags(label: string) {
@@ -130,15 +131,15 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const border = stickyBorderEnabled(note);
     return <>
       <TextControls objectId={note.id} whole={label(note)}
-        size={<FontSizeControl label="Taille du texte de la note" auto value={note.fontSize} shown={note.fontSize ?? noteSize(note, editing.formats.get(note.id))}
+        size={<FontSizeControl label={t('Taille du texte de la note')} auto value={note.fontSize} shown={note.fontSize ?? noteSize(note, editing.formats.get(note.id))}
           change={fontSize => update({ fontSize } as VisitorPatch)}/>}
         align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => update({ textAlign })}/>}/>
       <BarGroup>
-        {editing.appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border}
+        {editing.appearance && <BarAction label={t('Bordure du post-it')} icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border}
           run={() => update({ strokeWidth: border ? 0 : 2 })}/>}
-        <ColorControl id="fill" label="Couleur du post-it" kind="fill" opacity value={canonicalFillColor(objectBodyFill(note))} choose={fill => update({ fill })}/>
+        <ColorControl id="fill" label={t('Couleur du post-it')} kind="fill" opacity value={canonicalFillColor(objectBodyFill(note))} choose={fill => update({ fill })}/>
       </BarGroup>
-      {editing.appearance && <BarGroup>{noteTags('Étiquettes du post-it')}</BarGroup>}
+      {editing.appearance && <BarGroup>{noteTags(t('Étiquettes du post-it'))}</BarGroup>}
       <BarGroup>
         {editing.appearance && <TypeControl choices={noteFormats()}/>}
         <ResizeControl choices={stickySizeOptions.map(([size, name]) => {
@@ -151,21 +152,21 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   }
 
   const labelControls = (target: BoardObject) => <TextControls objectId={target.id} whole={label(target)} ink={canonicalFillColor(ink(target).foreground)}
-    size={<FontSizeControl label="Taille du texte" auto={takesAutomaticSize(target)} value={takesAutomaticSize(target) ? target.fontSize : textStyle(target).fontSize} shown={textStyle(target).fontSize}
+    size={<FontSizeControl label={t('Taille du texte')} auto={takesAutomaticSize(target)} value={takesAutomaticSize(target) ? target.fontSize : textStyle(target).fontSize} shown={textStyle(target).fontSize}
       change={fontSize => { if (fontSize !== null || takesAutomaticSize(target)) update({ fontSize } as VisitorPatch); }}/>}
     align={<AlignControl value={textStyle(target, isBpmnShape(target.shape)).textAlign} change={textAlign => update({ textAlign })}/>}/>;
 
   const shapeControls = (target: BoardObject) => <>
     {isMindMapNode(target) && editing.tools?.mindMaps && <BarGroup>
-      <BarAction label="Ajouter un nœud enfant" icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText run={() => gestures.growMindMap(target.id, 'child')}/>
-      {target.mindMapParentId !== null && <BarAction label="Ajouter un nœud voisin" icon={<ListPlus size={17} aria-hidden="true"/>} endsText
+      <BarAction label={t('Ajouter un nœud enfant')} icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText run={() => gestures.growMindMap(target.id, 'child')}/>
+      {target.mindMapParentId !== null && <BarAction label={t('Ajouter un nœud voisin')} icon={<ListPlus size={17} aria-hidden="true"/>} endsText
         run={() => gestures.growMindMap(target.id, 'sibling')}/>}
     </BarGroup>}
     {labelControls(target)}
     <BarGroup>
-      <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent opacity value={canonicalFillColor(objectBodyFill(target))} choose={fill => update({ fill })}/>
-      <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={lineInk(target)} choose={stroke => update({ stroke })}/>
-      <WidthControl label="Épaisseur du contour" none value={target.strokeWidth ?? 1.8} change={strokeWidth => update({ strokeWidth })}/>
+      <ColorControl id="fill" label={t('Couleur de remplissage')} kind="fill" transparent opacity value={canonicalFillColor(objectBodyFill(target))} choose={fill => update({ fill })}/>
+      <ColorControl id="stroke" label={t('Couleur du contour')} kind="stroke" transparent opacity value={lineInk(target)} choose={stroke => update({ stroke })}/>
+      <WidthControl label={t('Épaisseur du contour')} none value={target.strokeWidth ?? 1.8} change={strokeWidth => update({ strokeWidth })}/>
     </BarGroup>
     <BarGroup><ShapeControl shape={shapeOf(target)} choices={[]} figures={editing.looks} change={shape => update(shapeFields(shape, target))}/></BarGroup>
   </>;
@@ -175,18 +176,18 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     return <>
       <ConnectorControls line={line} shapes={editing.shapes} looks={editing.looks} change={patch => update(patch as VisitorPatch)}/>
       {line.text && <TextControls whole={label(line)} ink={canonicalFillColor(style.color)}
-        size={<FontSizeControl label="Taille du texte" value={style.size} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}/>}
-      <BarGroup><BarAction label="Modifier le libellé" icon={<TextCursorInput size={17} aria-hidden="true"/>} run={() => editConnectionLabel(line)}/></BarGroup>
+        size={<FontSizeControl label={t('Taille du texte')} value={style.size} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}/>}
+      <BarGroup><BarAction label={t('Modifier le libellé')} icon={<TextCursorInput size={17} aria-hidden="true"/>} run={() => editConnectionLabel(line)}/></BarGroup>
     </>;
   }
 
   const drawingControls = (drawing: BoardObject) => <BarGroup>
-    <ColorControl id="stroke" label="Couleur du trait" kind="stroke" value={lineInk(drawing)} choose={color => update({ color, stroke: color })}/>
-    <WidthControl label="Épaisseur du trait" value={drawing.strokeWidth ?? 2.5} change={strokeWidth => update({ strokeWidth })}/>
+    <ColorControl id="stroke" label={t('Couleur du trait')} kind="stroke" value={lineInk(drawing)} choose={color => update({ color, stroke: color })}/>
+    <WidthControl label={t('Épaisseur du trait')} value={drawing.strokeWidth ?? 2.5} change={strokeWidth => update({ strokeWidth })}/>
   </BarGroup>;
 
   const imageControls = (image: BoardObject) => <BarGroup>
-    <BarPanel key={`caption:${image.id}`} id="caption" label={hasImageCaption(image) ? 'Modifier la légende' : 'Ajouter une légende'}
+    <BarPanel key={`caption:${image.id}`} id="caption" label={hasImageCaption(image) ? t('Modifier la légende') : t('Ajouter une légende')}
       icon={<Captions size={17} aria-hidden="true"/>} className={hasImageCaption(image) ? 'object-bar__button--set' : ''}>
       {close => <ImageCaption key={image.id} image={image} close={() => close(true)} save={(target, { caption, description }) => {
         const patch = { ...(caption !== (target.text ?? '') && { text: caption }), ...(description !== (target.imageAlt ?? '') && { imageAlt: description || null }) };
@@ -194,7 +195,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
         if (Object.keys(patch).length && !change(() => patch as VisitorPatch, [target])) for (const text of [patch.text, patch.imageAlt]) editing.keepDraft(text ?? '');
       }}/>}
     </BarPanel>
-    {hasImageCaption(image) && <BarAction label={imageCaptionHidden(image) ? 'Afficher la légende' : 'Masquer la légende'}
+    {hasImageCaption(image) && <BarAction label={imageCaptionHidden(image) ? t('Afficher la légende') : t('Masquer la légende')}
       icon={imageCaptionHidden(image) ? <CaptionsOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
       run={() => update(imageCaptionPatch(!imageCaptionHidden(image)))}/>}
   </BarGroup>;
@@ -203,7 +204,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const { selection: cells } = gestures.tableCells!;
     const change = (change: TableContentChange) => {
       gestures.changeTable(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points)
-        ? change : 'Le tableau vient de changer. Réessayez.');
+        ? change : t('Le tableau vient de changer. Réessayez.'));
       if (change.order) gestures.setOpenedCells(null);
       else if (cells && change.rows) {
         const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, cells.anchor, cells.focus);
@@ -244,7 +245,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       {written && <TextControls ink={noted ? undefined : common(target => canonicalFillColor(ink(target).foreground))}
         whole={styledTextTarget({ bold: common(target => target.fontWeight === 'bold') ?? 'mixed', italic: common(target => target.fontStyle === 'italic') ?? 'mixed',
           color: noted ? undefined : selection.every(hasAutomaticInk) ? '' : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
-        size={<FontSizeControl label={notes ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte'} auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null}
+        size={<FontSizeControl label={notes ? t('Taille du texte des post-it sélectionnés') : t('Taille du texte')} auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null}
           change={fontSize => { if (fontSize !== null || automaticSizes) update({ fontSize } as VisitorPatch); }}
           step={direction => change(target => {
             const fontSize = steppedFontSize(shownSize(target), direction);
@@ -252,23 +253,23 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
           })}/>}
         align={<AlignControl value={common(target => textStyle(target, isBpmnShape(target.shape)).textAlign)} change={textAlign => update({ textAlign })}/>}/>}
       <BarGroup>
-        {notes && editing.appearance && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>}
+        {notes && editing.appearance && <BarAction label={t('Bordure des post-it')} icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>}
           pressed={common(stickyBorderEnabled) ?? 'mixed'} run={() => update({ strokeWidth: selection.every(stickyBorderEnabled) ? 0 : 2 })}/>}
-        {filled && <ColorControl id="fill" label={notes ? 'Couleur des post-it' : 'Couleur de remplissage'} kind="fill" opacity value={common(target => canonicalFillColor(objectBodyFill(target)))}
+        {filled && <ColorControl id="fill" label={notes ? t('Couleur des post-it') : t('Couleur de remplissage')} kind="fill" opacity value={common(target => canonicalFillColor(objectBodyFill(target)))}
           choose={fill => update({ fill })}/>}
-        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={common(lineInk)} choose={stroke => update({ stroke })}/>}
-        {outlined && <WidthControl label="Épaisseur du contour" none value={common(target => target.strokeWidth ?? 1.8)} change={strokeWidth => update({ strokeWidth })}/>}
-        {drawn && <ColorControl id="stroke" label="Couleur du trait" kind="stroke" value={common(lineInk)}
+        {outlined && <ColorControl id="stroke" label={t('Couleur du contour')} kind="stroke" transparent opacity value={common(lineInk)} choose={stroke => update({ stroke })}/>}
+        {outlined && <WidthControl label={t('Épaisseur du contour')} none value={common(target => target.strokeWidth ?? 1.8)} change={strokeWidth => update({ strokeWidth })}/>}
+        {drawn && <ColorControl id="stroke" label={t('Couleur du trait')} kind="stroke" value={common(lineInk)}
           choose={color => change(() => ({ color, stroke: color }))}/>}
-        {drawn && <WidthControl label="Épaisseur du trait" value={common(target => target.strokeWidth ?? 2.5)} change={strokeWidth => update({ strokeWidth })}/>}
-        {notes && editing.appearance && noteTags('Étiquettes de la sélection')}
+        {drawn && <WidthControl label={t('Épaisseur du trait')} value={common(target => target.strokeWidth ?? 2.5)} change={strokeWidth => update({ strokeWidth })}/>}
+        {notes && editing.appearance && noteTags(t('Étiquettes de la sélection'))}
       </BarGroup>
       {notes && <BarGroup>
         {editing.appearance && <TypeControl choices={noteFormats()}/>}
         <ResizeControl choices={[
-          { label: 'Taille par défaut', run: () => change(note => stickySize(stickyFormat(note), 'original')) },
-          { label: 'Comme le plus grand', run: () => resizeLike((one, other) => one.w * one.h >= other.w * other.h) },
-          { label: 'Comme le plus petit', run: () => resizeLike((one, other) => one.w * one.h <= other.w * other.h) },
+          { label: t('Taille par défaut'), run: () => change(note => stickySize(stickyFormat(note), 'original')) },
+          { label: t('Comme le plus grand'), run: () => resizeLike((one, other) => one.w * one.h >= other.w * other.h) },
+          { label: t('Comme le plus petit'), run: () => resizeLike((one, other) => one.w * one.h <= other.w * other.h) },
         ]}/>
       </BarGroup>}
     </>;
@@ -291,10 +292,10 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       : object.type === 'frame' ? <AreaControls frame={object} busy={false} change={patch => update(patch as VisitorPatch)}/>
         : object.type === 'table' ? tableControls(object) : object.type === 'image' ? imageControls(object)
           : object.type === 'pen' ? drawingControls(object) : null;
-  return <ObjectBar pinned={more} focusCanvas={focusCanvas} label="Mise en forme de la sélection" kind={single ? object.type : undefined}
+  return <ObjectBar pinned={more} focusCanvas={focusCanvas} label={t('Mise en forme de la sélection')} kind={single ? object.type : undefined}
     owner={JSON.stringify([editing.scope, selection.map(({ id }) => id), gestures.tableCells?.selection])}>
     {move && <BarGroup key="lead"><MoveHandle objectId={move.object.id} run={move.run}
-      label={!single ? 'Déplacer la sélection' : object.type === 'sticky' ? 'Déplacer la note' : 'Déplacer l’objet'}/></BarGroup>}
+      label={!single ? t('Déplacer la sélection') : object.type === 'sticky' ? t('Déplacer la note') : t('Déplacer l’objet')}/></BarGroup>}
     {content}
   </ObjectBar>;
 }

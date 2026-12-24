@@ -1,4 +1,5 @@
 import { invalid } from '../validation.mjs';
+import { phrase } from '../phrase.mjs';
 import { parseTableText, serializeTableText } from '../table-text.mjs';
 import { firstJson, plainLine } from './text.mjs';
 import { asked, choice, sameLanguageAs, UnusableAnswer, wrapped } from './prompts.mjs';
@@ -109,11 +110,11 @@ const create = definition => ({ minimum: 0, reads: 'nothing', prompted: true, op
 export const generation = {
   ideas: create({
     options({ count }) {
-      if (count !== undefined && (!Number.isInteger(count) || count < 3 || count > generatedLimits.ideas)) throw invalid(`Demandez de 3 à ${generatedLimits.ideas} idées.`);
+      if (count !== undefined && (!Number.isInteger(count) || count < 3 || count > generatedLimits.ideas)) throw invalid(phrase('Demandez de 3 à {most} idées.', { most: generatedLimits.ideas }));
       return { count: count ?? 8 };
     },
     schema: () => object({ idees: array(text) }),
-    messages: (_, { count }, { prompt }) => asked(prompt, `Propose ${count} idées différentes en réponse à cette demande, une par post-it : chacune se comprend seule, en quinze mots au plus, sans numéro.
+    messages: (_, { count }, request) => asked(request, `Propose ${count} idées différentes en réponse à cette demande, une par post-it : chacune se comprend seule, en quinze mots au plus, sans numéro.
 Réponds seulement par un objet JSON de cette forme : {"idees":["…","…"]}`),
     read(answer) {
       const ideas = lines(firstJson(answer)?.idees, 200, generatedLimits.ideas);
@@ -123,7 +124,7 @@ Réponds seulement par un objet JSON de cette forme : {"idees":["…","…"]}`),
   }),
   mindmap: create({
     schema: () => object({ noeuds: array(object({ n: whole, parent: whole, texte: text })) }),
-    messages: (_, __, { prompt }) => asked(prompt, `Fais une carte mentale qui répond à cette demande : un sujet central, trois à six branches, puis deux à quatre détails par branche quand ils sont utiles. Chaque texte tient en un à six mots. Le sujet central porte le numéro 1 et le parent 0 ; chaque autre nœud donne le numéro de son parent.
+    messages: (_, __, request) => asked(request, `Fais une carte mentale qui répond à cette demande : un sujet central, trois à six branches, puis deux à quatre détails par branche quand ils sont utiles. Chaque texte tient en un à six mots. Le sujet central porte le numéro 1 et le parent 0 ; chaque autre nœud donne le numéro de son parent.
 Réponds seulement par un objet JSON de cette forme : {"noeuds":[{"n":1,"parent":0,"texte":"…"},{"n":2,"parent":1,"texte":"…"}]}`),
     read(answer) {
       const entries = firstJson(answer)?.noeuds;
@@ -137,7 +138,7 @@ Réponds seulement par un objet JSON de cette forme : {"noeuds":[{"n":1,"parent"
       formes: array(object({ n: whole, texte: text, ...(kind === 'flow' && { forme: { type: 'string', enum: Object.keys(forms) } }) })),
       liens: array(object({ de: whole, vers: whole, ...(kind === 'flow' && { texte: text }) })),
     }),
-    messages: (_, { kind }, { prompt }) => asked(prompt, kind === 'org'
+    messages: (_, { kind }, request) => asked(request, kind === 'org'
       ? `Fais un organigramme qui répond à cette demande, du plus haut niveau au plus bas. N’invente aucun nom de personne : écris une fonction ou une équipe. Chaque lien va du responsable vers ce qui dépend de lui.
 Réponds seulement par un objet JSON de cette forme : {"formes":[{"n":1,"texte":"…"}],"liens":[{"de":1,"vers":2}]}`
       : `Fais un schéma qui répond à cette demande : ses étapes dans l’ordre, avec leurs décisions. Trois à quinze formes, un texte court dans chacune. "forme" vaut "debut", "etape", "decision" ou "fin". Le texte d’un lien reste vide, sauf après une décision.
@@ -146,7 +147,7 @@ Réponds seulement par un objet JSON de cette forme : {"formes":[{"n":1,"texte":
   }),
   grid: create({
     schema: () => object({ colonnes: array(text), lignes: array(array(text)) }),
-    messages: (_, __, { prompt }) => asked(prompt, `Fais un tableau qui répond à cette demande : deux à six colonnes, trois à douze lignes, quelques mots par cellule. Laisse vide une cellule dont tu ne connais pas le contenu.
+    messages: (_, __, request) => asked(request, `Fais un tableau qui répond à cette demande : deux à six colonnes, trois à douze lignes, quelques mots par cellule. Laisse vide une cellule dont tu ne connais pas le contenu.
 Réponds seulement par un objet JSON de cette forme : {"colonnes":["…","…"],"lignes":[["…","…"]]}`),
     read: answer => readGrid(firstJson(answer)),
   }),

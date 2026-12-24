@@ -11,6 +11,7 @@ import { createMindMapBranch, mindMapBranchIds, placeMindMapBranch, resizeMindMa
 import { applyBoardObjectPatch, type BoardObject, type Point } from '../model';
 import { growText } from '../text-resize';
 import { visitorEditLimit, visitorRefusal, type VisitorEdit, type VisitorPatch } from './edits';
+import { t } from '../i18n/text.ts';
 
 type Formats = ReadonlyMap<string, BoardLabelTextFormat>;
 export type VisitorGesture = { edits: VisitorEdit[]; notice?: string } | { refusal: string };
@@ -45,7 +46,7 @@ export function creationGesture(objects: readonly BoardObject[], created: readon
   const { parentId, parents, crowded } = createArea(areas(objects), area);
   const content = areaUpdates(new Map(objects.map(object => [object.id, object])), parents);
   if (!content.ok) return { refusal: content.error.message };
-  return { ...(crowded && { notice: `Une zone et son contenu réunissent jusqu’à ${areaMemberLimit} objets. Les autres restent sur le tableau.` }), edits: [create({ ...area, ...(parentId && { frameParentId: parentId }) }),
+  return { ...(crowded && { notice: t('Une zone et son contenu réunissent jusqu’à {areaMemberLimit} objets. Les autres restent sur le tableau.', { areaMemberLimit }) }), edits: [create({ ...area, ...(parentId && { frameParentId: parentId }) }),
     ...content.operations.map(({ objectId, patch }) => update(objectId, patch))] };
 }
 
@@ -58,7 +59,7 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
   const branch = mindMapBranchIds(objects, removed.map(({ id }) => id));
   if (branch.size > removed.length) {
     removed = objects.filter(({ id }) => branch.has(id));
-    if (removed.some(object => object.locked)) return { refusal: 'Cette branche contient un nœud verrouillé ou protégé.' };
+    if (removed.some(object => object.locked)) return { refusal: t('Cette branche contient un nœud verrouillé ou protégé.') };
   }
   const frames = new Set(removed.filter(({ type }) => type === 'frame').map(({ id }) => id));
   const released: VisitorEdit[] = [];
@@ -72,7 +73,7 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
       removed = removed.filter(({ id }) => frames.has(id));
     } else {
       removed = frameContentSelection(objects, removed.map(({ id }) => id));
-      if (removed.some(object => object.locked)) return { refusal: 'Cette zone contient un objet verrouillé ou protégé.' };
+      if (removed.some(object => object.locked)) return { refusal: t('Cette zone contient un objet verrouillé ou protégé.') };
     }
   }
   const gone = new Set(removed.map(({ id }) => id));
@@ -92,7 +93,7 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
   }
   const edits = [...released, ...detached, ...removed.map(remove)];
   return removed.length > visitorRemovalLimit || edits.length > visitorEditLimit
-    ? { refusal: `Supprimez au plus ${visitorRemovalLimit} objets à la fois : au-delà, la suppression ne pourrait pas être annulée.` } : { edits };
+    ? { refusal: t('Supprimez au plus {visitorRemovalLimit} objets à la fois : au-delà, la suppression ne pourrait pas être annulée.', { visitorRemovalLimit }) } : { edits };
 }
 
 const creatable = (object: BoardObject) => visitorCreationFields.has(object.type) && !isGridArea(object);
@@ -100,8 +101,8 @@ const creatable = (object: BoardObject) => visitorCreationFields.has(object.type
 /** Copies prêtes à poser : une zone emporte son contenu, une fonction réservée aux membres reste sur l’original. */
 export function copyGesture(objects: readonly BoardObject[], source: readonly BoardObject[], formats: Formats, point?: Point): VisitorGesture & { ids?: string[] } {
   if (!source.length) return { edits: [] };
-  if (!source.every(creatable)) return { refusal: 'Cette sélection contient un objet que les visiteurs ne peuvent pas copier.' };
-  if (source.length > visitorEditLimit) return { refusal: `Copiez au plus ${visitorEditLimit} objets à la fois.` };
+  if (!source.every(creatable)) return { refusal: t('Cette sélection contient un objet que les visiteurs ne peuvent pas copier.') };
+  if (source.length > visitorEditLimit) return { refusal: t('Copiez au plus {visitorEditLimit} objets à la fois.', { visitorEditLimit }) };
   const plain = source.map(object => Object.fromEntries(Object.entries(object)
     .filter(([field, value]) => value != null && visitorCreationFields.get(object.type)?.has(field) || field === 'mindMapParentId')) as unknown as BoardObject);
   const copies = copyObjects(plain, point);

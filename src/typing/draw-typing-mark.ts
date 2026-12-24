@@ -1,4 +1,4 @@
-import { markedName } from '../../server/visitor-identity.mjs';
+import { markedName } from '../visitor/visitor-names.ts';
 import type { TypingPreview } from './typing-previews';
 
 type Box = { x: number; y: number; width: number; height: number };

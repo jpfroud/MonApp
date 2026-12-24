@@ -5,20 +5,23 @@ import './language-choice.css';
 
 const optionText = ({ name, unfinished }: typeof offeredLanguages[number]) => unfinished ? `${name} (${unfinished.label})` : name;
 
-function LanguageSelect({ label }: { label: string }) {
-  return <select aria-label={label} value={currentLanguage().code} onChange={event => changeLanguage(event.currentTarget.value)}>
+function LanguageSelect({ label, keep }: { label: string; keep?: () => void }) {
+  return <select aria-label={label} value={currentLanguage().code} onChange={event => { keep?.(); changeLanguage(event.currentTarget.value); }}>
     {offeredLanguages.map(language => <option key={language.code} value={language.code} lang={language.code}>{optionText(language)}</option>)}
   </select>;
 }
 
-/** Sous la connexion : le nom du réglage se lit aussi par quelqu’un qui ne comprend pas la langue affichée. */
-export function LanguageMenu() {
+/**
+ * Sous la connexion et à l’entrée d’un visiteur : le nom du réglage se lit aussi par quelqu’un qui ne comprend pas la langue affichée.
+ * `keep` met à l’abri ce que la page perdrait en se rechargeant.
+ */
+export function LanguageMenu({ keep }: { keep?: () => void }) {
   const { unfinished } = currentLanguage();
   const label = t('Langue');
   // hors traduction : le mot anglais, exprès, à côté du mot de la page.
   const spoken = label === 'Language' ? label : `${label} (Language)`;
   return <div className="language-menu">
-    <span className="language-menu-field"><Languages size={16} aria-hidden="true"/><LanguageSelect label={spoken}/></span>
+    <span className="language-menu-field"><Languages size={16} aria-hidden="true"/><LanguageSelect label={spoken} keep={keep}/></span>
     {unfinished && <p className="field-hint">{unfinished.notice}</p>}
   </div>;
 }

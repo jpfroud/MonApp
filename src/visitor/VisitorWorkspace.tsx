@@ -70,6 +70,7 @@ import VisitorPresentation from './VisitorPresentation';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
+import { t, tc } from '../i18n/text.ts';
 
 /** Un visiteur lit le nom, les types et les vues ; il ne voit pas la liste des membres. */
 const visitorTables = { people: [] };
@@ -79,7 +80,7 @@ type Dialog = 'shortcuts' | 'name' | 'leave';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
-const lens = new Map<Tool, string>([['frame', 'Zone'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
+const lens = new Map<Tool, string>([['frame', t('Zone')], ['ellipse', t('Ellipse')], ['connector', t('Connecteur')], ['line', t('Ligne')], ['arrow', t('Flèche')]]);
 const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
 
@@ -195,7 +196,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const showView = useCallback<ShowFollowedView>((view, canApply) => moveCamera('follow', { view, canApply }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
   const stage = useVisitorStage({ connection, ended: useCallback(() => {
-    say('La présentation est terminée.');
+    say(t('La présentation est terminée.'));
     moveCamera('fit');
   }, [moveCamera, say]) });
   const presenting = stage.shown !== null;
@@ -212,8 +213,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }, [shareView]);
   useScreenChange(shareShownView);
   const { following, follow } = presence;
-  const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
-    : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
+  const followBlocked = following?.held ? t('{name} guide votre vue.', { name: following.name }) : paused ? t('Le suivi reprend à la fin du mode privé.')
+    : voting.round ? t('Le suivi reprend à la fin du vote.') : presence.connected ? undefined : t('Le suivi reprend avec la connexion au tableau.');
   const leaveHeld = () => { if (following && !presence.leaveHeld()) say(heldLeaveNotice(following.name)); };
   /** Commande de navigation d’une personne : elle reprend sa vue, sauf si quelqu’un guide le groupe. */
   const command: typeof moveCamera = (action, extra) => {
@@ -262,7 +263,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
 
   const busyTyping = () => {
-    if (drafting.current) say('Terminez la saisie en cours avant de changer d’outil.');
+    if (drafting.current) say(t('Terminez la saisie en cours avant de changer d’outil.'));
     return drafting.current;
   };
   const chooseTool = (next: Tool) => {
@@ -296,11 +297,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useEffect(() => { if (!document.activeElement || document.activeElement === document.body) focusCanvas(); }, [focusCanvas]);
   // Pendant une mise à jour, un serveur plus ancien peut répondre sans la commande de modification.
   const closedToEditing = Boolean(contributionLink) && !contributes;
-  useEffect(() => { if (closedToEditing) say('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.'); }, [closedToEditing, say]);
+  useEffect(() => { if (closedToEditing) say(t('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.')); }, [closedToEditing, say]);
   // Entré pour lire, le visiteur devient visible des autres : il l’apprend au moment où cela arrive.
   const couldContribute = useRef(contributes);
   useEffect(() => {
-    if (contributes && !couldContribute.current) say('Vous pouvez maintenant modifier ce tableau. Les personnes présentes voient votre nom, votre vue et votre curseur.');
+    if (contributes && !couldContribute.current) say(t('Vous pouvez maintenant modifier ce tableau. Les personnes présentes voient votre nom, votre vue et votre curseur.'));
     couldContribute.current = contributes;
   }, [contributes, say]);
 
@@ -333,43 +334,43 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
   const tapSelection = useTapSelection(touch && shownTool === 'select' && !voting.joined && !presenting && !dialog && !linkFrom && !opened);
   const choosingActions = (): BoardContextAction[] => touch && !tapSelection.active && !voting.joined
-    ? [{ group: 'Choix', label: 'Choisir plusieurs', icon: <SquareMousePointer size={16}/>, run: () => { chooseTool('select'); tapSelection.start(); } }] : [];
+    ? [{ group: t('Choix'), label: t('Choisir plusieurs'), icon: <SquareMousePointer size={16}/>, run: () => { chooseTool('select'); tapSelection.start(); } }] : [];
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;
     const linkable = selected && writable && tools?.shapes && canBeLinked(selected) ? selected : undefined;
     return [
       ...choosingActions(),
-      ...(isReadable(selected) ? [{ group: 'Contenu', label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
+      ...(isReadable(selected) ? [{ group: t('Contenu'), label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
         run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
-      ...(canViewImage(selected) ? [{ group: 'Contenu', label: 'Voir en grand', icon: <Expand size={16}/>, run: () => setViewedImageId(selected.id) }] : []),
-      ...(commentable ? [{ group: 'Contenu', label: 'Commenter la note', icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
-      ...(linkable ? [{ group: 'Contenu', label: 'Relier à un autre objet', icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
-      ...(connectorLine ? [{ group: 'Contenu', label: 'Modifier le libellé', icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
+      ...(canViewImage(selected) ? [{ group: t('Contenu'), label: t('Voir en grand'), icon: <Expand size={16}/>, run: () => setViewedImageId(selected.id) }] : []),
+      ...(commentable ? [{ group: t('Contenu'), label: t('Commenter la note'), icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
+      ...(linkable ? [{ group: t('Contenu'), label: t('Relier à un autre objet'), icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
+      ...(connectorLine ? [{ group: t('Contenu'), label: t('Modifier le libellé'), icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
       ...(writable ? [
-        { group: 'Ordre', label: 'Mettre au premier plan', icon: <Layers size={16}/>, shortcut: 'Control+] Meta+]', run: () => gestures.arrangeSelection('front') },
-        { group: 'Ordre', label: 'Mettre à l’arrière-plan', icon: <Layers size={16}/>, shortcut: 'Control+[ Meta+[', run: () => gestures.arrangeSelection('back') }] : []),
-      { group: 'Ordre', label: 'Zoomer sur la sélection', icon: <Expand size={16}/>, shortcut: 'Alt+2', run: () => command('selection', { selectionIds: selection.map(({ id }) => id) }) },
+        { group: t('Ordre'), label: t('Mettre au premier plan'), icon: <Layers size={16}/>, shortcut: 'Control+] Meta+]', run: () => gestures.arrangeSelection('front') },
+        { group: t('Ordre'), label: t('Mettre à l’arrière-plan'), icon: <Layers size={16}/>, shortcut: 'Control+[ Meta+[', run: () => gestures.arrangeSelection('back') }] : []),
+      { group: t('Ordre'), label: t('Zoomer sur la sélection'), icon: <Expand size={16}/>, shortcut: 'Alt+2', run: () => command('selection', { selectionIds: selection.map(({ id }) => id) }) },
       ...(canEdit ? [
-        { group: 'Copie', label: 'Dupliquer', icon: <CopyPlus size={16}/>, shortcut: 'Control+D Meta+D', run: gestures.duplicate },
-        { group: 'Copie', label: 'Copier', icon: <Copy size={16}/>, shortcut: 'Control+C Meta+C', run: () => gestures.keep() },
-        ...(writable ? [{ group: 'Copie', label: 'Couper', icon: <Scissors size={16}/>, shortcut: 'Control+X Meta+X', run: () => gestures.keep(true) }] : [])] : []),
-      ...(canEdit && selection.some(object => !object.locked) ? [{ group: 'Suppression', label: 'Supprimer', icon: <Trash2 size={16}/>, danger: true, shortcut: 'Delete', run: () => gestures.remove() }] : []),
+        { group: t('Copie'), label: t('Dupliquer'), icon: <CopyPlus size={16}/>, shortcut: 'Control+D Meta+D', run: gestures.duplicate },
+        { group: t('Copie'), label: t('Copier'), icon: <Copy size={16}/>, shortcut: 'Control+C Meta+C', run: () => gestures.keep() },
+        ...(writable ? [{ group: t('Copie'), label: t('Couper'), icon: <Scissors size={16}/>, shortcut: 'Control+X Meta+X', run: () => gestures.keep(true) }] : [])] : []),
+      ...(canEdit && selection.some(object => !object.locked) ? [{ group: t('Suppression'), label: t('Supprimer'), icon: <Trash2 size={16}/>, danger: true, shortcut: 'Delete', run: () => gestures.remove() }] : []),
     ];
   }
   const boardActions = (point: Point): BoardContextAction[] => [
     ...choosingActions(),
     ...(canEdit ? [
-      ...(tools?.sticky || tools?.text || tools?.tables ? [{ group: 'Ajout', label: 'Ajouter du contenu', icon: <Plus size={16}/>, submenu: [
-        ...(tools.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
-        ...(tools.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
-        ...(tools.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
+      ...(tools?.sticky || tools?.text || tools?.tables ? [{ group: t('Ajout'), label: t('Ajouter du contenu'), icon: <Plus size={16}/>, submenu: [
+        ...(tools.sticky ? [{ group: t('Ajout'), label: t('Ajouter un post-it'), icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
+        ...(tools.text ? [{ group: t('Ajout'), label: t('Ajouter un titre'), icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
+        ...(tools.tables ? [{ group: t('Ajout'), label: t('Ajouter une zone'), icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
       ] }] : []),
-      { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) },
-      ...(tools?.images ? [{ group: 'Copie', label: 'Coller comme image', icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : []),
-      { group: 'Copie', label: 'Annuler', icon: <Undo2 size={16}/>, shortcut: 'Control+Z Meta+Z', disabled: !editing.canUndo, run: () => void editing.undo() },
-      ...(touch ? [{ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: !editing.canRedo, run: () => void editing.redo() }] : [])] : []),
-    { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
-    { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
+      { group: t('Copie'), label: t('Coller ici'), icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) },
+      ...(tools?.images ? [{ group: t('Copie'), label: t('Coller comme image'), icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : []),
+      { group: t('Copie'), label: tc('geste', 'Annuler'), icon: <Undo2 size={16}/>, shortcut: 'Control+Z Meta+Z', disabled: !editing.canUndo, run: () => void editing.undo() },
+      ...(touch ? [{ group: t('Copie'), label: t('Rétablir'), icon: <Redo2 size={16}/>, disabled: !editing.canRedo, run: () => void editing.redo() }] : [])] : []),
+    { group: t('Affichage'), label: t('Tout afficher'), icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
+    { group: t('Affichage'), label: t('Afficher la grille'), icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
       run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) },
   ];
 
@@ -481,24 +482,24 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setDialog(undefined);
     void visit.leave();
   };
-  const helpActions: BoardContextAction[] = [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') }];
+  const helpActions: BoardContextAction[] = [{ label: t('Raccourcis clavier'), icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') }];
   const visitorActions: BoardContextAction[] = [
-    { label: 'Changer de nom', icon: <Pencil size={16}/>, run: () => setDialog('name') },
-    { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
-    { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
+    { label: t('Changer de nom'), icon: <Pencil size={16}/>, run: () => setDialog('name') },
+    { label: t('Se connecter ou créer un compte'), icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
+    { label: t('Fermer la visite'), icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
   ];
   const ownName = visitorName(identity, use(VisitorThemeContext));
-  const own: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true, actions: [
+  const own: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? t('Visiteur') : t('Visiteur en lecture seule'), own: true, actions: [
     ...(presence.available ? [
-      { label: 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !presence.cursorHidden, checkType: 'checkbox' as const, run: presence.toggleCursor },
-      { label: 'Afficher les curseurs', icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox' as const, run: () => setShowCursors(shown => !shown) }] : []),
+      { label: t('Partager mon curseur'), icon: <MousePointer2 size={16}/>, checked: !presence.cursorHidden, checkType: 'checkbox' as const, run: presence.toggleCursor },
+      { label: t('Afficher les curseurs'), icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox' as const, run: () => setShowCursors(shown => !shown) }] : []),
     ...visitorActions] };
   const others = presence.people.map((person): PresencePerson => {
     const followed = following?.id === person.id;
     const blocked = Boolean(followBlocked) && !(followed && !following.held);
     const toggle = () => follow(followed ? null : person);
-    return { ...person, role: person.animal ? visitorAbility.title : 'Membre', following: followed, toggleFollow: blocked ? undefined : toggle, actions: [
-      { label: followed ? `Arrêter de suivre ${person.name}` : `Suivre ${person.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: toggle }] };
+    return { ...person, role: person.animal ? visitorAbility.title : t('Membre'), following: followed, toggleFollow: blocked ? undefined : toggle, actions: [
+      { label: followed ? t('Arrêter de suivre {name}', { name: person.name }) : t('Suivre {name}', { name: person.name }), icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: toggle }] };
   });
   const showPeople = (open: boolean) => {
     // Au téléphone, un seul volet à la fois ; en mode concentration, le volet serait caché.
@@ -554,9 +555,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
   const more = touch && selection.length > 0 && <>
-    {selection.some(object => !object.locked) && <BarAction label="Supprimer" icon={<Trash2 size={18} aria-hidden="true"/>} run={() => gestures.remove()}/>}
+    {selection.some(object => !object.locked) && <BarAction label={t('Supprimer')} icon={<Trash2 size={18} aria-hidden="true"/>} run={() => gestures.remove()}/>}
     <button type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
-    aria-label="Autres actions" title="Autres actions" aria-expanded={Boolean(context?.anchor)}
+    aria-label={t('Autres actions')} title={t('Autres actions')} aria-expanded={Boolean(context?.anchor)}
     onClick={event => { const { left, bottom: top } = event.currentTarget.getBoundingClientRect();
       openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>
   </>;
@@ -565,41 +566,41 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   return <div className={`board-app${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}${focused ? ' is-canvas-only' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-visitor>
     <header className="board-header" ref={header}>
       <div className="board-bar board-identity">
-        <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={() => window.location.assign('/')}><Mark/></button>
+        <button type="button" className="home-mark" data-tooltip={t('Mes tableaux')} aria-label={t('Mes tableaux')} onClick={() => window.location.assign('/')}><Mark/></button>
         <BoardTitle name={snapshot.board.name}/>
-        <BarButton ref={menuButton} label="Options du tableau" className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
+        <BarButton ref={menuButton} label={t('Options du tableau')} className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
           expanded={menu} controls={menu ? 'board-options-panel' : undefined} onClick={() => { setBarMenu(undefined); setPanel(null); setMenu(!menu); }}/>
         {menu && <BoardMenu sections={[
-          [{ label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: '0', run: () => { setMenu(false); command('fit'); } },
-            { label: 'Vue d’ensemble', icon: <MapIcon size={16}/>, checked: minimap, run: () => setMinimap(value => !value) },
-            { label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none',
+          [{ label: t('Tout afficher'), icon: <Maximize size={16}/>, shortcut: '0', run: () => { setMenu(false); command('fit'); } },
+            { label: t('Vue d’ensemble'), icon: <MapIcon size={16}/>, checked: minimap, run: () => setMinimap(value => !value) },
+            { label: t('Afficher la grille'), icon: <Table2 size={16}/>, checked: grid.style !== 'none',
               run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) }],
-          [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', opensDialog: true, run: () => { setMenu(false); setDialog('shortcuts'); } }],
+          [{ label: t('Raccourcis clavier'), icon: <Keyboard size={16}/>, shortcut: '?', opensDialog: true, run: () => { setMenu(false); setDialog('shortcuts'); } }],
         ]} dismiss={restoreFocus => {
           setMenu(false);
           if (restoreFocus) menuButton.current?.focus({ preventScroll: true });
         }}/>}
-        {!contributes && <span className="board-access-mode">Lecture seule</span>}
-        {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? 'Contribution en pause' : 'En direct' : 'Reconnexion…'}</div>}
+        {!contributes && <span className="board-access-mode">{t('Lecture seule')}</span>}
+        {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? t('Contribution en pause') : t('En direct') : t('Reconnexion…')}</div>}
         {contributes && <>
           <span className="board-bar__divider"/>
-          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={editing.undo} disabled={!editing.canUndo} awaited={editing.settling}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={editing.redo} disabled={!editing.canRedo} awaited={editing.settling}/>
+          <BarButton label={t('Annuler (Ctrl+Z)')} icon={<Undo2 size={19} aria-hidden="true"/>} onClick={editing.undo} disabled={!editing.canUndo} awaited={editing.settling}/>
+          <BarButton label={t('Rétablir (Ctrl+Maj+Z)')} className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={editing.redo} disabled={!editing.canRedo} awaited={editing.settling}/>
         </>}
       </div>
-      <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
-        {stage.offered?.dismissed && <BarButton label="Rejoindre la présentation" text="Rejoindre" icon={<Radio size={18} aria-hidden="true"/>} onClick={joinPresentation}/>}
-        {!compact && presence.available && <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
-        {!compact && <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
-        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
+      <div className="board-bar board-actions" role="group" aria-label={t('Commandes du tableau')}>
+        {stage.offered?.dismissed && <BarButton label={t('Rejoindre la présentation')} text={t('Rejoindre')} icon={<Radio size={18} aria-hidden="true"/>} onClick={joinPresentation}/>}
+        {!compact && presence.available && <BarButton label={t('Personnes')} icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
+        {!compact && <BarButton label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
+        <BarButton label={t('Votre visite : {ownName}', { ownName })} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
           popup="menu" expanded={barMenu?.id === 'visitor'} onClick={openBarMenu('visitor')}/>
       </div>
-      {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? 'Aide' : 'Votre visite'}
-        actions={barMenu.id === 'help' ? helpActions : compact ? [...(presence.available ? [{ label: 'Personnes', icon: <UsersRound size={16}/>, run: togglePeople }] : []),
+      {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? t('Aide') : t('Votre visite')}
+        actions={barMenu.id === 'help' ? helpActions : compact ? [...(presence.available ? [{ label: t('Personnes'), icon: <UsersRound size={16}/>, run: togglePeople }] : []),
           ...visitorActions, ...helpActions] : visitorActions}
         close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
     </header>
-    <main className="work-area" aria-label={`${presenting ? 'Présentation de' : 'Tableau'} ${snapshot.board.name}`}>
+    <main className="work-area" aria-label={presenting ? t('Présentation de {name}', { name: snapshot.board.name }) : t('Tableau {name}', { name: snapshot.board.name })}>
       <div className="canvas-area" ref={keepSurface} data-dark={'ink' in boardBackgrounds[background] || undefined} data-projection-veiled={stage.shown?.veiled || undefined}
         onPointerDownCapture={event => {
           setTouch(event.pointerType !== 'mouse');
@@ -630,7 +631,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             noteSize={(note, format) => Math.round(module.stickyLabelFontSize(note, format))} focusCanvas={focusCanvas} select={setSelectedIds}
             editConnectionLabel={object => setLabelRequest({ object })} gestures={gestures} more={more} report={say}
             move={moving && { object: moving, run: () => { if (canPlace) { setPlacing(selected); focusCanvas(); } } }}/>
-            : isReadable(selected) ? <ObjectBar label="Lecture de l’objet" owner={selected.id} kind={selected.type} focusCanvas={focusCanvas}>
+            : isReadable(selected) ? <ObjectBar label={t('Lecture de l’objet')} owner={selected.id} kind={selected.type} focusCanvas={focusCanvas}>
               <BarGroup><button type="button" className="object-bar__button object-bar__button--text" onClick={event => read(selected, event.currentTarget)}>
                 <BookOpen size={17} aria-hidden="true"/>{readingLabels[selected.type].open}</button></BarGroup></ObjectBar> : undefined}
           selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
@@ -653,13 +654,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
-        {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
+        {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{t('Projection en pause.')}</div>}
         {!presenting && liveTimer()}
         {armed && <div className="board-lens" role="status">{armed}
-          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
+          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
-          <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
-            : touchScreen ? 'Touchez deux fois où vous voulez pour ajouter un post-it.' : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
+          <h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compact ? t('Touchez le post-it, en bas, pour écrire votre première idée.')
+            : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}
       </div>
       <BoardReactions reactions={stage.reactions}/>
       <Celebration reactions={stage.reactions}/>
@@ -681,7 +682,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         <PresenceBar people={[own, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
           showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
           reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
-          {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
+          {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
           setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
@@ -690,9 +691,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {following && <FollowFrame color={following.color}/>}
       <div className="board-banners">
         {stage.offered && !stage.offered.dismissed && <div className="board-attention">
-          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente ce tableau.` : 'Une présentation est en cours.'}</span>
-          <button type="button" className="button button-primary" aria-label="Rejoindre la présentation" onClick={joinPresentation}>{compact ? 'Rejoindre' : 'Rejoindre la présentation'}</button>
-          <button type="button" className="icon-button" aria-label="Masquer l’invitation à présenter" title="Masquer l’invitation à présenter" onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
+          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? t('{name} présente ce tableau.', { name: stage.offered.host.name }) : t('Une présentation est en cours.')}</span>
+          <button type="button" className="button button-primary" aria-label={t('Rejoindre la présentation')} onClick={joinPresentation}>{compact ? t('Rejoindre') : t('Rejoindre la présentation')}</button>
+          <button type="button" className="icon-button" aria-label={t('Masquer l’invitation à présenter')} title={t('Masquer l’invitation à présenter')} onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
         </div>}
         {!presenting && <FollowBar offer={presence.offer} dismiss={() => { presence.dismissOffer(); focusCanvas(); }} accept={() => { follow(presence.offer ?? null); focusCanvas(); }}
           followed={following ?? undefined} stop={() => { presence.navigate(); focusCanvas(); }} leave={() => { leaveHeld(); focusCanvas(); }} followers={presence.followers} count={presence.followerCount} holding={false}
@@ -701,11 +702,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <div className="side-panel-column" ref={sideColumn}>
         {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}
       </div>
-      {paused ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
+      {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
         : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
-        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
+        label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
         retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}

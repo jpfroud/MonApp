@@ -34,8 +34,14 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
     saveVisitorIdentity(next);
   }
 
+  /** Changer de langue recharge la page : le lien, retiré de l’adresse à l’arrivée, y revient juste le temps d’être relu. */
+  function keepLink(name: string) {
+    rename(name);
+    if (visit.token) window.history.replaceState(window.history.state, '', `/visiteur#${new URLSearchParams({ visiteur: visit.token, ...(boardId && { tableau: boardId }) })}`);
+  }
+
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
-  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} account={account} identity={identity} rename={rename}>{messages}</VisitorEntry>;
+  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} account={account} identity={identity} rename={rename} keepLink={keepLink}>{messages}</VisitorEntry>;
   return <VisitorThemeContext value={knownTheme(snapshot.board.avatars)}>
     <VisitorWorkspace visit={visit} snapshot={snapshot} module={canvasModule} editing={editing} identity={identity} rename={rename}
       commentDraft={commentDraft} setCommentDraft={setCommentDraft}/>

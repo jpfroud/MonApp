@@ -8,6 +8,7 @@ import type { BoardObject, CameraCommand, Presence } from './model';
 import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
+import { t } from './i18n/text.ts';
 
 keepIconImages();
 
@@ -71,13 +72,13 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
           close();
           return;
         }
-        if (!response.ok) throw new Error('Publication momentanément indisponible.');
+        if (!response.ok) throw new Error(t('Publication momentanément indisponible.'));
         if (loaded) return;
         const snapshot: PublishedBoard = await response.json();
         if (controller.signal.aborted || observed !== connection) return;
         const expiry = Date.parse(snapshot.expiresAt);
         if (typeof snapshot.title !== 'string' || !Array.isArray(snapshot.objects) || !Array.isArray(snapshot.frameIds) || !Number.isFinite(expiry)) {
-          throw new Error('La publication est illisible.');
+          throw new Error(t('La publication est illisible.'));
         }
         if (expiry <= Date.now()) { close(); return; }
         loaded = true;
@@ -131,27 +132,27 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
   }
 
   if (!board) return <main className="loading-page">
-    {state.phase === 'checking' ? <p role="status">Ouverture de la publication…</p>
-      : state.phase === 'unavailable' ? <p role="alert">Cette publication n’est plus accessible.</p>
-        : <><p role="alert">La publication est momentanément indisponible.</p>
-          <button type="button" className="button button-secondary" onClick={() => { setState({ phase: 'checking' }); setAttempt(value => value + 1); }}>Réessayer</button></>}
+    {state.phase === 'checking' ? <p role="status">{t('Ouverture de la publication…')}</p>
+      : state.phase === 'unavailable' ? <p role="alert">{t('Cette publication n’est plus accessible.')}</p>
+        : <><p role="alert">{t('La publication est momentanément indisponible.')}</p>
+          <button type="button" className="button button-secondary" onClick={() => { setState({ phase: 'checking' }); setAttempt(value => value + 1); }}>{t('Réessayer')}</button></>}
   </main>;
 
   return <div className="embedded-board">
     <header>
-      <div className="embed-heading"><h1>{board.title}</h1><span>{live ? 'En direct · Lecture seule' : 'Lecture seule'}</span></div>
-      {!board.frameId && <nav aria-label="Navigation de la publication">
+      <div className="embed-heading"><h1>{board.title}</h1><span>{live ? t('En direct · Lecture seule') : t('Lecture seule')}</span></div>
+      {!board.frameId && <nav aria-label={t('Navigation de la publication')}>
         {frames.length > 0 && <>
-          <button type="button" className="button button-secondary" aria-label="Zone précédente" disabled={navigation.index === null || navigation.index < 1}
+          <button type="button" className="button button-secondary" aria-label={t('Zone précédente')} disabled={navigation.index === null || navigation.index < 1}
             onClick={() => go((navigation.index ?? 0) - 1)}>←</button>
           {frame && <span aria-live="polite" className="embed-frame-position">{(navigation.index ?? 0) + 1} / {frames.length}</span>}
-          <button type="button" className="button button-secondary" aria-label="Zone suivante" disabled={navigation.index !== null && navigation.index >= frames.length - 1}
+          <button type="button" className="button button-secondary" aria-label={t('Zone suivante')} disabled={navigation.index !== null && navigation.index >= frames.length - 1}
             onClick={() => go((navigation.index ?? -1) + 1)}>→</button>
         </>}
-        <button type="button" className="button button-secondary" onClick={() => go(null)}>Vue d’ensemble</button>
+        <button type="button" className="button button-secondary" onClick={() => go(null)}>{t('Vue d’ensemble')}</button>
       </nav>}
     </header>
-    <main aria-label={frame?.text?.trim() || 'Canevas de la publication'}>
+    <main aria-label={frame?.text?.trim() || t('Canevas de la publication')}>
       <Canvas objects={board.objects} background={board.background} tagColors={tagColors} selectedIds={selection} peers={peers} canEdit={false}
         tool="hand" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
         onSelection={idle} onToolChange={idle} onOperation={idle} onPresence={idle}/>

@@ -1,5 +1,7 @@
+import { spoken } from '../phrase.mjs';
 import { RequestError } from '../validation.mjs';
 import { aiRequestInput } from './board-ai.mjs';
+import { readerLanguage } from './prompts.mjs';
 
 /** Une ligne au moins toutes les dix secondes : un routeur coupe une réponse muette, souvent après trente. */
 const pulse = 10_000;
@@ -35,7 +37,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
     heart = setInterval(() => send({ type: 'wait' }), pulse).unref();
     watch = setInterval(() => { try { check(seen); } catch (error) { lifetime.abort(error); } }, 1000).unref();
     let shown = 0;
-    const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, items, person: userId, space, board: boardId, signal: lifetime.signal,
+    const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, language: readerLanguage(request.headers['accept-language']), items, person: userId, space, board: boardId, signal: lifetime.signal,
       // Un grand tableau part en plusieurs fois : les droits et ce qui se voit se relisent avant chacune.
       beforeNext: () => check(), onProgress: (step, steps) => send({ type: 'progress', step, steps }),
       onText(written) {
@@ -57,7 +59,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
     if (!response.headersSent) throw error;
     const known = error instanceof RequestError;
     if (!known) console.error('MonApp AI:', error?.name);
-    response.write(`${JSON.stringify({ type: 'error', code: known ? error.code : 'ai_unavailable', message: known ? error.message : 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.' })}\n`);
+    response.write(`${JSON.stringify({ type: 'error', code: known ? error.code : 'ai_unavailable', ...spoken(known ? error.spoken : 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.') })}\n`);
   } finally {
     leave();
     clearInterval(heart);

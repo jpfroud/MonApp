@@ -52,9 +52,9 @@ export async function fixture(t, { ai = true, env = {}, answer, organization: in
   }
   if (inSpace) { const { write } = await open(people.owner); for (const object of objects) await write({ kind: 'create', object }); }
   /** Rend la réponse HTTP, ou les lignes reçues. */
-  async function ask(person, feature, objectIds, { options, prompt, draftScope, signal, pin = person.id } = {}) {
+  async function ask(person, feature, objectIds, { options, prompt, draftScope, signal, language, pin = person.id } = {}) {
     const scope = draftScope ?? (await call(person, at)).data.draftScope ?? randomUUID();
-    const response = await fetch(`${app.url}${at}/ai/${feature}`, { method: 'POST', signal, headers: { Cookie: person.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-MonApp-Account': pin }) },
+    const response = await fetch(`${app.url}${at}/ai/${feature}`, { method: 'POST', signal, headers: { Cookie: person.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-MonApp-Account': pin }), ...(language && { 'Accept-Language': language }) },
       body: JSON.stringify({ draftScope: scope, objectIds, ...(options && { options }), ...(prompt !== undefined && { prompt }) }) });
     const text = await response.text();
     if (response.status !== 200) return { status: response.status, data: JSON.parse(text) };

@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import type { VisitorCommentDraft } from '../VisitorNoteComments';
 import type { VisitorEditing } from './use-visitor-edits';
 import type { VisitorVisit } from './use-visitor-visit';
+import { t } from '../i18n/text.ts';
 
 const message = (text: string, actions?: ReactNode) => <div className="visitor-message"><p role="alert">{text}</p>{actions}</div>;
 
@@ -17,7 +18,7 @@ export default function VisitorMessages({ visit, editing, commentDraft, clearCom
   const { notice, drafts, dismissNotice, stalled } = editing;
   const comment = commentDraft?.text.trim() ? commentDraft.text : undefined;
   // Une attente reste affichée tant qu’elle dure ; un message sans suite s’efface comme celui des membres.
-  const lasting = !open ? undefined : stalled ? 'Connexion interrompue. Votre dernière modification attend d’être enregistrée.' : visit.failure || undefined;
+  const lasting = !open ? undefined : stalled ? t('Connexion interrompue. Votre dernière modification attend d’être enregistrée.') : visit.failure || undefined;
   const passing = open ? notice?.text : undefined;
   useEffect(() => {
     if (!notice) return;
@@ -27,21 +28,21 @@ export default function VisitorMessages({ visit, editing, commentDraft, clearCom
   if (!lasting && !passing && !drafts.length && comment === undefined) return null;
   return <div className="visitor-messages" data-open={open || undefined} data-block-canvas-shortcuts>
     {lasting && message(lasting, stalled && <>
-      <button type="button" className="button button-secondary" disabled={!visit.connection?.writable} onClick={editing.retry}>Réessayer l’enregistrement</button>
-      {editing.abandonable && <button type="button" className="button button-secondary" onClick={editing.abandon}>Abandonner cette modification</button>}
+      <button type="button" className="button button-secondary" disabled={!visit.connection?.writable} onClick={editing.retry}>{t('Réessayer l’enregistrement')}</button>
+      {editing.abandonable && <button type="button" className="button button-secondary" onClick={editing.abandon}>{t('Abandonner cette modification')}</button>}
     </>)}
     {passing && message(passing)}
     {drafts.map((draft, index) => {
-      const place = drafts.length > 1 ? ` ${index + 1} sur ${drafts.length}` : '';
+      const place = drafts.length > 1 ? { number: index + 1, count: drafts.length } : undefined;
       return <div className="visitor-draft" key={draft}>
-        <label>{`Texte non enregistré${place}`}<textarea readOnly rows={3} value={draft} onFocus={event => event.currentTarget.select()}/></label>
-        {editing.canRestoreDraft(draft) && <button type="button" className="button button-secondary" onClick={() => editing.restoreDraft(draft)}>{`Remettre dans l’objet${place}`}</button>}
-        <button type="button" className="text-button" onClick={() => editing.dropDraft(draft)}>{`Fermer le brouillon${place}`}</button>
+        <label>{place ? t('Texte non enregistré {number} sur {count}', place) : t('Texte non enregistré')}<textarea readOnly rows={3} value={draft} onFocus={event => event.currentTarget.select()}/></label>
+        {editing.canRestoreDraft(draft) && <button type="button" className="button button-secondary" onClick={() => editing.restoreDraft(draft)}>{place ? t('Remettre dans l’objet {number} sur {count}', place) : t('Remettre dans l’objet')}</button>}
+        <button type="button" className="text-button" onClick={() => editing.dropDraft(draft)}>{place ? t('Fermer le brouillon {number} sur {count}', place) : t('Fermer le brouillon')}</button>
       </div>;
     })}
     {comment !== undefined && <div className="visitor-draft">
-      <label>Commentaire non publié<textarea readOnly rows={3} value={comment} onFocus={event => event.currentTarget.select()}/></label>
-      <button type="button" className="text-button" onClick={clearComment}>Fermer le brouillon de commentaire</button>
+      <label>{t('Commentaire non publié')}<textarea readOnly rows={3} value={comment} onFocus={event => event.currentTarget.select()}/></label>
+      <button type="button" className="text-button" onClick={clearComment}>{t('Fermer le brouillon de commentaire')}</button>
     </div>}
   </div>;
 }

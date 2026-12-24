@@ -72,7 +72,7 @@ Quand la liste d’attente est vide :
 
 1. Retirer `unfinished` : un navigateur anglais ouvre alors Canevif en anglais.
 2. Mettre `locale: 'fr-FR'` dans les deux configurations Playwright : les essais existants lisent le français, et le navigateur d’essai se présente en `en-US`.
-3. Brancher `startLanguage` dans `src/main.tsx` pour les pages visiteur, participation et tableau intégré.
+3. Vérifier la page d’entrée d’un visiteur, la participation et un tableau intégré avec un navigateur anglais : `startLanguage` y est déjà branché, et l’anglais s’y ouvrira sans choix.
 
 ## Ajouter une langue
 

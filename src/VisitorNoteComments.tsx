@@ -5,6 +5,7 @@ import { visitorCommentPages } from './visitor-comment-pages';
 import type { VisitorCommentAnchor, WatchVisitorComments } from './use-visitor-live';
 import './visitor-note-comments.css';
 import { locale, t } from './i18n/text.ts';
+import { readName } from './visitor/visitor-names.ts';
 
 export interface VisitorCommentTarget extends VisitorCommentAnchor { linkId: string; scope: string }
 interface CommentCommand { id: string; objectId: string; expectedCreatedRevision: number; text: string }
@@ -241,7 +242,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
       </div>
       {shown?.comments.length ? <ul className="visitor-note-comment-list">
         {[...shown.comments].reverse().map(comment => <li key={comment.id}>
-          <div><strong>{comment.authorName}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
+          <div><strong>{readName(comment.authorName)}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
           <p>{comment.text}</p>
         </li>)}
       </ul> : shown && <p>{t('Aucun commentaire.')}</p>}
