@@ -816,67 +816,103 @@ test('ordinary text lock is accessible directly and keeps facilitator protection
 });
 
 
-test('standalone native object locks work from the toolbar, context menu and keyboard', async ({ page, browser, baseURL }) => {
-  test.setTimeout(120_000);
-  const editorContext = await browser.newContext({ baseURL });
-  const readerContext = await browser.newContext({ baseURL });
+const lock = 'Verrouiller l’objet', unlock = 'Déverrouiller l’objet';
+const strokes = ['line', 'arrow', 'connector', 'pen'];
+// Le milieu du tableau tombe sur le trait entre ses deux lignes : au survol, ce trait devient une poignée, qui prend le clic à la place du canevas.
+const standalonePoint = object => object.points ? { x: object.x + 50, y: object.y }
+  : object.type === 'table' ? { x: object.x + object.w / 2, y: object.y + object.h * 3 / 4 } : center(object);
+const expectLocked = (page, id, object, locked) => expect.poll(async () => Boolean((await placed(page, id, object)).locked)).toBe(locked);
+
+/** Un tableau de onze objets autonomes, un par type, partagé avec une seconde personne dans son propre navigateur. */
+async function standalone(page, browser, baseURL, role) {
+  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
+  const fields = [
+    { type: 'image', url: image, imageAlt: 'Image de recette' }, { type: 'video', text: 'Vidéo de recette' },
+    { type: 'document', text: encodeBoardDocument({ title: 'Document', blocks: [{ id: 'texte', kind: 'paragraph', text: 'Note' }] }) },
+    { type: 'code', text: 'const x = 1;' },
+    { type: 'chart', text: encodeBoardChart({ kind: 'bar', title: 'Mesure', series: 'Série', unit: '', rows: [{ label: 'A', value: 1 }] }) },
+    { type: 'card', text: 'Carte autonome' }, { type: 'table', text: serializeTableText([['Colonne'], ['Ligne']]) },
+    ...strokes.map(type => ({ type, h: 0, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] })),
+  ];
+  const objects = fields.map((item, index) => ({ id: randomUUID(), x: -330 + 175 * (index % 4), y: -235 + 155 * Math.floor(index / 4), w: 128, h: 90, ...item }));
+  const context = await browser.newContext({ baseURL });
   try {
-    const editor = await editorContext.newPage();
-    const reader = await readerContext.newPage();
-    const [, editorEmail, readerEmail] = await Promise.all([
-      registerByApi(page, 'Objets autonomes'), registerByApi(editor, 'Édition des objets'), registerByApi(reader, 'Lecture des objets'),
-    ]);
-    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
-    const fields = [
-      { type: 'image', url: image, imageAlt: 'Image de recette' }, { type: 'video', text: 'Vidéo de recette' },
-      { type: 'document', text: encodeBoardDocument({ title: 'Document', blocks: [{ id: 'texte', kind: 'paragraph', text: 'Note' }] }) },
-      { type: 'code', text: 'const x = 1;' },
-      { type: 'chart', text: encodeBoardChart({ kind: 'bar', title: 'Mesure', series: 'Série', unit: '', rows: [{ label: 'A', value: 1 }] }) },
-      { type: 'card', text: 'Carte autonome' }, { type: 'table', text: serializeTableText([['Colonne'], ['Ligne']]) },
-      ...['line', 'arrow', 'connector', 'pen'].map(type => ({ type, h: 0, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] })),
-    ];
-    const objects = fields.map((item, index) => ({ id: randomUUID(), x: -330 + 175 * (index % 4), y: -235 + 155 * Math.floor(index / 4), w: 128, h: 90, ...item }));
+    const peer = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Objets autonomes'), registerByApi(peer, 'Autre personne')]);
     const id = await install(page, objects);
-    await grantByApi(page, id, editorEmail, 'editor');
-    await grantByApi(page, id, readerEmail, 'viewer');
-    const [canvas, editorCanvas, readerCanvas] = await Promise.all([open(page, id), open(editor, id), open(reader, id)]);
-    const lock = 'Verrouiller l’objet', unlock = 'Déverrouiller l’objet';
-    const expectLocked = (object, locked) => expect.poll(async () => Boolean((await placed(page, id, object)).locked)).toBe(locked);
-    const point = object => object.points ? { x: object.x + 50, y: object.y } : center(object);
+    await grantByApi(page, id, email, role);
+    return { context, peer, id, objects };
+  } catch (error) { await context.close(); throw error; }
+}
+
+/** `unlocked` : ceux qui sont passés par le verrou ; les autres n’en gardent aucune trace. */
+async function expectUntouched(page, id, objects, unlocked) {
+  for (const object of objects) {
+    const final = await placed(page, id, object);
+    expect({ ...final, locked: final.locked ?? 'jamais' }).toMatchObject({ x: object.x, y: object.y, w: object.w, h: object.h, type: object.type, locked: unlocked.includes(object) ? false : 'jamais' });
+  }
+}
+
+test('a reader gets no ordinary lock on standalone native objects', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const { context, peer: reader, id, objects } = await standalone(page, browser, baseURL, 'viewer');
+  try {
+    const readerCanvas = await open(reader, id);
     for (const object of objects) {
-      await at(readerCanvas, point(object), 'right');
+      await at(readerCanvas, standalonePoint(object), 'right');
       await expect(selectionMenu(reader)).toBeVisible();
       await expect(item(reader, 'Verrouiller')).toHaveCount(0);
       await reader.keyboard.press('Escape');
       await readerCanvas.press('Control+Shift+l');
-      await expectLocked(object, false);
+      await expectLocked(page, id, object, false);
     }
-    for (const [index, object] of objects.entries()) {
-      await test.step(`Verrou ordinaire ${object.type}`, async () => {
-        await at(editorCanvas, point(object));
-        const trigger = button(editor, lock);
-        await expect(trigger).toBeVisible();
-        if (index % 2) await editorCanvas.press('Control+Shift+l');
-        else await trigger.click();
-        await expectLocked(object, true);
-        await expect(button(editor, unlock)).toBeVisible();
-        await at(editorCanvas, point(object), 'right');
-        await item(editor, 'Déverrouiller').click();
-        await expectLocked(object, false);
-      });
-    }
+    await expectUntouched(page, id, objects, []);
+  } finally { await context.close(); }
+});
+
+for (const [kind, chosen] of [['contents', object => !strokes.includes(object.type)], ['strokes', object => strokes.includes(object.type)]]) {
+  test(`standalone native ${kind} lock from the toolbar and the keyboard, and unlock from the context menu`, async ({ page, browser, baseURL }) => {
+    test.setTimeout(120_000);
+    const { context, peer: editor, id, objects } = await standalone(page, browser, baseURL, 'editor');
+    try {
+      const editorCanvas = await open(editor, id);
+      for (const [index, object] of objects.entries()) {
+        if (!chosen(object)) continue;
+        await test.step(`Verrou ordinaire ${object.type}`, async () => {
+          await at(editorCanvas, standalonePoint(object));
+          const trigger = button(editor, lock);
+          await expect(trigger).toBeVisible();
+          if (index % 2) await editorCanvas.press('Control+Shift+l');
+          else await trigger.click();
+          await expectLocked(page, id, object, true);
+          await expect(button(editor, unlock)).toBeVisible();
+          await at(editorCanvas, standalonePoint(object), 'right');
+          await item(editor, 'Déverrouiller').click();
+          await expectLocked(page, id, object, false);
+        });
+      }
+      await expectUntouched(page, id, objects, objects.filter(chosen));
+    } finally { await context.close(); }
+  });
+}
+
+test('an ordinary object lock undoes, redoes, and a held click keeps its first target', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const { context, peer: editor, id, objects } = await standalone(page, browser, baseURL, 'editor');
+  try {
+    const canvas = await open(page, id), editorCanvas = await open(editor, id);
     const code = objects.find(object => object.type === 'code');
     await at(canvas, center(code));
     await canvas.press('Meta+Shift+l');
-    await expectLocked(code, true);
+    await expectLocked(page, id, code, true);
     await undoReady(page);
     await canvas.press('Control+z');
-    await expectLocked(code, false);
+    await expectLocked(page, id, code, false);
     await redoReady(page);
     await canvas.press('Control+Shift+z');
-    await expectLocked(code, true);
+    await expectLocked(page, id, code, true);
     await canvas.press('Meta+Shift+l');
-    await expectLocked(code, false);
+    await expectLocked(page, id, code, false);
     // A held click captures the original confirmed target. The peer locks that same object
     // before release; the old press must not unlock it by running the replacement action.
     await at(editorCanvas, center(code));
@@ -885,17 +921,14 @@ test('standalone native object locks work from the toolbar, context menu and key
     await page.mouse.down();
     try {
       await button(editor, lock).evaluate(element => element.click());
-      await expectLocked(code, true);
+      await expectLocked(page, id, code, true);
       await expect(button(page, unlock)).toBeVisible();
     } finally { await page.mouse.up(); }
-    await expectLocked(code, true);
+    await expectLocked(page, id, code, true);
     await button(page, unlock).click();
-    await expectLocked(code, false);
-    for (const object of objects) {
-      const final = await placed(page, id, object);
-      expect(final).toMatchObject({ x: object.x, y: object.y, w: object.w, h: object.h, type: object.type, locked: false });
-    }
-  } finally { await Promise.all([editorContext.close(), readerContext.close()]); }
+    await expectLocked(page, id, code, false);
+    await expectUntouched(page, id, objects, [code]);
+  } finally { await context.close(); }
 });
 
 

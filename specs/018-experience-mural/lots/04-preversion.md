@@ -17,7 +17,7 @@
 ### Contrôles de `7d206f30`
 
 - *Passe complète* `51501400060`, lancée à la main sur ce commit : Chromium 2 537 réussis, 0 échec, 3 non joués ; Firefox 2 502, 0 et 38 ; WebKit 2 503, 1 et 36. Serveur : 3 385, 1 et 67. Rouges, sans défaut du produit :
-  - `sticky-quick-actions:819`, WebKit, déjà rouge sur `92925bed` : délai de deux minutes dépassé. Seul, 19 s ; six à la fois, de 1,2 à 2 minutes ; mêmes durées avec `c90b1c3f`, dont le code de page est identique. Le délai n’a pas été allongé. À découper si le rouge revient ;
+  - `sticky-quick-actions:819`, WebKit, déjà rouge sur `92925bed` : le centre du tableau de deux lignes tombe sur leur séparation ; si la poignée de redimensionnement y paraît avant le clic, Playwright attend sans fin. La première lecture, « WebKit trop lent », était fausse : l’essai découpé en quatre l’a montré (30 s, ou blocage, 3 fois sur 12 sous charge). Il vise maintenant une ligne. *Défaut mineur trouvé, laissé* : un clic droit sur cette séparation ouvre le menu du navigateur au lieu de celui de Canevif (`TableTools.tsx`) ;
   - `private-heavy-reveal:138` : le droit retiré arrivait parfois après la fin. Corrigé dans `bb1e5caa`, essai seul ; 18 passages sur 18, six à la fois ;
   - détection de secrets : `846f5af3` seulement. Aucune exception. `CI Success` est rouge pour ces trois raisons.
 - *Image* : `image.sh` réussi, 0 critique, 1 haute (EXC-02), 21 moyennes, 10 basses, 0 secret, aucune langue installée.

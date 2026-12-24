@@ -86,7 +86,7 @@ La mise à jour sans interruption reste à vérifier sur votre cluster ; le guid
 
 ## Vérifications
 
-- **Parcours automatiques** : aucun échec avec Chromium (2 537 réussis) ni Firefox (2 502). Un seul avec WebKit (2 503 réussis), trop lent sur la machine de contrôle. Un essai du serveur sur 3 386 a échoué aussi : il dépendait de la vitesse de la machine. La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51501400060) est donc rouge, sans défaut du produit.
+- **Parcours automatiques** : aucun échec avec Chromium (2 537 réussis) ni Firefox (2 502). Un seul avec WebKit (2 503 réussis) : l’essai visait la séparation entre deux lignes d’un tableau, où se trouve la poignée de redimensionnement. Un essai du serveur sur 3 386 a échoué aussi : il dépendait de la vitesse de la machine. La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51501400060) est donc rouge, sans défaut du produit.
 - **Détection de secrets** : rouge pour une fausse alerte connue, dans un ancien commit.
 - **Image** : mise à jour depuis `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
 - **Sécurité de l’image** : aucune alerte critique, une haute (CVE-2026-146838) sans correctif, acceptée par le propriétaire du projet pour la recette jusqu’au 21 janvier 2027.
