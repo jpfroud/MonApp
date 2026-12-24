@@ -32,7 +32,15 @@ Le second a confirmé ces corrections et trouvé six mineurs, corrigés aussi, s
 
 ## Contrôles joués
 
-@CONTROLES@
+Le 24 décembre 2026, sous Linux, avec la vraie image et PowerShell 7 :
+
+- Suite produit : 3 730 essais, 3 662 passés, 68 sautés, aucun échec. `pnpm check`, `pnpm build`, textes anglais, recherche de secrets, et Semgrep : aucune alerte sur `server/https.mjs` et `server/index.mjs`. Une alerte sur `scripts/container-healthcheck.mjs`, hors du périmètre de la CI : le conteneur ne vérifie pas son propre certificat quand il s’interroge sur 127.0.0.1.
+- `canevif.ps1` : installation neuve ; mise à jour et retour depuis `7d206f3` et `c2e490e` en HTTP, et depuis `c2e490e` derrière Caddy, tableaux identiques.
+- Depuis l’installation avec Caddy : un échec puis une coupure à chacune des 21 commandes de la mise à jour, et à chaque commande du retour, dans les deux sens, annulation coupée comprise. Joués sur `0267479` ; la version finale `2d62324` n’y ajoute qu’un message et un avis de fin de certificat, et a rejoué le reste.
+- Les douze blocs du guide, et `https-postgres.sh`.
+- Un membre et un visiteur dans Chromium, à travers ce HTTPS : le post-it et le curseur de l’un arrivent chez l’autre.
+- Le message de 60 Ko qui occupait Caddy plus de dix secondes : refusé en 2 ms. 3 000 connexions muettes : les autres servies en moins de 60 ms. 200 ouvertures TLS à la fois, sans arrêt : 285 ms d’attente médiane.
+- Trivy : aucune faille haute ou critique, sauf celle déjà acceptée (EXC-02). Syntaxe du script contrôlée pour Windows PowerShell 5.1.
 
 ## Décisions prises en autonomie
 

@@ -181,6 +181,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T88 Lot 73 : curseurs, objets, laser et vue suivie des autres aussi fluides que dans Mural
 - [x] T89 [Lot 74](lots/74-sans-animation.md) : voir les votes et présenter pour soi, sans droit d’animation, visiteur compris
 - [x] T90 Lot 75 : une icône ou un émoji recadré reste net et garde sa couleur
+- [x] T91 Lot 76 : Canevif sert le HTTPS lui-même, l’installation Windows n’utilise plus Caddy
 
 ## Clôture
 
