@@ -2070,6 +2070,14 @@ test('protected member invitations stay private and redeem once after an invited
   expectPrivateDenial(ineligible, 404, 'invite_unavailable');
   assert.deepEqual((await redeemBoard(outsider, randomBytes(32).toString('hex'))).data, ineligible.data);
   expectPrivateDenial(await redeemOrganization(invited, orgToken), 403, 'organization_sso_required');
+  const preview = (actor, kind, token) => h.call(actor, `/api/${kind}/preview`, { method: 'POST', body: { token } });
+  // Sans preuve d’identité, le nom reste caché : la réponse n’a que son code et son message.
+  const hidden = async (actor, kind, token) => {
+    const answer = await preview(actor, kind, token);
+    expectPrivateDenial(answer, 403, 'organization_sso_required');
+    for (const name of [h.organization.name, h.board.name]) assert.ok(!JSON.stringify(answer.data).includes(name));
+  };
+  await hidden(invited, 'organization-invites', orgToken);
   expectPrivateDenial(await h.call(invited, `${h.organizationPath}/members`), 404, 'organization_not_found');
   assert.deepEqual((await h.call(invited, configPath)).data, { enabled: true, linked: false });
   let member = await h.verifyInvitee();
@@ -2080,7 +2088,9 @@ test('protected member invitations stay private and redeem once after an invited
   expectPrivateDenial(await redeemOrganization(member, orgToken), 404, 'organization_invite_unavailable');
   const passwordMember = await h.passwordSession(member);
   expectPrivateDenial(await redeemBoard(passwordMember, boardToken), 403, 'organization_sso_required');
-  expectPrivateDenial(await redeemBoard(member, boardToken, { accountId: h.owner.id }), 403, 'organization_sso_required');
+  await hidden(passwordMember, 'invites', boardToken);
+  assert.deepEqual((await preview(member, 'invites', boardToken)).data, { invitation: { name: h.board.name, role: 'editor', member: false } });
+  expectPrivateDenial(await redeemBoard(member, boardToken, { accountId: h.owner.id }), 403, 'invitation_account_changed');
   expectPrivateDenial(await h.call(member, h.boardPath), 404, 'board_not_found');
 
   let beforeBody = false;

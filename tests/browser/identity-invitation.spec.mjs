@@ -28,7 +28,7 @@ const test = base.extend({
   },
 });
 
-async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = true, interrupted = false, changeAccount = false, boardRecovery = false } = {}) {
+async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = true, interrupted = false, changeAccount = false, boardRecovery = false, signIn = false } = {}) {
   await registerByApi(page, 'Compte invitation synthétique');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const token = randomBytes(32).toString('hex');
@@ -50,7 +50,8 @@ async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = tr
     ({ space } = await child.json());
   } else target = { board: { id: await createBoardByApi(page, 'Tableau privé de recette') } };
 
-  let activeUser = user;
+  let activeUser = signIn ? null : user;
+  const previews = [];
   let nextReturn;
   let verified = false;
   const attempts = [];
@@ -88,6 +89,21 @@ async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = tr
       verified = true;
       return route.fulfill({ json: { user: activeUser } });
     }
+    if (path === '/api/auth/login') {
+      activeUser = user;
+      return route.fulfill({ json: { user } });
+    }
+    // Comme le vrai serveur : la page restée sur l’ancien compte est refusée, puis se relit. WebKit y revient sans la recharger.
+    if (path === redeemPath.replace('redeem', 'preview') && pin !== activeUser.id) {
+      return route.fulfill({ status: 403, json: { code: 'invitation_account_changed', message: 'Le compte actif a changé.' } });
+    }
+    if (path === redeemPath.replace('redeem', 'preview')) {
+      expect(incoming.postDataJSON()).toEqual({ token });
+      previews.push({ pin, verified });
+      return verified
+        ? route.fulfill({ json: { invitation: { name: 'Tableau privé de recette', role: 'editor', member: false } } })
+        : route.fulfill({ status: 403, json: { code: 'organization_sso_required', message: 'Vérifiez votre identité.' } });
+    }
     if (path === redeemPath) {
       expect(incoming.postDataJSON()).toEqual({ token });
       attempts.push({ pin, verified });
@@ -105,14 +121,20 @@ async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = tr
     await expect(page.getByRole('heading', { name: 'Vérifier l’identité d’organisation' })).toBeVisible();
   } else {
     await page.goto(invitationUrl.href);
+    if (signIn) {
+      await page.getByLabel('Adresse e-mail').fill('recette@example.test');
+      await page.getByLabel('Mot de passe').fill('Mot de passe factice');
+      await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+    }
     await expect(page.getByRole('heading', { name: 'Vérifier l’identité pour cette invitation' })).toBeVisible();
     expect(new URL(page.url()).hash).toBe(invitationUrl.hash);
-    expect(attempts).toEqual([{ pin: user.id, verified: false }]);
+    expect(signIn ? previews : attempts).toEqual([{ pin: user.id, verified: false }]);
   }
   const expectPrivateRedirect = () => {
     expect(providerRequests.some(({ url, referer }) => url.includes(token) || referer?.includes(token))).toBe(false);
   };
-  return { user, target, space, attempts, identityPosts, providerRequests, adminReads, invitationUrl, expectPrivateRedirect };
+  const become = next => { activeUser = next; verified = true; };
+  return { become, user, target, space, attempts, previews, identityPosts, providerRequests, adminReads, invitationUrl, expectPrivateRedirect };
 }
 
 const verificationButton = page => page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true });
@@ -159,6 +181,17 @@ test('board invitation resumes the same link once with the verified account', as
   f.expectPrivateRedirect();
 });
 
+test('an invitation opened before signing in still waits for consent after the identity proof', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { signIn: true });
+  await verificationButton(page).click();
+  await expect(page.getByRole('heading', { name: 'Votre invitation', exact: true })).toBeVisible();
+  expect(f.attempts).toEqual([]);
+  await page.getByRole('button', { name: 'Rejoindre ce tableau', exact: true }).click();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  expect(f.attempts).toEqual([{ pin: f.user.id, verified: true }]);
+  f.expectPrivateRedirect();
+});
+
 test('a provider rejection keeps the invitation available until cancellation', async ({ page, context, baseURL, oidcRedirect }) => {
   const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { interrupted: true });
   await verificationButton(page).click();
@@ -170,6 +203,20 @@ test('a provider rejection keeps the invitation available until cancellation', a
   expect(new URL(page.url()).hash).toBe('');
   expect(f.attempts).toHaveLength(1);
   expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+});
+
+test('going back to a cancelled invitation with another account asks for consent again', async ({ page, context, baseURL, oidcRedirect }) => {
+  const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { interrupted: true });
+  await verificationButton(page).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
+  f.become({ ...f.user, id: randomUUID(), name: 'Autre compte de recette' });
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Votre invitation', exact: true })).toBeVisible();
+  await expect(page.getByText('Compte utilisé : Autre compte de recette')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
+  expect(f.attempts).toHaveLength(1);
 });
 
 test('a changed account after authorization cannot consume the invitation or finish its proof', async ({ page, context, baseURL, oidcRedirect }) => {

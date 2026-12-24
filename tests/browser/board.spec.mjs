@@ -220,7 +220,8 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
   const context = await browser.newContext({ baseURL });
   try {
     const guest = await context.newPage();
-    await register(guest, 'Lecteur invité', url.href, '#board-app');
+    await register(guest, 'Lecteur invité', url.href, '.invitation-consent');
+    await guest.getByRole('button', { name: 'Rejoindre ce tableau', exact: true }).click();
     await expect(guest.locator('#connection-status')).toContainText('En direct');
     expect(new URL(guest.url()).hash).toBe('');
     expect(new URL(guest.url()).searchParams.get('board')).toBe(id);

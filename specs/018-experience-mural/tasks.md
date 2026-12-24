@@ -161,7 +161,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T77 Lot 62 : écarts « en partie » comblés
 - [ ] T78 Lot 63 : 120 éditeurs mesurés sur ce code, plantages de Firefox expliqués
 - [ ] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
-- [ ] T80 Lot 65 : une invitation survit à la connexion d’entreprise
+- [x] T80 Lot 65 : une invitation survit à la connexion d’entreprise
 
 ## Clôture
 
