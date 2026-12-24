@@ -1,3 +1,4 @@
+import './abort-signals.ts';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 import { startLanguage } from './i18n/language.ts';

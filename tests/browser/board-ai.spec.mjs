@@ -71,6 +71,7 @@ test('une demande lente s’annule, une panne se réessaie, le tableau ne bouge 
     await ask(page, 'Résumer');
     await button(panel(page), 'Envoyer').click();
     await expect.poll(() => llm.calls.length).toBe(1);
+    await page.requestGC(); // Une demande qui dure traverse ce ménage du navigateur ; l’annulation doit encore partir.
     await button(panel(page), 'Annuler').click();
     await expect(panel(page).getByRole('alert')).toHaveText('Demande annulée. Rien n’a changé sur le tableau.');
     await expect.poll(() => llm.calls[0].closed).toBe(true);
