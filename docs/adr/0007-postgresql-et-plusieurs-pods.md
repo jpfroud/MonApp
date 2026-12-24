@@ -1,6 +1,6 @@
 # ADR-0007 — PostgreSQL et plusieurs pods : un tableau ouvert appartient à un pod
 
-Statut : proposé, rien n’est construit
+Statut : proposé. Le pilotage retient le bail comme base de travail ; le propriétaire tranche avant la tranche 8
 Date : 2026-12-24 ; auteur : agent de développement ; validateur :
 
 ## Contexte et contraintes
@@ -61,6 +61,7 @@ A supporte mieux la perte d’un pod, et peut répartir un tableau géant. B l�
 
 - **Reprise** : service arrêté, sauvegarde SQLite vérifiée, copie table par table, puis comparaison des nombres, des empreintes et des révisions. Un texte contenant un caractère nul, refusé par PostgreSQL, arrête la reprise et se signale. Durée à mesurer sur la base d’essai de 2,1 Gio.
 - **Sauvegarde** : `pg_dump` quotidien hors du volume, restauration rejouée. Elle perd jusqu’à un jour d’écritures ; l’archivage continu des journaux réduit cette perte et dépend de l’exploitation. RPO et RTO sont à fixer par le propriétaire.
+- **Hypothèses de travail, à confirmer par le propriétaire** : aucune opération confirmée perdue si un pod tombe ; sauvegarde quotidienne plus journal continu, donc quelques minutes de perte au pire si la base est détruite ; reprise en moins d’une heure.
 - **Retour** : le fichier SQLite d’origine reste intact. Tant que personne n’a écrit, relancer l’ancienne image suffit. Ensuite, un outil recopie PostgreSQL vers SQLite, essayé par un aller-retour sans différence. Il reste disponible une version après la bascule ; au-delà, plus de retour.
 - **Limite** : un seul pod PostgreSQL reste un point de coupure, et sa propre mise à jour interrompt les écritures.
 
