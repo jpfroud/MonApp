@@ -48,6 +48,8 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 
 Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
 
+- **Consignes d’étape mises en forme** (lot 66), image d’essai `4761e5c4`, `retour-consignes.mjs`, vers les cinq versions : le texte et les listes se lisent. La mise en forme revient si le plan n’a pas été touché ; ajouter une seule étape là-bas l’efface de toutes les consignes. Le texte reste.
+- Chiffres en carré du lot 66 sous une version d’avant : repris de la fiche du lot, non rejoué ici.
 - Sous une version d’avant, un membre peut lever le verrou d’animation d’un rectangle ou d’un tableau, pas celui d’un post-it. `managed-release-preflight` l’annonce avant le retour.
 - Sous `e45dd7c`, `21e63d8` et `856a63a`, les post-it publiés après une manche portent des caractères invisibles dans leur texte : le type, la taille et l’empreinte du contenu.
 
@@ -156,6 +158,7 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-consignes.mjs <ancienne image> <nouvelle image> <captures>
    for cas in terminee ouverte; do
      node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
    done

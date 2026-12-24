@@ -265,7 +265,10 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Frappe** : accent composé, dictée, émoji ou collage commencés pendant un enregistrement arrivent en entier.
 - **Points de liaison** : un clic propose la forme suivante ; un glisser relie, comme avant.
 - **Gomme** : le trait disparaît pendant le geste. **Molette** : elle fait avancer le tableau même au-dessus d’un texte ou d’un tableau dynamique.
-- **Planificateur** : une seule étape dans la présentation.
+- **Planificateur** : une seule étape dans la présentation, et une diapositive entièrement modifiable en PowerPoint.
+- **Consigne d’une étape du plan** : gras, italique, souligné, listes à puces ou numérotées, par les boutons au-dessus du champ ou `Ctrl+B`, `Ctrl+I`, `Ctrl+U`. Les participants la voient mise en forme. Un collage n’y garde que son texte.
+- **Thèmes de couleurs** : aussi pour des formes et des zones, mêlées ou non à des post-it. Un seul `Ctrl+Z` les rend. Pas proposés si la sélection contient un texte.
+- **Icônes** : une seule liste, avec ses titres de catégorie, et les chiffres de 0 à 9 en carré. **Importer** : une recherche, par nom de fichier, extension ou mot voisin (« photo », « tableur »).
 - **Images** : un SVG collé reste net jusqu’à 400 %. L’export PNG va jusqu’à 14 000 pixels de côté sous Chrome et Edge, avec au moins 8 Go de mémoire ; 8 192 ailleurs.
 - **Export Visio** : traits coudés acceptés. **Copie liée** d’une zone : courbes, bouts et tirets fidèles.
 - **Salons** : étoile de favori, filtre **Favoris**, et une description de 300 caractères.
@@ -409,7 +412,8 @@ Il n’est pas utile de les signaler.
 - **Grande image recadrée** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
 - **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend toujours tard.
-- **Planificateur en PowerPoint modifiable** : refusé, avec un message.
+- **Planificateur en PowerPoint modifiable** : le contour tireté ou pointillé d’une colonne devient plein. Une colonne retirée du plan part quand même avec son planificateur.
+- **Consigne d’une étape** : pas de liste dans une liste. Une consigne déjà écrite dont les lignes commencent par « 1. » s’affiche en liste. Sous Firefox, un style coupé juste avant Entrée peut revenir à la ligne suivante.
 - **Long texte d’un visiteur** : au-delà d’environ 1 000 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
 - **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
 - **Molette sur un tableau de cellules** : elle ne fait rien quand le pointeur est juste sur la ligne qui sépare deux rangées. *En attendant* : déplacer un peu le pointeur.
@@ -480,6 +484,8 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `7fd8
 | Image ou tableau privé, manche terminée là-bas | Post-it vide, publié ainsi | **Contenu perdu.** Les post-it vides restent |
 | Trait coudé façonné | Tracé ordinaire | Le tracé façonné revient, même si un objet relié a bougé |
 | Salon décrit ou favori | Ni description, ni étoile | Tout revient |
+| Consigne d’étape mise en forme | Texte simple ; les listes se lisent, avec leurs « • » et leurs numéros | La mise en forme revient, **sauf si le plan a été modifié là-bas** : ajouter, retirer ou déplacer une seule étape efface gras, italique et souligné de toutes les consignes. Le texte et les listes restent |
+| Chiffre en carré posé depuis les icônes | Montré, sans pouvoir changer sa couleur | Sa couleur se change de nouveau |
 
 **Vers `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`**
 
