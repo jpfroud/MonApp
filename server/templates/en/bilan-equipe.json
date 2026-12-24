@@ -1,6 +1,7 @@
 {
  "name": "Team retrospective",
  "description": "Four questions to look back on a stretch of work and choose one thing to try next.",
+ "keywords": "retro continuous improvement",
  "texts": {
   "Bilan d’équipe": "Team retrospective",
   "Cinq minutes seul, dix minutes à lire, puis on choisit ensemble un seul essai pour la suite.": "Five minutes on your own, ten minutes to read, then choose one thing to try together.",

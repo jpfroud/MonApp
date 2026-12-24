@@ -1,0 +1,23 @@
+{
+ "name": "Iteration planning",
+ "description": "One goal, the time the team has, then the tasks it commits to finishing.",
+ "keywords": "sprint planning scrum backlog capacity team agile",
+ "texts": {
+  "Planifier une itération": "Iteration planning",
+  "Deux semaines, un seul but. Mieux vaut finir cinq tâches qu’en commencer dix.": "Two weeks, one goal. Better to finish five tasks than to start ten.",
+  "1. Notre but": "1. Our goal",
+  "À la fin, les usagers pourront…": "By the end, people will be able to…",
+  "2. Notre temps disponible": "2. Our available time",
+  "Prénom": "First name",
+  "Jours": "Days",
+  "Absences": "Leave",
+  "3. Les tâches possibles": "3. Possible tasks",
+  "La plus utile d’abord": "Most useful first",
+  "Assez petite pour finir en deux jours": "Small enough to finish in two days",
+  "4. Ce que nous finirons": "4. What we will finish",
+  "Glissez ici ce qui tient dans le temps": "Drag what fits in the time available",
+  "À éclaircir avant de commencer": "To clarify before starting",
+  "Une tâche est finie quand…": "A task is done when…",
+  "Elle est relue, essayée et connue de l’équipe": "It is reviewed, tried out and known to the team"
+ }
+}
