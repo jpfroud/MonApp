@@ -376,7 +376,7 @@ import { canOrganizeGridNote, freedGridArea, gridAreaPlan, gridAreaVisual, isGri
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
 import { carryAttachments, releasesAreas } from './area-release';
-import { carryGridLines, gridLinesOf, type GridLines } from './grid-others';
+import { carryGridLines, gridLinesOf, wideForGridNotice, type GridLines } from './grid-others';
 import { changesWholeGrid, followRecreatedNotes, gridOfNote, gridOrderMessage, gridPlaces, orderGridReturns, pendingGridLayout, recreatedGridPlaces, removesLooseObjects } from './grid-note-history';
 import { duplicateIntoGrids, pasteIntoGrid, type GridCopies } from './grid-note-copies';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -2829,6 +2829,7 @@ interface SyncState {
   tableViews: boolean;
   dynamicTables: boolean;
   gridAreaOthers: boolean;
+  gridAreaBlocks: boolean;
   areaLockedContent: boolean;
   areaLockedPicks: boolean;
   tableContents: boolean;
@@ -5155,7 +5156,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6836,6 +6837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.tableViews = false;
         state.dynamicTables = false;
         state.gridAreaOthers = false;
+        state.gridAreaBlocks = false;
         state.areaLockedContent = false;
         state.areaLockedPicks = false;
         state.tableContents = false;
@@ -7254,6 +7256,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.dynamicTables = data.dynamicTables === true;
             setTableCapacity(data.largeTables === true);
             state.gridAreaOthers = data.gridAreaOthers === true;
+            state.gridAreaBlocks = data.gridAreaBlocks === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.areaLockedPicks = data.areaLockedPicks === true;
             state.tableContents = data.tableContents === true;
@@ -8156,7 +8159,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
 
   const currentAreaScene = useCallback((objects: readonly BoardObject[] = projectObjects(sync)) =>
-    boardAreaScene(objects, object => linkedCopyIds.has(object.id), sync.areaGrids, sync.gridAreaOthers, sync.areaLockedContent, sync.tableContents, sync.areaLockedPicks), [linkedCopyIds, sync]);
+    boardAreaScene(objects, object => linkedCopyIds.has(object.id), sync.areaGrids, sync.gridAreaOthers, sync.areaLockedContent, sync.tableContents, sync.areaLockedPicks, sync.gridAreaBlocks), [linkedCopyIds, sync]);
   /** Une sélection et les objets posés sur ses tableaux. */
   const withTables = useCallback((selection: BoardObject[]) => sync.tableContents && sync.tableLayouts && selection.some(object => object.type === 'table')
     ? withTableContents(currentAreaScene(), selection) : selection, [currentAreaScene, sync]);
@@ -10349,7 +10352,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     try {
-      const plan = areaLayoutPlan(sync.objects, sync.revision, areaId, sync.gridAreaOthers);
+      const plan = areaLayoutPlan(sync.objects, sync.revision, areaId, sync.gridAreaOthers, sync.gridAreaBlocks);
       if ([areaId, ...plan.expected.notes.map(note => note.id)].some(id => sync.pendingByObject.has(id))) {
         setNotice('Attendez la confirmation des objets avant de les ranger.');
         return;
@@ -16696,10 +16699,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const prepared = prepareAreaDrag(areas, [area.id]);
       if (!prepared.ok) { setNotice(prepared.error.message); return false; }
       drop = resolveAreaDrag(prepared.drag, dx, dy);
-      for (const object of prepared.drag.objects) geometry.set(object.id, { x: object.x + dx, y: object.y + dy });
+      for (const object of prepared.drag.objects) geometry.set(object.id, drop.places?.get(object.id) ?? { x: object.x + dx, y: object.y + dy });
     }
     const updates = areaUpdates(areas.objects, drop.parents, geometry);
     if (!updates.ok) { setNotice(updates.error.message); return false; }
+    if ('wide' in drop && drop.wide) setNotice(wideForGridNotice);
     if (drop.crowded) setNotice(areaFullNotice);
     const operations = updates.operations.map(newOperation);
     return operations.length === 1 ? enqueue(operations[0]) : enqueueAtomic(operations, true);
@@ -21439,6 +21443,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           areaBatches={areaGesturesAvailable}
           areaGrids={sync.areaGrids}
           gridOthers={sync.gridAreaOthers}
+          gridBlocks={sync.gridAreaBlocks}
           areaLockedContent={sync.areaLockedContent}
           scaleBatches={sync.scaleBatches} tableContents={sync.tableContents}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined

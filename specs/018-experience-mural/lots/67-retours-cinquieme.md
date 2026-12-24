@@ -52,7 +52,14 @@ Aucune liste de types admis : une zone libre prend tout ce qu’elle entoure en 
 | Copie liée à un autre tableau | Sa place se règle à part ; elle n’a jamais de zone. |
 | Plus de 600 objets, plus de 12 zones emboîtées | Limites du serveur ; la page le dit. |
 
-**Zone en grille.** Elle range les post-it et garde sous eux tous les autres types, sauf une zone et une carte mentale : la grille replace elle-même son contenu, ce qui déferait la carte. Une carte lâchée sur une grille reste sur le tableau et ne la suit pas. Un trait posé sur les post-it les annote et reste libre. Pour emporter grille et carte ensemble, les poser dans une zone libre.
+**Zone en grille.** Même règle : tout y entre. Elle range les post-it et garde le reste dessous. Une carte mentale y compte pour un seul bloc, ses nœuds gardant leur disposition ; une zone libre y vient avec tout son contenu. Quand une rangée de post-it s’ajoute ou part, chaque bloc glisse entier. Un post-it peut passer de la grille à cette zone et revenir. Exceptions :
+
+| Exception | Raison |
+|---|---|
+| Une autre grille, un planificateur, une zone libre qui en porte une | Une grille n’a jamais de zone parente : posée dans une autre, elle ne suivrait pas son rangement. Pour les réunir, les poser dans une zone libre. |
+| Grille posée après coup sur une zone que tient une autre grille | Elle se voit au-dessus, mais reste sur le tableau et ne suit pas. |
+| Trait posé sur les post-it | Il les annote et reste libre. |
+| Objet plus large que la grille | Il reste sur le tableau ; la page le dit. |
 
 ## Décisions prises en autonomie
 
@@ -63,9 +70,14 @@ Aucune liste de types admis : une zone libre prend tout ce qu’elle entoure en 
 
 - **Une carte dont un nœud est resté sans zone** (zone verrouillée ou pleine, nœud qui dépasse chez un visiteur) appartient quand même à la zone des autres. Le nœud la rejoint au premier geste qui le permet.
 - **Une carte répartie entre deux zones**, possible sur un ancien tableau, le reste : chaque zone emporte et supprime ses nœuds, pas ceux de l’autre.
+- **Dans une grille, une branche se glisse seule**, sous les post-it et entre les côtés. La carte entière n’en sort que si son milieu en sort. Autre option : ranger les nœuds un par un, ce qui déferait la carte.
+- **Une carte devenue plus large que sa grille y reste** quand un de ses nœuds bouge. Autre option : élargir la grille, ce qui déplacerait ses post-it.
+- **Un post-it glissé dans une zone que tient la grille** garde sa place par rapport à cette zone, même si elle remonte dans le même geste.
+- **« Zone seule » sur une zone que tient une grille** rend ses objets à la grille, mais ses post-it, et les groupes où il y en a, au tableau : l’ordre de la grille ne change que par un geste sur elle.
+- **Un visiteur n’ajoute pas de nœud à une carte que tient une grille.** Il n’y déplace déjà rien ; le nœud resterait en arrière quand la carte glisse.
 - **« Supprimer la zone et son contenu » supprime la carte entière**, même un nœud qui dépasse. Une annulation la rend.
 
-Retour en arrière : rétablir la condition sur `mindMapParentId` dans `areaScene`.
+Retour en arrière : rétablir la condition sur `mindMapParentId` dans `areaScene`. Pour la grille seule, ne plus annoncer `gridAreaBlocks` dans `server/live.mjs` : la page reprend l’ancienne règle, et ce qui est déjà dans une grille y reste. Revenir à une version antérieure du serveur est autre chose : lu dans le code et non essayé, il refuserait ensuite les gestes sur une zone ou une carte rangée dans une grille.
 
 ## Résultat
 

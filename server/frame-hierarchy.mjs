@@ -142,8 +142,17 @@ export function createFrameHierarchy(db, getObjectRow) {
     return [...members.values()];
   }
 
-  /** Ce que tient une zone en grille, sur un seul niveau. */
-  const gridContents = (boardId, gridId) => gridChildren.all(boardId, gridId).map(({ payload }) => JSON.parse(payload));
+  /** Ce que tient une zone en grille, contenu des zones posées sous ses post-it compris. */
+  function gridContents(boardId, gridId) {
+    const seen = new Set([gridId]);
+    const read = id => gridChildren.all(boardId, id).map(({ payload }) => JSON.parse(payload));
+    const members = read(gridId);
+    for (const { id, type } of members) if (type === 'frame' && !seen.has(id)) {
+      seen.add(id);
+      members.push(...read(id));
+    }
+    return members;
+  }
 
   const gridHoldsOthers = (boardId, gridId) => Boolean(otherChild.get(boardId, gridId));
 

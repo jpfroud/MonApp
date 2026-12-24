@@ -1,4 +1,4 @@
-import { columnFloor } from './planner.mjs';
+import { columnFloor, isPlanner } from './planner.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 const padding = 20;
@@ -13,7 +13,32 @@ export function otherBox(object) {
   return { x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) };
 }
 
-const edges = objects => objects.map(otherBox);
+/** Sans le contenu des zones posées sous les post-it : une zone compte pour ce qu’elle dessine. */
+function directOthers(others) {
+  if (!others.some(({ type }) => type === 'frame')) return others;
+  const ids = new Set(others.map(({ id }) => id));
+  return others.filter(({ frameParentId }) => !ids.has(frameParentId));
+}
+
+const edges = objects => directOthers(objects).map(otherBox);
+
+/** Blocs qui gardent leur forme : un groupe, une carte mentale entière, une zone et son contenu. */
+function blocksOf(others) {
+  const byId = new Map(others.map(object => [object.id, object]));
+  const heads = new Map(others.map(({ id }) => [id, id]));
+  const head = id => {
+    let top = id;
+    while (heads.get(top) !== top) top = heads.get(top);
+    heads.set(id, top);
+    return top;
+  };
+  const groups = new Map();
+  for (const { id, groupId, mindMapParentId, frameParentId } of others) {
+    if (groupId != null && !groups.has(groupId)) groups.set(groupId, id);
+    for (const other of [groups.get(groupId), mindMapParentId, frameParentId]) if (byId.has(other)) heads.set(head(id), head(other));
+  }
+  return [...Map.groupBy(others, ({ id }) => head(id)).values()];
+}
 
 /** Post-it côte à côte dans une rangée. */
 export function gridColumns(frame, notes) {
@@ -42,13 +67,18 @@ export function layoutGridArea(frame, notes, others = []) {
   return { w, h, placements, below: y };
 }
 
-/** Objet qu’une grille garde sous ses post-it. Un post-it s’y range toujours ; une zone ou une carte mentale n’y entre pas. */
-export const fitsUnderGrid = object => object.type !== 'sticky' && object.type !== 'frame' && !Object.hasOwn(object, 'mindMapParentId');
+/** Objet qu’une grille garde sous ses post-it. Un post-it s’y range toujours ; une autre grille n’y entre pas, ni un planificateur, fait de grilles. */
+export const fitsUnderGrid = object => object.type !== 'sticky' && !(object.type === 'frame' && (object.gridArea || isPlanner(object)));
 
-/** Aucun objet ne remonte sur les post-it ; l’arrondi d’un déplacement ne compte pas. */
-export function keptBelow(object, below) {
-  const { y } = otherBox(object);
-  return y < below - 1e-6 ? { ...object, y: object.y + below - y } : object;
+/** Aucun bloc ne remonte sur les post-it, et il descend sans se déformer ; l’arrondi d’un déplacement ne compte pas. */
+export function keptBelow(others, below) {
+  const lifted = blocksOf(others).flatMap(objects => {
+    const top = Math.min(...edges(objects).map(box => box.y));
+    return top < below - 1e-6 ? objects.map(({ id }) => [id, below - top]) : [];
+  });
+  if (!lifted.length) return others;
+  const steps = new Map(lifted);
+  return others.map(object => steps.has(object.id) ? { ...object, y: object.y + steps.get(object.id) } : object);
 }
 
 /** Les mêmes objets, d’un bloc, quand la grille ou la ligne sous ses post-it se déplace. */
@@ -57,10 +87,10 @@ export const carriedOthers = (others, from, to) => others.map(object =>
 
 /**
  * Une zone libre devient une grille : ses autres objets se posent sous les post-it, sans les bandes vides qui séparaient leurs rangées.
- * Un groupe garde sa forme.
+ * Un bloc garde sa forme.
  */
 export function gatheredOthers(others, below) {
-  const units = [...Map.groupBy(others, ({ groupId, id }) => groupId ?? id).values()].map(objects => {
+  const units = blocksOf(others).map(objects => {
     const boxes = edges(objects);
     return { objects, top: Math.min(...boxes.map(box => box.y)), end: Math.max(...boxes.map(box => box.y + box.h)) };
   }).sort((a, b) => a.top - b.top);
@@ -85,7 +115,7 @@ export function othersUnderGrid(frame, notes, others, places) {
   const near = (a, b) => Math.abs(a - b) <= 1e-6;
   const kept = others.map(object => ({ ...object, x: at.get(object.id)?.x ?? object.x, y: at.get(object.id)?.y ?? object.y }));
   const ranged = placements.length > 0 && placements.every(({ id, x, y }) => at.has(id) && near(at.get(id).x, x) && near(at.get(id).y, y))
-    && kept.every(object => keptBelow(object, below) === object);
+    && keptBelow(kept, below) === kept;
   return ranged ? kept : gatheredOthers(others, below);
 }
 

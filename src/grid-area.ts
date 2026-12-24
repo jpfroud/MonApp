@@ -2,7 +2,7 @@ import type { BoardObject, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
 import { carriedOthers, gridAreaLimit, gridColumns, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
-import { gridMembers } from '../server/grid-area-settle.mjs';
+import { contentOfArea, gridMembers } from '../server/grid-area-settle.mjs';
 import { carriedOrder } from './grid-area-order.ts';
 
 export type GridAreaMarker = { version: 1; noteIds: string[] };
@@ -175,19 +175,27 @@ export function gridAreaVisual(plan: GridAreaPlan, objects: ReadonlyMap<string, 
   const preview = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
   // A note's appearance or removal and the new layout arrive together in the confirmed scene.
   if (plan.notes.some(note => note.create || note.remove)) return preview;
+  const steps = new Map<string, { x: number; y: number }>();
   for (const { id, expected, next } of plan.areas) {
     if (!expected || !next) continue;
     const read = (noteIds: string[]) => noteIds.flatMap(noteId => objects.get(noteId) ?? []);
     const notes = read(next.noteIds);
-    const { others } = gridMembers([...objects.values()].filter(object => object.frameParentId === id));
+    const others = gridMembers(contentOfArea(objects.values(), id)).others.filter(object => !plan.notes.some(note => note.id === object.id));
     const frame = { ...next, points: objects.get(id)?.points, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
     const carried = carriedOthers(others, { x: expected.x, below: layoutGridArea(expected, read(expected.noteIds)).below },
       { x: next.x, below: layoutGridArea(frame, notes).below });
     const { w, h, placements } = layoutGridArea(frame, notes, carried);
     preview.set(id, { x: next.x, y: next.y, w, h });
     for (const { id: objectId, x, y } of [...placements, ...carried]) preview.set(objectId, { x, y });
+    for (const [index, { id: areaId, type, x, y }] of others.entries()) if (type === 'frame') steps.set(areaId, { x: carried[index].x - x, y: carried[index].y - y });
   }
-  for (const { id, outside } of plan.notes) if (outside) preview.set(id, { x: outside.x, y: outside.y });
+  for (const { id, outside } of plan.notes) {
+    if (!outside) continue;
+    // Dans une zone que tient la grille, la place se lit par rapport à cette zone, qui glisse avec le rangement.
+    const [step, area] = [outside.parentId ? steps.get(outside.parentId) : undefined, outside.parentId ? objects.get(outside.parentId) : undefined];
+    const seen = outside.frame ?? area;
+    preview.set(id, step && area && seen ? { x: outside.x + area.x - seen.x + step.x, y: outside.y + area.y - seen.y + step.y } : { x: outside.x, y: outside.y });
+  }
   return preview;
 }
 

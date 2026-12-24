@@ -126,6 +126,9 @@ const held = (node: MindMapNode) => Boolean(node.locked || node.groupId);
 export function branchGesture(objects: readonly BoardObject[], nodeId: string, relation: MindMapRelation,
   allowed: (edits: readonly VisitorEdit[]) => boolean): { id: string; gesture: VisitorGesture } | undefined {
   const id = crypto.randomUUID();
+  // Une grille n’accepte rien d’un visiteur : le nœud resterait sur le tableau quand la carte glisse avec elle.
+  const home = objects.find(object => object.id === nodeId)?.frameParentId;
+  if (home && objects.some(object => object.id === home && isGridArea(object))) return { id, gesture: { refusal: visitorRefusal('visitor_edit_protected') } };
   const placed = placeMindMapBranch(id, objects, nodeId, relation, { fixed: held });
   if (!placed) return;
   const gesture = creationGesture(objects, [placed.node]);
