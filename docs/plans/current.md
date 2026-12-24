@@ -10,11 +10,11 @@
 
 | Sujet | État | Où |
 |---|---|---|
-| Sixième préversion, `c0af0de1` | Prête derrière le bouton du propriétaire, qui publie. Il essaie la cinquième, `7d206f30`, et envoie ses retours ([lot 67](../../specs/018-experience-mural/lots/67-retours-cinquieme.md)) | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Septième préversion, `c2e490e9` | Publiée par le propriétaire le 24 décembre. Ses retours passent en premier, dans un nouveau lot | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
 | IA compatible OpenAI | Livrée dans `c0af0de1`. Aucun modèle d’entreprise essayé ; risque TM-080 à accepter par le propriétaire | [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
-| Anglais | Interface faite (tranches A à F et G1) ; G2, les messages du serveur, en cours. Hors de la sixième, prévu pour la septième. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
+| Anglais | Livré dans `c2e490e9`. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
-| PostgreSQL et plusieurs pods | A et B1 finies : PostgreSQL choisi par réglage, SQLite reste par défaut. C1 en cours : l’étape C passe avant B2, le retrait de SQLite. Puis D, plusieurs pods | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
+| PostgreSQL et plusieurs pods | A et B1 finies : PostgreSQL choisi par réglage, SQLite reste par défaut. C1 finie, C2 en cours : l’étape C passe avant B2, le retrait de SQLite. Puis D, plusieurs pods | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
 | Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../project/feature-parity.md) |
 | Charge à 120 éditeurs | Une heure sans perte sur une machine d’essai ; à refaire sur l’OpenShift du propriétaire | [lot 63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) |
 
