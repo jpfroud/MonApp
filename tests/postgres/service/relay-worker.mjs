@@ -4,6 +4,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 
 const { from, to, delay = 0 } = workerData;
 const pairs = new Set();
+const held = new Set(); // Côté base d’une liaison dont seul le client est parti : PostgreSQL ne l’apprend pas.
 const state = { open: true, marker: undefined, deliver: true, cuts: 0 };
 const server = createServer(client => {
   if (!state.open) return client.destroy();
@@ -35,7 +36,8 @@ const server = createServer(client => {
 const cut = () => { for (const pair of pairs) for (const socket of pair) socket.destroy(); };
 parentPort.on('message', ({ rank, set, cut: now }) => {
   Object.assign(state, set);
-  if (now) cut();
+  if (now === 'client') for (const pair of pairs) { pair[1].removeAllListeners('close'); pair[0].removeAllListeners('close').destroy(); pairs.delete(pair); held.add(pair[1]); }
+  else if (now) cut();
   parentPort.postMessage({ rank, cuts: state.cuts });
 });
 server.listen(from, () => parentPort.postMessage({ rank: 0 }));

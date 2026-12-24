@@ -280,7 +280,7 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 **Ce qui existe.**
 
 - **Schéma figé** dans `server/postgres/schema/`, numéroté, avec une empreinte par étape et neuf contrats facultatifs. `node scripts/postgres-schema.mjs` le compare à celui de SQLite ; la suite obligatoire échoue s’ils se séparent. Tant qu’aucune base n’est en service, `--write` le réécrit.
-- **Écrivain unique exigé.** Un verrou PostgreSQL tenu par la liaison du service. Un second pod attend 10 s, puis s’arrête en nommant celui qui sert. Un service qui retrouve la base après qu’un autre l’a servie s’arrête aussi.
+- **Écrivain unique exigé.** Un verrou PostgreSQL tenu par la liaison du service. Un second pod attend 32 s, puis s’arrête en nommant celui qui sert. Un service qui retrouve la base après qu’un autre l’a servie s’arrête aussi.
 - **Refus certains** : une liste fermée de codes. Tout le reste est un doute. Une liaison perdue pendant `COMMIT` donne `database_link_lost` (503), n’est jamais rejouée, et la page redemande avec le même identifiant de geste.
 - **Deux comptes.** Le service lit et écrit des lignes, rien d’autre, et refuse de démarrer avec un compte puissant. Le mot de passe se lit dans un fichier, la liaison est chiffrée et vérifiée.
 - **Reprise d’une base SQLite**, à blanc puis réelle, dans une seule transaction, chaque valeur comparée. L’original n’est jamais ouvert. Essayée sur des bases synthétiques seulement : 200 605 lignes et 200 Mio de fichiers joints en 19 s, à blanc.
@@ -304,7 +304,8 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 **Limites.**
 
 - Un seul pod sert, et un seul PostgreSQL : sa mise à jour interrompt le service.
-- Un geste qui attend la base arrête tout le processus, 45 s au plus si elle ne répond plus.
+- Un geste qui attend la base arrête tout le processus, 45 s au plus si elle ne répond plus. La sonde de vie du rendu tolère ce délai.
+- Une création HTTP sans identifiant de geste, comme un tableau neuf, peut se doubler si la réponse se perd et que la personne recommence. Le recensement route par route demandé par l’ADR reste à faire, avant l’étape C.
 - Un SQLite vide, en mémoire, répond encore aux questions sur le schéma. Il ne contient jamais de ligne et part avec B2.
 - `prepare-organization-sso.mjs`, `backup.mjs` et le mode roulant ne travaillent que sur SQLite et le disent. La connexion d’organisation **obligatoire** se prépare donc avant la reprise, pas sur une base PostgreSQL déjà en service.
 - Un objet JSON dont seul l’ordre des clés change passe pour inchangé dans un déclencheur ; SQLite y voyait un changement.
@@ -322,6 +323,8 @@ Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et
 Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement en tranche 1 ; quatre points bloquants et cinq importants dans la traduction (valeurs JSON rendues en texte, `->`, heure à la milliseconde, déclencheurs créés mais jamais joués, déclencheurs temporaires, caractère nul), tous corrigés. Relecture de fin de tranche 2 : aucun bloquant, quatre importants. Corrigés : lectures servies par le témoin SQLite, écarts acceptés sans regarder leur cause, délais acceptés de même. Assumé : le contrôle PostgreSQL ne tourne pas quand seul le SQL du produit change. Ses points mineurs sont corrigés ou écrits ci-dessus ; ces dernières corrections n’ont pas été relues. La règle stricte sur les lectures a révélé deux vrais écarts, corrigés : une table renommée perdait son compteur, un identifiant écrit par la requête ne l’avançait pas.
 
 Étape A, troisième passage, sur les regroupements nés de la charge : aucun accès ouvert ; deux défauts mineurs, corrigés avec un essai chacun mais non relus ensuite : une page ancienne se jugeait sur un tableau dont une écriture attendait encore ; un déplacement en pause faisait relire ses objets.
+
+Étape B1, avec le code de l’étape A dans `server/postgres/` : un passage de `enterprise-security-reviewer`, aucun point bloquant, quatre importants, six mineurs. Corrigés : le démarrage ne lisait que l’étiquette du schéma, pas les déclencheurs réels ; coupé d’un seul côté, le service se croyait évincé ; la sonde de vie tuait un service qui attendait la base ; une reprise interrompue laissait une copie de la base ; un arrêt de PostgreSQL passait pour une erreur quelconque ; comptes puissants par rôle hérité ; essais PostgreSQL absents des PR extérieures ; droits du fichier de sauvegarde. Reste la création HTTP doublée, notée dans les limites. **Ces corrections n’ont pas été relues**, ni `foresight.mjs`, ni les neuf contrats facultatifs un à un. Le délai de 25 s après la perte d’un nœud suit la documentation de PostgreSQL et de Linux ; il n’est pas mesuré.
 
 ## Reste à faire
 

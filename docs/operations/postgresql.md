@@ -77,6 +77,7 @@ postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monap
 La sauvegarde se fait en service. `scripts/backup.mjs` ne concerne que SQLite. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
 ```bash
+umask 077
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
@@ -113,15 +114,16 @@ La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères 
 
 La connexion d’organisation obligatoire se prépare encore sur SQLite, avec `scripts/prepare-organization-sso.mjs` : la préparer avant la reprise, qui l’emporte. Sur une base PostgreSQL déjà en service, elle ne peut pas l’être.
 
-Chaque valeur est comparée, fichiers joints compris, dans une seule transaction : au premier écart, rien ne reste. La commande refuse une base qui n’est pas vide, un Canevif en marche et un schéma d’une autre version. Elle travaille sur une copie, dans le dossier temporaire : prévoir la place de la base. L’index de recherche se refait au premier démarrage.
+Chaque valeur est comparée, fichiers joints compris, dans une seule transaction : au premier écart, rien ne reste. La commande refuse une base qui n’est pas vide, un Canevif en marche et un schéma d’une autre version. Elle travaille sur une copie, dans le dossier temporaire : prévoir la place de la base. Tuée net (`kill -9`), elle y laisse un dossier `canevif-reprise-…` qui contient toute la base : l’effacer. La commande suivante le signale. L’index de recherche se refait au premier démarrage.
 
 ## Quand quelque chose ne va pas
 
 | Message | Cause et geste |
 |---|---|
-| « Un autre Canevif sert déjà cette base » | Un second service ne peut pas démarrer. Attendre la fin du premier |
+| « Un autre Canevif sert déjà cette base » | Un second service attend 32 s, puis refuse. Après la perte brutale d’un nœud, l’ancienne session rend sa place en 25 s environ |
 | « a servi cette base pendant la coupure : celui-ci s’arrête » | Le service a perdu sa place ; il s’arrête pour repartir de zéro |
-| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée : la page la redemande avec le même identifiant |
+| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau, la page la redemande avec le même identifiant ; ailleurs, par exemple en créant un tableau, vérifier avant de recommencer |
+| « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé ou un index manque ou reste coupé, après une maintenance ou une restauration partielle. Le remettre (`ALTER TABLE … ENABLE TRIGGER ALL`) ou restaurer une sauvegarde complète |
 | « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
 | `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
 
