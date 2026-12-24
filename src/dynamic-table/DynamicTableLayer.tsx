@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, CircleDot, Columns3, Ellipsis, Maximize2, Plus, SquareCheck, Table2, Type, UserRound, X, type LucideIcon } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import type { BoardObject, CanvasProps } from '../model';
 import type { TableContentChange } from '../table-structure';
 import { layoutTable, type TableCell } from '../table-style';
@@ -21,7 +21,7 @@ const starts: { start: TableStart; title: string; text: string }[] = [
 /** `people` : personnes proposées dans une colonne « Personne ». */
 type DynamicTablesProps = Omit<NonNullable<CanvasProps['dynamicTables']>, 'covered'>;
 
-export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, people, expand, placed, leave, voting }: DynamicTablesProps & {
+export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, context, people, expand, placed, leave, voting }: DynamicTablesProps & {
   layer: RefObject<HTMLDivElement | null>;
   tables: readonly BoardObject[];
   control?: TableCellsControl;
@@ -32,18 +32,19 @@ export default function DynamicTableLayer({ layer, tables, control, writable, zo
   showLanes: (id: string, shown: boolean) => void;
   select: (id: string) => void;
   menu?: (id: string, button: HTMLElement) => void;
+  context?: (id: string, clientX: number, clientY: number) => void;
   placed: () => void;
   leave: () => void;
   voting: boolean;
 }) {
   useEffect(placed, [tables, laneViews]);
   return <div ref={layer} className="dynamic-tables" data-voting={voting || undefined}>
-    {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showLanes, select, menu, people, expand, leave }} control={control && writable(table) ? control : undefined}
+    {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showLanes, select, menu, context, people, expand, leave }} control={control && writable(table) ? control : undefined}
       chosen={selectedIds.length === 1 && selectedIds[0] === table.id} dynamic={dynamicStyleOf(table)!} lanesShown={laneViews.has(table.id)}/>)}
   </div>;
 }
 
-function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showLanes, select, menu, people, expand, leave }: DynamicTablesProps & {
+function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showLanes, select, menu, context, people, expand, leave }: DynamicTablesProps & {
   table: BoardObject;
   dynamic: DynamicStyle;
   control?: TableCellsControl;
@@ -53,6 +54,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
   showLanes: (id: string, shown: boolean) => void;
   select: (id: string) => void;
   menu?: (id: string, button: HTMLElement) => void;
+  context?: (id: string, clientX: number, clientY: number) => void;
   leave: () => void;
 }) {
   const [name, setName] = useState<string | null>(null);
@@ -86,8 +88,14 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
     abandoned.current = false;
   }
 
+  // Dans un champ, le menu du navigateur sert à coller.
+  const openContext = context && ((event: MouseEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLInputElement) return;
+    event.preventDefault();
+    context(table.id, event.clientX, event.clientY);
+  });
   return <div className="dynamic-table" data-table={table.id} data-testid="dynamic-table" role="group" aria-label={`Tableau dynamique ${title}`} style={{ width: table.w, height: table.h }}>
-    <div className="dynamic-table__bar" onKeyDown={event => event.stopPropagation()}>
+    <div className="dynamic-table__bar" onContextMenu={openContext} onKeyDown={event => event.stopPropagation()}>
       {name === null ? <button type="button" className="dynamic-table__name" tabIndex={tab} title={control ? 'Renommer' : undefined} aria-label={control ? `Renommer le tableau ${title}` : title}
         onClick={() => { select(table.id); if (control) { control.change(null); setName(dynamic.name); } }}>{title}</button>
         : <input className="dynamic-table__name" autoFocus aria-label="Nom du tableau" maxLength={tableNameLimit} value={name} onChange={event => setName(event.currentTarget.value)}
@@ -137,7 +145,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
           if (hidden.columns.has(column)) return null;
           const kind = dynamic.columns[column]?.kind ?? 'text', Icon = kindIcons[kind], label = head.trim() || `colonne ${column + 1}`;
           const direction = directions[column], Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
-          return <Fragment key={column}><div className="dynamic-table__head" style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
+          return <Fragment key={column}><div className="dynamic-table__head" onContextMenu={openContext} style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
             {control ? <>
               <button type="button" tabIndex={tab} aria-haspopup="menu" aria-expanded={kinds === column} title={`Type : ${kindLabels[kind]}`} aria-label={`Type de ${label} : ${kindLabels[kind]}`}
                 onClick={() => { select(table.id); control.change(null); setKinds(kinds === column ? null : column); }}><Icon aria-hidden="true"/></button>

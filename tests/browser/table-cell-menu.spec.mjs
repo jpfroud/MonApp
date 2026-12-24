@@ -141,3 +141,39 @@ test('à 390 px, le menu tient dans l’écran ; une autre personne qui écrit e
     await expect.poll(table.rows).toEqual([grid[0], ['Paiement', 'Collé', '']]);
   } finally { await context.close(); }
 });
+
+test('le clic droit sur un trait, un bord ou un bouton du tableau ouvre le menu de Canevif, jamais celui du navigateur', async ({ page }) => {
+  const table = await start(page);
+  await page.evaluate(() => {
+    window.browserMenus = 0;
+    window.addEventListener('contextmenu', event => { if (!event.defaultPrevented) window.browserMenus++; });
+  });
+  const before = await table.rows();
+  const own = name => page.getByRole('button', { name, exact: true });
+  const line = name => page.getByTestId(`table-${name}`).first();
+  const cell = ['Ajouter un post-it dans la cellule', 'Copier la cellule', 'Coller', 'Vider la cellule', 'Ligne', 'Colonne', 'Tableau'];
+  for (const [name, tool, inside] of [
+    ['trait entre deux lignes', line('line-row-0'), true], ['trait entre deux colonnes', line('line-column-0'), true],
+    ['bord gauche', line('edge-column-start')], ['bord droit', line('edge-column-end')], ['bord haut', line('edge-row-start')], ['bord bas', line('edge-row-end')],
+    ['insérer une ligne', own('Insérer une ligne entre 1 et 2')], ['insérer une colonne', own('Insérer une colonne entre A et B')],
+    ['ajouter une ligne', own('Ajouter une ligne en bas')], ['ajouter une colonne', own('Ajouter une colonne à droite')],
+    ['poignée de ligne', own('Ligne 2')], ['poignée de colonne', own('Colonne B')],
+  ]) {
+    await test.step(name, async () => {
+      await page.mouse.move(...await table.at(0, 0));
+      await expect(tool).toBeVisible();
+      const { x, y, width, height } = await tool.boundingBox();
+      // Hors du milieu : un trait vertical et un trait horizontal s’y croisent.
+      const wide = width > 40, tall = height > 40;
+      const point = [x + width * (wide ? 0.42 : 0.5), y + height * (tall ? 0.42 : 0.5)];
+      await page.mouse.move(...point);
+      await page.mouse.click(...point, { button: 'right' });
+      await expect(menu(page)).toBeVisible();
+      if (inside) expect(await entries(page)).toEqual(cell);
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toHaveCount(0);
+      expect(await page.evaluate(() => window.browserMenus)).toBe(0);
+    });
+  }
+  expect(await table.rows()).toEqual(before);
+});

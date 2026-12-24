@@ -21,7 +21,7 @@ type Drag = ({ kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; ind
 };
 
 /** Traits à tirer, « + » et poignées d’un tableau, posés sur le tableau peint au survol ou quand il est choisi. */
-export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, menu, placed }: {
+export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, menu, context, placed }: {
   handle: Ref<TableToolsHandle>;
   layer: Ref<HTMLDivElement>;
   objects: readonly BoardObject[];
@@ -33,6 +33,8 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   select: (id: string) => void;
   /** Ouvre le menu du tableau sous une poignée, sa ligne ou sa colonne déjà choisie. */
   menu?: (id: string, button: HTMLElement) => void;
+  /** Clic droit sur un trait, un bord ou un bouton : le menu que le tableau ouvre à cet endroit. */
+  context?: (id: string, clientX: number, clientY: number) => void;
   /** Le calque vient de changer de tableau ou de taille : le canevas le replace. */
   placed: () => void;
 }) {
@@ -251,6 +253,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
 
   // Caché jusqu’à ce que le canevas l’ait posé : au coin de l’écran, ses traits prendraient le second clic d’un double-clic.
   return <div key={table.id} className="table-tools" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h, visibility: 'hidden' }}
+    onContextMenu={context && (event => { event.preventDefault(); if (!live.current) context(table.id, event.clientX, event.clientY); })}
     onPointerLeave={event => { if (!drag && event.relatedTarget instanceof Element && !(event.relatedTarget instanceof HTMLCanvasElement)) setHovered(null); }}>
     {large >= 12 && lines}{borders}
     {drag?.kind !== 'size' && <>{adders}{reveals}{grips}</>}

@@ -473,3 +473,26 @@ test.describe('visiteur', () => {
     } finally { await board.close(); }
   });
 });
+
+test('le clic droit sur un en-tête ou sur la barre ouvre le menu du tableau ; dans le champ du nom, celui du navigateur reste', async ({ page }) => {
+  await openBoard(page, [followUp([['Relire', '', '', ''], ['Écrire', '', '', '']])]);
+  await page.evaluate(() => {
+    window.browserMenus = 0;
+    window.addEventListener('contextmenu', event => { if (!event.defaultPrevented) window.browserMenus++; });
+  });
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  for (const name of ['Trier par Tâche', 'Type de État : Choix', 'Plus d’actions pour Équipe', 'Renommer le tableau Équipe']) {
+    await test.step(name, async () => {
+      await layer(page).getByRole('button', { name, exact: true }).click({ button: 'right' });
+      await expect(menu).toBeVisible();
+      // Dans un en-tête, le menu est celui de sa cellule.
+      await expect(menu.getByRole('menuitem', { name: 'Vider la cellule', exact: true })).toHaveCount(/^(Trier|Type)/u.test(name) ? 1 : 0);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      expect(await page.evaluate(() => window.browserMenus)).toBe(0);
+    });
+  }
+  await button(page, 'Renommer le tableau Équipe').click();
+  await page.getByRole('textbox', { name: 'Nom du tableau', exact: true }).click({ button: 'right' });
+  expect(await page.evaluate(() => window.browserMenus)).toBe(1);
+});
