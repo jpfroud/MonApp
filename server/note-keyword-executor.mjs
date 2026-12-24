@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
-import { phrase } from './phrase.mjs';
+import { heard, phrase } from './phrase.mjs';
 
 const maximumWaiting = 2;
 const deadlineMs = 5_000;
@@ -28,7 +28,7 @@ function businessError(value) {
   if ((value?.status === 400 || value?.status === 409)
     && typeof value.code === 'string' && /^[a-z0-9_]{1,64}$/u.test(value.code)
     && typeof value.message === 'string' && value.message.length <= 400) {
-    return new RequestError(value.status, value.code, value.message);
+    return new RequestError(value.status, value.code, heard(value));
   }
   return null;
 }
@@ -131,7 +131,7 @@ export function createNoteKeywordExecutor() {
       current.job = job;
       current.worker.ref();
       try {
-        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes, language: job.language });
+        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes, ...(job.language && { language: job.language }) });
       } catch {
         retire(current, unavailable());
       }

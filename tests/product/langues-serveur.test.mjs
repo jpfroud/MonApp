@@ -4,7 +4,7 @@ import { afterEach, test } from 'node:test';
 import { readTexts } from '../../scripts/texts.mjs';
 import { boardNumber, boardWord, pageLanguage, withPageLanguage } from '../../server/board-words.mjs';
 import { convertMural, muralReportText } from '../../server/mural/convert.mjs';
-import { named, phrase, say, speakWith, spoken, spokenError } from '../../server/phrase.mjs';
+import { heard, named, phrase, say, speakWith, spoken, spokenError } from '../../server/phrase.mjs';
 import { RequestError } from '../../server/validation.mjs';
 import { installTexts, languageHeader, serverText } from '../../src/i18n/text.ts';
 import { pseudonymText } from '../../src/audience-pseudonym.ts';
@@ -30,6 +30,8 @@ test('une phrase survit au passage par le réseau, et une page d’avant n’y l
   const refusal = new RequestError(409, 'code', phrase('{name} : {reason}', { name: 'A', reason: phrase('fermé depuis {days} jours', { days: 3 }) }));
   const sent = JSON.parse(JSON.stringify({ code: refusal.code, ...spoken(refusal.spoken) }));
   assert.equal(sent.message, 'A : fermé depuis 3 jours');
+  assert.deepEqual(spoken(heard(sent)), spoken(refusal.spoken));
+  assert.equal(heard({ message: 'Sans trou.' }), 'Sans trou.');
   // Oubliée telle quelle dans une réponse, une phrase reste du texte.
   assert.equal(JSON.stringify({ reason: phrase('Reste {n}', { n: 2 }) }), '{"reason":"Reste 2"}');
   assert.equal(serverText(sent), 'A : fermé depuis 3 jours');

@@ -37,6 +37,10 @@ export const spoken = message => message instanceof Phrase
     .map(([name, value]) => [name, value instanceof Phrase ? spoken(value).phrase : value])) } }
   : { message };
 
+/** L’inverse de `spoken`, pour une réponse venue d’un autre fil d’exécution du serveur. */
+export const heard = ({ message, phrase: sent }) => sent ? phrase(sent.template, Object.fromEntries(Object.entries(sent.values)
+  .map(([name, value]) => [name, typeof value === 'object' ? heard({ phrase: value }) : value]))) : message;
+
 /** La même, sous le nom `reason` : pourquoi un geste est fermé. */
 export const spokenReason = message => {
   const { message: reason, phrase: reasonPhrase } = spoken(message);

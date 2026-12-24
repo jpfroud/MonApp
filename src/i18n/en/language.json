@@ -1,8 +1,4 @@
 {
   "name": "English",
-  "locale": "en-GB",
-  "unfinished": {
-    "label": "in progress",
-    "notice": "English is in progress. Almost every screen is in English; board covers and some messages are still in French."
-  }
+  "locale": "en-GB"
 }

@@ -30,7 +30,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       await early.route('**/api/auth/me', async route => { await held; await route.continue().catch(() => {}); });
       await early.goto(`${address}&tableau=${board.boardId}`);
       await expect(early.getByRole('heading', { name: 'Ouverture du tableau', exact: true })).toBeVisible();
-      await early.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English (in progress)' });
+      await early.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English' });
       await expect(early.locator('html')).toHaveAttribute('lang', 'en');
       release();
       await expect(button(early, 'Enter as a visitor')).toBeVisible();
@@ -40,10 +40,9 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       await guest.goto(address);
       await expect(guest.locator('html')).toHaveAttribute('lang', 'fr');
       await guest.getByLabel('Votre nom (facultatif)').fill('Ana');
-      await guest.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English (in progress)' });
+      await guest.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English' });
       await expect(guest.getByRole('heading', { name: 'Open a shared board', exact: true })).toBeVisible();
       await expect(guest.locator('html')).toHaveAttribute('lang', 'en');
-      await expect(guest.getByText(/^English is in progress\./u)).toBeVisible();
       expect(new URL(guest.url()).hash).toBe('');
       await expect(guest.getByLabel('Your name (optional)')).toHaveValue('Ana');
       await guest.getByLabel('Your name (optional)').fill('');
@@ -215,7 +214,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       const guest = await board.open();
       const mine = [...own, 'Best slot?'];
       await guest.goto(`/participer#code=${code}`);
-      await guest.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English (in progress)' });
+      await guest.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English' });
       await expect(guest.getByRole('heading', { name: 'Join without an account', exact: true })).toBeVisible();
       expect(new URL(guest.url()).hash).toBe('');
       expect((await guest.getByLabel('Participation code').inputValue()).replace(/\W/gu, '')).toBe(code.replace(/\W/gu, ''));
