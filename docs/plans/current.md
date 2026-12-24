@@ -4,18 +4,18 @@
 
 **Où on en est.** L’[expérience Mural](../../specs/018-experience-mural/spec.md) est développée. Le [tableau des lots](../../specs/018-experience-mural/tasks.md) dit ce qui est livré, lot par lot. Derniers livrés : [56](../../specs/018-experience-mural/lots/56-saisie-visible-et-gardee.md), saisie d’un visiteur en direct et saisie gardée au rechargement ; [57](../../specs/018-experience-mural/lots/57-carte-mentale-et-cellules.md), carte mentale, cellules et barre de vote ; [58](../../specs/018-experience-mural/lots/58-administration-generale.md), administration générale, éteinte. Tout est sur `codex/canevif-suite-v3`, PR nº 5, ouverte et non fusionnée. Rien n’est en production.
 
-**Consigne du propriétaire, 23 décembre au soir :** « Là je vais plus faire de recette, à toi de tester et continuer ». Les lots [60](../../specs/018-experience-mural/lots/60-recette-tableau.md) à [63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) jouent la recette à sa place et corrigent ; le [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) suit. Les options éteintes, les limites et les risques listés dans la [recette](../quality/recette-proprietaire.md) attendent toujours sa décision : aucun n’est accepté à sa place.
+**Consigne du propriétaire, 23 décembre au soir :** « Là je vais plus faire de recette, à toi de tester et continuer ». Rendus depuis : les lots [60](../../specs/018-experience-mural/lots/60-recette-tableau.md) à [63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) ont joué la recette à sa place et corrigé ; le [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) suit. Les options éteintes, les limites et les risques listés dans la [recette](../quality/recette-proprietaire.md) attendent toujours sa décision : aucun n’est accepté à sa place.
 
 ## Ce qui reste
 
 | Sujet | État | Où |
 |---|---|---|
-| Quatrième préversion et guide OpenShift | En cours, session à part | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
-| Connecteurs façonnés à la main | En cours, préversion suivante | lot 59 |
+| Cinquième préversion, `7d206f30` | Prête derrière le bouton du propriétaire, qui publie | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| « Dernier éditeur » et thèmes des textes | Livrés dans `a338b27f` ; seconde relecture de sécurité et bascule réelle en cours | [lot 66](../../specs/018-experience-mural/lots/66-dernieres-lignes-du-releve.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
-| PostgreSQL et plusieurs pods | Après la recette | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
+| PostgreSQL et plusieurs pods | ADR 0007 proposé, à valider avant la bascule ; tranche 1 livrée, tranche 2 en cours, essais seulement | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
 | Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../project/feature-parity.md) |
-| Qualification longue, charge à 120 éditeurs | Après la recette | [release-checklist.md](../quality/release-checklist.md) |
+| Charge à 120 éditeurs | Une heure sans perte sur une machine d’essai ; à refaire sur l’OpenShift du propriétaire | [lot 63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) |
 
 **Jamais essayé :** vrai OpenShift, téléphone, Safari, lecteur d’écran, vrai Mural, vrai fournisseur d’identité. Liste complète dans la recette.
 
