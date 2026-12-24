@@ -3,6 +3,7 @@ import { frameBox, newFrameTitleBottom, titledFrameBox } from '../server/frame-a
 import { isPlanner, isPlannerColumn, plannersOf } from '../server/planner.mjs';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
+import { isMindMapNode, mindMapsOf } from './mind-map.ts';
 import { fitsGridBlock, othersOf, overGrid, placeInGrid } from './grid-others.ts';
 import { tableContents } from './table-contents.ts';
 
@@ -99,6 +100,10 @@ export function frameContentSelection(objects: readonly BoardObject[], ids: read
       included.add(child.id);
       content.add(child.id);
     }
+  }
+  // Une carte mentale reste entière, même si un de ses nœuds est resté sans zone.
+  if (objects.some(object => content.has(object.id) && isMindMapNode(object))) for (const map of mindMapsOf(objects)) {
+    if (map.some(({ id }) => content.has(id))) for (const { id, frameParentId } of map) if (frameParentId == null) { included.add(id); content.add(id); }
   }
   // Une ligne tenue par deux objets de la zone n’a pas de zone parente, mais elle en fait partie pour le lecteur.
   if (content.size) for (const object of objects) {
@@ -378,7 +383,7 @@ export type AreaSceneOptions = {
   limit?: number;
 };
 
-/** Un objet seul ou un groupe entier : une zone le prend d’un bloc ou pas du tout. */
+/** Un objet seul, un groupe entier ou une carte mentale entière : une zone le prend d’un bloc ou pas du tout. */
 export type AreaUnit = {
   objects: BoardObject[];
   /** Objets qui changent de zone ; les lignes tenues aux deux bouts suivent sans être rattachées. */
@@ -391,9 +396,11 @@ export type AreaUnit = {
   eligible: boolean;
   /** Verrouillé, mais prêt à entrer dans une zone qui s’agrandit ou à quitter celle qui se réduit. */
   covered: boolean;
+  /** Carte mentale : ses branches se déplacent une à une, chacune avec son groupe. */
+  pieces?: Map<string, BoardObject[]>;
 };
 
-export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[];
+export type AreaScene = FrameIndex & { box: (object: BoardObject) => Placement; units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[];
   gridHolders: Map<string, BoardObject>;
   /** Grilles où lâcher autre chose qu’un post-it, de la plus petite à la plus grande. */
   gridTargets: BoardObject[]; lockedContent: boolean; tableContent: boolean; lockedPicks: boolean; limit: number };
@@ -431,6 +438,26 @@ function united(boxes: readonly Placement[]): Placement | undefined {
 
 const surfaceOf = (box: Placement) => box.w * box.h;
 
+/** Réunit les groupes que les branches d’une carte mentale relient. */
+function joinedMaps(objects: readonly BoardObject[], sources: BoardObject[][]): { source: BoardObject[]; pieces?: Map<string, BoardObject[]> }[] {
+  const maps = mindMapsOf(objects);
+  if (!maps.length) return sources.map(source => ({ source }));
+  const pieces = new Map(sources.flatMap(source => source.map(object => [object.id, source] as const)));
+  const joined = new Map(sources.map(source => [source, new Set([source])]));
+  for (const map of maps) {
+    const whole = joined.get(pieces.get(map[0].id)!)!;
+    for (const { id } of map) {
+      const other = joined.get(pieces.get(id)!)!;
+      if (other !== whole) for (const source of other) { whole.add(source); joined.set(source, whole); }
+    }
+  }
+  const nodes = new Set<BoardObject>(maps.flat());
+  return [...new Set(joined.values())].map(whole => {
+    const source = [...whole].flat();
+    return source.some(object => nodes.has(object)) ? { source, pieces } : { source };
+  });
+}
+
 /** Relevé du tableau au début d’un geste de zone. */
 export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeBounds, fixed = () => false, carryGrids = false, gridOthers = false, lockedContent = false, tableContent = false, lockedPicks = false, limit = areaMemberLimit }: AreaSceneOptions = {}): AreaScene {
   const index = frameIndex(objects);
@@ -447,15 +474,16 @@ export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeB
     if (object.groupId) groups.set(object.groupId, source);
   }
   const unitOf = new Map<string, AreaUnit>();
-  const units = sources.map(source => {
+  const units = joinedMaps(objects, sources).map(({ source, pieces }) => {
     const members = source.filter(object => !isTiedLine(object));
-    const parentId = members[0]?.frameParentId ?? null;
-    const sameParent = members.every(object => (object.frameParentId ?? null) === parentId);
+    // Un nœud ajouté dans une zone verrouillée ou pleine reste sans zone : sa carte appartient toujours à celle des autres.
+    const parentId = (pieces && members.find(object => object.frameParentId != null) || members[0])?.frameParentId ?? null;
+    const sameParent = members.every(object => (object.frameParentId ?? null) === parentId || pieces && object.frameParentId == null);
     const parent = sameParent && parentId !== null ? index.objects.get(parentId) : undefined;
     const locked = source.some(object => object.locked);
     const placed = members.length > 0 && (!parent?.gridArea || gridOthers && fitsGridBlock(members))
-      && !members.some(object => object.gridArea || Object.hasOwn(object, 'mindMapParentId') || fixed(object));
-    const unit: AreaUnit = { objects: source, members, frames: members.filter(object => object.type === 'frame'), locked,
+      && !members.some(object => object.gridArea || fixed(object));
+    const unit: AreaUnit = { objects: source, ...(pieces && { pieces }), members, frames: members.filter(object => object.type === 'frame'), locked,
       parentId: sameParent ? parentId : undefined,
       eligible: !locked && placed, covered: lockedContent && locked && placed && !parent?.gridArea };
     if (unit.eligible || unit.covered) unit.box = united(members.map(member => box(member)));
@@ -467,7 +495,7 @@ export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeB
   const settled = (object: BoardObject) => !object.locked && !fixed(object);
   const grids = carryGrids ? objects.filter(object => object.gridArea && settled(object) && (index.children.get(object.id) ?? []).every(settled)) : [];
   const gridTargets = gridOthers ? objects.filter(object => object.gridArea && !fixed(object)).sort((a, b) => surfaceOf(a) - surfaceOf(b)) : [];
-  return { ...index, units, unitOf, frames, grids, gridHolders: gridHolders(objects, grids, frames), gridTargets, lockedContent, tableContent, lockedPicks, limit };
+  return { ...index, box, units, unitOf, frames, grids, gridHolders: gridHolders(objects, grids, frames), gridTargets, lockedContent, tableContent, lockedPicks, limit };
 }
 
 /** Rattachements en cours d’essai, par-dessus ceux du tableau. */
@@ -519,7 +547,14 @@ function areaLayout(scene: AreaScene, created?: BoardObject) {
     return false;
   }
 
-  function attach({ members, frames }: AreaUnit, parentId: string | null) {
+  /** Vrai pour une carte mentale déjà dans cette zone, même si un de ses nœuds est resté sans zone. */
+  const holdsMap = ({ members, pieces }: AreaUnit, frameId: string) => Boolean(pieces) && members.some(member => parentOf(member.id) === frameId)
+    && members.every(member => [frameId, null].includes(parentOf(member.id)));
+
+  function attach(unit: AreaUnit, parentId: string | null) {
+    const { members, frames } = unit;
+    // Une zone verrouillée ou pleine garde la carte sans prendre le nœud qui lui manque.
+    if (parentId !== null && holdsMap(unit, parentId) && !fits(unit, objectOf(parentId)!)) return;
     for (const member of members) {
       const previous = parentOf(member.id);
       if (previous === parentId) continue;
@@ -536,19 +571,31 @@ function areaLayout(scene: AreaScene, created?: BoardObject) {
   }
 
   function accepts(unit: AreaUnit, frame: BoardObject) {
-    if (unit.members.every(member => parentOf(member.id) === frame.id)) return true;
+    if (unit.members.every(member => parentOf(member.id) === frame.id) || holdsMap(unit, frame.id) || fits(unit, frame)) return true;
+    crowded ||= isFull(unit, frame);
+    return false;
+  }
+
+  function enters(unit: AreaUnit, frame: BoardObject) {
     if (frame.locked || unit.frames.some(member => isWithin(frame.id, member.id))) return false;
     const destination = rootOf(frame.id);
     if (!destination) return false;
     if (unit.frames.some(member => destination.depth + 1 + contentOf(member.id).depth > depthLimit) || destination.depth + 1 > depthLimit) return false;
-    let added = 0;
-    for (const member of unit.members) if (rootOf(member.id)?.id !== destination.id) added += member.type === 'frame' ? sizeOf(member.id) : 1;
-    if (!added || sizeOf(destination.id) + added <= scene.limit) return true;
-    crowded = true;
-    return false;
+    return true;
   }
 
-  return { parents, parentOf, isWithin, attach, accepts, objectOf, isCrowded: () => crowded };
+  function isFull(unit: AreaUnit, frame: BoardObject) {
+    const destination = enters(unit, frame) ? rootOf(frame.id) : undefined;
+    if (!destination) return false;
+    let added = 0;
+    for (const member of unit.members) if (rootOf(member.id)?.id !== destination.id) added += member.type === 'frame' ? sizeOf(member.id) : 1;
+    return added > 0 && sizeOf(destination.id) + added > scene.limit;
+  }
+
+  const fits = (unit: AreaUnit, frame: BoardObject) => enters(unit, frame) && !isFull(unit, frame);
+  const isWhole = (unit: AreaUnit, frameId: string) => unit.members.every(member => parentOf(member.id) === frameId);
+
+  return { parents, parentOf, isWithin, attach, accepts, isWhole, objectOf, isCrowded: () => crowded };
 }
 
 type AreaLayout = ReturnType<typeof areaLayout>;
@@ -574,7 +621,7 @@ function takeCovered(scene: AreaScene, layout: AreaLayout, placed: ReadonlyMap<s
     .sort((a, b) => surfaceOf(a.box) - surfaceOf(b.box));
   for (const unit of units) {
     const nearest = frames.find(({ id, box }) => !unit.members.some(member => member.id === id) && holdsUnit(box, unit, unit.box!));
-    if (!nearest || !met.has(nearest.id) || unit.parentId === nearest.id) continue;
+    if (!nearest || !met.has(nearest.id) || layout.isWhole(unit, nearest.id)) continue;
     if (unit.parentId != null && !layout.isWithin(nearest.id, unit.parentId)) continue;
     const frame = layout.objectOf(nearest.id)!;
     if (budget < unit.members.length || !layout.accepts(unit, frame)) {
@@ -606,8 +653,10 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?
   for (const id of ids) {
     const unit = scene.unitOf.get(id);
     if (!unit) return failure('frame_layout_changed', { objectId: id });
-    if (unit.locked) locked ??= scene.objects.get(id);
-    else add(unit);
+    // Une branche se déplace sans le reste de sa carte.
+    const piece = unit.pieces?.get(id) ?? unit.objects;
+    if (piece.some(object => object.locked)) locked ??= scene.objects.get(id);
+    else for (const object of piece) moving.add(object.id);
   }
   if (!moving.size && locked) return lockedFailure(locked);
   const layout = areaLayout(scene);
@@ -624,13 +673,15 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?
     for (const child of scene.children.get(id) ?? []) {
       populated = true;
       const unit = scene.unitOf.get(child.id)!;
+      // Une carte répartie entre plusieurs zones n’en suit aucune en entier.
+      const objects = unit.parentId === undefined && unit.pieces?.get(child.id) || unit.objects;
       // Un groupe verrouillé qui dépasse de la zone retiendrait ses autres objets.
-      if (unit.locked && !(scene.lockedContent && unit.objects.every(object => object.frameParentId === id))) return lockedFailure(child);
-      add(unit);
+      if (objects.some(object => object.locked) && !(scene.lockedContent && objects.every(object => object.frameParentId === id || unit.pieces && !object.locked))) return lockedFailure(child);
+      for (const object of objects) moving.add(object.id);
     }
     if (frame.gridArea) continue;
     for (const unit of scene.units) {
-      if (!unit.eligible || unit.parentId === undefined || unit.parentId === id || !holdsUnit(frame, unit, unit.box!)
+      if (!unit.eligible || unit.parentId === undefined || layout.isWhole(unit, id) || !holdsUnit(frame, unit, unit.box!)
         || unit.members.some(member => member.id === id || known && !known.has(member.id))) continue;
       const nearest = scene.frames.find(area => !unit.members.includes(area) && holdsUnit(area, unit, unit.box!));
       if (nearest !== frame || unit.parentId !== null && !layout.isWithin(id, unit.parentId)) continue;
@@ -655,12 +706,15 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?
   }
   const roots: AreaUnit[] = [];
   for (const unit of scene.units) {
-    if (!moving.has(unit.objects[0].id) || !unit.members.length || carried.has(unit)) continue;
+    if (!inGesture(unit, moving) || !unit.members.length || carried.has(unit)) continue;
     if (unit.members.every(member => { const parent = layout.parentOf(member.id); return parent === null || !moving.has(parent); })) roots.push(unit);
   }
   const objects = [...scene.objects.values()].filter(object => moving.has(object.id));
   return { ok: true, drag: { scene, objects, populated, picked, carried, roots, moving } };
 }
+
+const inGesture = ({ objects, pieces }: AreaUnit, moving: ReadonlySet<string>) =>
+  pieces ? objects.some(object => moving.has(object.id)) : moving.has(objects[0].id);
 
 const shifted = (box: Placement, dx: number, dy: number) => ({ x: box.x + dx, y: box.y + dy, w: box.w, h: box.h });
 
@@ -677,6 +731,15 @@ export function resolveAreaDrag({ scene, objects, picked, carried, roots, moving
   const places = new Map<string, Point>();
   for (const unit of roots) {
     if (!unit.eligible) continue;
+    if (unit.pieces && unit.members.some(member => !moving.has(member.id))) {
+      // Une branche seule se déplace : la carte entière entre dans une zone ou la quitte. Celle qui en dépassait déjà y reste.
+      const box = united(unit.members.map(member => moving.has(member.id) ? shifted(scene.box(member), dx, dy) : scene.box(member)))!;
+      const target = overflowed(scene, unit, box, stillFrames) ?? settle(scene, layout, unit, box, stillFrames);
+      if (!target) continue;
+      drop.targetIds.add(target.id);
+      for (const member of unit.objects) drop.takenIds.add(member.id);
+      continue;
+    }
     const target = enterGrid(scene, layout, unit, shifted(unit.box!, dx, dy), moving, places, drop)
       ?? settle(scene, layout, unit, shifted(unit.box!, dx, dy), stillFrames);
     if (!target) continue;
@@ -686,7 +749,7 @@ export function resolveAreaDrag({ scene, objects, picked, carried, roots, moving
   for (const [unit, tableId] of carried) followTable(scene, layout, unit, scene.objects.get(tableId)!, { dx, dy, moving, places, drop, frames: stillFrames });
   const placed = new Map(objects.filter(object => object.type === 'frame' && !object.gridArea)
     .map(frame => [frame.id, shifted(frame, dx, dy)]));
-  const { taken, full } = takeCovered(scene, layout, placed, unit => !moving.has(unit.objects[0].id), scene.limit - moving.size);
+  const { taken, full } = takeCovered(scene, layout, placed, unit => !inGesture(unit, moving), scene.limit - moving.size);
   for (const [id, parentId] of taken) {
     drop.takenIds.add(id);
     if (placed.has(parentId)) drop.targetIds.add(parentId);
@@ -743,6 +806,12 @@ function followTable(scene: AreaScene, layout: AreaLayout, unit: AreaUnit, table
   if (target && drop.targetIds.has(target.id)) for (const object of unit.objects) drop.takenIds.add(object.id);
 }
 
+/** Zone dont une carte mentale dépassait déjà avant le geste : elle y reste, sauf si une autre zone l’entoure. */
+function overflowed(scene: AreaScene, unit: AreaUnit, box: Placement, frames: readonly BoardObject[]) {
+  const current = unit.pieces && unit.parentId ? scene.objects.get(unit.parentId) : undefined;
+  return current && !containsPlacement(current, unit.box!) && !frames.some(frame => holdsUnit(frame, unit, box)) ? current : undefined;
+}
+
 /** Rattache un objet à la plus petite zone qui l’entoure à cette place. */
 function settle(scene: AreaScene, layout: AreaLayout, unit: AreaUnit, box: Placement, frames: readonly BoardObject[]) {
   const current = unit.parentId ? scene.objects.get(unit.parentId) : undefined;
@@ -765,7 +834,7 @@ export function placedMembers(scene: AreaScene, places: ReadonlyMap<string, Part
     // Aligné ou agrandi, un objet reste dans sa grille ; il n’entre dans une autre que lâché par la souris.
     const grid = unit.parentId ? scene.objects.get(unit.parentId) : undefined;
     if (grid?.gridArea && (grid.locked || overGrid(grid, placed))) continue;
-    settle(scene, layout, unit, placed, scene.frames);
+    if (!overflowed(scene, unit, placed, scene.frames)) settle(scene, layout, unit, placed, scene.frames);
   }
   collectParents(scene, layout, parents);
   return { parents, crowded: layout.isCrowded() };
@@ -894,6 +963,13 @@ export function joinAreas(scene: AreaScene, created: readonly BoardObject[], mov
   const units = new Set(created.flatMap(object => scene.unitOf.get(object.id) ?? []));
   const added = new Set(created.map(object => object.id));
   for (const unit of units) {
+    if (unit.pieces && unit.objects.some(object => !added.has(object.id))) {
+      // Un nœud ajouté à une carte suit la zone de cette carte.
+      const zone = unit.parentId ? scene.objects.get(unit.parentId) : undefined;
+      const nodes = { ...unit, members: unit.members.filter(member => added.has(member.id) && member.frameParentId == null) };
+      if (zone && !zone.gridArea && nodes.members.length && !unit.frames.length && layout.accepts(nodes, zone)) layout.attach(nodes, zone.id);
+      continue;
+    }
     if (!unit.eligible || unit.parentId !== null || unit.objects.some(object => !added.has(object.id))) continue;
     // Dessiné ou collé sous les post-it d’une grille, il y entre sans bouger ; posé sur eux, il reste libre.
     const grid = scene.gridTargets.find(area => !area.locked && !added.has(area.id) && !moving?.has(area.id) && overGrid(area, unit.box!));
@@ -909,6 +985,20 @@ export function joinAreas(scene: AreaScene, created: readonly BoardObject[], mov
     const parentId = layout.parents.get(object.id);
     return parentId ? { ...object, frameParentId: parentId } : object;
   });
+}
+
+/** Zone de chaque nœud d’une carte mentale : une branche rattachée à `nodeId` suit sa carte, et `areaId` range la carte entière. */
+export function mapParents(scene: AreaScene, nodeId: string, { branch, areaId }: { branch?: ReadonlySet<string>; areaId?: string | null }): Map<string, string | null> {
+  const parents = new Map<string, string | null>();
+  const unit = scene.unitOf.get(nodeId);
+  if (!unit?.pieces) return parents;
+  const layout = areaLayout(scene);
+  const zone = scene.objects.get((areaId === undefined ? unit.parentId : areaId) ?? '');
+  const members = branch ? [...branch].flatMap(id => scene.objects.get(id) ?? []) : unit.members;
+  const moved = { ...unit, members, frames: branch ? [] : unit.frames };
+  layout.attach(moved, zone && !zone.gridArea && layout.accepts(moved, zone) ? zone.id : null);
+  collectParents(scene, layout, parents);
+  return parents;
 }
 
 type AreaPatch = Partial<Placement> & { frameParentId?: string | null };

@@ -19,5 +19,7 @@ export function scaledAreaContent(objects: readonly BoardObject[], ids: readonly
  */
 export function scaledAreaMembers(scene: AreaScene, places: ReadonlyMap<string, Place>): Pick<AreaDrop, 'parents' | 'crowded'> {
   const placed = boardAreaScene([...scene.objects.values()].map(object => places.has(object.id) ? { ...object, ...places.get(object.id) } : object));
-  return placedBoardMembers(placed, new Map([...places].filter(([id]) => !places.has(scene.objects.get(id)?.frameParentId ?? ''))));
+  // Un nœud resté sans zone suit celle de sa carte mentale.
+  const areaOf = (id: string) => scene.objects.get(id)?.frameParentId ?? (scene.unitOf.get(id)?.pieces ? scene.unitOf.get(id)!.parentId : undefined);
+  return placedBoardMembers(placed, new Map([...places].filter(([id]) => !places.has(areaOf(id) ?? ''))));
 }

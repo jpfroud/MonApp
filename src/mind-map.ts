@@ -56,6 +56,29 @@ function mindMapChildren(objects: readonly BoardObject[]) {
   return children;
 }
 
+/** Nœuds de chaque carte mentale du tableau. Un nœud dont le parent a disparu commence sa propre carte. */
+export function mindMapsOf(objects: readonly BoardObject[]): MindMapNode[][] {
+  const nodes = objects.filter(isMindMapNode);
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const maps = new Map<string, MindMapNode[]>();
+  const roots = new Map<string, string>();
+  for (const node of nodes) {
+    const path = new Set<string>();
+    let id = node.id;
+    while (!roots.has(id) && !path.has(id)) {
+      path.add(id);
+      const parentId = byId.get(id)!.mindMapParentId;
+      if (parentId !== null && byId.has(parentId)) id = parentId;
+    }
+    const root = roots.get(id) ?? id;
+    for (const step of path) roots.set(step, root);
+    const map = maps.get(root);
+    if (map) map.push(node);
+    else maps.set(root, [node]);
+  }
+  return [...maps.values()];
+}
+
 function descendantIds(children: Map<string, string[]>, roots: Iterable<string>) {
   const descendants = new Set<string>();
   const pending: string[] = [];

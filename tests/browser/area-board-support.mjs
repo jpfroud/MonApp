@@ -51,7 +51,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
   const imported = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 3, name: 'Zones de recette',
     scene: { objects, textFormats, ...portableTableFields(tables.map(({ object, fields, rowLayout }) => ({ objectId: object.id, fields, rowLayout }))),
       tableTextFormats: tables.flatMap(({ object, format }) => format ? [{ objectId: object.id, format }] : []), gridAreas } } });
-  expect(imported.status()).toBe(201);
+  expect(imported.status(), await imported.text()).toBe(201);
   const { board } = await imported.json();
   // La vue que la page annonce aux autres : elle ne change que si la caméra bouge.
   let camera;

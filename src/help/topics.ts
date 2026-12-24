@@ -262,6 +262,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
+          'Une carte mentale y entre tout entière, et la suit. Si un nœud dépasse, elle reste dehors.',
           '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement. Les post-it se rangent, les autres objets restent dessous.',
           'Un texte ou une forme lâchés dans une grille se posent sous les post-it, et la zone s’agrandit.',
           'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
