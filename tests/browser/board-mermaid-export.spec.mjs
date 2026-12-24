@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
 import {
-  chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
+  alwaysFirstVisit, chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
   registerByApi, openExport, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
@@ -167,6 +167,8 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     const path = '/api/boards/' + board.id;
     await json(await page.request.put(path + '/start-view', { data: startView }));
     await grantByApi(page, board.id, email, 'viewer');
+    // La recherche et l’insertion déplacent la vue ; après un rechargement, l’essai repart de la vue de départ.
+    await Promise.all([alwaysFirstVisit(reader), alwaysFirstVisit(page)]);
     await reader.goto('/?board=' + board.id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
