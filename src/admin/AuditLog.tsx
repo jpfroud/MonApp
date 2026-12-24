@@ -8,6 +8,7 @@ import OrganizationAuditFilters, { appendAuditFilters, type AuditFilters } from 
 import type { AdminMember } from './AdminMembers';
 import { auditLabels } from './audit-labels';
 import SettingsBlock, { Feedback } from './shared';
+import { locale, t } from '../i18n/text.ts';
 
 type AuditRole = RoomRole | 'owner' | 'administrator' | 'member' | 'guest';
 type AuditEvent = {
@@ -27,8 +28,8 @@ type AuditEvent = {
 };
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
-const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre', guest: 'Invité' };
-const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: t('Propriétaire'), administrator: t('Administrateur'), member: t('Membre'), guest: t('Invité') };
+const auditDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
 /** Journal d’audit : filtres, pages et fichier CSV. Les filtres appliqués survivent à un changement de rubrique, pas la lecture. */
 export default function AuditLog({ path, accountId, members, rooms, filters, setFilters }: {
@@ -67,13 +68,13 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
     setError('');
     void request<AuditPage>(`${path}/audit?${params}`, controller.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(result => {
       if (controller.signal.aborted) return;
-      if (!Array.isArray(result.events)) throw new Error('Le journal est indisponible.');
+      if (!Array.isArray(result.events)) throw new Error(t('Le journal est indisponible.'));
       setPage(result);
       if (navigated) { setHistory(navigated); list.current?.scrollTo(0, 0); }
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) setPage(null);
-      setError(failure instanceof Error ? failure.message : 'Le journal est indisponible.');
+      setError(failure instanceof Error ? failure.message : t('Le journal est indisponible.'));
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
   }, [path, filters, accountId]);
 
@@ -106,15 +107,15 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
           setHistory([]);
           setBusy(false);
         }
-        throw new Error(getApiError(data, 'L’export du journal est indisponible.'));
+        throw new Error(getApiError(data, t('L’export du journal est indisponible.')));
       }
-      if (!response.headers.get('Content-Type')?.toLowerCase().startsWith('text/csv;')) throw new Error('Le fichier d’audit est indisponible.');
+      if (!response.headers.get('Content-Type')?.toLowerCase().startsWith('text/csv;')) throw new Error(t('Le fichier d’audit est indisponible.'));
       const blob = await response.blob();
       if (!controller.signal.aborted && downloading.current === controller) {
         downloadFile(blob, `journal-audit-${new Date().toISOString().slice(0, 10)}.csv`);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setExportError(error instanceof Error && error.name === 'Error' ? error.message : 'L’export du journal est indisponible.');
+      if (!controller.signal.aborted) setExportError(error instanceof Error && error.name === 'Error' ? error.message : t('L’export du journal est indisponible.'));
     } finally {
       if (downloading.current === controller) {
         downloading.current = null;
@@ -143,52 +144,52 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
     };
   }, [cursor, load]);
 
-  return <SettingsBlock title="Actions enregistrées">
+  return <SettingsBlock title={t('Actions enregistrées')}>
     <div className="workspace-details-content">
-      <p className="workspace-help">Le journal garde les 10 000 dernières actions de chaque sorte : administration de l’espace, partage des tableaux, classification des tableaux, contenus.</p>
+      <p className="workspace-help">{t('Le journal garde les 10 000 dernières actions de chaque sorte : administration de l’espace, partage des tableaux, classification des tableaux, contenus.')}</p>
       <OrganizationAuditFilters applied={filters} members={members} eventLabels={auditLabels}
         busy={busy || exporting} onApply={applyFilters} onExport={() => void exportLog()}/>
       <Feedback error={error}/>
       <Feedback error={exportError}/>
-      {busy && <p className="workspace-help" role="status">Chargement du journal…</p>}
-      {exporting && <p className="workspace-help" role="status">Préparation du fichier d’audit…</p>}
-      {page?.events.length === 0 && <p className="workspace-help">Aucune action enregistrée.</p>}
-      {!!page?.events.length && <ol ref={list} className="workspace-audit-list" aria-label="Actions de l’organisation">
+      {busy && <p className="workspace-help" role="status">{t('Chargement du journal…')}</p>}
+      {exporting && <p className="workspace-help" role="status">{t('Préparation du fichier d’audit…')}</p>}
+      {page?.events.length === 0 && <p className="workspace-help">{t('Aucune action enregistrée.')}</p>}
+      {!!page?.events.length && <ol ref={list} className="workspace-audit-list" aria-label={t('Actions de l’organisation')}>
         {page.events.map(item => {
-          const emptyLevel = item.type === 'space.classification.default_changed' ? 'Héritage de l’organisation' : 'Non classifié';
+          const emptyLevel = item.type === 'space.classification.default_changed' ? t('Héritage de l’organisation') : t('Non classifié');
           return <li key={item.id}>
             <header><strong>{auditLabels[item.type] ?? item.type}</strong><time dateTime={item.createdAt}>{auditDate.format(new Date(item.createdAt))} UTC</time></header>
             <dl>
-              {item.actorId && <div><dt>Par</dt><dd>{item.type === 'board.classification.automatic_changed' ? 'Classification automatique'
-                : item.type === 'organization.ownership.assigned' ? 'Exploitation du serveur' : person(item.actorId)}</dd></div>}
+              {item.actorId && <div><dt>{t('Par')}</dt><dd>{item.type === 'board.classification.automatic_changed' ? t('Classification automatique')
+                : item.type === 'organization.ownership.assigned' ? t('Exploitation du serveur') : person(item.actorId)}</dd></div>}
               {item.subjectId && (item.type === 'board.group.role_changed' || item.type === 'space.group.role_changed'
-                ? <div><dt>Groupe d’annuaire</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
-                : item.type === 'organization.invite.created' || item.type === 'organization.invite.revoked' ? <div><dt>Invitation</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
-                : item.type.startsWith('board.visitor_link.') ? <div><dt>Lien visiteur</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
-                : item.type.startsWith('board.version.') ? <div><dt>Version</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
-                : item.type.startsWith('board.outline_step.') ? <div><dt>Étape</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
-                : <div><dt>Membre</dt><dd>{person(item.subjectId)}</dd></div>)}
-              {item.previousOwnerId && <div><dt>Ancien propriétaire</dt><dd>{person(item.previousOwnerId)}</dd></div>}
+                ? <div><dt>{t('Groupe d’annuaire')}</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type === 'organization.invite.created' || item.type === 'organization.invite.revoked' ? <div><dt>{t('Invitation')}</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type.startsWith('board.visitor_link.') ? <div><dt>{t('Lien visiteur')}</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type.startsWith('board.version.') ? <div><dt>{t('Version')}</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type.startsWith('board.outline_step.') ? <div><dt>{t('Étape')}</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : <div><dt>{t('Membre')}</dt><dd>{person(item.subjectId)}</dd></div>)}
+              {item.previousOwnerId && <div><dt>{t('Ancien propriétaire')}</dt><dd>{person(item.previousOwnerId)}</dd></div>}
               {item.placement ? <>
-                <div><dt>Salon précédent</dt><dd>{room(item.placement.previousSpaceId)}</dd></div>
-                <div><dt>Salon de destination</dt><dd>{item.placement.spaceId ? room(item.placement.spaceId) : 'Aucun'}</dd></div>
-              </> : item.spaceId && <div><dt>Salon</dt><dd>{room(item.spaceId)}</dd></div>}
-              {item.boardId && <div><dt>Tableau</dt><dd>{item.boardId}</dd></div>}
-              {(item.previousRole || item.role) && <div><dt>Rôle</dt><dd>{item.previousRole ? roleLabels[item.previousRole] : 'Aucun'} → {item.role ? roleLabels[item.role] : 'Aucun'}</dd></div>}
+                <div><dt>{t('Salon précédent')}</dt><dd>{room(item.placement.previousSpaceId)}</dd></div>
+                <div><dt>{t('Salon de destination')}</dt><dd>{item.placement.spaceId ? room(item.placement.spaceId) : t('Aucun')}</dd></div>
+              </> : item.spaceId && <div><dt>{t('Salon')}</dt><dd>{room(item.spaceId)}</dd></div>}
+              {item.boardId && <div><dt>{t('Tableau')}</dt><dd>{item.boardId}</dd></div>}
+              {(item.previousRole || item.role) && <div><dt>{t('Rôle')}</dt><dd>{item.previousRole ? roleLabels[item.previousRole] : t('Aucun')} → {item.role ? roleLabels[item.role] : t('Aucun')}</dd></div>}
               {item.classification && <>
-                <div><dt>Niveau précédent</dt><dd>{item.classification.previous?.name ?? emptyLevel}</dd></div>
-                <div><dt>Niveau attribué</dt><dd>{item.classification.label?.name ?? emptyLevel}</dd></div>
-                {item.classification.reason && <div><dt>Motif</dt><dd>{item.classification.reason}</dd></div>}
+                <div><dt>{t('Niveau précédent')}</dt><dd>{item.classification.previous?.name ?? emptyLevel}</dd></div>
+                <div><dt>{t('Niveau attribué')}</dt><dd>{item.classification.label?.name ?? emptyLevel}</dd></div>
+                {item.classification.reason && <div><dt>{t('Motif')}</dt><dd>{item.classification.reason}</dd></div>}
               </>}
             </dl>
           </li>;
         })}
       </ol>}
       <div className="workspace-actions">
-        <button className="button button-secondary" type="button" disabled={busy} onClick={() => load({ navigated: [] })}>Actualiser le journal</button>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={() => load({ navigated: [] })}>{t('Actualiser le journal')}</button>
         {page && <>
-          <button className="button button-secondary" type="button" disabled={busy || !history.length} onClick={() => load({ cursor: history.at(-2), navigated: history.slice(0, -1) })}>Actions plus récentes</button>
-          <button className="button button-secondary" type="button" disabled={busy || !page.nextCursor} onClick={() => page.nextCursor && load({ cursor: page.nextCursor, navigated: [...history, page.nextCursor] })}>Actions plus anciennes</button>
+          <button className="button button-secondary" type="button" disabled={busy || !history.length} onClick={() => load({ cursor: history.at(-2), navigated: history.slice(0, -1) })}>{t('Actions plus récentes')}</button>
+          <button className="button button-secondary" type="button" disabled={busy || !page.nextCursor} onClick={() => page.nextCursor && load({ cursor: page.nextCursor, navigated: [...history, page.nextCursor] })}>{t('Actions plus anciennes')}</button>
         </>}
       </div>
     </div>

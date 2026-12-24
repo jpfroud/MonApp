@@ -2,17 +2,18 @@ import { useEffect, useRef } from 'react';
 import { accountFromUrl, accountHref, type AccountSection } from '../account/account-place';
 import { applicationFromUrl, applicationHref, type ApplicationSection } from '../application/application-place';
 import type { HomeView } from '../home/home-data';
+import { t } from '../i18n/text.ts';
 
 /** Rubriques de la page Administration, dans l’ordre de sa colonne. */
 export const adminSections = [
-  { id: 'apercu', label: 'Vue d’ensemble', hint: 'L’état de l’espace et les réglages à vérifier.' },
-  { id: 'membres', label: 'Membres', hint: 'Les personnes de l’espace, leurs rôles et leurs salons.' },
-  { id: 'connexion', label: 'Groupes et connexion', hint: 'Les groupes de l’annuaire et la connexion d’organisation.' },
-  { id: 'partage', label: 'Partage et visiteurs', hint: 'Ce que les invités et les personnes sans compte peuvent ouvrir.' },
-  { id: 'donnees', label: 'Données et classification', hint: 'La sensibilité des tableaux, sa détection et la conservation des archives.' },
-  { id: 'couleurs', label: 'Couleurs', hint: 'Les couleurs proposées dans tous les tableaux de l’espace.' },
-  { id: 'mural', label: 'Venir de Mural', hint: 'Reprendre les tableaux de Mural, avec leurs propriétaires et leurs salons.' },
-  { id: 'journal', label: 'Journal d’audit', hint: 'Les actions d’administration enregistrées dans l’espace.' },
+  { id: 'apercu', label: t('Vue d’ensemble'), hint: t('L’état de l’espace et les réglages à vérifier.') },
+  { id: 'membres', label: t('Membres'), hint: t('Les personnes de l’espace, leurs rôles et leurs salons.') },
+  { id: 'connexion', label: t('Groupes et connexion'), hint: t('Les groupes de l’annuaire et la connexion d’organisation.') },
+  { id: 'partage', label: t('Partage et visiteurs'), hint: t('Ce que les invités et les personnes sans compte peuvent ouvrir.') },
+  { id: 'donnees', label: t('Données et classification'), hint: t('La sensibilité des tableaux, sa détection et la conservation des archives.') },
+  { id: 'couleurs', label: t('Couleurs'), hint: t('Les couleurs proposées dans tous les tableaux de l’espace.') },
+  { id: 'mural', label: t('Venir de Mural'), hint: t('Reprendre les tableaux de Mural, avec leurs propriétaires et leurs salons.') },
+  { id: 'journal', label: t('Journal d’audit'), hint: t('Les actions d’administration enregistrées dans l’espace.') },
 ] as const;
 export type AdminSection = typeof adminSections[number]['id'];
 type AdminPlace = { organizationId: string; section: AdminSection };

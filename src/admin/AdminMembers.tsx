@@ -10,6 +10,8 @@ import InviteDialog from './InviteDialog';
 import { RemoveMemberDialog, RoomAccessDialog } from './MemberDialogs';
 import { Feedback } from './shared';
 import Suspensions, { suspendable, SuspendDialog, suspensionBatch } from './Suspensions';
+import { locale, plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 export type AdminMember = {
   userId: string; name: string; email: string; role: SpaceRole;
@@ -20,17 +22,17 @@ export type AdminMember = {
 
 const roomRoles: RoomRole[] = ['editor', 'commenter', 'viewer'];
 const roleFilters = {
-  all: 'Tous les rôles', owner: 'Propriétaire', administrator: 'Administrateur', guest: 'Invité', editor: 'Éditeur dans un salon', commenter: 'Commentateur dans un salon',
-  viewer: 'Lecteur dans un salon', none: 'Sans salon',
+  all: t('Tous les rôles'), owner: t('Propriétaire'), administrator: t('Administrateur'), guest: t('Invité'), editor: t('Éditeur dans un salon'), commenter: t('Commentateur dans un salon'),
+  viewer: t('Lecteur dans un salon'), none: t('Sans salon'),
 };
 type RoleFilter = keyof typeof roleFilters;
 type StatusFilter = 'all' | 'active' | 'suspended';
 type SortKey = 'name' | 'role' | 'rooms' | 'boards' | 'status';
 const columns: { key: SortKey; label: string; detailed?: true }[] = [
-  { key: 'name', label: 'Nom' }, { key: 'role', label: 'Rôle' }, { key: 'rooms', label: 'Accès aux salons', detailed: true },
-  { key: 'boards', label: 'Tableaux possédés', detailed: true }, { key: 'status', label: 'Statut', detailed: true },
+  { key: 'name', label: t('Nom') }, { key: 'role', label: t('Rôle') }, { key: 'rooms', label: t('Accès aux salons'), detailed: true },
+  { key: 'boards', label: t('Tableaux possédés'), detailed: true }, { key: 'status', label: t('Statut'), detailed: true },
 ];
-const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+const collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
 const byName = (a: AdminMember, b: AdminMember) => collator.compare(a.name, b.name) || collator.compare(a.email, b.email);
 const order: Record<SortKey, (a: AdminMember, b: AdminMember) => number> = {
   name: byName,
@@ -40,7 +42,7 @@ const order: Record<SortKey, (a: AdminMember, b: AdminMember) => number> = {
   status: (a, b) => Number(a.suspended ?? false) - Number(b.suspended ?? false),
 };
 const roleRank: Record<SpaceRole, number> = { owner: 0, administrator: 1, member: 2, guest: 3 };
-const people = (count: number) => `${count} ${count < 2 ? 'membre' : 'membres'}`;
+const people = (count: number) => plural(count, '{count} membre', '{count} membres', { count });
 
 function hasRole(member: AdminMember, filter: RoleFilter) {
   if (filter === 'all') return true;
@@ -53,7 +55,7 @@ function accessSummary(rooms: AdminMember['rooms'] = []) {
   return roomRoles.flatMap(role => {
     const count = rooms.filter(room => room.role === role).length;
     return count ? [`${roomRoleLabels[role]}\u00a0(${count})`] : [];
-  }).join(', ') || 'Aucun salon';
+  }).join(', ') || t('Aucun salon');
 }
 
 // Avec la colonne de navigation, six colonnes lisibles demandent cette largeur.
@@ -66,12 +68,12 @@ function watchWidth(listener: () => void) {
 }
 
 function Status({ member }: { member: AdminMember }) {
-  return <><span className="admin-status" data-suspended={member.suspended || undefined}>{member.suspended ? 'Suspendu' : 'Actif'}</span>
-    {member.directory && <small>Géré par l’annuaire</small>}</>;
+  return <><span className="admin-status" data-suspended={member.suspended || undefined}>{member.suspended ? t('Suspendu') : t('Actif')}</span>
+    {member.directory && <small>{t('Géré par l’annuaire')}</small>}</>;
 }
 
 type Tab = 'members' | 'invites' | 'suspended';
-const tabLabels: Record<Tab, string> = { members: 'Membres', invites: 'Invitations', suspended: 'Désactivés' };
+const tabLabels: Record<Tab, string> = { members: t('Membres'), invites: t('Invitations'), suspended: t('Désactivés') };
 type Opened = { kind: 'menu' | 'access' | 'remove' | 'administrator' | 'member' | 'owner' | 'guest'; userId: string; trigger: HTMLButtonElement };
 
 export default function AdminMembers({ visible, organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
@@ -122,7 +124,7 @@ export default function AdminMembers({ visible, organization, accountId, members
   function sortBy(key: SortKey) { setSort(current => ({ key, descending: current.key === key && !current.descending })); }
   function open(kind: Opened['kind'], member: AdminMember, trigger: HTMLButtonElement) { setNotice(''); setOpened({ kind, userId: member.userId, trigger }); }
 
-  const tabList = <div className="admin-tabs" role="tablist" aria-label={organization.administrators ? 'Membres, invitations et personnes désactivées' : 'Membres et invitations'} onKeyDown={event => {
+  const tabList = <div className="admin-tabs" role="tablist" aria-label={organization.administrators ? t('Membres, invitations et personnes désactivées') : t('Membres et invitations')} onKeyDown={event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const step = event.key === 'ArrowLeft' ? -1 : 1;
@@ -135,37 +137,37 @@ export default function AdminMembers({ visible, organization, accountId, members
   return <>{tabList}<div className="admin-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{tab === 'invites'
     ? visible && <AdminInvitations organization={organization} accountId={accountId}/> : tab === 'suspended' ? visible && <Suspensions organization={organization} accountId={accountId} changed={refresh}/> : <>
     <div className="admin-toolbar">
-      <label className="admin-search"><Search size={17} aria-hidden="true"/><input type="search" value={query} aria-label="Rechercher un membre"
-        placeholder="Nom ou adresse" autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
+      <label className="admin-search"><Search size={17} aria-hidden="true"/><input type="search" value={query} aria-label={t('Rechercher un membre')}
+        placeholder={t('Nom ou adresse')} autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
       {detailed && <>
-        <label className="library-select"><span>Rôle</span><select value={role} onChange={event => setRole(event.currentTarget.value as RoleFilter)}>
+        <label className="library-select"><span>{t('Rôle')}</span><select value={role} onChange={event => setRole(event.currentTarget.value as RoleFilter)}>
           {Object.entries(roleFilters).filter(([value]) => value !== 'administrator' && value !== 'guest' || organization.administrators).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="library-select"><span>Statut</span><select value={status} onChange={event => setStatus(event.currentTarget.value as StatusFilter)}>
-          <option value="all">Tous les statuts</option><option value="active">Actif</option><option value="suspended">Suspendu</option></select></label>
+        <label className="library-select"><span>{t('Statut')}</span><select value={status} onChange={event => setStatus(event.currentTarget.value as StatusFilter)}>
+          <option value="all">{t('Tous les statuts')}</option><option value="active">{t('Actif')}</option><option value="suspended">{t('Suspendu')}</option></select></label>
       </>}
-      {compact && <div className="admin-sort"><label className="library-select"><span>Trier par</span><select value={sort.key} onChange={event => sortBy(event.currentTarget.value as SortKey)}>
+      {compact && <div className="admin-sort"><label className="library-select"><span>{t('Trier par')}</span><select value={sort.key} onChange={event => sortBy(event.currentTarget.value as SortKey)}>
         {shownColumns.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <button type="button" className="home-icon" aria-label={`Trier en ordre ${sort.descending ? 'croissant' : 'décroissant'}`} title="Inverser l’ordre"
+        <button type="button" className="home-icon" aria-label={sort.descending ? t('Trier en ordre croissant') : t('Trier en ordre décroissant')} title={t('Inverser l’ordre')}
           onClick={() => sortBy(sort.key)}>{sort.descending ? <ArrowDown size={17} aria-hidden="true"/> : <ArrowUp size={17} aria-hidden="true"/>}</button></div>}
-      <button type="button" className="button button-primary" onClick={event => setInviting(event.currentTarget)}><UserPlus size={17} aria-hidden="true"/> Inviter</button>
+      <button type="button" className="button button-primary" onClick={event => setInviting(event.currentTarget)}><UserPlus size={17} aria-hidden="true"/>{' '}{t('Inviter')}</button>
     </div>
     <Feedback error={error} refresh={refresh}/>
     {organization.administrators && organization.role === 'owner' && <OwnershipOffer organization={organization} accountId={accountId} revision={offers} changed={refresh}/>}
-    <p id={summaryId} ref={summary} className="admin-summary" role="status" tabIndex={-1}>{notice && <>{notice} </>}{!members ? !error && 'Chargement des membres…'
-      : shown.length === members.length ? people(members.length) : `${people(shown.length)} sur ${members.length}`}</p>
-    {chosen.length > 0 && <div className="admin-selection" role="group" aria-label="Membres cochés">
-      <span>{chosen.length === 1 ? '1 membre coché' : `${chosen.length} membres cochés`}{chosen.length > suspensionBatch && ` : ${suspensionBatch} au plus à la fois`}</span>
-      <button type="button" className="button button-secondary" onClick={() => setTicked(new Set())}>Tout décocher</button>
+    <p id={summaryId} ref={summary} className="admin-summary" role="status" tabIndex={-1}>{notice && <>{notice} </>}{!members ? !error && t('Chargement des membres…')
+      : shown.length === members.length ? people(members.length) : t('{people} sur {count}', { people: people(shown.length), count: members.length })}</p>
+    {chosen.length > 0 && <div className="admin-selection" role="group" aria-label={t('Membres cochés')}>
+      <span>{plural(chosen.length, '1 membre coché', '{count} membres cochés', { count: chosen.length })}{chosen.length > suspensionBatch && t(' : {count} au plus à la fois', { count: suspensionBatch })}</span>
+      <button type="button" className="button button-secondary" onClick={() => setTicked(new Set())}>{t('Tout décocher')}</button>
       <button type="button" className="button button-danger" disabled={chosen.length > suspensionBatch}
-        onClick={event => { setNotice(''); setSuspending({ userIds: chosen.map(({ userId }) => userId), trigger: event.currentTarget }); }}>Désactiver</button></div>}
-    {!!shown.length && <table className="admin-table" data-compact={compact || undefined} aria-label="Membres de l’espace" aria-describedby={summaryId}>
+        onClick={event => { setNotice(''); setSuspending({ userIds: chosen.map(({ userId }) => userId), trigger: event.currentTarget }); }}>{t('Désactiver')}</button></div>}
+    {!!shown.length && <table className="admin-table" data-compact={compact || undefined} aria-label={t('Membres de l’espace')} aria-describedby={summaryId}>
       <thead><tr>
-        {compact ? <th scope="col">Membre</th> : shownColumns.map(({ key, label }) => {
+        {compact ? <th scope="col">{t('Membre')}</th> : shownColumns.map(({ key, label }) => {
           const Arrow = sort.key === key && sort.descending ? ArrowDown : ArrowUp;
           return <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? 'descending' : 'ascending' : undefined}>
             <button type="button" onClick={() => sortBy(key)}>{label} <Arrow size={14} aria-hidden="true"/></button></th>;
         })}
-        <th scope="col"><span className="sr-only">Actions</span></th>
+        <th scope="col"><span className="sr-only">{t('Actions')}</span></th>
       </tr></thead>
       <tbody>{shown.map(member => {
         const roleLabel = spaceRoleLabels[member.role];
@@ -173,18 +175,18 @@ export default function AdminMembers({ visible, organization, accountId, members
         const roomNames = member.rooms?.map(({ id }) => rooms?.find(room => room.id === id)?.name).filter(Boolean).join(', ');
         return <tr key={member.userId}>
           <th scope="row"><span className="admin-person">{organization.administrators && <span className="admin-tick">{mayTick(member) && <label><input type="checkbox"
-            aria-label={`Cocher ${member.name}`} checked={ticked.has(member.userId)} onChange={() => tick(member.userId)}/></label>}</span>}<Avatar name={member.name} decorative/><span><strong><bdi>{member.name}</bdi></strong><span><bdi>{member.email}</bdi></span>
-            {compact && <small>{roleLabel}{detailed && ` · ${accessSummary(member.rooms)}`}{member.suspended && ' · Suspendu'}</small>}</span></span></th>
+            aria-label={t('Cocher {name}', { name: member.name })} checked={ticked.has(member.userId)} onChange={() => tick(member.userId)}/></label>}</span>}<Avatar name={member.name} decorative/><span><strong><bdi>{member.name}</bdi></strong><span><bdi>{member.email}</bdi></span>
+            {compact && <small>{roleLabel}{detailed && ` · ${accessSummary(member.rooms)}`}{member.suspended && ` · ${t('Suspendu')}`}</small>}</span></span></th>
           {!compact && <td>{roleLabel}</td>}
           {!compact && detailed && <>
             <td>{accessSummary(member.rooms)}{roomNames && <small className="admin-rooms" title={roomNames}>{roomNames}</small>}</td>
-            <td>{boards.active}{boards.archived > 0 && <small>{boards.archived} {boards.archived === 1 ? 'archivé' : 'archivés'}</small>}</td>
+            <td>{boards.active}{boards.archived > 0 && <small>{plural(boards.archived, '{count} archivé', '{count} archivés', { count: boards.archived })}</small>}</td>
             <td><Status member={member}/></td>
           </>}
           <td className="admin-row-actions">
-            {!compact && detailed && !locked(member) && <button type="button" className="home-icon" aria-label={`Modifier les accès de ${member.name}`} title="Modifier les accès"
+            {!compact && detailed && !locked(member) && <button type="button" className="home-icon" aria-label={t('Modifier les accès de {name}', { name: member.name })} title={t('Modifier les accès')}
               onClick={event => open('access', member, event.currentTarget)}><Pencil size={17} aria-hidden="true"/></button>}
-            {(member.role !== 'owner' || compact && detailed) && <button type="button" className="home-icon" aria-label={`Actions pour ${member.name}`} title="Actions" aria-haspopup="menu"
+            {(member.role !== 'owner' || compact && detailed) && <button type="button" className="home-icon" aria-label={t('Actions pour {name}', { name: member.name })} title={t('Actions')} aria-haspopup="menu"
               aria-expanded={opened?.kind === 'menu' && opened.userId === member.userId} onClick={event => {
                 if (opened?.kind === 'menu' && opened.userId === member.userId) dismiss(); else open('menu', member, event.currentTarget);
               }}><Ellipsis size={18} aria-hidden="true"/></button>}
@@ -192,28 +194,28 @@ export default function AdminMembers({ visible, organization, accountId, members
         </tr>;
       })}</tbody>
     </table>}
-    {!!shown.length && <p className="field-hint">Les adresses sont déclarées par les personnes ou par l’annuaire. Canevif ne les vérifie pas.</p>}
-    {members && !shown.length && <p className="admin-empty">Aucun membre ne correspond. <button type="button" className="text-button"
-      onClick={() => { setQuery(''); setRole('all'); setStatus('all'); }}>Effacer les filtres</button></p>}
-    {opened?.kind === 'menu' && target && <BoardContextMenu anchor={opened.trigger} align="end" downward label={`Actions pour ${target.name}`}
+    {!!shown.length && <p className="field-hint">{t('Les adresses sont déclarées par les personnes ou par l’annuaire. Canevif ne les vérifie pas.')}</p>}
+    {members && !shown.length && <p className="admin-empty">{rich('Aucun membre ne correspond. <link>Effacer les filtres</link>', { link: text => <button type="button" className="text-button"
+      onClick={() => { setQuery(''); setRole('all'); setStatus('all'); }}>{text}</button> })}</p>}
+    {opened?.kind === 'menu' && target && <BoardContextMenu anchor={opened.trigger} align="end" downward label={t('Actions pour {name}', { name: target.name })}
       close={restoreFocus => { dismiss(); if (restoreFocus) opened.trigger.focus({ preventScroll: true }); }} actions={[
-        ...(detailed && !locked(target) ? [{ label: 'Modifier les accès', icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
-        ...(organization.administrators && target.role === 'member' && !target.suspended ? [{ group: 'Administration', label: 'Nommer administrateur', icon: <ShieldCheck size={16}/>, run: () => open('administrator', target, opened.trigger) }] : []),
-        ...(target.role === 'administrator' ? [{ group: 'Administration', label: 'Retirer l’administration', icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
-        ...(target.role === 'guest' ? [{ group: 'Administration', label: 'Convertir en membre', icon: <UserCheck size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
+        ...(detailed && !locked(target) ? [{ label: t('Modifier les accès'), icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
+        ...(organization.administrators && target.role === 'member' && !target.suspended ? [{ group: t('Administration'), label: t('Nommer administrateur'), icon: <ShieldCheck size={16}/>, run: () => open('administrator', target, opened.trigger) }] : []),
+        ...(target.role === 'administrator' ? [{ group: t('Administration'), label: t('Retirer l’administration'), icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
+        ...(target.role === 'guest' ? [{ group: t('Administration'), label: t('Convertir en membre'), icon: <UserCheck size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
         ...(organization.administrators && ['member', 'administrator'].includes(target.role) && target.userId !== accountId && !target.directory
-          ? [{ group: 'Administration', label: 'Convertir en invité', icon: <UserPlus size={16}/>, run: () => open('guest', target, opened.trigger) }] : []),
+          ? [{ group: t('Administration'), label: t('Convertir en invité'), icon: <UserPlus size={16}/>, run: () => open('guest', target, opened.trigger) }] : []),
         ...(organization.administrators && organization.role === 'owner' && !['owner', 'guest'].includes(target.role) && !target.suspended
-          ? [{ group: 'Administration', label: 'Proposer de céder l’espace', icon: <KeyRound size={16}/>, run: () => open('owner', target, opened.trigger) }] : []),
-        ...(mayTick(target) ? [{ group: 'Retrait', label: 'Désactiver', icon: <Ban size={16}/>, run: () => { dismiss(); setSuspending({ userIds: [target.userId], trigger: opened.trigger }); } }] : []),
-        ...(target.role === 'owner' || locked(target) ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
+          ? [{ group: t('Administration'), label: t('Proposer de céder l’espace'), icon: <KeyRound size={16}/>, run: () => open('owner', target, opened.trigger) }] : []),
+        ...(mayTick(target) ? [{ group: t('Retrait'), label: t('Désactiver'), icon: <Ban size={16}/>, run: () => { dismiss(); setSuspending({ userIds: [target.userId], trigger: opened.trigger }); } }] : []),
+        ...(target.role === 'owner' || locked(target) ? [] : [{ group: t('Retrait'), label: t('Retirer de l’espace'), icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
-      saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
+      saved={() => setNotice(t('Accès de {name} enregistrés.', { name: target.name }))} close={dismiss}/>}
     {(opened?.kind === 'administrator' || opened?.kind === 'member' || opened?.kind === 'owner' || opened?.kind === 'guest') && target && <RoleDialog member={target} change={opened.kind} organization={organization} accountId={accountId}
       restoreFocus={opened.trigger} refresh={refresh} saved={message => { setNotice(message); setOffers(value => value + 1); dismiss(); refresh(); }} close={dismiss}/>}
     {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
-      removed={() => leave([target.userId], `${target.name} n’a plus accès à l’espace.`)} close={dismiss}/>}
+      removed={() => leave([target.userId], t('{name} n’a plus accès à l’espace.', { name: target.name }))} close={dismiss}/>}
     {suspending && leaving.length > 0 && <SuspendDialog members={leaving} organization={organization} accountId={accountId} restoreFocus={suspending.trigger} refresh={refresh}
       suspended={message => leave(suspending.userIds, message)} close={() => setSuspending(null)}/>}
     {visible && inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}

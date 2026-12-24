@@ -1,18 +1,22 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { spaceRequestsOpened } from '../account/SpaceRequestNotices';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from './shared';
+import { locale, plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 type JoinRequest = { userId: string; name: string; email: string; requestedAt: string };
 type Opening = { installed: boolean; revision: number; listed: boolean; openEntry: boolean; requests: JoinRequest[] };
 type Entry = 'closed' | 'ask' | 'free';
 
 const entries: [Entry, string, string][] = [
-  ['closed', 'Sur invitation seulement', 'L’espace n’apparaît nulle part. Seul un lien d’invitation y fait entrer.'],
-  ['ask', 'Visible, sur demande', 'Toute personne qui a un compte Canevif ici voit le nom de l’espace, celui du propriétaire et le nombre de membres. Un responsable accepte chaque demande.'],
-  ['free', 'Visible, entrée libre', 'Toute personne qui a un compte Canevif ici le voit et y entre sans accord. Une personne retirée, refusée ou convertie en invité doit demander. L’entrée libre s’arrête à 150 membres.'],
+  ['closed', t('Sur invitation seulement'), t('L’espace n’apparaît nulle part. Seul un lien d’invitation y fait entrer.')],
+  ['ask', t('Visible, sur demande'), t('Toute personne qui a un compte Canevif ici voit le nom de l’espace, celui du propriétaire et le nombre de membres. Un responsable accepte chaque demande.')],
+  ['free', t('Visible, entrée libre'), t('Toute personne qui a un compte Canevif ici le voit et y entre sans accord. Une personne retirée, refusée ou convertie en invité doit demander. L’entrée libre s’arrête à 150 membres.')],
 ];
 const entryOf = ({ listed, openEntry }: Opening): Entry => openEntry ? 'free' : listed ? 'ask' : 'closed';
-const moment = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
+/** Ce que seul un lecteur d’écran entend. */
+const more = (text: ReactNode) => <span className="sr-only">{text}</span>;
+const moment = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
 /** Qui peut rejoindre l’espace sans invitation, et les demandes à trancher. Absent tant que l’option n’est pas installée. */
 export default function SpaceOpening({ path, accountId, open, admitted }: { path: string; accountId: string; open: boolean; admitted: () => void }) {
@@ -41,35 +45,35 @@ export default function SpaceOpening({ path, accountId, open, admitted }: { path
   }
   const decide = (person: JoinRequest, accept: boolean) => action.run(signal => accountRequest(accountId)(`${path}/${encodeURIComponent(person.userId)}`, signal, 'POST',
     { action: accept ? 'accept' : 'decline' }), () => {
-    done(accept ? `${person.name} est maintenant membre de l’espace.` : `Demande de ${person.name} refusée. La personne n’en est pas avertie.`);
+    done(accept ? t('{name} est maintenant membre de l’espace.', { name: person.name }) : t('Demande de {name} refusée. La personne n’en est pas avertie.', { name: person.name }));
     if (accept) admitted();
   });
 
-  return <SettingsBlock title="Rejoindre l’espace" titleRef={title} className="admin-opening">
+  return <SettingsBlock title={t('Rejoindre l’espace')} titleRef={title} className="admin-opening">
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
     <p className={notice ? 'workspace-help' : 'sr-only'} role="status">{notice}</p>
     {requests.length > 0 && <>
-      <h3>{requests.length === 1 ? '1 demande' : `${requests.length} demandes`}</h3>
-      <ul aria-label="Demandes pour rejoindre l’espace">{requests.map(person => <li key={person.userId}>
+      <h3>{plural(requests.length, '1 demande', '{count} demandes', { count: requests.length })}</h3>
+      <ul aria-label={t('Demandes pour rejoindre l’espace')}>{requests.map(person => <li key={person.userId}>
         <div><strong><bdi>{person.name}</bdi></strong><small><bdi>{person.email}</bdi> · {moment.format(new Date(person.requestedAt))}</small></div>
-        <span><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => void decide(person, false)}>Refuser<span className="sr-only"> la demande de {person.name}</span></button>
-          <button type="button" className="button button-primary" disabled={action.busy} onClick={() => void decide(person, true)}>Accepter<span className="sr-only"> la demande de {person.name}</span></button></span>
+        <span><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => void decide(person, false)}>{rich('Refuser<more> la demande de {name}</more>', { name: person.name, more })}</button>
+          <button type="button" className="button button-primary" disabled={action.busy} onClick={() => void decide(person, true)}>{rich('Accepter<more> la demande de {name}</more>', { name: person.name, more })}</button></span>
       </li>)}</ul>
-      <p className="workspace-help">Canevif ne vérifie pas les adresses. Assurez-vous de connaître la personne avant d’accepter.</p>
+      <p className="workspace-help">{t('Canevif ne vérifie pas les adresses. Assurez-vous de connaître la personne avant d’accepter.')}</p>
     </>}
     <form onSubmit={event => {
       event.preventDefault();
       if (!dirty) return;
       void action.run(signal => accountRequest(accountId)(path, signal, 'PUT', { listed: shown !== 'closed', openEntry: shown === 'free', expectedRevision: revision }),
-        () => done('Réglage enregistré.')).then(saved => { if (!saved) refresh(); });
+        () => done(t('Réglage enregistré.'))).then(saved => { if (!saved) refresh(); });
     }}>
-      <fieldset className="admin-invite-kind" disabled={action.busy}><legend>Comment rejoindre cet espace</legend>
+      <fieldset className="admin-invite-kind" disabled={action.busy}><legend>{t('Comment rejoindre cet espace')}</legend>
         {entries.map(([value, label, hint]) => <label key={value}><input type="radio" name={name} checked={shown === value}
           onChange={() => { setNotice(''); setDraft({ entry: value, revision }); }}/><span><strong>{label}</strong><small>{hint}</small></span></label>)}
       </fieldset>
-      <p className="workspace-help">Entrer donne le rôle de membre, sans aucun salon. Un membre peut créer des tableaux dans l’espace, ouvrir ceux que leur lien ouvre à tous les membres, et chercher les autres membres pour les inviter : il lit alors leur adresse.{shown === 'closed' && requests.length > 0 && ' Fermer écarte les demandes en attente.'}</p>
-      {outdated && <p className="workspace-help" role="status">Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.</p>}
-      <button type="submit" className="button button-primary workspace-fit" disabled={!dirty || action.busy}>Enregistrer</button>
+      <p className="workspace-help">{t('Entrer donne le rôle de membre, sans aucun salon. Un membre peut créer des tableaux dans l’espace, ouvrir ceux que leur lien ouvre à tous les membres, et chercher les autres membres pour les inviter : il lit alors leur adresse.')}{shown === 'closed' && requests.length > 0 && <>{' '}{t('Fermer écarte les demandes en attente.')}</>}</p>
+      {outdated && <p className="workspace-help" role="status">{t('Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.')}</p>}
+      <button type="submit" className="button button-primary workspace-fit" disabled={!dirty || action.busy}>{t('Enregistrer')}</button>
     </form>
   </SettingsBlock>;
 }

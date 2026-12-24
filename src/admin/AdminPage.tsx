@@ -22,6 +22,7 @@ import SpaceColorSettings from './SpaceColorSettings';
 import VisitorOptions from './VisitorOptions';
 import '../workspace-library.css';
 import './admin.css';
+import { t } from '../i18n/text.ts';
 
 const BulkMuralImport = lazy(() => import('../mural-import/BulkMuralImport'));
 
@@ -55,7 +56,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
   const needsProof = overview.failure?.code === 'organization_sso_required' || members.code === 'organization_sso_required';
   return <div className="admin-page">
     {needsProof && onVerifyIdentity && <button type="button" className="button button-secondary workspace-fit"
-      onClick={event => onVerifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
+      onClick={event => onVerifyIdentity(event.currentTarget)}>{t('Vérifier mon identité')}</button>}
     {section === 'apercu' && <div className="admin-section"><AdminOverview organizationId={organization.id} overview={overview.data} failure={overview.failure}
       refresh={overview.refresh} openRooms={openRooms}/></div>}
     <Kept open={section === 'membres'}>
@@ -73,7 +74,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
     </Kept>
     <Kept open={section === 'partage'}>
       {organization.administrators && <GuestFiles path={`${path}/file-policy`} accountId={accountId} open={section === 'partage'}/>}
-      {organization.role !== 'owner' && <p className="field-hint">Seul le propriétaire de l’espace modifie les réglages suivants.</p>}
+      {organization.role !== 'owner' && <p className="field-hint">{t('Seul le propriétaire de l’espace modifie les réglages suivants.')}</p>}
       <fieldset className="admin-reserved" disabled={organization.role !== 'owner'}>
       <VisitorOptions path={`${path}/visitor-options`} accountId={accountId} open={section === 'partage'} changed={() => setVisitorRevision(value => value + 1)}/>
       <OrganizationVisitorLinkPolicy key={visitorRevision} path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
@@ -92,12 +93,12 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
     </Kept>
     <Kept open={section === 'couleurs'}>
       {organization.administrators ? <SpaceColorSettings path={`${path}/color-palette`} accountId={accountId} open={section === 'couleurs'}/>
-        : <p className="field-hint">Les couleurs de l’espace ne sont pas activées sur ce serveur.</p>}
+        : <p className="field-hint">{t('Les couleurs de l’espace ne sont pas activées sur ce serveur.')}</p>}
     </Kept>
     <Kept open={section === 'mural'}>
-      {organization.role === 'owner' ? <Suspense fallback={<p className="field-hint" role="status">Chargement…</p>}>
+      {organization.role === 'owner' ? <Suspense fallback={<p className="field-hint" role="status">{t('Chargement…')}</p>}>
         <BulkMuralImport organizationId={organization.id} accountId={accountId} refreshRooms={refreshRooms}/></Suspense>
-        : <p className="field-hint">Seul le propriétaire de l’espace importe les tableaux de Mural.</p>}
+        : <p className="field-hint">{t('Seul le propriétaire de l’espace importe les tableaux de Mural.')}</p>}
     </Kept>
     {section === 'journal' && <div className="admin-section"><AuditLog path={path} accountId={accountId} members={members.items} rooms={rooms}
       filters={auditFilters} setFilters={setAuditFilters}/></div>}

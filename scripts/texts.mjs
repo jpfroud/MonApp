@@ -206,7 +206,7 @@ export function readTexts(path, source) {
       // « membre » ou « membres », « permis » ou « fermés » : deux mots entre lesquels une phrase choisit.
       if (node.type === 'ConditionalExpression' && !context?.shown && !context?.technical) {
         const [one, other] = [node.consequent, node.alternate].map(literal);
-        if (one && other && (reads(one) || reads(other) || `${one}s` === other || `${other}s` === one)) context = { shown: true };
+        if (one && other && (reads(one) || reads(other) || [one, other].some(word => [`${word}s`, `${word}x`].some(many => many === one || many === other)))) context = { shown: true };
       }
       if (node.type === 'TemplateLiteral') {
         const text = templateText(node);

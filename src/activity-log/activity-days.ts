@@ -1,4 +1,5 @@
 import type { BoardObject, BoardOperation } from '../model.ts';
+import { locale, t } from '../i18n/text.ts';
 
 export interface ActivityEntry {
   revision: number;
@@ -20,14 +21,14 @@ export type ActivityRow = ActivityEntry & { changes: number; since: number; reco
 export type ActivityBatch = { batch: ActivityRow[] };
 export type ActivityDay = { key: string; label: string; rows: ActivityRow[] };
 
-const actions = { create: 'a ajouté un objet', update: 'a modifié un objet', delete: 'a supprimé un objet' };
-const visitorActions = { undo: 'a annulé une contribution', redo: 'a rétabli une contribution' };
+const actions = { create: t('a ajouté un objet'), update: t('a modifié un objet'), delete: t('a supprimé un objet') };
+const visitorActions = { undo: t('a annulé une contribution'), redo: t('a rétabli une contribution') };
 const sameGestureMs = 10 * 60_000;
-const longDay = new Intl.DateTimeFormat('fr', { weekday: 'long', day: 'numeric', month: 'long' });
+const longDay = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' });
 
 export function activityAction(entry: ActivityEntry) {
   if (entry.visitorHistoryAction) return visitorActions[entry.visitorHistoryAction];
-  return entry.restoredFromRevision === undefined ? actions[entry.kind] : 'a récupéré un objet';
+  return entry.restoredFromRevision === undefined ? actions[entry.kind] : t('a récupéré un objet');
 }
 
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
@@ -50,7 +51,7 @@ export function activityDays(entries: readonly ActivityEntry[], now = new Date()
     const key = dayKey(date);
     let day = days.at(-1);
     if (day?.key !== key) {
-      day = { key, label: key === today ? 'Aujourd’hui' : key === yesterday ? 'Hier' : longDay.format(date), rows: [] };
+      day = { key, label: key === today ? t('Aujourd’hui') : key === yesterday ? t('Hier') : longDay.format(date), rows: [] };
       days.push(day);
     }
     const last = day.rows.at(-1);
@@ -87,5 +88,6 @@ export function activityBatches(rows: readonly ActivityRow[]): (ActivityRow | Ac
 }
 
 export function batchAction([{ kind, restoredFromRevision }]: readonly ActivityRow[], count: number) {
-  return `${kind === 'delete' ? 'a supprimé' : restoredFromRevision === undefined ? 'a ajouté' : 'a récupéré'} ${count} objets`;
+  return kind === 'delete' ? t('a supprimé {count} objets', { count })
+    : restoredFromRevision === undefined ? t('a ajouté {count} objets', { count }) : t('a récupéré {count} objets', { count });
 }
