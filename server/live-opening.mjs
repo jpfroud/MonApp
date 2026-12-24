@@ -30,8 +30,8 @@ export const openingRequest = client => Object.fromEntries(opened.map(name => [n
  * L’arrivée d’une personne, lue d’un trait : sa session, son accès, le tableau et ses suppléments. Rien ne s’y écrit entre deux lectures
  * (board-desks.mjs). `known` : révision dont le fil principal garde déjà les objets.
  */
-function readOpening(store, boardId, { userId, sessionHash, principal, request, known }, extrasFor) {
-  if (store.sessionInfo(sessionHash)?.user.id !== userId) return { ended: true };
+function readOpening(store, boardId, { userId, sessionHash, principal, request, known }, extrasFor, time) {
+  if (store.sessionInfo(sessionHash, time)?.user.id !== userId) return { ended: true };
   const { snapshot, ssoLease } = store.organizationSsoActive ? store.liveAdmission(boardId, principal)
     : { snapshot: store.snapshot(boardId, userId, { includeWorkshopTimer: true }) };
   const extras = extrasFor(request, snapshot);
@@ -53,14 +53,49 @@ export function readOpenings(store, boardId, asks) {
     if (!kinds.has(kind)) kinds.set(kind, openingExtras(store, boardId, request, snapshot));
     return kinds.get(kind);
   };
+  const time = Date.now();
   let sent;
-  return asks.map(ask => {
+  const read = ask => {
     try {
-      const value = readOpening(store, boardId, { ...ask, known: sent ?? ask.known }, extrasFor);
+      const value = readOpening(store, boardId, { ...ask, known: sent ?? ask.known }, extrasFor, time);
       if (value.scene !== undefined) sent = value.snapshot.revision;
       return { ok: true, value };
     } catch (error) { return { ok: false, error }; }
+  };
+  return store.readTogether({ kind: 'arrivals' }, { boardId, asks }, () => {
+    shared.clear(); // Une base distante peut rejouer ce travail.
+    sent = undefined;
+    return asks.map(read);
   });
+}
+
+/** Les sessions de demandes d’ouverture arrivées ensemble. Chacune se relit avec le tableau (readOpenings) : celle-ci dit seulement qui frappe. */
+export function readSessions(store, _boardId, hashes) {
+  const time = Date.now();
+  return store.readTogether({ kind: 'sessions' }, { hashes }, () => hashes.map(hash => store.sessionInfo(hash, time)));
+}
+/** `readSession(hash, done)` : pendant qu’un travail lit des sessions, les suivantes attendent et partent ensemble. */
+export function createSessionReads(desks, most = 100) {
+  const waiting = [];
+  let asked = false;
+  function next() {
+    let taken;
+    asked = true;
+    desks.run('', 'sessions', () => {
+      taken = waiting.splice(0, most);
+      asked = waiting.length > 0;
+      if (asked) queueMicrotask(next); // Pas ici : ce poste n’est pas encore marqué occupé.
+      return [taken.map(({ hash }) => hash)];
+    }, (error, sessions) => {
+      for (const [index, { done }] of taken.entries()) {
+        try { done(error, sessions?.[index]); } catch (thrown) { console.error('MonApp live upgrade:', thrown.code ?? thrown.name); }
+      }
+    }, 'loose');
+  }
+  return (hash, done) => {
+    waiting.push({ hash, done });
+    if (!asked) next();
+  };
 }
 
 /** Au plus autant d’arrivées dans un travail : assez pour une réunion qui commence, sans garder un poste longtemps. */

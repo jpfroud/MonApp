@@ -107,6 +107,7 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
+import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
 import { createStore } from './store.mjs';
@@ -518,6 +519,7 @@ export function createMonAppServer({
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites });
+  const readBoard = createBoardReads({ store, desks });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
@@ -706,6 +708,13 @@ export function createMonAppServer({
       clearInterval(validation);
       response.off('close', disconnected);
     }
+  }
+
+  /** Une réponse déjà écrite en JSON (board-reads.mjs) ; rien si la page n’attend plus. */
+  function sendWritten(response, answer) {
+    if (!answer) return;
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': answer.body.length, 'Cache-Control': 'no-store' });
+    response.end(answer.body);
   }
 
   async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal) {
@@ -1160,6 +1169,7 @@ export function createMonAppServer({
 
     const { user, hash } = auth.requireSession(request);
     const member = { userId: user.id, sessionHash: hash };
+    const reader = { response, ...member };
     if (path === '/api/account/color-palette') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
       const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
@@ -1216,7 +1226,12 @@ export function createMonAppServer({
       const principal = libraryPrincipal(request, user, hash);
       const { query } = await readJson(request, false, 2048);
       requirePrincipalSession(request, principal);
-      return json(response, 200, { results: store.searchLibrary(user.id, query, principal) });
+      if (desks.parallel) store.chargeSearch(user.id, query);
+      const found = await readBoard('search', reader, { query, principal });
+      if (!found) return;
+      // Un tableau quitté pendant la recherche n’y paraît plus.
+      const readable = desks.parallel && found.results.length ? store.stillReadable([...new Set(found.results.map(({ boardId }) => boardId))], user.id, principal) : undefined;
+      return json(response, 200, { results: readable ? found.results.filter(({ boardId }) => readable.has(boardId)) : found.results });
     }
     if (path === '/api/organizations') {
       if (method === 'GET') {
@@ -1869,9 +1884,14 @@ export function createMonAppServer({
       if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
         throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
       }
-      const zip = store.nativeArchiveBatch(boardIds, principal, boardId => live.hasActiveBreakout(boardId));
-      if (response.destroyed) return;
+      // La place se prend avant la préparation, qu’un poste peut faire pendant que d’autres demandes arrivent.
       nativeArchiveTransfers.set(user.id, response);
+      let zip;
+      try {
+        zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(id => live.hasActiveBreakout(id)) })))?.body;
+        if (zip && desks.parallel) store.requireNativeArchiveBatch(boardIds, principal, live.hasActiveBreakout);
+      } catch (error) { nativeArchiveTransfers.delete(user.id); throw error; }
+      if (!zip || response.destroyed) return nativeArchiveTransfers.delete(user.id);
       const deadline = setTimeout(() => response.destroy(), 30_000);
       deadline.unref();
       const release = () => {
@@ -1889,7 +1909,8 @@ export function createMonAppServer({
       return response.end(zip);
     }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true, personPage: true, templates: true });
+      if (method === 'GET') return sendWritten(response, await readBoard('boards', reader, { principal: libraryPrincipal(request, user, hash),
+        extra: { nativeArchiveBatch: true, boardDeparture: true, personPage: true, templates: true } }));
       if (method === 'POST') {
         const principal = libraryPrincipal(request, user, hash);
         const { name, spaceId, organizationId, requestId } = await readJson(request);
@@ -2023,8 +2044,8 @@ export function createMonAppServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats,
-          highlights: readsHighlights(request) }));
+        return sendWritten(response, await readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
+          highlights: readsHighlights(request) } }));
       }
       case 'object-lock': {
         const placementV3 = itemId && url.search === '?v3=1';
@@ -2267,16 +2288,12 @@ export function createMonAppServer({
         if (method === 'GET') {
           const metadataOnly = url.searchParams.get('metadata') === '1';
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
-          const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
-            organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, personPage: true, memberRoleChanges: true, generalAccess: true,
-            ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
-            // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
-            ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
-            boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
-            ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}),
-            ...(assistant.enabled && store.boardAi.offered(boardId, user.id, assistant.personalBoards) && { ai: { features: Object.keys(aiFeatures), ...(Object.keys(assistant.labels).length && { labels: assistant.labels }) } }),
-          });
+          return sendWritten(response, await readBoard('board', reader, { boardId, metadataOnly, includeMembers, principal: organizationMemberPrincipal(request, user, hash),
+            extra: { directGrants: !secureCookies, memberInvitations: true, peoplePage: true, personPage: true, memberRoleChanges: true, generalAccess: true,
+              ...(allowsRecording?.(request) ? { recordingAvailable: true } : {}) },
+            grants: Boolean(allowsBoardNoteGrants?.(request)),
+            ai: assistant.enabled && { personalBoards: assistant.personalBoards, offer: { features: Object.keys(aiFeatures), ...(Object.keys(assistant.labels).length && { labels: assistant.labels }) } },
+          }));
         }
         if (method === 'PATCH') {
           const input = await readJson(request);
@@ -2612,7 +2629,7 @@ export function createMonAppServer({
           const badgesOnly = url.search === '?badges=1' || url.search === '?badges=all';
           const native = url.search === '?objects=1' || (url.search === '?objects=all' || url.search === '?badges=all') && 'all';
           if (url.search && !badgesOnly && !native) break;
-          return json(response, 200, store.readNoteLastEditors(boardId, user.id, principal, badgesOnly, native, native && live.nativeObjectEditContextBlocked(boardId)));
+          return sendWritten(response, await readBoard('editors', reader, () => ({ boardId, principal, badgesOnly, native, blocked: native && live.nativeObjectEditContextBlocked(boardId) })));
         }
         if (url.search) break;
         const input = requireRecord(await readJson(request, false, 32 * 1024));
@@ -2642,7 +2659,7 @@ export function createMonAppServer({
         if (method === 'GET' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
           if (principal.accountPins) requireBoardAccount(principal, user.id);
-          return json(response, 200, store.history(boardId, user.id, historyFilter(url.searchParams), principal, historyBefore(url.searchParams)));
+          return sendWritten(response, await readBoard('history', reader, { boardId, filter: historyFilter(url.searchParams), principal, before: historyBefore(url.searchParams) }));
         }
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
@@ -2757,7 +2774,7 @@ export function createMonAppServer({
       }
       case 'versions': {
         const principal = organizationMemberPrincipal(request, user, hash);
-        if (!itemId && method === 'GET') return json(response, 200, { versions: store.versions.list(boardId, user.id, principal), manage: true });
+        if (!itemId && method === 'GET') return sendWritten(response, await readBoard('versions', reader, { boardId, principal }));
         if (itemId && method === 'DELETE' && !url.search) {
           requireVersionAccount(request, user.id);
           requirePrincipalSession(request, principal);
@@ -2787,8 +2804,8 @@ export function createMonAppServer({
           }
           if (textFormats) requirePrincipalSession(request, principal);
           heavyReadRate(user.id);
-          return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
-            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) }));
+          return sendWritten(response, await readBoard('version', reader, { boardId, versionId: segment(itemId), principal,
+            options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) } }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -2837,10 +2854,8 @@ export function createMonAppServer({
         if (method === 'GET' && itemId) {
           const metadataOnly = url.searchParams.size === 1 && url.searchParams.get('metadata') === '1';
           if (url.search && !metadataOnly) throw invalid('Paramètre de lecture du parcours invalide.');
-          const result = store.versionReplays.read(boardId, user.id, segment(itemId), { metadataOnly }, principal);
-          if (metadataOnly) return json(response, 200, result);
-          response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': result.length, 'Cache-Control': 'no-store' });
-          return response.end(result);
+          if (metadataOnly) return json(response, 200, store.versionReplays.read(boardId, user.id, segment(itemId), { metadataOnly }, principal));
+          return sendWritten(response, await readBoard('replay', reader, { boardId, replayId: segment(itemId), principal }));
         }
         if (url.search) throw invalid('Paramètre de partage du parcours invalide.');
         if (method === 'GET' && !itemId) return json(response, 200, store.versionReplays.list(boardId, user.id, principal));
@@ -3021,9 +3036,7 @@ export function createMonAppServer({
         if (itemId || method !== 'GET' || url.search) break;
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_account_changed', 'Rouvrez l’accueil avec le compte actif.');
-        const body = store.boardPreview(boardId, user.id, organizationMemberPrincipal(request, user, hash));
-        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
-        return response.end(body);
+        return sendWritten(response, await readBoard('preview', reader, { boardId, principal: organizationMemberPrincipal(request, user, hash) }));
       }
       case 'cover': {
         const principal = organizationMemberPrincipal(request, user, hash);

@@ -1,6 +1,7 @@
 /** Ce qu’un poste sait faire (board-desks.mjs), le même travail dans un autre fil ou sur place, et le passage des erreurs d’un fil à l’autre. */
+import { readFor } from './board-reads.mjs';
 import { databaseLinkLost, databaseTaken } from './database.mjs';
-import { readOpenings } from './live-opening.mjs';
+import { readOpenings, readSessions } from './live-opening.mjs';
 import { Phrase } from './phrase.mjs';
 import { RequestError } from './validation.mjs';
 
@@ -48,6 +49,8 @@ export const deskWork = {
   typing: (store, boardId, streams) => store.typingVerdicts(boardId, streams),
   motions: (store, boardId, streams) => store.motionVerdicts(boardId, streams),
   openings: readOpenings,
+  sessions: readSessions,
+  reading: readFor,
 };
 
 const plainPhrase = value => value instanceof Phrase

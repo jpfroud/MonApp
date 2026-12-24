@@ -39,6 +39,7 @@ async function fixture(t) {
     presentationSequences: {},
     liveAdmission: () => ({ snapshot: { board: { id: boardId, role: 'viewer' }, objects: [], revision: 0 } }),
     canFacilitate: () => false,
+    readTogether: (_kind, _args, work) => work(),
     sessionInfo: hash => memberSession && hash === member.hash ? member : null,
     canWatchMemberVisitorComments(board, account, principal, candidate) {
       assert.equal(board, boardId);

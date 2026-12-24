@@ -15,7 +15,7 @@ import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
-import { copiesTables, createOpenings, openingExtras, openingRequest } from './live-opening.mjs';
+import { copiesTables, createOpenings, createSessionReads, openingExtras, openingRequest } from './live-opening.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
@@ -182,6 +182,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   /** Ouvertures en cours de lecture, par compte. */
   const opening = new Map();
   const openBoard = createOpenings(desks);
+  const readSession = createSessionReads(desks);
   let closing = false;
   const encodeSnapshot = createLiveSnapshotEncoder();
   const organizationSsoActive = store.organizationSsoActive === true;
@@ -2222,11 +2223,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!match || request.method !== 'GET') return rejectUpgrade(socket, 404, 'Not Found');
     if (!allowsOrigin(request)) return rejectUpgrade(socket, 403, 'Forbidden');
 
-    let boardId, session, ssoPrincipal, accounts;
     try {
-      boardId = identifier(decodeURIComponent(match[1]));
-      session = auth.readSession(request);
+      const boardId = identifier(decodeURIComponent(match[1]));
+      if (!desks.parallel) return enter(request, socket, head, url, boardId, auth.readSession(request));
+      const hash = auth.sessionHash(request);
+      if (!hash) return rejectUpgrade(socket, 401, 'Unauthorized');
+      readSession(hash, (error, session) => error ? refuseUpgrade(socket, error) : enter(request, socket, head, url, boardId, session && { ...session, hash }));
+    } catch (error) { return refuseUpgrade(socket, error); }
+  }
+
+  function enter(request, socket, head, url, boardId, session) {
+    let ssoPrincipal, accounts;
+    try {
       if (!session) return rejectUpgrade(socket, 401, 'Unauthorized');
+      if (closing || socket.destroyed) return socket.destroy();
       accounts = url.searchParams.getAll('account');
       if (accounts.length && (accounts.length !== 1 || accounts[0] !== session.user.id)) return rejectUpgrade(socket, 403, 'Forbidden');
       if (connectionsOf(session.user.id) >= accountConnectionLimit) return rejectUpgrade(socket, 429, 'Too Many Requests');

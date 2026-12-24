@@ -4,7 +4,10 @@
  * — « write » : les écritures d’un tableau passent une à une, dans l’ordre donné ; `done` de l’une précède le départ de la suivante ;
  * — « read » : à sa place dans la même file, plusieurs à la fois, jamais pendant une écriture du tableau ;
  *   `front`, depuis un `done`, fait passer une suite avant ce qui attendait derrière lui ;
- * — « loose » : à côté de la file, un à la fois par nom. `stale` : le fil principal a écrit entre-temps, la réponse ne vaut plus rien.
+ * — « loose » : à côté de la file, un à la fois par nom. `stale` : le fil principal a écrit entre-temps, la réponse ne vaut plus rien ;
+ * — « short » et « long » : une lecture demandée par HTTP (board-reads.mjs), une à la fois par compte ; `boardId` est alors ce compte.
+ *   Elle passe après le travail des tableaux, sauf si elle attend depuis `overtaken`. Les longues n’occupent qu’une partie des postes.
+ *   Le fil principal n’attend jamais sa fin : c’est à l’appelant de relire les droits avant de s’en servir.
  *
  * Le reste du serveur écrit encore depuis le fil principal. `settle` attend alors, en dormant, la fin de tout ce qui est parti : aucune
  * écriture du fil principal ne croise un travail en cours. Un droit retiré, une session fermée ou une manche privée s’enregistre donc
@@ -26,6 +29,9 @@ const longestSleep = 30_000;
 const longestPause = 30_000;
 /** cv_meta garde seize compteurs, dont celui du fil principal. */
 const mostDesks = 8;
+/** Une lecture qui attend depuis ce temps, en millisecondes, prend son tour comme les autres. */
+const overtaken = 500;
+const isReading = ({ kind }) => kind === 'short' || kind === 'long';
 
 /** MONAPP_BOARD_DESKS : nombre de postes ; 0 joue tout dans le fil principal. */
 export function deskCount(env) {
@@ -93,7 +99,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     desk.opened(false);
     const { job } = desk;
     desk.job = undefined;
-    if (closed) return;
+    if (closed) { if (job && isReading(job)) finish(job, lostWith(reason)); return; }
     if (known) {
       const error = lostWith(reason);
       report(error);
@@ -127,11 +133,24 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     if (job.kind === 'write') line.writing = true;
     return job;
   };
+  /** La moitié des postes au plus, et toujours un. */
+  const longFree = () => [...desks].filter(({ job }) => job?.kind === 'long').length < Math.max(1, Math.floor(desks.size / 2));
   const runnable = line => {
     const [job] = line.jobs;
+    if (job?.kind === 'long' && parallel() && !longFree()) return false;
     return Boolean(job) && !line.held && !line.writing && (job.kind === 'read' || !line.running);
   };
-  const next = among => { for (const line of among) if (runnable(line)) return line; return undefined; };
+  function next(among) {
+    let reading;
+    const limit = performance.now() - overtaken;
+    for (const line of among) {
+      if (!runnable(line)) continue;
+      const [job] = line.jobs;
+      if (!isReading(job) || job.asked < limit) return line;
+      reading ??= line;
+    }
+    return reading;
+  }
   /** Un tour par file : un tableau chargé ne prend pas la place des autres. */
   function pump(among = paused ? [] : lines) {
     for (;;) {
@@ -168,10 +187,10 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
       done(error, value, false);
       return;
     }
-    const key = kind === 'loose' ? `${boardId}/${name}` : boardId;
+    const key = kind === 'write' || kind === 'read' ? boardId : `${boardId}/${name}`;
     let line = lines.get(key);
     if (!line) lines.set(key, line = { key, boardId, jobs: [], urgent: [], running: 0, held: 0, writing: false, home: undefined });
-    (front && line.held ? line.urgent : line.jobs).push({ line, boardId, name, args, done, kind, stale: false });
+    (front && line.held ? line.urgent : line.jobs).push({ line, boardId, name, args, done, kind, stale: false, asked: performance.now() });
     pump();
   }
 
@@ -227,6 +246,8 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
       if (closed) return;
       wait(line => line.key === line.boardId, Infinity);
       closed = true;
+      // Une lecture pas encore partie ne partira plus : sa demande reçoit une erreur au lieu d’attendre sans fin.
+      for (const line of lines.values()) if (line.jobs.length && isReading(line.jobs[0])) for (const job of line.jobs.splice(0)) job.done(lostWith('fermeture'));
       const open = [...desks];
       desks.clear();
       await Promise.all(open.map(({ worker, port }) => new Promise(resolve => {

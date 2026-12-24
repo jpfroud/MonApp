@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Joue des essais du produit sur le vrai service PostgreSQL, postes compris : tests/postgres/served.sh [essais…]. Sans argument, tous ceux qui
-# n’ouvrent pas eux-mêmes la base et ne rangent rien à côté de son fichier, sans ancienne version ni mode roulant. MONAPP_BOARD_DESKS=0 les rejoue sans poste ; PARTS=4 fichiers à la fois.
+# n’ouvrent pas eux-mêmes la base, n’en sauvegardent pas le fichier SQLite et ne rangent rien à côté de son fichier, sans ancienne version ni mode roulant. MONAPP_BOARD_DESKS=0 les rejoue sans poste ; PARTS=4 fichiers à la fois.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
@@ -11,7 +11,7 @@ if [ ! -d "$CANEVIF_TEST_POSTGRES/data" ]; then tests/postgres/start.sh "$CANEVI
 trap '[ -z "$started" ] || tests/postgres/stop.sh "$CANEVIF_TEST_POSTGRES"' EXIT
 export CANEVIF_TEST_SERVED=modele_$$ NODE_NO_WARNINGS=1
 node tests/postgres/served.mjs "$CANEVIF_TEST_SERVED" || exit 1
-[ $# -gt 0 ] || mapfile -t files < <(grep -l temporaryDatabase tests/product/*.test.mjs | xargs grep -L 'node:sqlite\|server/store.mjs\|server/database.mjs\|dirname(\|database\.path +\|copyFile\|join(database\|startRelease\|rolling')
+[ $# -gt 0 ] || mapfile -t files < <(grep -l temporaryDatabase tests/product/*.test.mjs | xargs grep -L 'node:sqlite\|server/store.mjs\|server/database.mjs\|scripts/backup.mjs\|dirname(\|database\.path +\|copyFile\|join(database\|startRelease\|rolling')
 [ $# -gt 0 ] && files=("$@")
 results=.local/logs/served${MONAPP_BOARD_DESKS:-}
 rm -rf "$results" && mkdir -p "$results"

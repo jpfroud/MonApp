@@ -925,6 +925,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   if (rolling && (dbPath === ':memory:' || !existsSync(dbPath))) throw rollingSchemaError();
   if (!rolling && dbPath !== ':memory:' && !isPostgres(dbPath)) mkdirSync(dirname(resolve(dbPath)), { recursive: true });
   const db = openDatabase(dbPath, { serves: desk ?? true });
+  const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
   let importStaging;
@@ -1087,7 +1088,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       checkRollingVersion();
     }
-    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
+    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry), charged: Boolean(desk) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
@@ -1375,6 +1376,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   } };
 
   function transaction(work, mode) {
+    // Une lecture d’ensemble a déjà ouvert l’instantané ; une écriture n’y a pas sa place et y échoue.
+    if (mode === 'DEFERRED' && together()?.open) return work();
     flushCanvasWritesBeforeTransaction?.(mode);
     // Ce que ce travail tient en mémoire vit dans transactionState : une base distante peut le jouer deux fois.
     let recorded;
@@ -5285,6 +5288,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + coalesce((SELECT length(CAST(frames AS BLOB)) FROM board_presentation_sequences WHERE board_id = :id), 0)
       AS bytes FROM board_objects WHERE board_id = :id AND deleted = 0`);
 
+  function nativeArchiveBatchBoards(boardIds, principal, hasActiveBreakout) {
+    const { accountId, sessionHash, accountPins } = principal;
+    if (accountPins?.length !== 1 || accountPins[0] !== accountId) throw nativeArchiveBatchForbidden();
+    requireCurrentSession(accountId, sessionHash, Date.now());
+    return boardIds.map(id => {
+      const board = access(id, accountId);
+      if (!board || replicationRestricted(board) || privateWorkshop.isActive(id) || hasActiveBreakout(id)
+        || organizationSsoDecision(board.organization_id, accountId, principal)?.allowed === false) {
+        throw nativeArchiveBatchForbidden();
+      }
+      return board;
+    });
+  }
+
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
     const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
@@ -7706,8 +7723,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           ...(outbox && { draftScope }), ...stored, leaseMs };
       });
     },
-    sessionInfo(tokenHash) {
-      const row = tokenHash ? statement.openSession.get(tokenHash, Date.now()) : null;
+    /** `time` : la même heure pour plusieurs sessions lues ensemble. */
+    sessionInfo(tokenHash, time = Date.now()) {
+      const row = tokenHash ? statement.openSession.get(tokenHash, time) : null;
       return row && !row.retired && applicationRules.suspendedAt(row.id) === null ? { user: userSummary(row), expiresAt: row.expires_at } : null;
     },
     sessionOidcProof(userId, tokenHash, time = Date.now()) {
@@ -7750,6 +7768,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
+    chargeSearch: (userId, query) => librarySearch.charge(userId, query),
     searchLibrary(userId, query, principal) {
       if (!organizationSsoGate) return librarySearch.search(userId, query);
       return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
@@ -8071,23 +8090,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights });
       }, 'DEFERRED');
     },
-    nativeArchiveBatch(boardIds, principal, hasActiveBreakout) {
+    /** Relu juste avant l’envoi quand un poste a préparé le fichier. */
+    requireNativeArchiveBatch: (boardIds, principal, hasActiveBreakout) => { transaction(() => nativeArchiveBatchBoards(boardIds, principal, hasActiveBreakout), 'DEFERRED'); },
+    nativeArchiveBatch(boardIds, principal, hasActiveBreakout, mode) {
       // Hold the writer reservation across the snapshot, packing and final checks.
       // No request handler can publish a membership or classification change in this synchronous section.
+      // Un poste lit sur un instantané, sans retenir personne : l’appelant relit alors les droits avant d’envoyer.
       return transaction(() => {
-        const { accountId, sessionHash, accountPins } = principal;
-        if (accountPins?.length !== 1 || accountPins[0] !== accountId) throw nativeArchiveBatchForbidden();
-        const authorized = () => {
-          requireCurrentSession(accountId, sessionHash, Date.now());
-          return boardIds.map(id => {
-            const board = access(id, accountId);
-            if (!board || replicationRestricted(board) || privateWorkshop.isActive(id) || hasActiveBreakout(id)
-              || organizationSsoDecision(board.organization_id, accountId, principal)?.allowed === false) {
-              throw nativeArchiveBatchForbidden();
-            }
-            return board;
-          });
-        };
+        const authorized = () => nativeArchiveBatchBoards(boardIds, principal, hasActiveBreakout);
         const boards = authorized();
         let total = 0;
         for (const { id } of boards) {
@@ -8102,7 +8112,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         })());
         authorized();
         return zip;
-      });
+      }, mode);
     },
     organizationSsoActive: Boolean(organizationSsoGate),
     closedOrganizations,
@@ -8805,6 +8815,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
     /** Ce que `work` écrit reste dans ce tableau : une base distante laisse alors d’autres tableaux écrire en même temps. */
     withinBoard: (boardId, work) => db.withinBoard ? db.withinBoard(boardId, work) : work(),
+    /**
+     * Plusieurs lectures sur le même instantané, comme un seul appel : une base distante les groupe. `kind` et `args` lui disent quoi prévoir.
+     * Sous SQLite, elles se jouent une à une, comme avant.
+     */
+    readTogether: (kind, args, work) => db.announced ? transaction(() => { together().open = true; return work(); }, 'DEFERRED') : work(),
+    /** Avant d’envoyer ce qu’un poste a lu (board-reads.mjs) : la session et, s’il s’agit d’un tableau, l’accès d’aujourd’hui. */
+    confirmRead: ({ userId, sessionHash, boardId, principal, owner }) => transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      if (boardId) requireBoardWithSso(boardId, userId, owner ? role => role === 'owner' : undefined, principal);
+    }, 'DEFERRED'),
+    /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
+    stillReadable: (boardIds, userId, principal) => transaction(() => new Set(boardIds.filter(id => {
+      const board = access(id, userId);
+      return board && organizationSsoDecision(board.organization_id, userId, principal)?.allowed !== false;
+    })), 'DEFERRED'),
     /** Numéro de service sous lequel d’autres connexions peuvent seconder celle-ci ; undefined pour un fichier SQLite. */
     serviceEpoch: () => db.epoch,
     onDatabaseWrite(listener) { if ('beforeWrite' in db) db.beforeWrite = listener; },

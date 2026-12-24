@@ -130,6 +130,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
   return {
     limitBoardJoin,
     readSession,
+    sessionHash,
     startSession,
     async completeOidcLogin(request, response, identity, confirmation) {
       const unavailable = () => new RequestError(401, 'unauthorized', 'Connexion indisponible.');

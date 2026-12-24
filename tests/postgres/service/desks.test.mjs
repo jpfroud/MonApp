@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { before, after, test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { createBoardDesks, deskCount, deskOptions } from '../../../server/board-desks.mjs';
@@ -269,22 +270,35 @@ test('un planificateur de 453 objets déplacé en rafale ne retient ni une créa
   const { zone, size } = await fillPlanner(f, id, 150);
   assert.ok(size >= 453, `${size} objets`);
   const [writer, neighbour] = [await f.join(f.owner, id), await f.join(f.editor, other)];
-  // Tout part d’un coup : le serveur a la rafale entière en attente quand les autres demandent leur tour.
-  const sent = Array.from({ length: 40 }, (_, index) => writer.write({ kind: 'update', objectId: zone.id, patch: { x: 10 + index } }));
-  let answered = 0;
-  const codes = Promise.all(sent.map(one => writer.next(message => message.opId === one || message.op?.id === one, 150_000).then(({ code }) => { answered++; return code; })));
-  await writer.answered(sent[0]);
+  // Dix déplacements attendent toujours au serveur, quelle que soit sa vitesse : chaque réponse en renvoie un, un refus après un instant.
+  const accepted = new Set();
+  let [rank, over] = [0, false];
+  const pusher = async () => {
+    while (!over) {
+      const x = 10 + rank++;
+      const one = writer.write({ kind: 'update', objectId: zone.id, patch: { x } });
+      const { code } = await writer.next(message => message.opId === one || message.op?.id === one, 60_000);
+      if (code === undefined) accepted.add(x);
+      else { assert.equal(code, 'rate_limited'); await delay(100); }
+    }
+  };
+  const burst = Promise.all(Array.from({ length: 10 }, pusher));
+  await until(() => accepted.size);
   /** Déplacements enregistrés pendant que cette action attendait. Un délai en secondes dirait surtout la vitesse de la machine. */
-  const passed = async action => { const before = answered; await action(); return answered - before; };
-  const created = await passed(() => f.call(f.editor, '/api/boards', 'POST', { name: 'Ailleurs' }));
-  const written = await passed(() => neighbour.answered(neighbour.write({ kind: 'create', object: note() })));
-  assert.ok(answered < sent.length, 'la rafale dure encore');
-  assert.ok(created <= 3, `${created} déplacements passés avant la création d’un tableau`);
-  assert.ok(written <= 2, `${written} déplacements passés avant une note du tableau voisin`);
-  const refused = (await codes).filter(code => code !== undefined);
-  assert.ok(refused.every(code => code === 'rate_limited'), refused.join());
+  const passed = async action => { const before = accepted.size; await action(); return accepted.size - before; };
+  const seen = { created: [], written: [] };
+  // Jusqu’à dix déplacements enregistrés : les actions tombent donc pendant, et pas seulement entre deux.
+  while (accepted.size < 10) {
+    seen.created.push(await passed(() => f.call(f.editor, '/api/boards', 'POST', { name: 'Ailleurs' })));
+    seen.written.push(await passed(() => neighbour.answered(neighbour.write({ kind: 'create', object: note() }))));
+    await delay(50);
+  }
+  over = true;
+  await burst;
+  assert.ok(Math.max(...seen.created) <= 3, `${seen.created} déplacements passés avant la création d’un tableau`);
+  assert.ok(Math.max(...seen.written) <= 2, `${seen.written} déplacements passés avant une note du tableau voisin`);
   const { x } = JSON.parse((await query(f.base, 'SELECT payload FROM board_objects WHERE board_id = $1 AND id = $2', [id, zone.id]))[0].payload);
-  assert.equal(x, 49 - refused.length, 'chaque déplacement accepté est enregistré');
+  assert.equal(x, Math.max(...accepted), 'chaque déplacement accepté est enregistré');
 });
 
 test('une page ancienne récrit un tableau pendant que son figeage attend : le figeage reste', { timeout: 60_000 }, async t => {

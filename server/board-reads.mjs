@@ -1,0 +1,85 @@
+/**
+ * Les lectures demandées par HTTP — tableau entier, versions, exports, recherche, accueil, journal — jouées par un poste (board-desks.mjs) :
+ * une longue lecture n’endort plus le fil principal. Chacune lit la session, les droits et le contenu sur un même instantané, et rend sa
+ * réponse déjà écrite. Avant de l’envoyer, le fil principal relit la session et l’accès : un droit retiré pendant la lecture la retient.
+ * Sans poste, chacune se joue sur place, comme avant.
+ */
+import { RequestError } from './validation.mjs';
+
+const written = value => ({ body: Buffer.from(JSON.stringify(value)) });
+
+/**
+ * `long` : peut prendre une seconde, parfois selon la demande ; une partie des postes seulement s’en charge. `owner` : réservée au propriétaire, à l’envoi aussi.
+ * `boards` : les tableaux cités par la réponse, à revérifier. Une salle vit dans le fil principal : ce qu’elle dit arrive en argument.
+ */
+export const reads = {
+  board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
+    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers }, principal);
+    return written({ ...snapshot, ...extra,
+      ...(store.generalAccess.raises(boardId, userId, snapshot.board.role) && { generalAccessRaise: true }),
+      // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
+      ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
+      ...(grants && { boardNoteGrants }),
+      ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
+  } },
+  boards: { play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
+  preview: { play: (store, { boardId, userId, principal }) => ({ body: store.boardPreview(boardId, userId, principal) }) },
+  versions: { owner: true, play: (store, { boardId, userId, principal }) => written({ versions: store.versions.list(boardId, userId, principal), manage: true }) },
+  version: { long: true, owner: true, play: (store, { boardId, userId, versionId, principal, options }) => written(store.versions.preview(boardId, userId, versionId, principal, options)) },
+  replay: { long: true, play: (store, { boardId, userId, replayId, principal }) => ({ body: store.versionReplays.read(boardId, userId, replayId, {}, principal) }) },
+  archive: { long: true, play: (store, { boardId, userId, principal, version, options }) => written(store.nativeArchiveScene(boardId, userId, principal, version, options)) },
+  archives: { long: true, play: (store, { boardIds, principal, busy }) => ({ body: store.nativeArchiveBatch(boardIds, principal, id => busy.includes(id), 'DEFERRED') }) },
+  search: { long: true, play(store, { userId, query, principal }) {
+    const results = store.searchLibrary(userId, query, principal);
+    return { results };
+  } },
+  history: { play: (store, { boardId, userId, filter, principal, before }) => written(store.history(boardId, userId, filter, principal, before)) },
+  editors: { play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
+};
+
+const unauthorized = () => new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+
+/** Le travail d’un poste : tout sur le même instantané. */
+export function readFor(store, _line, name, sessionHash, input) {
+  if (!Object.hasOwn(reads, name)) throw new Error(`Lecture inconnue d’un poste : ${name}`);
+  return store.readTogether({ kind: name }, { sessionHash, input }, () => {
+    if (store.sessionInfo(sessionHash)?.user.id !== input.userId) throw unauthorized();
+    return reads[name].play(store, input);
+  });
+}
+
+/** Demandes d’un compte qui attendent déjà : au-delà, il insiste sans rien gagner. */
+const mostWaiting = 100;
+
+export function createBoardReads({ store, desks }) {
+  const waiting = new Map();
+  function release(userId) {
+    const left = waiting.get(userId) - 1;
+    if (left) waiting.set(userId, left); else waiting.delete(userId);
+  }
+  /**
+   * `input` ou `input()` : ce que la lecture demande, lu à son départ. Rend undefined si la page n’attend plus. Une personne n’a qu’une
+   * lecture à la fois : ses autres attendent derrière, pas celles de ses voisins.
+   */
+  return async function read(name, { response, userId, sessionHash }, input) {
+    const { long, owner } = reads[name];
+    const asked = typeof input === 'function' ? input : () => input;
+    if (!desks.parallel) return reads[name].play(store, { ...asked(), userId });
+    const count = waiting.get(userId) ?? 0;
+    if (count >= mostWaiting) throw Object.assign(new RequestError(429, 'rate_limited', 'Trop de lectures en peu de temps. Réessayez dans une minute.'), { retryAfter: 1 });
+    waiting.set(userId, count + 1);
+    const { promise, resolve, reject } = Promise.withResolvers();
+    let given;
+    desks.run(userId, 'reading', () => {
+      if (response.destroyed) throw new URIError('gone');
+      given = { ...asked(), userId };
+      return [name, sessionHash, given];
+    }, (error, value) => { release(userId); if (error) reject(error); else resolve(value); }, (typeof long === 'function' ? long(input) : long) ? 'long' : 'short');
+    let value;
+    try { value = await promise; } catch (error) { if (error instanceof URIError) return undefined; throw error; }
+    if (response.destroyed) return undefined;
+    // Écrit depuis : une session fermée, un accès retiré, un tableau rendu ou archivé.
+    store.confirmRead({ userId, sessionHash, boardId: given.boardId, principal: given.principal, owner });
+    return value;
+  };
+}

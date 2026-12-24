@@ -128,7 +128,7 @@ function boardExcerpt(name, description, terms) {
   return remaining.length ? excerpt(description, remaining) : excerpt(name, terms);
 }
 
-export function createLibrarySearch(db, transaction, { ssoScoped = false } = {}) {
+export function createLibrarySearch(db, transaction, { ssoScoped = false, charged = false } = {}) {
   const visibleObjects = `SELECT o.board_id, o.payload FROM board_objects o JOIN boards b ON b.id = o.board_id
     WHERE o.deleted = 0 AND b.archived = 0`;
   const visibleComments = `SELECT c.board_id, c.id, c.body FROM comments c JOIN boards b ON b.id = c.board_id
@@ -328,10 +328,12 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
+    /** Compte cette recherche dans le fil qui la reçoit, avant de la confier à un poste. */
+    charge(userId, query) { if (searchTerms(query).length) charge(userId); },
     search(userId, query, allowedOrganizations = null) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
-      charge(userId);
+      if (!charged) charge(userId);
       const expression = matchExpression(terms);
       const account = { userId };
       const rows = allowedOrganizations === null ? statement.search.all(account, expression, resultLimit)
