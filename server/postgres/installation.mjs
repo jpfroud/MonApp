@@ -1,6 +1,7 @@
 /** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté. */
 import { migrations, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
+import { requireWhole, shapeSql } from './shape.mjs';
 
 const refusal = (code, message) => Object.assign(new Error(message), { code });
 const accountPattern = /^[a-z_][a-z0-9_-]{0,62}$/u;
@@ -56,6 +57,7 @@ export async function grant(client, account) {
   if (found.owner) throw refusal('postgres_account_invalid', 'Le compte de l’application doit différer du compte propriétaire du schéma.');
   await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC;
     GRANT USAGE ON SCHEMA public TO "${account}";
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "${account}";
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${account}";
     REVOKE INSERT, UPDATE, DELETE ON cv_schema FROM "${account}";
     REVOKE INSERT, DELETE ON cv_service, cv_meta FROM "${account}"`);
@@ -69,6 +71,12 @@ export async function migrate(location, { contracts = [], account }) {
     const added = plan([...before.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
     for (const name of added) await inTransaction(client, () => installStep(client, name));
     await inTransaction(client, () => grant(client, account));
-    return { added, installed: (await installedSteps(client)).map(({ name }) => name) };
+    // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
+    const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
+      WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);
+    if (unknown) await client.query(`ANALYZE ${unknown}`);
+    const installed = (await installedSteps(client)).map(({ name }) => name);
+    requireWhole(installed, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
+    return { added, installed };
   });
 }

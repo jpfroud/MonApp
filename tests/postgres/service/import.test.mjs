@@ -1,13 +1,15 @@
 /** Reprise à sens unique d’une base SQLite, sur des données synthétiques ; compte de l’application ; bases impropres. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { copyFile, readFile, stat } from 'node:fs/promises';
+import { once } from 'node:events';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from '../../product/support.mjs';
-import { query, serviceBase } from './support.mjs';
+import { node, query, root, serviceBase, until } from './support.mjs';
 
 const print = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 
@@ -93,6 +95,23 @@ test('une base déjà occupée, une valeur que PostgreSQL ne sait pas garder ou 
   assert.match((await base.manage('import', '--from', from.path, '--apply')).stdout, /Reprise enregistrée/u, 'une base seulement installée reste acceptée');
 });
 
+test('interrompue, une reprise ne laisse aucune copie de la base ; un reste d’avant est signalé', { timeout: 60_000 }, async t => {
+  const from = await original(t);
+  const base = await serviceBase(t, { migrated: false });
+  const temporary = await mkdtemp(join(base.files, 'tmp-'));
+  const child = spawn(process.execPath, ['server/postgres/manage.mjs', 'import', '--database', base.owner, '--account', 'service_canevif', '--from', from.path, '--apply'],
+    { cwd: root, env: { ...process.env, TMPDIR: temporary }, stdio: 'ignore' });
+  const stopped = once(child, 'exit');
+  await until(async () => (await readdir(temporary)).length);
+  child.kill('SIGINT');
+  assert.deepEqual(await stopped, [130, null]);
+  assert.deepEqual(await readdir(temporary), []);
+  await mkdir(join(temporary, 'canevif-reprise-ancien'));
+  const { stdout } = await node(['server/postgres/manage.mjs', 'import', '--database', base.owner, '--account', 'service_canevif', '--from', from.path], { env: { ...process.env, TMPDIR: temporary } });
+  assert.match(stdout, /Copies laissées par une reprise interrompue.*canevif-reprise-ancien/u);
+  assert.deepEqual(await readdir(temporary), ['canevif-reprise-ancien']);
+});
+
 test('le service refuse un compte trop puissant, une base sans schéma ou un autre classement', { timeout: 60_000 }, async t => {
   const base = await serviceBase(t);
   assert.throws(() => createStore(base.owner), { code: 'postgres_account_too_powerful' });
@@ -100,6 +119,11 @@ test('le service refuse un compte trop puissant, une base sans schéma ou un aut
   assert.throws(() => createStore(base.address()), { code: 'postgres_account_too_powerful' });
   await query(base.name, 'REVOKE CREATE ON SCHEMA public FROM service_canevif');
   createStore(base.address()).close();
+  // Un compte à part : les rôles valent pour tout le PostgreSQL d’essai.
+  const reader = `lecteur_${randomBytes(6).toString('hex')}`;
+  await query(base.name, `CREATE ROLE ${reader} LOGIN IN ROLE pg_read_server_files`);
+  t.after(() => query('postgres', `DROP ROLE ${reader}`));
+  assert.throws(() => createStore(base.address().replace('service_canevif', reader)), { code: 'postgres_account_too_powerful' });
   const denied = async sql => {
     await assert.rejects(query(base.name, `BEGIN; SET LOCAL ROLE service_canevif; ${sql}; COMMIT`), { code: '42501' }, sql);
   };

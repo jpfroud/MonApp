@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi } from './support.mjs';
-import { english, reads, shoot } from './languages-support.mjs';
+import { button, english, reads, shoot } from './languages-support.mjs';
 
-const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const own = ['Ana Stone', 'Roadmap', 'Ideas', 'Results'];
 
 /** Un tableau en anglais : deux zones, des post-it, et leur plan. */

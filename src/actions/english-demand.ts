@@ -21,7 +21,7 @@ importer: load
 dupliquer: clone
 rassembler: gather bring
 vote: voting poll
-participant: person participant
+participant: person participant everyone everybody
 verrouiller: freeze
 deverrouiller: unfreeze
 raccourci: hotkey
@@ -31,8 +31,8 @@ export const synonyms: ReadonlyArray<readonly [word: string, meaning: string]> =
 
 /** Expressions lues comme un seul mot, dans l’ordre. */
 export const phrases: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^((?:un)?lock) all$/gu, '$1 everything'],
-  [/^((?:un)?lock) (?:(?:the|this|my) )?(?:whole |entire |full )?board\b/gu, '$1 tout'],
+  [/^((?:un)?(?:lock|freeze)) all$/gu, '$1 everything'],
+  [/^((?:un)?(?:lock|freeze)) (?:(?:the|this|my) )?(?:whole |entire |full )?board\b/gu, '$1 tout'],
   // Au singulier, un verrou vise l’objet choisi. « the sticky notes » reste au pluriel.
   [/^((?:un)?(?:lock|freeze)) (?:an?|this|that|the|my) (?:sticky note|sticky(?! note)|note|object|item|heading|title|text|shape|area|frame|image|connector|card)$/gu, '$1 selection'],
   [/\b(?:text box(?:es)?)\b/gu, 'texte'],
@@ -40,6 +40,8 @@ export const phrases: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bin (?:a )?(?:line|row)s?\b/gu, 'rangee'],
   [/\b(?:add|create|insert|make|set|put|new|start|begin|launch|run) (?:up )?(?:an? )?(?:new )?(?=(?:timer|countdown|stopwatch)\b)/gu, 'lancer '],
   [/\b(?:add|create|insert|make|set|put|start|begin|launch|run) (?:up )?(?:an? )?(?=[\w\d. -]*(?:hour|hr|minute|min|second|sec)s? (?:long )?(?:timer|countdown|stopwatch)\b)/gu, 'lancer '],
+  // « Duplicate board » n’a pas d’article : sans ce mot, la copie de la sélection passerait devant.
+  [/^(duplicate|clone|rename) (?:the|this|my) (?:whole |entire |full )?board$/gu, '$1 board'],
   [/\b(?:the|this|my) (?:whole |entire |full )?board\b/gu, ' '],
 ];
 
@@ -59,7 +61,7 @@ export const beforeNumbers = (text: string) => text.replace(/\b(\d+),(?=\d{3}\b)
 
 /** « half an hour », « an hour and a half », « 5-minute ». Les nombres sont déjà en chiffres. */
 export const durations = (text: string) => text
-  .replace(/(\d)-(?=(?:hour|hr|minute|min|second|sec)s?\b)/gu, '$1 ').replace(/\bhrs?\b/gu, 'h')
+  .replace(/(\d) more (?=(?:hour|hr|minute|min|second|sec)s?\b)/gu, '$1 ').replace(/(\d)-(?=(?:hour|hr|minute|min|second|sec)s?\b)/gu, '$1 ').replace(/\bhrs?\b/gu, 'h')
   // hors traduction : durées réécrites en chiffres.
   .replace(/\b(?:an? )?half(?: an| a)?[ -]hour\b/gu, '30 minutes').replace(/\b(?:an? )?quarter(?: of)?(?: an)? hour\b/gu, '15 minutes')
   .replace(/\b(?:an?) (?=(?:hour|minute|second)\b)/gu, '1 ').replace(/\b(\d+) and a half (?=(?:hour|minute)s?\b)/gu, '$1.5 ')

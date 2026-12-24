@@ -1,4 +1,5 @@
 // Écrit src/emoji/emoji-data.ts : tous les émojis d’Unicode, leurs noms et leurs mots de recherche, en français et en anglais.
+// Écrit aussi leurs noms anglais dans src/i18n/en/words/emojis.json.
 // Les noms viennent des annotations CLDR d’Unicode, reprises par emojibase. L’archive npm, à la version et à l’empreinte ci-dessous, n’est pas une dépendance :
 //   npm pack emojibase-data@18.0.0 && node scripts/generate-emoji-list.mjs emojibase-data-18.0.0.tgz
 import { createHash } from 'node:crypto';
@@ -45,7 +46,13 @@ const lines = families.map(family => unpack('package/fr/data.json').filter(({ gr
   return [emoji.emoji, label, words.join(' '), (emoji.version > 14 ? emoji.version : '') + (tones.length ? 't' : '')].join('|');
 }).join('\n'));
 
+const signs = lines.flatMap(family => family.split('\n')).map(line => line.split('|', 1)[0]);
+const englishNames = new Map([...english.values()].map(({ emoji, label }) => [emoji, tidy(label.replaceAll('\'', '’'))]));
+await writeFile(new URL('../src/i18n/en/words/emojis.json', import.meta.url),
+  JSON.stringify(Object.fromEntries(signs.map(sign => [sign, englishNames.get(sign)])), null, 1) + '\n');
 await writeFile(new URL('../src/emoji/emoji-data.ts', import.meta.url), `// Écrit par scripts/generate-emoji-list.mjs, ne pas modifier. Noms : Unicode CLDR, par emojibase-data 18.0.0 (public/licenses).
 /** Une chaîne par famille, une ligne par émoji : signe, nom, autres mots, version récente et « t » s’il a des teintes. */
-export default ${JSON.stringify(lines, null, 1)};
+export default [
+${lines.map(family => ` // hors traduction : les autres langues ont leur liste, src/i18n/<code>/words/emojis.json.\n ${JSON.stringify(family)}`).join(',\n')}
+];
 `);

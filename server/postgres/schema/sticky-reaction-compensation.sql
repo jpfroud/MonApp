@@ -21,28 +21,32 @@ ALTER TABLE board_sticky_clear_reaction_entries ADD FOREIGN KEY (board_id, actor
 CREATE FUNCTION board_sticky_clear_reaction_receipt_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (((NEW.state <> 'cleared') OR (NEW.head_operation_id <> NEW.receipt_id)) OR (NOT EXISTS (SELECT 1 FROM board_draft_scopes AS s WHERE (((s.board_id = NEW.board_id) AND (s.user_id = NEW.actor_id)) AND (s.draft_scope = NEW.draft_scope))))) THEN PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_receipt_required')) AS controle; END IF;
+  IF (((NEW.state <> 'cleared') OR (NEW.head_operation_id <> NEW.receipt_id)) OR (NOT EXISTS (SELECT 1 FROM board_draft_scopes AS s WHERE (((s.board_id = NEW.board_id) AND (s.user_id = NEW.actor_id)) AND (s.draft_scope = NEW.draft_scope))))) THEN
+  PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_receipt_required')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_receipt_insert BEFORE INSERT ON board_sticky_clear_reaction_receipts FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_receipt_insert_fn();
 CREATE FUNCTION board_sticky_clear_reaction_receipt_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (((NOT (((((((((NEW.board_id IS NOT DISTINCT FROM OLD.board_id) AND (NEW.actor_id IS NOT DISTINCT FROM OLD.actor_id)) AND (NEW.receipt_id IS NOT DISTINCT FROM OLD.receipt_id)) AND (NEW.draft_scope IS NOT DISTINCT FROM OLD.draft_scope)) AND (NEW.note_count IS NOT DISTINCT FROM OLD.note_count)) AND (NEW.reaction_count IS NOT DISTINCT FROM OLD.reaction_count)) AND (NEW.created_at IS NOT DISTINCT FROM OLD.created_at)) AND (NEW.expires_at IS NOT DISTINCT FROM OLD.expires_at)))) OR (NEW.state = OLD.state)) OR (NOT (((SELECT o.revision FROM board_operations AS o WHERE (((o.board_id = NEW.board_id) AND (o.user_id = NEW.actor_id)) AND (o.operation_id = NEW.head_operation_id))) > (SELECT o.revision FROM board_operations AS o WHERE (((o.board_id = OLD.board_id) AND (o.user_id = OLD.actor_id)) AND (o.operation_id = OLD.head_operation_id))))))) THEN PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_step_required')) AS controle; END IF;
+  IF (((NOT (((((((((NEW.board_id IS NOT DISTINCT FROM OLD.board_id) AND (NEW.actor_id IS NOT DISTINCT FROM OLD.actor_id)) AND (NEW.receipt_id IS NOT DISTINCT FROM OLD.receipt_id)) AND (NEW.draft_scope IS NOT DISTINCT FROM OLD.draft_scope)) AND (NEW.note_count IS NOT DISTINCT FROM OLD.note_count)) AND (NEW.reaction_count IS NOT DISTINCT FROM OLD.reaction_count)) AND (NEW.created_at IS NOT DISTINCT FROM OLD.created_at)) AND (NEW.expires_at IS NOT DISTINCT FROM OLD.expires_at)))) OR (NEW.state = OLD.state)) OR (NOT (((SELECT o.revision FROM board_operations AS o WHERE (((o.board_id = NEW.board_id) AND (o.user_id = NEW.actor_id)) AND (o.operation_id = NEW.head_operation_id))) > (SELECT o.revision FROM board_operations AS o WHERE (((o.board_id = OLD.board_id) AND (o.user_id = OLD.actor_id)) AND (o.operation_id = OLD.head_operation_id))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_step_required')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_receipt_update BEFORE UPDATE ON board_sticky_clear_reaction_receipts FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_receipt_update_fn();
 CREATE FUNCTION board_sticky_clear_reaction_note_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NOT EXISTS (SELECT 1 FROM board_objects AS n WHERE (((((n.board_id = NEW.board_id) AND (n.id = NEW.object_id)) AND (n.created_revision = NEW.created_revision)) AND (n.deleted = 0)) AND (cv_json_extract(n.payload, '$.type') = cv_json_quote('sticky'::text))))) OR (NEW.expected_counter <> COALESCE((SELECT c.counter FROM board_sticky_reaction_counters AS c WHERE (((c.board_id = NEW.board_id) AND (c.object_id = NEW.object_id)) AND (c.created_revision = NEW.created_revision))), 0))) THEN PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_incarnation_required')) AS controle; END IF;
+  IF ((NOT EXISTS (SELECT 1 FROM board_objects AS n WHERE (((((n.board_id = NEW.board_id) AND (n.id = NEW.object_id)) AND (n.created_revision = NEW.created_revision)) AND (n.deleted = 0)) AND (cv_json_extract(n.payload, '$.type') = '"sticky"')))) OR (NEW.expected_counter <> COALESCE((SELECT c.counter FROM board_sticky_reaction_counters AS c WHERE (((c.board_id = NEW.board_id) AND (c.object_id = NEW.object_id)) AND (c.created_revision = NEW.created_revision))), 0))) THEN
+  PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_incarnation_required')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_note_insert BEFORE INSERT ON board_sticky_clear_reaction_notes FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_note_insert_fn();
 CREATE FUNCTION board_sticky_clear_reaction_note_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((NOT ((((((NEW.board_id IS NOT DISTINCT FROM OLD.board_id) AND (NEW.actor_id IS NOT DISTINCT FROM OLD.actor_id)) AND (NEW.receipt_id IS NOT DISTINCT FROM OLD.receipt_id)) AND (NEW.object_id IS NOT DISTINCT FROM OLD.object_id)) AND (NEW.created_revision IS NOT DISTINCT FROM OLD.created_revision)))) OR (NOT EXISTS (SELECT 1 FROM board_objects AS n WHERE (((((n.board_id = NEW.board_id) AND (n.id = NEW.object_id)) AND (n.created_revision = NEW.created_revision)) AND (n.deleted = 0)) AND (cv_json_extract(n.payload, '$.type') = cv_json_quote('sticky'::text)))))) OR (NEW.expected_counter < OLD.expected_counter)) OR (NEW.expected_counter <> COALESCE((SELECT c.counter FROM board_sticky_reaction_counters AS c WHERE (((c.board_id = NEW.board_id) AND (c.object_id = NEW.object_id)) AND (c.created_revision = NEW.created_revision))), 0))) THEN PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_incarnation_required')) AS controle; END IF;
+  IF ((((NOT ((((((NEW.board_id IS NOT DISTINCT FROM OLD.board_id) AND (NEW.actor_id IS NOT DISTINCT FROM OLD.actor_id)) AND (NEW.receipt_id IS NOT DISTINCT FROM OLD.receipt_id)) AND (NEW.object_id IS NOT DISTINCT FROM OLD.object_id)) AND (NEW.created_revision IS NOT DISTINCT FROM OLD.created_revision)))) OR (NOT EXISTS (SELECT 1 FROM board_objects AS n WHERE (((((n.board_id = NEW.board_id) AND (n.id = NEW.object_id)) AND (n.created_revision = NEW.created_revision)) AND (n.deleted = 0)) AND (cv_json_extract(n.payload, '$.type') = '"sticky"'))))) OR (NEW.expected_counter < OLD.expected_counter)) OR (NEW.expected_counter <> COALESCE((SELECT c.counter FROM board_sticky_reaction_counters AS c WHERE (((c.board_id = NEW.board_id) AND (c.object_id = NEW.object_id)) AND (c.created_revision = NEW.created_revision))), 0))) THEN
+  PERFORM * FROM (SELECT cv_raise('sticky_reaction_compensation_incarnation_required')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_note_update BEFORE UPDATE ON board_sticky_clear_reaction_notes FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_note_update_fn();
@@ -69,8 +73,11 @@ END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_entries_discard_receipt AFTER DELETE ON board_sticky_clear_reaction_entries FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_entries_discard_receipt_fn();
 CREATE FUNCTION board_sticky_clear_reaction_end_incarnation_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (((NEW.deleted <> 0) OR (NEW.created_revision <> OLD.created_revision)) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_quote('sticky'::text))) THEN DELETE FROM board_sticky_clear_reaction_receipts WHERE ((board_id, actor_id, receipt_id) IN (SELECT board_id, actor_id, receipt_id FROM board_sticky_clear_reaction_notes WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)))); END IF;
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (((NEW.deleted <> 0) OR (NEW.created_revision <> OLD.created_revision)) OR (nullif(cv_new_payload #> '{type}', 'null') IS DISTINCT FROM '"sticky"')) THEN
+  DELETE FROM board_sticky_clear_reaction_receipts WHERE ((board_id, actor_id, receipt_id) IN (SELECT board_id, actor_id, receipt_id FROM board_sticky_clear_reaction_notes WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_clear_reaction_end_incarnation AFTER UPDATE OF deleted, created_revision, payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_sticky_clear_reaction_end_incarnation_fn();

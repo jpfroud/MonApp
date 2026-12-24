@@ -4,7 +4,7 @@ function pixelsOf(image: CanvasImageSource) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = side;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Canevas indisponible.');
+  if (!context) throw new Error('Canevas indisponible.'); // hors traduction : jamais affiché.
   context.drawImage(image, 0, 0, side, side);
   return context.getImageData(0, 0, side, side).data;
 }

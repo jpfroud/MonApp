@@ -41,10 +41,10 @@ export async function serviceBase(t, { migrated = true, contracts = [] } = {}) {
  * Une prise entre le serveur et PostgreSQL, à couper au moment voulu. `loseReply('COMMIT')` laisse passer la demande et perd la réponse :
  * le sort de l’écriture devient inconnu. `loseRequest` la perd avant la base.
  */
-export async function relay(t) {
+export async function relay(t, { delay = 0 } = {}) {
   const directory = await mkdtemp(join(folder, 'relais-'));
   const name = '.s.PGSQL.5432';
-  const worker = new Worker(new URL('./relay-worker.mjs', import.meta.url), { workerData: { from: join(directory, name), to: join(folder, name) } });
+  const worker = new Worker(new URL('./relay-worker.mjs', import.meta.url), { workerData: { from: join(directory, name), to: join(folder, name), delay } });
   await once(worker, 'message');
   t.after(async () => { await worker.terminate(); await rm(directory, { recursive: true, force: true }); });
   let rank = 0;
@@ -54,6 +54,7 @@ export async function relay(t) {
     loseReply: marker => ask({ set: { marker, deliver: true } }),
     loseRequest: marker => ask({ set: { marker, deliver: false } }),
     cut: () => ask({ set: { open: false }, cut: true }),
+    cutClient: () => ask({ cut: 'client' }),
     restore: () => ask({ set: { open: true } }),
     cuts: () => ask({}),
   };

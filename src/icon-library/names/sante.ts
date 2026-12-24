@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 accessibility|Accessibilité|handicap, fauteuil roulant, inclusion, accès adapté, mobilité réduite, inclusion handicap accessible
 activity|Courbe d’activité|pouls, mouvement, forme physique, suivi, tendance, santé

@@ -7,6 +7,8 @@ import { parseArgs } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { WebSocket } from 'ws';
+import { maintenance } from '../server/postgres/installation.mjs';
+import { postgresLocation } from '../server/postgres/location.mjs';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
 import { grantEditors } from './load-members.mjs';
@@ -24,6 +26,8 @@ const { values } = parseArgs({ options: {
   /** Personnes qui déplacent sans arrêt un objet, dix envois par seconde chacune ; la première en déplace 200. */
   movers: { type: 'string', default: '0' },
   'exercise-search': { type: 'boolean', default: false },
+  /** Une base PostgreSQL vide mais installée, à la place d’un fichier SQLite jetable (tests/postgres/service/load.mjs). */
+  database: { type: 'string' },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
 
@@ -75,6 +79,8 @@ async function createFixture(url, dbPath) {
   const boardId = response.data.board.id;
   const path = `/api/boards/${boardId}`;
   const initialIds = Array.from({ length: objects }, () => randomUUID());
+  // Sur PostgreSQL, un seul processus sert : le serveur s’arrête le temps de préparer le tableau.
+  if (values.database) await service.close();
   const fixtureStore = createStore(dbPath);
   try {
     const { draftScope } = fixtureStore.snapshot(boardId, owner.id, { metadataOnly: true });
@@ -87,17 +93,24 @@ async function createFixture(url, dbPath) {
   } finally {
     fixtureStore.close();
   }
+  if (values.database) {
+    await maintenance(postgresLocation(process.env.MONAPP_POSTGRES_OWNER), client => client.query('ANALYZE'));
+    service = await isolatedServer(dbPath);
+    url = service.url;
+  }
   console.log(`${objects} objets persistés. Création des ${clients} comptes de recette.`);
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, index) => account(url, `Éditeur ${batch + index + 1}`)));
     actors.push(...guests);
   }
+  if (values.database) await service.close();
   grantEditors(dbPath, boardId, owner, actors.slice(1));
+  if (values.database) service = await isolatedServer(dbPath);
   return { boardId, path, actors, initialIds, owner };
 }
 
-const database = await temporaryDatabase();
+const database = values.database ? { path: values.database, async close() {} } : await temporaryDatabase();
 let service;
 const sockets = [];
 try {

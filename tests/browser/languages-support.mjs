@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+export const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const shots = process.env.MONAPP_SHOTS;
 export const shoot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${page.viewportSize().width}-${name}.png` }); };
 
