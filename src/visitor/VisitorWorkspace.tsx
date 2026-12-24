@@ -271,7 +271,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
   const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
+    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
@@ -717,7 +717,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
-          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
+          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>

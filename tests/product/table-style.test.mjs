@@ -20,7 +20,8 @@ const { settleTable, squeezedTable, tableSizes, heldBox } = await import('../../
 const { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } = await import('../../src/table-structure.ts');
 const { formatChosenCells, formatWholeTable } = await import('../../src/table-cells/table-text-format.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
-const { tableCopyShift } = await import('../../server/table-copy-place.mjs');
+const { copyShift } = await import('../../server/copy-place.mjs');
+const { rotatedShapeBounds } = await import('../../server/shape-rotation.mjs');
 hook.deregister();
 
 const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, followCell, insertIndex, keepMergedContent, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
@@ -280,13 +281,33 @@ test('the SVG draws each cell with its own look and each line at its own size', 
   }
 });
 
+test('copies repeated in the corner of the board never hide one another', () => {
+  let object = { x: 190, y: 90, w: 300, h: 200 };
+  const seen = [];
+  for (let turn = 0; turn < 8; turn++) {
+    seen.push(`${object.x} ${object.y}`);
+    const { x, y } = copyShift([object], { bounds: { width: 1000, height: 600 } });
+    object = { ...object, x: object.x + x, y: object.y + y };
+    assert.ok(object.x >= -500 && object.y >= -300 && object.x + object.w <= 500 && object.y + object.h <= 300);
+  }
+  assert.equal(new Set(seen).size, seen.length);
+  assert.deepEqual(copyShift([{ x: -490, y: -280, w: 980, h: 560 }], { bounds: { width: 1000, height: 600 } }), { x: -10, y: -20 }, 'presque aussi grande que le tableau blanc');
+});
+
+test('a copy stays in the area of its originals when there is room, and never on top of them', () => {
+  const object = { x: 0, y: 0, w: 100, h: 100 }, zone = { x: -20, y: -20, w: 300, h: 300 };
+  assert.deepEqual(copyShift([object], { zone }), { x: 124, y: 0 });
+  assert.deepEqual(copyShift([{ ...object, x: 124 }], { zone }), { x: 0, y: 124 }, 'à droite, elle sortirait de la zone');
+  assert.deepEqual(copyShift([{ ...object, x: 124, y: 124 }], { zone }), { x: 124, y: 0 }, 'zone pleine : la copie en sort');
+  assert.deepEqual(copyShift([{ x: 100, y: 50, w: -100, h: -50 }]), { x: 124, y: 0 }, 'un trait tiré vers la gauche');
+});
+
 test('a copy sits on the right, below when the board ends, and never leaves it', () => {
   const object = { ...table([['a']]), x: 0, y: 0, w: 300, h: 200 };
-  assert.deepEqual(tableCopyShift([object]), { x: 328, y: 0 });
-  assert.deepEqual(tableCopyShift([object, { ...object, x: 400 }]), { x: 728, y: 0 });
-  assert.deepEqual(tableCopyShift([object], { width: 1000, height: 2000 }), { x: 0, y: 228 });
-  assert.deepEqual(tableCopyShift([object], { width: 1000, height: 600 }), { x: 28, y: 28 });
-  assert.deepEqual(tableCopyShift([{ ...object, x: 190, y: 90 }], { width: 1000, height: 600 }), { x: -28, y: -28 }, 'dans le coin, elle repart vers l’intérieur');
-  const turned = tableCopyShift([{ ...object, rotation: 90, rotationActive: true }]);
-  assert.deepEqual([Math.round(turned.x), turned.y], [228, 0], 'tourné, il compte pour la place qu’il prend');
+  assert.deepEqual(copyShift([object]), { x: 324, y: 0 });
+  assert.deepEqual(copyShift([object, { ...object, x: 400 }]), { x: 724, y: 0 });
+  assert.deepEqual(copyShift([object], { bounds: { width: 1000, height: 2000 } }), { x: 0, y: 224 });
+  assert.deepEqual(copyShift([object], { bounds: { width: 1000, height: 2000, x: 400, y: 0 } }), { x: 324, y: 0 }, 'le tableau blanc n’est pas toujours centré sur l’origine');
+  const turned = copyShift([rotatedShapeBounds({ ...object, rotation: 90, rotationActive: true })]);
+  assert.deepEqual([Math.round(turned.x), turned.y], [224, 0], 'tourné, il compte pour la place qu’il prend');
 });

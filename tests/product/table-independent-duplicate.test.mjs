@@ -85,7 +85,7 @@ test('a received grid copy and its exact restoration survive a real previous sto
   const { createStore: previous } = await import(pathToFileURL(resolve(predecessor)).href);
   const copy = f.command();
   const result = f.change(copy);
-  const copiedObject = { ...f.source, id: copy.objectId, x: f.source.x + f.source.w + 28, y: f.source.y, locked: false };
+  const copiedObject = { ...f.source, id: copy.objectId, x: f.source.x + f.source.w + 24, y: f.source.y, locked: false };
   assert.deepEqual(result.receipt, { id: copy.id, action: 'copy', objectId: copy.objectId, generation: 4, revision: 4 });
   assert.deepEqual(result.commit.op.object, copiedObject);
   assert.deepEqual(result.commit.tableFields, { generation: 4, fields, rowLayout });
@@ -206,8 +206,8 @@ test('a group copies two autonomous grids and their independently typed and rich
   const objects = command.items.map((item, index) => ({ objectId: item.objectId, generation: before.revision + index + 1, revision: before.revision + index + 1 }));
   assert.deepEqual(copied.receipt, { id: command.id, action: 'copy', objects, revision: before.revision + 2 });
   assert.equal(copied.commits.length, 2);
-  // À droite du dernier tableau, à 28 px ; l’écart entre les deux ne change pas.
-  const across = other.x + other.w - f.source.x + 28;
+  // À droite du dernier tableau, à 24 px ; l’écart entre les deux ne change pas.
+  const across = other.x + other.w - f.source.x + 24;
   for (const [index, item] of copied.commits.entries()) {
     const source = [f.source, other][index], objectId = objects[index].objectId;
     assert.deepEqual(item.commit.op.object, { ...source, id: objectId, x: source.x + across, y: source.y, locked: false });

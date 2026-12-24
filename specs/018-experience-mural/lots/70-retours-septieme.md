@@ -1,0 +1,64 @@
+# Lot 70 · Retours sur la septième préversion
+
+**But.** Corriger ce que le propriétaire relève en essayant la préversion `c2e490e9`. Tâche T85. D’autres retours s’ajoutent ici à mesure qu’ils arrivent.
+
+## Retour 1 · Ctrl+D pose la copie par-dessus l’original
+
+Ses mots : « Voici la vidéo quand je fais CTRL-D pour dupliquer un ticket ou un objet dans Mural. Ça le met à côté, alors que sur Canvif, ça le superpose par-dessus, c’est moins bien fait. il faut faire pareil ».
+
+**Dans Mural**, d’après sa vidéo : la copie se place à droite, à la même hauteur, à environ 24 unités. Elle devient la sélection ; le Ctrl+D suivant part d’elle et la rangée reste régulière. La vue ne bouge pas.
+
+**Reproduit.** Toute copie se posait 28 unités plus bas et plus à droite, donc sur l’original. Seuls les tableaux allaient déjà à droite, à 28. Le nouvel essai, joué sur le code d’avant, échoue 22 fois sur 23 ; le 23e porte sur le collage, qui allait bien.
+
+**Corrigé.** La copie se pose à droite de la boîte englobante de toute la sélection, à la même hauteur, à 24. Une seule règle, `server/copy-place.mjs`, sert à la page et au serveur.
+
+| Chemin | Essai |
+|---|---|
+| Post-it, texte, forme, image, dessin, groupe, sélection multiple, post-it reliés, zone et contenu, carte mentale | deux copies de suite, puis deux annulations |
+| Tableau seul (copie faite par le serveur) ou avec d’autres objets | idem |
+| Connecteur ou trait seul | à droite, détaché |
+| Zone en grille entière | à droite ; ses post-it s’y rangent comme avant |
+| Objet tourné | compte pour la place qu’il prend à l’écran |
+| Atelier, outil Formes retiré (copie faite par le serveur) | forme seule, groupe, sélection mêlée |
+| Menu « Dupliquer », « Dupliquer la zone sans son contenu » | même place |
+| Visiteur, à 1440 px et au téléphone | même place, une annulation |
+| Téléphone, membre | deux copies restent à l’écran |
+
+Le planificateur est une zone et suit la même règle ; aucun essai de placement ne lui est propre.
+
+## Décisions prises en autonomie
+
+L’aide publique de Mural dit seulement que la copie se pose « right to the side » ([leçon](https://learning.mural.co/lessons/duplicating-and-arranging-objects-in-a-mural), lue le 24 décembre 2026) et que les zones en grille s’adaptent à leurs post-it. Elle ne dit rien des cas suivants ; seul un essai dans Mural les trancherait.
+
+- **Place de droite occupée** : la copie s’y pose quand même, sans pousser personne. Refaire Ctrl+D sur le même original pose donc la seconde copie exactement sur la première. Autre option : chercher la place libre suivante.
+- **Dans une zone libre** : à droite si la copie y tient ; sinon dessous, dans la zone ; sinon elle sort par la droite et n’en fait plus partie. La zone ne grandit pas : elle ne le fait pour aucun autre objet (lot 67).
+- **Dans une grille** : le rangement actuel reste. Quand rien ne range la copie (visiteur, grille verrouillée, serveur plus ancien), elle se pose à côté de la grille : une case plus loin, elle cacherait exactement le post-it voisin.
+- **Canevas borné, ou zone d’un sous-groupe** : à droite, sinon dessous, sinon décalée de 24 vers l’intérieur, ce qui ne retombe pas sur la copie précédente.
+- **Copie hors de la vue** : rien ne bouge tant qu’on en voit la moitié, ou 96 pixels. Sinon la vue glisse du strict nécessaire, à la même échelle.
+- **Visiteur qui double une zone vide** : elle ne prend pas ce qui se trouve à droite, comme pour un membre.
+
+Retour en arrière : `copyGap` et `copyShift` dans `server/copy-place.mjs`.
+
+## Coller et Alt+glisser
+
+Inchangés. Constaté : trois Ctrl+V de suite se rangent côte à côte, sans recouvrement ; un essai permanent le garde. En revanche, « Coller ici » choisi deux fois au même point pose la seconde copie exactement sur la première, qui ne se voit plus : le point visé est respecté tel quel. Non changé, la consigne étant de garder le collage actuel ; à trancher.
+
+## Limites connues
+
+- Un lot de plusieurs copies enrichies fait glisser la vue avant la confirmation du serveur, comme un collage. Si le serveur refuse, la vue reste où elle est.
+- Zones imbriquées, outil Formes retiré : une copie qui sort de la zone intérieure n’est rattachée à aucune zone par le serveur ; la page, elle, la rattache à la zone extérieure.
+- Tour privé et présentation : la copie n’y porte pas sa zone. À partir de la deuxième, la règle des zones ne joue plus.
+
+## Résultat
+
+Joué sur le code fusionné avec les lots 44, 71 et 72, le 24 décembre 2026.
+
+- **Page et serveur** : suite produit complète en deux passes, la première ayant été coupée par son délai. Deux échecs dans cette première passe, machine chargée (`one-person-load`, `rolling-handover`) ; les deux fichiers passent rejoués seuls.
+- **Chromium** : 64 fichiers, 588 essais passés, 1 ignoré, 2 échoués, corrigés depuis et rejoués. Ils rouvraient le même tableau en attendant la vue de départ, alors que le lot 72 rouvre là où on l’a quitté ; ils s’ouvrent maintenant comme une première visite.
+- **Firefox et WebKit** : 6 fichiers chacun, dont `duplicate-beside` ; 92 passés sous Firefox, 91 sous WebKit. Un échec WebKit, `last-view` (retour d’un visiteur, lot 72), non reproduit en 3 reprises.
+- **Écrans regardés**, 1440 et 390 px : rangée régulière, barre sur la dernière copie, copie visible au téléphone.
+- **Relecture indépendante** : aucun défaut bloquant ; les quatre points importants sont corrigés, sauf la zone en tour privé notée plus haut.
+
+**Essais changés parce que le comportement voulu change** (ils fixaient le décalage de 28) : `board`, `grid-history-together`, `grid-note-copies`, `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `visitor-tools`, `workshop-tools` au navigateur ; `grid-area-clipboard`, `table-independent-duplicate`, `table-style`, `workshop-tools`, `mermaid-state` côté produit. Une partie de `workshop-tools` se joue à 1920 px, pour que le panneau des propriétés ne cache pas les copies.
+
+Essais permanents ajoutés : `tests/browser/duplicate-beside.spec.mjs` et `tests/product/copy-place.test.mjs`.

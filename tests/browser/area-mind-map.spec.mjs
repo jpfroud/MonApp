@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { areaBoard, canvas, item } from './area-board-support.mjs';
 import { openPlan, planBoard } from './planned-board.mjs';
-import { chooseContextCommand, grantByApi, openAtStartView, registerByApi, withoutGuides } from './support.mjs';
+import { alwaysFirstVisit, chooseContextCommand, grantByApi, openAtStartView, registerByApi, withoutGuides } from './support.mjs';
 import { enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -121,7 +121,8 @@ test('un nœud ajouté ou rattaché suit la zone de sa carte', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect.poll(homes).toEqual({ ...all('Atelier'), Neuf: 'Atelier', Ailleurs: null, Rattaché: null });
 
-  // La saisie a rapproché la vue.
+  // La saisie a rapproché la vue : on rouvre comme à la première visite.
+  await alwaysFirstVisit(page);
   await openAtStartView(page, board.id, view);
   await drag({ x: 640, y: 328 }, { x: -570, y: -72 });
   await expect.poll(homes).toEqual({ ...all('Atelier'), Neuf: 'Atelier', Ailleurs: null, Rattaché: 'Atelier' });

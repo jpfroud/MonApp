@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { followEndedNotice, heldLeaveDelay } from '../board-panels/follow-state';
 import { useFollowedView, type ShowFollowedView } from '../board-panels/use-followed-view';
-import type { BoardView, CursorOverlay, Point } from '../model';
+import { createCursorLayer } from '../live-playback/cursors';
+import { viewInterval } from '../live-playback/followed-view';
+import type { BoardView, FollowedOverlay, Point } from '../model';
 import { writesInField } from '../typing/typed-keys';
 import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
 import { createMotionSender } from '../motions/motion-sender';
@@ -20,9 +22,9 @@ const alone: Room = { people: [], total: 1, followers: [], followerCount: 0 };
 function createPace(interval: number) {
   let timer = 0;
   let sentAt = -Infinity;
-  function send(channel: VisitorPresenceChannel, message: object, immediate = false) {
+  function send(channel: VisitorPresenceChannel, message: object, immediate = false, every = interval) {
     window.clearTimeout(timer);
-    const wait = channel.busy() ? interval : interval - (performance.now() - sentAt);
+    const wait = channel.busy() ? interval : every - (performance.now() - sentAt);
     if (!immediate && wait > 0) {
       timer = window.setTimeout(send, Math.ceil(wait), channel, message);
       return;
@@ -61,8 +63,12 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   const live = useRef<VisitorPresenceChannel>(undefined);
   const [cursorPace] = useState(() => createPace(42));
   const [viewPace] = useState(() => createPace(125));
-  const overlay = useRef<CursorOverlay>({ peers: [] });
+  const [cursorLayer] = useState(createCursorLayer);
+  const followedOverlay = useRef<FollowedOverlay>({});
   const moves = useRef(false);
+  /** Ce serveur accepte l’heure des gestes : un plus ancien fermerait la liaison. */
+  const timed = useRef(false);
+  const followed = useRef(false);
   const latestSaving = useRef(saving);
   latestSaving.current = saving;
   /** Ce que cette page ne montre pas d’elle : son curseur et sa frappe, puis sa vue. */
@@ -90,8 +96,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
     const sender = createMotionSender({
       ready: () => moves.current && Boolean(live.current),
       busy: () => false,
-      send: message => {
-        const motion = { type: 'visitor-motion' as const, ...message };
+      send: ({ at, ...message }) => {
+        const motion = { type: 'visitor-motion' as const, ...message, ...(timed.current && at !== undefined && { at }) };
         // Le serveur ferme la liaison d’un message plus long : un grand choix bouge à l’enregistrement.
         if (JSON.stringify(motion).length <= messageBytes) live.current?.send(motion);
       },
@@ -142,6 +148,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
         case 'visitor-follow-view':
           if (followed?.id !== message.id) return;
           followedView.current = message.view;
+          if (followedOverlay.current.show?.(message.view, message.at)) return;
           return showView(message.view, () => followedView.current !== null);
         case 'visitor-follow-ended':
           if (followed?.id !== message.id) return;
@@ -162,22 +169,15 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
 
   useEffect(() => {
     if (!channel || !observe) return;
-    const cursorLayer = overlay.current;
     let self = '';
     let people: VisitorPerson[] = [];
-    let cursors: [string, number, number][] = [];
-    const paint = () => {
-      const known = new Map(people.map(person => [person.id, person]));
-      cursorLayer.peers = cursors.flatMap(([id, x, y]) => {
-        const person = id === self ? undefined : known.get(id);
-        return person ? { userId: id, name: person.name, color: person.color, animal: person.animal, x, y, active: true } : [];
-      });
-      cursorLayer.repaint?.();
-    };
+    const arrange = () => cursorLayer.setPeople(people.filter(({ id }) => id !== self).map(({ id, name, color, animal }) => ({ userId: id, name, color, animal })));
     const stop = observe(message => {
       if (message.type === 'visitor-self') {
         self = message.id;
         if (message.typing) channel.send({ type: 'visitor-typing-watch', ...(message.typingWrites && { writes: true }) });
+        timed.current = Boolean(message.paths);
+        if (message.paths) channel.send({ type: 'visitor-paths-watch' });
         moves.current = Boolean(message.motions);
         if (message.motions) channel.send({ type: 'visitor-motion-watch' });
         motions.restart();
@@ -186,12 +186,13 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
         setRoom(current => ({ ...current, ownColor: message.color }));
       } else if (message.type === 'visitor-people') {
         people = message.people;
-        paint();
+        arrange();
         setRoom(current => ({ ...current, people: people.filter(({ id }) => id !== self), total: message.total }));
         setOffer(current => current && people.some(({ id }) => id === current.id) ? current : null);
       } else if (message.type === 'visitor-cursors') {
-        cursors = message.cursors;
-        paint();
+        cursorLayer.setPlaces(message.cursors, message.at);
+      } else if (message.type === 'visitor-cursor-paths') {
+        cursorLayer.move(message.moves, message.at);
       } else if (message.type === 'visitor-typing' || message.type === 'visitor-typing-batch') {
         const previews = message.type === 'visitor-typing' ? [message] : message.previews;
         typing.receive({ updates: previews.map(({ type, person, ...preview }) => ({ ...preview, userId: person ?? '' })), removed: [] });
@@ -209,31 +210,32 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       typing.applyPolicy(null);
       typing.clear();
       motions.clear();
-      moves.current = false;
+      moves.current = timed.current = false;
       live.current = undefined;
       // Le serveur ne le redit qu’à la liaison suivante, pas après un changement de nom.
       sendsSize.current = false;
       cursorPace.cancel();
       viewPace.cancel();
-      cursors = [];
-      paint();
+      cursorLayer.clear();
       settle(null);
       setRoom(alone);
     };
-  }, [channel, cursorPace, motions, observe, settle, typing, viewPace]);
+  }, [channel, cursorLayer, cursorPace, motions, observe, settle, typing, viewPace]);
 
+  followed.current = room.followerCount > 0;
+  const stamp = useCallback((at = performance.now()) => timed.current ? { at: Math.round(at) } : {}, []);
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;
     const { width, height, ...place } = next;
     if (live.current && !quiet.current.view) {
-      viewPace.send(live.current, { type: 'visitor-view', ...place, ...(sendsSize.current && width && height && { width, height }) }, immediate);
+      viewPace.send(live.current, { type: 'visitor-view', ...place, ...(sendsSize.current && width && height && { width, height }), ...stamp() }, immediate, viewInterval(followed.current));
     }
-  }, [viewPace]);
+  }, [stamp, viewPace]);
   useEffect(() => { resend.current = () => { if (view.current) shareView(view.current, true); }; }, [shareView]);
   const sharePointer = useCallback((point: Point | null) => {
     if (!live.current || point && quiet.current.cursor) return;
-    cursorPace.send(live.current, point ? { type: 'visitor-cursor', x: point.x, y: point.y } : { type: 'visitor-cursor' }, !point);
-  }, [cursorPace]);
+    cursorPace.send(live.current, point ? { type: 'visitor-cursor', x: point.x, y: point.y, ...stamp() } : { type: 'visitor-cursor' }, !point);
+  }, [cursorPace, stamp]);
 
   // Se présenter vient avant tout autre message, et se refait à chaque liaison et à chaque changement de nom.
   useEffect(() => {
@@ -270,7 +272,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
 
   /** La liste dit le nom, la couleur et l’animal du moment. */
   const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
-  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, typing: typing.control, motions: motions.control, following: following && { ...following, ...present(following), held },
+  return { available, connected: Boolean(channel), ...room, overlay: cursorLayer.overlay, followedOverlay: followedOverlay.current, typing: typing.control, motions: motions.control, following: following && { ...following, ...present(following), held },
     offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, leaveHeld, shareView, sharePointer,
     release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
 }

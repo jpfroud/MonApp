@@ -31,7 +31,7 @@ function typedTable(x, y, w, h, fields) {
 }
 
 const complete = { fields: ['text', 'date', 'decimal', 'decimal'], formulas: 1, rows: 2, format: [{ basis: 'Dessiner', runs: [{ start: 0, end: 8, bold: true }] }] };
-const shifted = (rows, step) => rows.map(([name, x, y, ...rest]) => [name, x + step, y + step, ...rest]);
+const shifted = (rows, across) => rows.map(([name, x, y, ...rest]) => [name, x + across, y, ...rest]);
 
 /** Une zone, avec dedans une autre zone qui tient un tableau, un post-it, et une grille simplement posée. */
 function nestedZone() {
@@ -55,7 +55,7 @@ test.describe('sur un écran large', () => {
 
     await page.mouse.click(...await board.point({ x: -400, y: 250 }));
     await page.keyboard.press('Control+d');
-    const twice = byName([...rows, ...shifted(rows, 28)]);
+    const twice = byName([...rows, ...shifted(rows, 1100 + 24)]);
     await board.expectContents(twice);
     await board.undo();
     await board.expectContents(rows);
@@ -71,13 +71,13 @@ test.describe('sur un écran large', () => {
     await expect(page.locator('#connection-status')).toContainText('En direct');
 
     // La copie, prise seule par son bord, emporte son contenu et sa grille ; l’originale garde les siens.
-    const from = await board.point({ x: 512, y: 324 });
+    const from = await board.point({ x: 526, y: 200 });
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.mouse.move(from[0] + 40, from[1] - 60, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await board.contents()).filter(([name]) => name !== 'Sprint').map(([name, x, y]) => [name, x, y]))
-      .toEqual(byName([...rows, ...rows.map(([name, x, y]) => [name, x + 68, y - 32])]).filter(([name]) => name !== 'Sprint').map(([name, x, y]) => [name, x, y]));
+      .toEqual(byName([...rows, ...rows.map(([name, x, y]) => [name, x + 1124 + 40, y - 60])]).filter(([name]) => name !== 'Sprint').map(([name, x, y]) => [name, x, y]));
   });
 
   test('un tableau se duplique avec un post-it ou dans sa zone, se supprime et revient tel quel', async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe('sur un écran large', () => {
     await page.mouse.click(...await board.point(cell));
     await page.keyboard.press('Control+d');
     // La copie se pose à droite, hors de la zone : elle n’en fait plus partie.
-    const twice = byName([...rows, ['Tableau', -92, -220, null, complete]]);
+    const twice = byName([...rows, ['Tableau', -96, -220, null, complete]]);
     await board.expectContents(twice);
     await board.undo();
     await board.expectContents(rows);
@@ -103,9 +103,7 @@ test.describe('sur un écran large', () => {
     await page.mouse.click(...await board.point(cell));
     await page.keyboard.up('Shift');
     await chooseContextCommand(await board.openMenu({ x: 180, y: -120 }), 'Dupliquer');
-    const both = byName([...rows, ['Libre', 128, -172, null], ['Tableau', -532, -192, null, complete]]);
-    await expect.poll(async () => (await board.contents()).map(([name, x, y, parent, ...rest]) => [name, x, y, name === 'Suivi' ? null : parent, ...rest]))
-      .toEqual(both.map(([name, x, y, parent, ...rest]) => [name, x, y, x === -532 ? 'Suivi' : parent, ...rest]));
+    await board.expectContents([...rows, ['Libre', 944, -200, null], ['Tableau', 284, -220, null, complete]]);
     await board.undo();
     await board.expectContents(rows);
 
@@ -216,21 +214,21 @@ test.describe('sur un écran large', () => {
     await board.expectContents(rows);
     await page.mouse.click(...await board.point({ x: 180, y: -120 }));
     await page.keyboard.press('Control+d');
-    const once = byName([...rows, ['Libre', 128, -172, null]]);
+    const once = byName([...rows, ['Libre', 284, -200, null]]);
     await board.expectContents(once);
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Control+d');
-    const twice = byName([...once, ...shifted(once, 28)]);
+    const twice = byName([...once, ...shifted(once, 944 + 24)]);
     await board.expectContents(twice);
     const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
     const comment = await page.request.post(`/api/boards/${board.id}/comments`, { headers: board.headers,
-      data: { text: 'À relire', objectId: objects.find(object => object.type === 'table' && object.x === -472).id } });
+      data: { text: 'À relire', objectId: objects.find(object => object.type === 'table' && object.x === 468).id } });
     expect(comment.status()).toBe(201);
     await board.undo();
     await expect(page.getByText('Un objet copié sert depuis à un lien, un commentaire ou un affichage partagé. La copie a été conservée.')).toBeVisible();
     await board.expectContents(twice);
     await board.undo();
-    await board.expectContents(byName([...rows, ...shifted(once, 28)]));
+    await board.expectContents(byName([...rows, ...shifted(once, 944 + 24)]));
   });
 
   test('un serveur ancien garde sa consigne et duplique encore les tableaux seuls', async ({ page }) => {
@@ -245,7 +243,7 @@ test.describe('sur un écran large', () => {
     await page.keyboard.press('Escape');
     await board.openMenu({ x: -380, y: 0 });
     await chooseCellCommand(page, 'Dupliquer');
-    await board.expectContents([...rows, ['Tableau', 68, -200, null, complete]]);
+    await board.expectContents([...rows, ['Tableau', 64, -200, null, complete]]);
   });
 });
 
@@ -258,7 +256,7 @@ test.describe('sur un écran étroit', () => {
     const board = await areaBoard(page, { objects: [zone, table.object], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Suivi', -170, -250, null], ['Tableau', -150, -210, 'Suivi', complete]];
     await chooseContextCommand(await board.openMenu({ x: 0, y: 20 }), 'Dupliquer');
-    await board.expectContents(byName([...rows, ...shifted(rows, 28)]));
+    await board.expectContents(byName([...rows, ...shifted(rows, 330 + 24)]));
     await board.undo();
     await board.expectContents(rows);
   });

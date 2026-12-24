@@ -65,7 +65,7 @@ test('clipboard V3 preserves a complete grid and its style while remapping canon
 
   const fromCanvas = copyClipboardScene(start);
   assert.deepEqual(normalizeNativeGridAreas(fromCanvas.gridAreas, fromCanvas.objects), fromCanvas.gridAreas);
-  assert.equal(fromCanvas.objects.find(({ type }) => type === 'frame').x, grid.x + 28);
+  assert.equal(fromCanvas.objects.find(({ type }) => type === 'frame').x, grid.x + grid.w + 24);
 });
 
 test('unstyled and empty complete grids use V3, while legacy copy remains static', () => {

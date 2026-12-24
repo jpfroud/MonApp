@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import type { BoardView, CursorChatUpdate, Point } from './model';
+import type { BoardView, CursorChatUpdate, CursorOverlay, Point } from './model';
 import { t } from './i18n/text.ts';
 
 export type CursorBubble = CursorChatUpdate & { expiresAt: number };
@@ -136,8 +136,10 @@ export function useCursorChat(socket: { current: WebSocket | null }, view: { cur
   return { allowed, draft, messages, open, close, update, submit, applyPolicy, clearMessages, reset, movePointer, receive };
 }
 
-export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, jump, ref }: {
+export const CursorChatLayer = memo(function CursorChatLayer({ messages, cursors, view, jump, ref }: {
   messages: CursorBubble[];
+  /** La bulle suit le curseur tel qu’il se voit, à la même heure. */
+  cursors?: CursorOverlay;
   view: { current: BoardView };
   jump: (point: Point) => void;
   ref: Ref<CursorChatLayerHandle>;
@@ -148,16 +150,25 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, j
   const currentMessages = useRef(messages);
   currentMessages.current = messages;
 
+  const drawnAt = useRef(0);
+
   const position = useCallback(({ x, y, zoom }: BoardView) => {
     const { width, height } = dimensions.current;
     for (const message of currentMessages.current) {
       const bubble = elements.current.get(message.id);
       if (!bubble || !width || !height) continue;
-      const left = Math.max(6, Math.min(width - 176, (message.x - x) * zoom + width / 2 + 12));
-      const top = Math.max(6, Math.min(height - 158, (message.y - y) * zoom + height / 2 + 12));
+      const place = cursors?.shown?.(message.userId, drawnAt.current)?.place ?? message;
+      const left = Math.max(6, Math.min(width - 176, (place.x - x) * zoom + width / 2 + 12));
+      const top = Math.max(6, Math.min(height - 158, (place.y - y) * zoom + height / 2 + 12));
       bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
-  }, []);
+  }, [cursors]);
+  useEffect(() => {
+    if (!cursors) return;
+    const follow = (now: number) => { drawnAt.current = now; position(view.current); };
+    cursors.drawn = follow;
+    return () => { if (cursors.drawn === follow) cursors.drawn = undefined; };
+  }, [cursors, position, view]);
 
   useImperativeHandle(ref, () => ({ position }), [position]);
   useLayoutEffect(() => {

@@ -566,7 +566,7 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(3);
   const cloned = (await boardObjects(page, board.id)).find(object => object.type === 'connector' && object.id !== line.id);
   expect(cloned.fromId).toBeUndefined();
-  expect(cloned).toMatchObject({ x: 128, y: 118, points: [{ x: 0, y: 10 }, { x: 130, y: 0 }] });
+  expect(cloned).toMatchObject({ x: expect.closeTo(256.5, 0), y: 90, points: [{ x: 0, y: 10 }, { x: 130, y: 0 }] });
 
   const canvas = page.getByTestId('board-canvas');
   await canvas.focus();

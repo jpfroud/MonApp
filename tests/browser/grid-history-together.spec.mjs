@@ -171,7 +171,9 @@ test('un post-it de grille se duplique avec une photo lourde, et tout s’annule
   const rows = await board.contents();
   await board.select({ x: -300, y: -110 }, { x: -116, y: -110 }, { x: 400, y: 100 });
   await page.keyboard.press('Control+d');
-  await board.expectContents([['Avant', 300, -250, null], ...gridWith('Un', 'Deux', 'Un', 'Deux', 'Trois', 'Quatre', 'Cinq'), ['Photo', 300, 0, null], ['Photo', 328, 28, null]]);
+  // À droite de toute la sélection, post-it de la grille compris.
+  const across = photo.x + photo.w - Math.min(...rows.filter(([name]) => name === 'Un').map(([, x]) => x)) + 24;
+  await board.expectContents([['Avant', 300, -250, null], ...gridWith('Un', 'Deux', 'Un', 'Deux', 'Trois', 'Quatre', 'Cinq'), ['Photo', 300, 0, null], ['Photo', 300 + across, 0, null]]);
   await board.undo();
   await board.expectContents(rows);
 });

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { createServer as createTlsServer } from 'node:https';
+import { createServer as createTlsServer, request as secureRequest } from 'node:https';
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -182,3 +182,22 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
     remove('volume', 'rm', tag);
   }
 }
+
+/** Appelle Canevif en HTTP, ou en HTTPS avec le certificat fabriqué sur place. */
+export const call = (base, method, path, { headers = {}, body, host = 'localhost' } = {}) => new Promise((resolve, reject) => {
+  if (base.startsWith('http:')) {
+    fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Origin: base, ...headers }, body: body && JSON.stringify(body) })
+      .then(async answered => resolve({ status: answered.status, cookies: answered.headers.getSetCookie(), body: await answered.json().catch(() => null) }), reject);
+    return;
+  }
+  const sent = secureRequest(base + path, { rejectUnauthorized: false, method, servername: host, headers: { 'Content-Type': 'application/json', Origin: base, ...headers } }, answered => {
+    let text = '';
+    answered.setEncoding('utf8').on('data', part => { text += part; }).on('end', () => {
+      let read = null;
+      try { read = JSON.parse(text); } catch { /* Pas du JSON. */ }
+      resolve({ status: answered.statusCode, cookies: answered.headers['set-cookie'] ?? [], body: read });
+    });
+  });
+  sent.on('error', reject);
+  sent.end(body && JSON.stringify(body));
+});
