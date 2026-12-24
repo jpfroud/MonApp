@@ -488,6 +488,11 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
   return views;
 }
 
+/** Chaque ouverture se fait comme une première visite : à la vue de départ, et non là où la page a quitté le tableau. */
+export const alwaysFirstVisit = target => target.addInitScript(() => {
+  for (const key of Object.keys(localStorage)) if (key.startsWith('monapp:last-views:')) localStorage.removeItem(key);
+});
+
 /** Attend que l’écran montre l’action précédente, confirmée, et offre la commande. Demandée plus tôt, une annulation attend son tour. */
 async function historyReady(view, name) {
   const painted = () => view.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));

@@ -625,7 +625,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('Avant de commencer'), lines: [
           t('« Verrouillage » fixe le décor pour que personne ne le déplace.'),
           t('« Outils des participants » retire aux autres les outils que vous décochez. Dupliquer un objet déjà posé reste possible.'),
-          t('« Vue de départ », dans les « Réglages du tableau », rubrique « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.'),
+          t('« Vue de départ », dans les « Réglages du tableau », rubrique « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant la première fois. Ensuite, chacun retrouve l’endroit qu’il a quitté.'),
         ] },
         { title: t('Pendant'), lines: [
           t('« Minuteur », « Mode privé » et « Vote » se lancent quand vous en avez besoin. « Activités » est dans les « Réglages du tableau », rubrique « Atelier ».'),

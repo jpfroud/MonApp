@@ -66,6 +66,7 @@ import { useVisitorVotes } from './use-visitor-votes';
 import { voteMenuActions } from '../facilitation/vote-menu';
 import VotingResults from '../facilitation/VotingResults';
 import VotingSteps from '../facilitation/VotingSteps';
+import { useLastView, visitorViews } from '../last-view';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
@@ -215,6 +216,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
   const own = useOwnPresentation({ linkId: contributionLink, scope: votingScope, scene, covered, stopped: paused || !contributes, say });
   const presenting = stage.shown !== null || own.shown !== undefined;
+  const keepLastView = useLastView(visitorViews, snapshot.linkId, presenting, cameraCommand);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
   const saving = useRef(false);
@@ -712,7 +714,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
-          cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}

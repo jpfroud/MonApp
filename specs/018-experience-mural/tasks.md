@@ -169,6 +169,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T82 Lot 67 : retours du propriétaire sur la cinquième préversion
 - [x] T83 Lot 68 : IA compatible OpenAI ; branchement, fonctions sur la sélection, création, compte rendu et questions au tableau
 - [x] T84 Lot 69 : langues de l’interface ; toute l’application se lit en anglais, ouvert d’après le navigateur
+- [ ] T87 Lot 72 : un tableau se rouvre là où on l’a quitté ; installation Windows en HTTPS, visiteurs et administration générale compris
 - [x] T86 Lot 71 : 28 modèles livrés, en français et en anglais, rangés par but
 - [x] T89 [Lot 74](lots/74-sans-animation.md) : voir les votes et présenter pour soi, sans droit d’animation, visiteur compris
 
