@@ -36,7 +36,7 @@ import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { scenePlacementRuns } from './scene-placement.mjs';
 import { firstReactions, liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
 import { createSharedPresentations, presentsRootFrame, sharedPresentationTypes } from './shared-presentation.mjs';
-import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
+import { stickyReactionCountsInput, stickyReactionCountsLimit, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
@@ -320,7 +320,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
       ...(client.stickyReactions && { stickyReactions: true }),
       ...(client.stickyReactions && client.stickyReactionNames && store.stickyReactions.namesAvailable && { stickyReactionNames: true }),
-      ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
+      ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionCountsLimit, stickyReactionToggle: true }),
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
       ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
       ...(client.objectEditors && { objectEditors: true }),

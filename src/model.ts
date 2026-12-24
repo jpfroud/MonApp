@@ -124,7 +124,8 @@ export interface PresenterNote { text: string | null; version: string | null; fr
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 /** Réactions en direct : elles passent sur le tableau et ne laissent rien. `confetti` tombe en pluie. */
 export type LiveReactionKind = ReactionKind | 'applaud' | 'sad' | 'disapprove' | 'confetti';
-export type StickyReactionCount = { kind: ReactionKind; count: number };
+/** `mine` : la personne en est. Un serveur plus ancien ne le dit pas. */
+export type StickyReactionCount = { kind: ReactionKind; count: number; mine?: boolean };
 /** Réaction peinte sous le pointeur ; sa boîte est en coordonnées de la fenêtre. */
 export type StickyReactionHover = StickyReactionCount & {
   objectId: string;
@@ -621,7 +622,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
@@ -846,6 +847,8 @@ export interface CanvasProps {
   commentPinFocus?: RefObject<string | null>;
   onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
+  /** Post-it dont le serveur suit les réactions à la fois. */
+  stickyReactionLimit?: number;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
   /** Bouton « Réagir » au coin du post-it survolé ; `openId` désigne celui dont la palette est ouverte. */
   noteReaction?: { openId?: string; open: (id: string, origin: HTMLButtonElement) => void; close: () => void };

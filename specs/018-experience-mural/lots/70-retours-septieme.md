@@ -99,3 +99,39 @@ Cela vaut pour les quatre côtés, pour tout objet qui a des points, pour un mem
 Essais permanents ajoutés : `tests/browser/point-links.spec.mjs` et `tests/product/linked-object.test.mjs`.
 
 **Joué le 24 décembre 2026.** `point-links` passe sur les trois moteurs (19 essais sous Chromium, 18 sous Firefox et WebKit : le défilement tactile n’est simulé que dans Chromium). `connector-drop`, `connector-while-writing` et `duplicate-beside` passent aussi sur les trois. 40 fichiers voisins sous Chromium, ces trois-là compris : 432 passés. 44 fichiers du côté produit : 267 passés, 7 ignorés. Écrans regardés à 1440 et 390 px. Relecture indépendante : aucun défaut bloquant, les cinq points relevés sont corrigés.
+
+## Retour 5 · Les réactions disparaissent trop tôt au dézoom
+
+Ses mots : « Les réactions sur les objets disparaissent trop tôt quand on dézoome, contrairement à Mural. »
+
+**Cause.** Sous 55 %, ou sous 56 pixels de large, le tableau cessait de lire et de dessiner les réactions.
+
+**Maintenant.** La pastille suit l’échelle du tableau et reste jusqu’à 30 %, y compris sur un grand tableau. Elle est blanche, bordée de bleu quand on a réagi, à cheval sur le bas du post-it à gauche. Survoler le post-it montre « Ajouter une réaction » à droite des pastilles, ou à leur place ; survoler une pastille nomme les personnes, à toute échelle où elle se voit.
+
+**Décisions prises en autonomie**
+
+- **Seuil** : 30 % d’échelle. Dans sa vidéo, la pastille est là à 31 % et absente à 26 %. S’y ajoute un post-it d’au moins 24 pixels de large.
+- **Une pastille par réaction**, comme avant. Celles qui ne tiennent pas passent à la ligne ; avant, elles disparaissaient.
+- **Étiquettes** : la pastille mord de 7 unités sur le post-it, les étiquettes s’arrêtent à 8.
+- **Palette** : elle s’ouvre sous le bouton, pour ne pas cacher la note.
+- **Visiteurs, présentation, réflexion privée, copies liées** : rien ne change, les réactions n’y sont pas montrées.
+
+**Serveur** (`server/sticky-reactions.mjs`, `live.mjs`, `store.mjs`, sans changement de schéma). Une vue suit jusqu’à 480 post-it au lieu de 120, et dit à chacun ses propres réactions. Un serveur ou une page plus anciens gardent la limite de 120.
+
+**Défaut trouvé et corrigé** : à chaque lecture, SQLite parcourait tout le tableau. Mesuré sur 2 000 post-it et 120 personnes qui regardent la même vue pendant une rafale de réactions ; ces personnes sont simulées dans le même processus que le serveur, ce qui le charge davantage :
+
+| | Post-it suivis | Relecture, médiane | Temps occupé |
+|---|---|---|---|
+| Avant | 120 | 542 ms | 100 % |
+| Après | 120 | 110 ms | 79 % |
+| Après, relectures espacées | 480 | 35 ms | 44 % |
+
+Au-delà de 120 post-it, une page relit au plus une fois par seconde pendant une rafale ; la première réaction arrive aussitôt.
+
+**Limites.** Au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. Vue de loin sur un grand tableau, une pastille à moitié recouverte se peint entière.
+
+**Autres repères qui s’effacent au dézoom, non changés** : le nom des étiquettes et celui du dernier éditeur sous 64 %, la couleur des étiquettes restant visible ; le titre d’une zone quand ses lettres feraient moins de 7 pixels. À trancher par le propriétaire.
+
+**Essais changés parce que le comportement voulu change** : `note-reaction-hover` (nom et place du bouton, palette dessous) et la limite de 120 dans `tests/product/sticky-reactions.test.mjs`. Essai permanent ajouté : `tests/browser/reaction-pills.spec.mjs`.
+
+**Joué le 24 décembre 2026.** `reaction-pills`, `note-reaction-hover` et `sticky-reactions` passent sur les trois moteurs, 21 essais chacun. Côté produit, `sticky-*` : 145 passés, 10 ignorés ; trois de ces fichiers joués aussi sur PostgreSQL, sans échec, avant le relèvement de la taille maximale du message. Écrans regardés de 31 à 100 %. Relecture indépendante : aucun défaut bloquant ; ses cinq points importants et le redessin partiel sont corrigés.
