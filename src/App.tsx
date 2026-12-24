@@ -14216,10 +14216,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches, withTables]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove', _locked?: boolean) => {
+    const waiting = `supprimer ${content}`; // hors traduction : clé de file d’attente
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
     return { ...selectionRule(objects => objects.some(object => object.type === 'frame' || object.type === 'table' && tableUnits(object.id).length > 0 || sync.richTextFormats.has(object.id) || sync.tableTextFormats.has(object.id)
-      || objects.length > 1 && gridOfNote(object, id => getProjectedObject(sync, id))), `supprimer ${content}`),
+      || objects.length > 1 && gridOfNote(object, id => getProjectedObject(sync, id))), waiting),
       lost: () => shownDialog.current && shownDialog.current !== opened ? 'context' : undefined };
   });
 
@@ -19773,7 +19774,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     rememberLockLevel(user.id, level);
     return chooseLockLevelNow(level);
   },
-    level => untouchedRule(`verrou ${level}`));
+    level => untouchedRule(`verrou ${level}`)); // hors traduction : clé de file d’attente
   const chooseLockLevel = chooseLockLevelNow && requestLockLevel;
   const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
   const undoBlocked = !(privateRoundActive && privateMode.canUndo) && !canUndo;
@@ -21306,7 +21307,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   return <VisitorThemeContext value={sharedSettings?.avatars ?? 'animals'}><OpenLinkContext value={followLinkClick}><PressWitnessContext value={pressWitness}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header" ref={headerBars}>
       <div className="board-bar board-identity">
-        <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label={t('Mes tableaux')} onClick={openLibrary}><Mark/></button>
+        <button type="button" className="home-mark" data-tooltip={t('Mes tableaux')} aria-label={t('Mes tableaux')} onClick={openLibrary}><Mark/></button>
         <BoardTitle name={board.name} rename={boardOwner ? renameBoard : undefined}/>
         <BarButton ref={boardOptionsButton} label={t('Options du tableau')} className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
           expanded={menu} controls={menu ? 'board-options-panel' : undefined} describedBy={roomChatUnread ? 'room-chat-unread' : undefined}

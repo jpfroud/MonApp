@@ -39,7 +39,7 @@ export default function BoardTitle({ name, rename }: { name: string; rename?: (n
   }
 
   if (!editing) return <h1 className="board-title">{rename
-    ? <button ref={trigger} type="button" data-tooltip="Cliquer pour renommer" onClick={() => {
+    ? <button ref={trigger} type="button" data-tooltip={t('Cliquer pour renommer')} onClick={() => {
       cancelled.current = false;
       setDraft(name);
     }}><span>{name}</span></button>
