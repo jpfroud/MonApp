@@ -1,4 +1,4 @@
-import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, LayoutTemplate, Plus, Settings, Star, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, LayoutTemplate, Plus, Settings, Settings2, Star, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { administers, favoriteRoomsFirst, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
 import SpaceMenu from './SpaceMenu';
@@ -50,8 +50,10 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
           data-droppable={canDrop(item) || undefined} onDragOver={event => { if (canDrop(item)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
           onDrop={event => { if (canDrop(item)) { event.preventDefault(); drop(item); } }}>
           <i data-tone={roomTone(item.id)} aria-hidden="true"/><span>{item.name}</span></button></li>)}</ul>}
-      {administers(organization) && <ul>{entry('organization', t('Administration'), Settings)}</ul>}
+      {administers(organization) && <ul>{entry('organization', t('Administration de l’espace'), Settings)}</ul>}
     </div>
+    {administerAll && <button type="button" className="home-entry home-side-application" onClick={administerAll}>
+      <Settings2 size={18} aria-hidden="true"/><span>{t('Administration générale')}</span></button>}
     <button type="button" className="home-entry home-side-archives" onClick={event => openArchives(event.currentTarget)}>
       <Archive size={18} aria-hidden="true"/><span>{t('Tableaux archivés')}</span></button>
   </>;

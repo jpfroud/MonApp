@@ -36,7 +36,7 @@ test('the board link is private, people are invited with their own right and inv
     const copy = button(dialog, 'Copier le lien');
     await expect(copy).toHaveAccessibleDescription('Seules les personnes ajoutées au tableau peuvent l’ouvrir.');
     const anyone = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
-    const visitorUnavailable = 'Fermé sur cette installation. La personne qui l’exploite peut ouvrir les liens sans compte.';
+    const visitorUnavailable = 'Fermé : les liens sans compte demandent HTTPS, et ce Canevif s’ouvre en HTTP. La personne qui l’exploite peut l’installer en HTTPS.';
     await expect(anyone.getByText(visitorUnavailable, { exact: true })).toBeVisible();
     await expect(anyone.getByRole('combobox')).toHaveCount(0);
     await copy.click();
