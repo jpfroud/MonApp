@@ -80,6 +80,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       },
       hidden: () => quiet.current.cursor,
       awaits: () => latestSaving.current(),
+      resumes: true,
     });
     const control: TypingControl = { overlay: received.overlay, write: sender.write, finish: sender.finish };
     return { ...received, control, applyPolicy: sender.applyPolicy, setPrivate: sender.setPrivate, refresh: sender.refresh, close: sender.close };

@@ -5,7 +5,7 @@ import type { GrantedRole } from './access';
 export type InvitationHours = 24 | 168;
 /** `token` et `email` ne sont connus que de l’onglet qui a créé l’invitation : le serveur ne garde ni l’un ni l’autre. */
 export interface Invitation { id: string; role: GrantedRole; expiresAt: string; token?: string; email?: string; message?: string }
-interface Prepared { token: string; email?: string; message?: string }
+interface Prepared { boardId: string; role: GrantedRole; expiresAt: string; token: string; email?: string; message?: string }
 
 /** En mémoire de l’onglet et pour ce compte seulement, jamais dans le stockage du navigateur : fermer Partager ne perd pas un lien. */
 const prepared = { accountId: '', links: new Map<string, Prepared>() };
@@ -14,6 +14,11 @@ function remember(accountId: string, id: string, link: Prepared) {
   prepared.links.set(id, link);
 }
 const known = (accountId: string, id: string) => prepared.accountId === accountId ? prepared.links.get(id) : undefined;
+/** Une invitation annulée n’a pas « déjà servi » : l’onglet l’oublie. Sans invitation indiquée, toutes celles du tableau. */
+function forget(accountId: string, boardId: string, invitationId?: string) {
+  if (prepared.accountId !== accountId) return;
+  for (const [id, link] of prepared.links) if (invitationId ? id === invitationId : link.boardId === boardId) prepared.links.delete(id);
+}
 
 /** Adresse d’une invitation à usage unique : le jeton reste dans le fragment, jamais envoyé au serveur par le navigateur. */
 export function invitationUrl(token: string) {
@@ -56,11 +61,19 @@ export function useInvitations({ boardId, accountId, request, enabled, members }
   const send = <T,>(method: string, body?: unknown) => request<T>(path, method, body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
   return {
     invitations, failed, refresh,
+    /** L’invitation préparée ici pour cette adresse, même employée depuis : la liste, relue à chaque arrivée, ne la montre alors plus. */
+    preparedFor(email: string): Invitation | undefined {
+      const same = (item: { email?: string }) => item.email?.toLowerCase() === email.toLowerCase();
+      const listed = invitations.find(same);
+      if (listed || prepared.accountId !== accountId) return listed;
+      const [id, link] = [...prepared.links].find(([, item]) => item.boardId === boardId && same(item)) ?? [];
+      return id && link ? { id, ...link } : undefined;
+    },
     async create({ role, hours, email, message }: { role: GrantedRole; hours: InvitationHours; email?: string; message?: string }) {
       const { token, expiresAt, ...created } = await send<{ token: string; id?: string; expiresAt: string }>('POST', { role, durationHours: hours });
       // Pendant une mise à jour, l’ancien serveur ne donne pas de repère.
       const id = created.id ?? token;
-      remember(accountId, id, { token, email, message });
+      remember(accountId, id, { boardId, role, expiresAt, token, email, message });
       const invitation = { id, role, expiresAt, token, email, message };
       // Une relecture partie avant la réponse a pu la rapporter déjà.
       setInvitations(current => [...current.filter(item => item.id !== id), invitation]);
@@ -70,6 +83,7 @@ export function useInvitations({ boardId, accountId, request, enabled, members }
     /** Rend leur nombre : 0 quand elles ont déjà servi ou expiré. Sans invitation indiquée, toutes celles du tableau. */
     async cancel(invitation?: Invitation) {
       const { cancelled } = await send<{ cancelled: number }>('DELETE', invitation && (invitation.token ? { token: invitation.token } : { id: invitation.id }));
+      forget(accountId, boardId, invitation?.id);
       setInvitations(current => invitation ? current.filter(item => item.id !== invitation.id) : []);
       refresh();
       return cancelled;

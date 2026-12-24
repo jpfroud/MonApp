@@ -1,19 +1,22 @@
 /**
  * Séance entière : 120 éditeurs, des visiteurs et une page Chromium témoin sur un même tableau, d’étape en étape.
  * node scripts/load-session.mjs [--phase-seconds 40] [--cycles 1] [--phases edition,prive,vote,presentation,suivi,coupure]
- *                               [--chromium CHEMIN] [--no-page] [--clients 120] [--visitors 20] [--objects 5000] [--output .local/seance.json]
+ *                               (manche-pleine : 32 Mo d’images privées révélées d’un coup ; à jouer seule, en dernier)
+ *                               [--chromium CHEMIN] [--no-page] [--profile] [--restart-cycle N] [--clients 120] [--visitors 20] [--objects 5000] [--output .local/seance.json]
  * Tout tourne sur la même machine, en boucle locale : les délais ne comptent aucun réseau.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, fork } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest, Agent } from 'node:http';
 import { cpus, totalmem } from 'node:os';
 import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { crc32, deflateSync } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { temporaryDatabase } from '../tests/product/support.mjs';
@@ -21,11 +24,13 @@ import { grantEditors } from './load-members.mjs';
 import { observeSession } from './load-session-page.mjs';
 
 const everyPhase = ['edition', 'prive', 'vote', 'presentation', 'suivi', 'coupure'];
+/** Seulement sur demande : elle laisse 32 Mo d’images sur le tableau, plus que ce qu’un visiteur peut ouvrir. */
+const heavyPhase = 'manche-pleine';
 const { values } = parseArgs({ options: {
   clients: { type: 'string', default: '120' }, visitors: { type: 'string', default: '20' }, objects: { type: 'string', default: '5000' },
   movers: { type: 'string', default: '30' }, typists: { type: 'string', default: '30' },
   'phase-seconds': { type: 'string', default: '40' }, cycles: { type: 'string', default: '1' }, phases: { type: 'string', default: everyPhase.join() },
-  chromium: { type: 'string' }, 'no-page': { type: 'boolean', default: false }, output: { type: 'string', default: '.local/seance.json' },
+  chromium: { type: 'string' }, 'no-page': { type: 'boolean', default: false }, profile: { type: 'boolean', default: false }, 'restart-cycle': { type: 'string' }, output: { type: 'string', default: '.local/seance.json' },
 } });
 const clients = Number(values.clients), visitorCount = Number(values.visitors), objectCount = Number(values.objects);
 const movers = Number(values.movers), typists = Number(values.typists), phaseMs = Number(values['phase-seconds']) * 1000, cycles = Number(values.cycles);
@@ -33,7 +38,7 @@ const phases = values.phases.split(',');
 for (const [name, value, least] of [['clients', clients, 4], ['visitors', visitorCount, 0], ['objects', objectCount, 500], ['phase-seconds', phaseMs / 1000, 5], ['cycles', cycles, 1]]) {
   if (!Number.isInteger(value) || value < least) throw new Error(`${name} : entier d’au moins ${least} attendu.`);
 }
-for (const phase of phases) if (!everyPhase.includes(phase)) throw new Error(`Étape inconnue : ${phase}.`);
+for (const phase of phases) if (phase !== heavyPhase && !everyPhase.includes(phase)) throw new Error(`Étape inconnue : ${phase}.`);
 
 const stats = samples => {
   if (!samples.length) return { count: 0 };
@@ -44,6 +49,21 @@ const stats = samples => {
 const tally = map => Object.fromEntries([...map].sort(([, left], [, right]) => right - left));
 const count = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 
+/** Image PNG de bruit : elle ne se compresse pas, et chacune est différente. */
+function noisyPicture(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), size = Buffer.alloc(4), sum = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  const pixels = randomBytes((width * 3 + 1) * height);
+  for (let row = 0; row < height; row++) pixels[row * (width * 3 + 1)] = 0;
+  return `data:image/png;base64,${Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
+}
+
 const certificates = /MONAPP_OIDC_BROWSER_CERTS=(\S+)/u.exec(execFileSync('scripts/agent/tls-certs.sh', { encoding: 'utf8' }))[1].replaceAll(/['"\\]/gu, '');
 const database = await temporaryDatabase();
 const agent = new Agent({ keepAlive: true, maxSockets: 256 });
@@ -53,7 +73,9 @@ async function boot() {
   const child = fork(new URL('./load-session-server.mjs', import.meta.url), [JSON.stringify({ dbPath: database.path, certificates,
     httpPort: server?.httpPort ?? 0, httpsPort: server?.httpsPort ?? 0 })], { execArgv: ['--expose-gc'] });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(([code]) => { throw new Error(`Le serveur s’est arrêté : ${code}.`); })]);
-  server = { child, url: ready.url, origin: ready.origin, host: new URL(ready.origin).host, httpPort: Number(new URL(ready.url).port), httpsPort: Number(new URL(ready.origin).port) };
+  server = { child, url: ready.url, origin: ready.origin, host: new URL(ready.origin).host, httpPort: Number(new URL(ready.url).port), httpsPort: Number(new URL(ready.origin).port),
+    /** Mémoire du processus, lue du système : le serveur figé ne répondrait pas. */
+    memory: () => Number(/VmRSS:\s+(\d+)/u.exec(readFileSync(`/proc/${child.pid}/status`, 'utf8'))[1]) >> 10 };
 }
 async function serverStats(collect) {
   if (collect) server.child.send('collect');
@@ -101,20 +123,23 @@ const stickies = cards.filter(({ type }) => type === 'sticky'), shapes = cards.f
 
 // ————— Mesures de l’étape en cours —————
 let measured;
-const fresh = () => ({ ack: [], remote: [], motion: [], typing: [], visitorSees: [], visitorWrite: [], notes: [], reads: [], scenes: [], ballots: [], voters: [], slides: [], views: [], errors: new Map(), http: new Map(), bytes: 0, sent: 0 });
+const fresh = () => ({ ack: [], remote: [], motion: [], typing: [], visitorSees: [], visitorWrite: [], notes: [], reads: [], scenes: [], ballots: [], voters: [], slides: [], views: [], reveals: [], errors: new Map(), http: new Map(), bytes: 0, sent: 0 });
 measured = fresh();
 const total = { sent: 0, acknowledged: 0, resent: 0, refused: new Map(), disconnects: new Map() };
 const pending = new Map();
 let expectingCut = false, finishing = false, running = true, sequence = 0;
 const motionSent = new Map(), typingSent = new Map(), motionAuthors = new Map(), motionSeen = new Set();
-let slideSentAt = 0, viewSentAt = new Map();
+let revealedAt = 0, slideSentAt = 0, viewSentAt = new Map();
 
 /** Une diffusion arrive aux mêmes octets chez tous : la relire une seule fois laisse le processeur au serveur mesuré. */
 const recent = [];
+let heavy;
 function parse(raw) {
+  if (heavy && heavy.raw.length === raw.length && heavy.raw.equals(raw)) return heavy.message;
   for (const entry of recent) if (entry.raw.length === raw.length && entry.raw.equals(raw)) return entry.message;
   const message = JSON.parse(raw.toString());
   if (raw.length < 256 * 1024) { recent.unshift({ raw, message }); recent.length = Math.min(recent.length, 12); }
+  else heavy = { raw, message };
   return message;
 }
 
@@ -152,6 +177,7 @@ function join(person) {
         case 'ack': return settle(person, message.opId, now);
         case 'op': person.revision = message.revision; return settle(person, message.op.id, now);
         case 'ops':
+          if (revealedAt && message.operations.some(({ op }) => op.kind === 'create' && op.object?.type === 'image')) person.revealed = now - revealedAt;
           for (const { op } of message.operations) settle(person, op.id, now);
           person.revision = message.operations.at(-1).revision;
           return;
@@ -375,6 +401,41 @@ const steps = {
     await timed(revealing, 'révélation', () => member(people[0], 'private-workshop', { action: 'close', roundId }));
     return { written, revealMs: revealing[0] };
   },
+  /** Quatre personnes remplissent la manche jusqu’à sa limite, puis tout arrive d’un coup à la salle qui continue de travailler. */
+  async 'manche-pleine'() {
+    const opened = await member(people[0], 'private-workshop', { action: 'start', anonymous: true, allowOthersToClose: false });
+    assert.equal(opened.status, 200, JSON.stringify(opened.data));
+    const roundId = opened.data.round.id;
+    let bytes = 0, images = 0;
+    await Promise.all(people.slice(1, 5).map(async (person, author) => {
+      for (let n = 0; n < 13; n++) {
+        const url = noisyPicture(400, 360);
+        const { status, data } = await timed(measured.notes, 'image privée', () => member(person, 'private-workshop', { action: 'save-note', roundId, noteId: `i${author}-${n}`, text: '',
+          x: n * 420, y: -2500 - author * 400, object: { type: 'image', w: 400, h: 360, url } }));
+        if (status !== 200) { count(measured.errors, data?.code ?? String(status)); break; }
+        bytes += url.length;
+        images++;
+      }
+    }));
+    await wait(2000);
+    const before = await serverStats(true);
+    let peakMiB = before.rssMiB, sampling = true;
+    const sampler = (async () => { while (sampling) { peakMiB = Math.max(peakMiB, server.memory()); await wait(20); } })();
+    // Les délais d’avant la révélation ne doivent pas adoucir ceux qui la suivent.
+    const quiet = { ack: stats(measured.ack), remote: stats(measured.remote) };
+    measured.ack = []; measured.remote = [];
+    for (const person of people) person.revealed = undefined;
+    revealedAt = Date.now();
+    const revealing = [];
+    const closed = await timed(revealing, 'révélation', () => member(people[0], 'private-workshop', { action: 'close', roundId }));
+    for (const limit = Date.now() + 60_000; people.some(({ revealed }) => revealed === undefined) && Date.now() < limit;) await wait(50);
+    await wait(8000);
+    sampling = false;
+    await sampler;
+    measured.reveals = people.flatMap(({ revealed }) => revealed ?? []);
+    revealedAt = 0;
+    return { status: closed.status, images, MiB: Math.round(bytes / 1024 ** 2), closeMs: revealing[0], rssBeforeMiB: before.rssMiB, rssPeakMiB: peakMiB, reached: measured.reveals.length, people: people.length, quiet };
+  },
   async vote(end) {
     const id = randomUUID();
     const opened = await member(people[0], 'voting', { action: 'start', id, name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null });
@@ -497,6 +558,7 @@ try {
     await page.locator('#connection-status', { hasText: 'En direct' }).waitFor({ timeout: 30_000 });
     cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
+    if (values.profile) await cdp.send('Profiler.enable');
   }
   people.push(...accounts.slice(0, page ? -1 : undefined).map((account, index) => ({ ...account, index })));
   // Le navigateur ne se compte pas parmi les clients de protocole : il est la dernière personne du tableau.
@@ -543,15 +605,20 @@ try {
     }
   })();
   for (let cycle = 1; cycle <= cycles; cycle++) for (const name of phases) {
+    // Un redémarrage à chaque tour cacherait une mémoire qui monte.
+    if (name === 'coupure' && values['restart-cycle'] && cycle !== Number(values['restart-cycle'])) continue;
     current = name;
     measured = fresh();
     const started = performance.now();
+    const profiled = page && values.profile;
+    if (profiled) await cdp.send('Profiler.start');
     const outcome = await steps[name](started + phaseMs);
+    if (profiled) await writeFile(`${values.output}.${cycle}-${name}.cpuprofile`, JSON.stringify((await cdp.send('Profiler.stop')).profile));
     const collected = measured, seconds = (performance.now() - started) / 1000;
     const measuredServer = await serverStats(), measuredPage = await pageState();
     measured = fresh();
     const memory = await serverStats(true);
-    const phase = { cycle, name, seconds: Math.round(seconds), sent: collected.sent, perSecond: Math.round(collected.sent / seconds), ...Object.fromEntries(['ack', 'remote', 'motion', 'typing', 'visitorSees', 'visitorWrite', 'notes', 'reads', 'scenes', 'ballots', 'voters', 'slides', 'views']
+    const phase = { cycle, name, seconds: Math.round(seconds), sent: collected.sent, perSecond: Math.round(collected.sent / seconds), ...Object.fromEntries(['ack', 'remote', 'motion', 'typing', 'visitorSees', 'visitorWrite', 'notes', 'reads', 'scenes', 'ballots', 'voters', 'slides', 'views', 'reveals']
       .filter(key => collected[key].length).map(key => [key, stats(collected[key])])),
     outcome, errors: tally(collected.errors), http: tally(collected.http), receivedMiBPerSecond: Math.round(collected.bytes / 1024 ** 2 / seconds * 10) / 10,
     server: { ...measuredServer, rssAfterGcMiB: memory.rssMiB, heapAfterGcMiB: memory.heapMiB }, ...(measuredPage && { page: measuredPage }) };

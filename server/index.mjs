@@ -193,6 +193,16 @@ function notificationPrincipal(request, user, sessionHash) {
   return principal;
 }
 
+/** Une invitation lue ou acceptée au nom du compte affiché ne sert pas celui qui l’a remplacé dans un autre onglet. */
+function invitationPrincipal(request, user, sessionHash, options) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash, options);
+  const pins = principal.accountPins;
+  if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+    throw new RequestError(403, 'invitation_account_changed', 'Le compte actif a changé. Rouvrez l’invitation avec le compte voulu.');
+  }
+  return principal;
+}
+
 function requireBoardAccount({ accountPins }, userId) {
   if (accountPins?.length !== 1 || accountPins[0] !== userId) {
     throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
@@ -1230,8 +1240,16 @@ export function createMonAppServer({
       }
       return json(response, 200, { entered });
     }
+    if (['/api/invites/preview', '/api/organization-invites/preview'].includes(path) && method === 'POST') {
+      const principal = invitationPrincipal(request, user, hash, { requireAccountPin: true });
+      const { token } = await readJson(request, false, 1024);
+      requirePrincipalSession(request, principal);
+      if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
+      return json(response, 200, { invitation: path === '/api/invites/preview' ? store.previewInvite(inviteDigest(token), user.id, principal)
+        : store.organizations.previewInvite(organizationInviteDigest(token), user.id, principal) });
+    }
     if (path === '/api/organization-invites/redeem' && method === 'POST') {
-      const principal = organizationMemberPrincipal(request, user, hash);
+      const principal = invitationPrincipal(request, user, hash);
       const { token } = await readJson(request, false, 1024);
       requirePrincipalSession(request, principal);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
@@ -1717,7 +1735,7 @@ export function createMonAppServer({
       return json(response, 200, { notification, unreadCount });
     }
     if (path === '/api/invites/redeem' && method === 'POST') {
-      const principal = organizationMemberPrincipal(request, user, hash);
+      const principal = invitationPrincipal(request, user, hash);
       const { token } = await readJson(request);
       requirePrincipalSession(request, principal);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');

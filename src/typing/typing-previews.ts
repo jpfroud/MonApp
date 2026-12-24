@@ -78,12 +78,14 @@ export function writtenObject(source: BoardObject, preview: TypingPreview, write
 }
 
 /** Envoie ce que cette personne tape, sans jamais retarder ni remplacer l’enregistrement. */
-export function createTypingSender({ connection, hidden, awaits }: {
+export function createTypingSender({ connection, hidden, awaits, resumes = false }: {
   connection: () => TypingChannel | undefined;
   /** La personne ne montre pas son curseur, vote, ou travaille dans une fenêtre à elle. */
   hidden: () => boolean;
   /** Son dernier texte attend encore la réponse du serveur. */
   awaits: (objectId: string) => boolean;
+  /** Un visiteur n’écrit rien en privé : la première lettre tapée après une manche rouvre son aperçu, sans attendre qu’il ferme son champ. */
+  resumes?: boolean;
 }) {
   let epoch: string | null = null;
   let place: TypingPlace | undefined;
@@ -94,6 +96,8 @@ export function createTypingSender({ connection, hidden, awaits }: {
    */
   const sealed = new Set<string>();
   let privateRound = false;
+  /** Le champ s’est fermé hors d’une manche : son texte est parti s’enregistrer. */
+  let released = false;
   let shown = false;
   let sentAt = -Infinity;
   let sendTimer = 0;
@@ -141,6 +145,9 @@ export function createTypingSender({ connection, hidden, awaits }: {
       finishTimer = 0;
       if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
       if (privateRound) sealed.add(next.objectId);
+      else if (reopened && released && place) sealed.delete(place.objectId);
+      // Un texte changé par une autre personne change aussi sa base : seule la frappe de celle-ci compte.
+      else if (resumes && place?.objectId === next.objectId && place.text !== next.text && place.base === next.base) sealed.delete(next.objectId);
       place = next;
       if (!sendTimer) send();
     },
@@ -148,7 +155,8 @@ export function createTypingSender({ connection, hidden, awaits }: {
     finish() {
       if (!place) return;
       const { objectId } = place;
-      const released = !privateRound;
+      // Un second appel, avant la réponse, ne dit rien de la fermeture.
+      if (!finishTimer) released = !privateRound;
       const since = performance.now();
       if (sendTimer) {
         // Les dernières lettres partent avec l’enregistrement.

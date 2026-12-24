@@ -89,6 +89,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     organization: `SELECT o.id, o.name, m.role FROM organizations o JOIN organization_members m ON m.organization_id = o.id
       WHERE o.id = ? AND m.user_id = ?`,
     organizationExists: 'SELECT 1 FROM organizations WHERE id = ?',
+    organizationName: 'SELECT name FROM organizations WHERE id = ?',
     createOrganization: 'INSERT INTO organizations (id, name) VALUES (?, ?)',
     organizationCount: "SELECT count(*) AS count FROM organization_members WHERE user_id = ? AND role = 'owner'",
     memberCount: 'SELECT count(*) AS count FROM organization_members WHERE organization_id = ?',
@@ -524,6 +525,19 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         else statement.createInvite.run(tokenHash, organizationId, expiresAt);
         audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role });
       });
+    },
+    /** Ce que l’invitation ouvrirait à ce compte, sans l’accepter ni la consommer. */
+    previewInvite(tokenHash, userId, principal) {
+      return transaction(() => {
+        const invite = findInvite(tokenHash);
+        if (!invite) throw badInvite();
+        const { organization_id } = invite;
+        requireOrganizationSso(organization_id, userId, principal);
+        const current = statement.organization.get(organization_id, userId);
+        if (current) return { name: current.name, role: withRole(current, userId).role, member: true };
+        if (suspended.has(organization_id, userId)) throw accessSuspended();
+        return { name: statement.organizationName.get(organization_id).name, role: invite.invited_by ? 'guest' : 'member', member: false };
+      }, 'DEFERRED');
     },
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {
