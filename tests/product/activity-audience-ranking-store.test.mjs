@@ -47,7 +47,9 @@ function fixture(t) {
   const quizTiming = createPresentationQuizTiming(db);
   const migrateProofs = () => transaction(() => initializeGuestQuizProofBundles(db));
   migrateProofs();
-  let ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time });
+  let due, expired = false;
+  const now = () => { due?.(); return time; };
+  let ranking = createActivityAudienceRanking(db, { quizTiming, now });
   const activities = createActivities(db, requireBoard, transaction, quizTiming, ranking);
   const ordinaryActivities = createActivities(db, requireBoard, transaction, quizTiming);
   const quizzes = createPresentationQuizzes(db, {
@@ -118,7 +120,9 @@ function fixture(t) {
     leave: guest => db.prepare('DELETE FROM board_activity_audience_sessions WHERE participant_id = ?').run(guest().participant_id),
     revoke: () => db.prepare('DELETE FROM board_activity_audiences WHERE id = ?').run(grantId),
     setTime(value, sqlite = value) { time = value; nativeTime = sqlite; },
-    reloadRanking() { ranking = createActivityAudienceRanking(db, { quizTiming, now: () => time }); },
+    expireWhen(reached, value) { due = () => { if (reached()) { due = undefined; time = nativeTime = value; expired = true; } }; },
+    get expired() { return expired; },
+    reloadRanking() { ranking = createActivityAudienceRanking(db, { quizTiming, now }); },
     migrateProofs,
   };
 }
@@ -217,10 +221,11 @@ for (const withBonus of [false, true]) test(`expiry during ${withBonus ? 'bundle
   f.close(second);
   assert.equal(f.readOwner().canPublish, true);
 
-  f.db.function('synthetic_expiry_at_scoring', () => { f.setTime(expiry); return 0; });
-  f.db.exec(`CREATE TRIGGER synthetic_expiry AFTER INSERT ON board_presentation_quiz_guest_scores
-    BEGIN SELECT synthetic_expiry_at_scoring(); END;`);
+  // L’échéance tombe dès qu’un score est écrit, dans la transaction même qui publie.
+  const scores = f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores');
+  f.expireWhen(() => scores.get().total > 0, expiry);
   assert.throws(() => f.publish(), { status: 409 });
+  assert.equal(f.expired, true, 'un score était écrit quand l’échéance est tombée');
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
   assert.equal(f.db.prepare('SELECT publication_key FROM board_presentation_quiz_guest_cohorts').get().publication_key, null);
   assert.throws(() => f.read(guest), { status: 401 });

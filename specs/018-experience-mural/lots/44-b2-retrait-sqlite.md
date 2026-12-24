@@ -1,6 +1,6 @@
 # Lot 44, étape B2 · Retirer SQLite
 
-[Fiche du lot 44](44-plusieurs-pods.md). Rien n’est commencé. Il faut le feu vert du pilotage. Une session, deux si les essais résistent.
+[Fiche du lot 44](44-plusieurs-pods.md). Feu vert du pilotage donné le 24 décembre 2026. **Tant que la huitième préversion n’est pas figée, rien ne change la base par défaut, ne retire SQLite ni un outil.** Point 1 fait et poussé ; le retrait se prépare à part.
 
 ## Ce qui change pour le propriétaire, sous Windows
 
@@ -46,3 +46,38 @@
 4. **Le guide Windows**, suivi à la lettre sur un vrai PC par le propriétaire.
 
 **Points d’arrêt.** Un essai de droits ou de confidentialité qui ne passe qu’avec SQLite arrête l’étape. La suite sur PostgreSQL doit tenir dans la durée de la CI : aujourd’hui six parties.
+
+## Point 1, fait le 24 décembre
+
+Sans effet sur l’installation actuelle, qui reste sur SQLite.
+
+- **SSO obligatoire sur PostgreSQL.** `scripts/prepare-organization-sso.mjs --database …` joue à blanc, `--apply` enregistre. Mêmes contrôles que pour SQLite, plus : service en marche, compte puissant, déclencheur étranger et contrat absent refusés. [Essais](../../../tests/postgres/service/organization-sso.test.mjs), [guide](../../../docs/operations/sso-installation.md#sur-postgresql).
+- **Sauvegarde et restauration** par deux scripts montés dans le conteneur PostgreSQL, sans redirection : PowerShell abîmerait l’archive. Archive relue, restauration dans une base neuve puis échange des noms. [Guide](../../../docs/operations/postgresql.md#sauvegarder-et-restaurer).
+- **Compose avec IA et SSO ensemble**, jusqu’au SSO obligatoire préparé puis servi : `scripts/check-compose-postgres.sh <image>`, 20 contrôles, joués par la CI. Ni serveur d’IA ni fournisseur d’identité réels.
+- **Mémoire** : environ 510 Mio au repos et 980 au plus haut pour vingt personnes, contre 90 et 280 avec SQLite. Mesure courte, en lecture ; tableau dans le guide.
+- **Durée en CI** de la suite PostgreSQL, passe du 24 décembre à 19 h 30 UTC : six parties, de 3 min 23 à 8 min 15. Elle tient.
+- **Windows** : `.gitattributes` garde les fins de ligne de Linux aux fichiers montés dans les conteneurs. Le lot 72 lance aujourd’hui `docker run` ; sa surcharge `compose.https.yaml` se pose déjà sur les deux fichiers Compose.
+
+### Le pont d’essai devient ordinaire
+
+`pnpm test:postgres` joue la suite sur PostgreSQL, et la CI la joue aussi quand un essai ou un script change. Les plafonds d’allers-retours se mesurent désormais sur les vrais appels à PostgreSQL. **Les écarts passent de 35 à 19, et aucun ne porte plus sur un droit ou une confidentialité** : ceux qui en éprouvaient un ont leur équivalent sur PostgreSQL (pièces jointes après restauration, copie privée d’une version, garde des présentations, échéance d’un quiz, politique SSO abîmée, droit retiré pendant un geste).
+
+### Essais dont le sujet disparaît
+
+Les 19 écarts de `tests/postgres/ecarts.mjs`, un par un avec leur motif, plus ces fichiers, qui passent sur PostgreSQL mais n’éprouvent que ce qui part. Chaque fichier se relit avant d’être retiré : un essai qui porte aussi sur un droit se garde, sans son outil SQLite.
+
+| Raison | Fichiers de `tests/product/` |
+|---|---|
+| Deux versions sur un même volume, remplacé par l’étape D | `rolling-database`, `rolling-handover`, `rolling-mixed-releases`, `openshift-rolling`, `facilitation-rollback` |
+| Retour à une ancienne image sur le même fichier | `board-in-space-rollback`, `last-editor-transition`, et le passage « ancienne version » de `application-administration`, `connector-cells`, `large-tables`, `object-conversion`, `object-holds`, `private-contents`, `space-openings-transition` |
+| Outils qui contrôlent ou récrivent un fichier SQLite | `managed-release-preflight`, `facilitator-lock-rollback`, `classification-rollback`, `container-storage`, `prepare-organization-sso` (remplacé) |
+| Contrats posés après coup sur un fichier, désormais dans le socle | `facilitator-lock-v3-migration`, `facilitator-lock-v3-bridge`, `visitor-history-v13-transition`, `workspace-administration-transition`, `sticky-reaction-counter-transition`, `sticky-reaction-compensation-transition`, et la migration de `account-color-palette` |
+| Reprise depuis SQLite, sans objet depuis A-023 | `tests/postgres/service/import.test.mjs` |
+
+`rolling-assets` reste : l’étape D en a besoin.
+
+## Décisions prises en autonomie
+
+- **La préparation du SSO écrit dans la base en service arrêté**, au lieu de produire une copie candidate. Une copie de base PostgreSQL demanderait des droits que le service n’a pas. En échange : à blanc par défaut, sauvegarde demandée d’abord. Retour : restaurer la sauvegarde.
+- **Les sauvegardes vont dans un volume, puis se copient sur le poste.** Un dossier du poste monté directement poserait des questions de droits sous Linux.
+- **La restauration garde l’ancienne base** sous un autre nom. Elle prend de la place jusqu’à ce que l’exploitant la supprime.

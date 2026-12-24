@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Démarre compose.postgres.yaml avec une image déjà construite, puis éprouve ce que le guide promet : scripts/check-compose-postgres.sh <image>
-# Liaison chiffrée, second service refusé, coupure de la base, sauvegarde rendue dans une base neuve. Tout est synthétique et disparaît à la fin.
+# Liaison chiffrée, second service refusé, coupure de la base, sauvegarde rendue dans une base neuve, puis IA et SSO obligatoire par leurs surcharges. Tout est synthétique et disparaît à la fin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CANEVIF_IMAGE=${1:?Image de Canevif attendue}
 project=canevif-pg-$$
 work=$(mktemp -d)
 docker tag "$CANEVIF_IMAGE" "$project-monapp"
-compose() { docker compose -p "$project" -f compose.yaml -f compose.postgres.yaml "$@"; }
+layers=(-f compose.yaml -f compose.postgres.yaml)
+compose() { docker compose -p "$project" "${layers[@]}" "$@"; }
 finish() { status=$?; [ "$status" = 0 ] || compose logs --tail 40; compose down --volumes --timeout 10 >/dev/null 2>&1 || true; docker rmi "$project-monapp" >/dev/null 2>&1 || true; exit "$status"; }
 trap finish EXIT
 sql() { compose exec -T postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -At "$@"; }
@@ -28,11 +29,47 @@ compose restart --timeout 30 postgres >/dev/null 2>&1
 for _ in $(seq 30); do code=$(post /api/auth/login || true); [ "$code" = 200 ] && break; sleep 1; done
 expect 'le service reprend seul après un redémarrage de la base' "$code" 200
 
-# Les commandes de docs/operations/postgresql.md.
-compose exec -T postgres pg_dump --format=custom --no-owner --no-privileges canevif > "$work/canevif.dump"
+# Les commandes de docs/operations/postgresql.md : archive prise en service, sortie sur le poste, puis rendue depuis le poste.
+expect 'une sauvegarde se vérifie' "$(compose exec -T postgres bash /outils/sauvegarder.sh | grep -c '^Sauvegarde vérifiée : canevif-')" 1
+compose cp postgres:/sauvegardes "$work/sauvegardes" >/dev/null 2>&1
+archive=$(basename "$work"/sauvegardes/canevif-*.dump)
+expect 'une restauration refuse une base en service' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" 2>&1 | grep -c 'sert encore cette base' || true)" 1
+expect 'une archive inconnue est refusée' "$(compose exec -T postgres bash /outils/restaurer.sh ../run/canevif-postgres 2>&1 | grep -c 'Donner le nom' || true)" 1
+expect 'un compte se crée après la sauvegarde' "$(person=${person/essai@/tard@} post /api/auth/register)" 201
 compose stop monapp >/dev/null 2>&1
-sql postgres -c 'ALTER DATABASE canevif RENAME TO canevif_avant' -c "CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C'" >/dev/null
-compose exec -T postgres pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges --exit-on-error --single-transaction < "$work/canevif.dump"
-compose run --rm --no-deps -T schema
-compose up --detach --no-build --no-deps --wait monapp 2>/dev/null
+compose exec -T postgres rm "/sauvegardes/$archive"
+printf 'tronquée' > "$work/abimee.dump"; chmod 644 "$work/abimee.dump" "$work/sauvegardes/$archive"
+compose cp "$work/abimee.dump" postgres:/sauvegardes/ >/dev/null 2>&1
+compose cp "$work/sauvegardes/$archive" postgres:/sauvegardes/ >/dev/null 2>&1
+compose exec -T postgres bash /outils/restaurer.sh abimee.dump >/dev/null 2>&1 && { echo 'ÉCHEC : une archive abîmée a été acceptée'; exit 1; }
+expect 'une archive abîmée ne change rien' "$(sql postgres -c "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'canevif%'")" canevif
+expect 'la sauvegarde se rend' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" | grep -c '^Sauvegarde rendue')" 1
+compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }
 expect 'le compte se retrouve dans la base restaurée' "$(post /api/auth/login)" 200
+expect 'ce qui a suivi la sauvegarde reste dans l’ancienne base' "$(person=${person/essai@/tard@} post /api/auth/login)" 401
+expect 'l’ancienne base est gardée' "$(sql postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'canevif_avant_%'")" 1
+
+# IA et SSO ensemble, sans serveur d’IA ni fournisseur d’identité : les réglages arrivent, les secrets se lisent, le SSO devient obligatoire pour un espace.
+openssl rand -hex 16 > "$work/cle-ia"; openssl rand -hex 16 > "$work/secret-oidc"; chmod 644 "$work/cle-ia" "$work/secret-oidc"
+export MONAPP_AI_BASE_URL=https://ia.example.test/v1 MONAPP_AI_MODEL=modele-essai CANEVIF_AI_KEY_PATH=$work/cle-ia
+export MONAPP_PUBLIC_ORIGIN=https://canevif.example.test MONAPP_OIDC_ISSUER=https://identite.example.test/oidc MONAPP_OIDC_CLIENT_ID=canevif CANEVIF_OIDC_SECRET_PATH=$work/secret-oidc
+layers+=(-f compose.ai.yaml -f compose.oidc.yaml)
+up() { compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }; }
+up
+expect 'le SSO est réglé' "$(curl --silent --max-time 20 -H 'Host: canevif.example.test' "$site/api/auth/oidc/config" | grep -c '"enabled":true')" 1
+expect 'l’IA est réglée, son serveur manque' "$(compose exec -T monapp node server/ai/check.mjs 2>&1 | grep -c 'L’IA n’est pas utilisable' || true)" 1
+sql canevif >/dev/null <<SQL
+INSERT INTO organizations (id, name) VALUES ('espace-essai', 'Essai');
+INSERT INTO organization_members (organization_id, user_id, role) SELECT 'espace-essai', id, 'owner' FROM users;
+INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) SELECT '$MONAPP_OIDC_ISSUER', 'sujet-essai', id, '2026-01-01T00:00:00.000Z' FROM users;
+SQL
+owner=$(sql canevif -c 'SELECT id FROM users')
+compose stop monapp >/dev/null 2>&1
+compose run --rm --no-deps -T schema node server/postgres/manage.mjs migrate --contract organization-sso >/dev/null 2>&1
+require() { compose run --rm --no-deps -T monapp node scripts/prepare-organization-sso.mjs --organization espace-essai --owner "$owner" --max-auth-age-seconds 300 --expected-version 0 "$@" 2>/dev/null; }
+expect 'le SSO obligatoire se joue à blanc' "$(require | grep -c '"prepared":false,"policyVersion":1')" 1
+expect 'le SSO obligatoire s’applique' "$(require --apply | grep -c '"prepared":true,"policyVersion":1')" 1
+expect 'sans son réglage, le service refuse de démarrer' "$(compose run --rm --no-deps -T monapp 2>&1 | grep -c 'organization_sso_policy_activation_unavailable' | sed 's/[1-9][0-9]*/oui/')" oui
+export MONAPP_ORGANIZATION_SSO_RUNTIME=1
+up
+expect 'avec son réglage, le service démarre' "$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 -H 'Host: canevif.example.test' "$site/api/ready")" 200

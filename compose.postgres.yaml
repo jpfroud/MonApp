@@ -17,6 +17,7 @@ services:
     volumes:
       - ./openshift/postgres/cles.sh:/cles.sh:ro
       - postgres-cles:/cles/base
+      - sauvegardes:/cles/sauvegardes
       - schema-cles:/cles/schema
       - monapp-cles:/cles/service
 
@@ -42,6 +43,9 @@ services:
       - ./openshift/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
       - ./openshift/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
       - ./openshift/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
+      - ./openshift/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
+      - ./openshift/postgres/restaurer.sh:/outils/restaurer.sh:ro
+      - sauvegardes:/sauvegardes
     healthcheck:
       # Pendant sa préparation, l’image n’écoute que sur sa prise locale : l’adresse prouve que le service est ouvert.
       test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "canevif", "-d", "canevif"]
@@ -83,6 +87,7 @@ networks:
 
 volumes:
   postgres-data:
+  sauvegardes:
   postgres-cles:
   schema-cles:
   monapp-cles:

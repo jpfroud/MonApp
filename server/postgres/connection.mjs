@@ -422,7 +422,7 @@ export class PostgresDatabase {
  * de plus du processus qui le tient (postgres/desk-worker.mjs).
  */
 export class ServedDatabase extends PostgresDatabase {
-  #witness; #location;
+  #witness; #location; #installed;
   constructor(address, { readOnly = false, serves = false } = {}) {
     super();
     this.#location = postgresLocation(address);
@@ -435,7 +435,8 @@ export class ServedDatabase extends PostgresDatabase {
       const [{ rows }] = this._run([{ text: 'SELECT name, digest FROM cv_schema ORDER BY rank' }]);
       const installed = rows.map(([name, digest]) => ({ name, digest }));
       requireInstalled(installed);
-      this.#witness = witness(installed.map(({ name }) => name));
+      this.#installed = installed.map(({ name }) => name);
+      this.#witness = witness(this.#installed);
       this._shadow = this.#witness.shadow;
       if (serves) this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
       this._slot = serves.slot ?? 0;
@@ -463,6 +464,12 @@ export class ServedDatabase extends PostgresDatabase {
   }
   get _state() { return this.#witness; }
   location() { return null; }
+  /** Vrai si la base porte ce contrat facultatif. */
+  installs(contract) { return this.#installed.includes(contract); }
+  /** Les déclencheurs réellement posés sur une table : le témoin ne connaît que ceux du schéma. */
+  triggersOf(table) {
+    return this._run([{ text: 'SELECT tgname::text FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal', values: [`public.${table}`] }])[0].rows.map(([name]) => name);
+  }
   close() {
     this._ready();
     if (this._transaction) this._control(['rollback']);
