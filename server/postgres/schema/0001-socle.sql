@@ -1,12 +1,13 @@
 -- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.
 -- Fonctions que la traduction appelle (server/postgres/dialect.mjs) : elles rendent ce que rend SQLite.
+-- Elles se nomment par « public. » entre elles : pg_restore et l’entretien des index vident le chemin de recherche.
 CREATE FUNCTION cv_number(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT CASE WHEN value ~ '^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$' THEN value::numeric END $$;
 -- Dans un calcul, un texte vaut le nombre par lequel il commence, sinon zéro.
 CREATE FUNCTION cv_operand(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT coalesce(substring(value from '^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')::numeric, 0) WHERE value IS NOT NULL $$;
 -- Tout texte vient après tout nombre : l’infini tient cette place dans une comparaison.
-CREATE FUNCTION cv_comparable(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT coalesce(cv_number(value), 'Infinity') WHERE value IS NOT NULL $$;
+CREATE FUNCTION cv_comparable(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT coalesce(public.cv_number(value), 'Infinity') WHERE value IS NOT NULL $$;
 CREATE FUNCTION cv_truth(value text) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT coalesce(substring(value from '^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')::numeric, 0) <> 0 WHERE value IS NOT NULL $$;
 CREATE FUNCTION cv_integer(value text) RETURNS bigint LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
@@ -46,16 +47,17 @@ CREATE FUNCTION cv_raise(reason text) RETURNS bigint LANGUAGE plpgsql VOLATILE A
 
 -- JSON : le texte d’origine est gardé (json, et non jsonb), pour que les clés ne changent pas d’ordre.
 -- PostgreSQL refuse de lire un document qui contient \u0000 ou une moitié d’emoji, même pour un autre champ. SQLite les accepte : ils se lisent ici comme �.
-CREATE FUNCTION cv_document_repaired(value text) RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT regexp_replace(value, '(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])|(?<!\\u[dD][89abAB][0-9a-fA-F]{2}\\u)[dD][c-fC-F][0-9a-fA-F]{2})', '\1\\ufffd', 'g')::json $$;
-CREATE FUNCTION cv_document(value text) RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT CASE WHEN strpos(value, '\u') = 0 THEN value::json ELSE cv_document_repaired(value) END $$;
+-- En plpgsql pour rester un simple appel : recopiée dans chaque requête, elle se préparait à chaque exécution sans presque jamais servir.
+CREATE FUNCTION cv_document_repaired(value text) RETURNS json LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+  BEGIN RETURN regexp_replace(value, '(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])|(?<!\\u[dD][89abAB][0-9a-fA-F]{2}\\u)[dD][c-fC-F][0-9a-fA-F]{2})', '\1\\ufffd', 'g')::json; END $$;
+CREATE FUNCTION cv_document(value text) RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT CASE WHEN strpos(value, '\u') = 0 THEN value::json ELSE public.cv_document_repaired(value) END $$;
 CREATE FUNCTION cv_json_valid(value text) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT value IS JSON $$;
 CREATE FUNCTION cv_json_path_parts(path text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT coalesce(array_agg(coalesce(part[1], part[2], part[3], '-' || part[4]) ORDER BY rank), '{}')
   FROM regexp_matches(substr(path, 2), '\."([^"]*)"|\.([^.\[]+)|\[(\d+)\]|\[#-(\d+)\]', 'g') WITH ORDINALITY AS found(part, rank) $$;
--- Presque tous les chemins nomment un seul champ : sans cette branche, chaque déclencheur les découpe à chaque écriture.
+-- Presque tous les chemins sont de simples noms.
 CREATE FUNCTION cv_json_path(path text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN path ~ '^\$\.[A-Za-z_]\w*$' THEN ARRAY[substr(path, 3)] ELSE cv_json_path_parts(path) END $$;
+  SELECT CASE WHEN strpos(path, '[') = 0 AND strpos(path, '"') = 0 THEN coalesce(string_to_array(nullif(substr(path, 3), ''), '.'), '{}') ELSE public.cv_json_path_parts(path) END $$;
 
 -- Une valeur sortie d’un JSON reste écrite en JSON : 12 et "12" restent distincts. Un booléen y devient 1 ou 0, et null disparaît, comme dans SQLite.
 CREATE FUNCTION cv_json_raw(value json) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
@@ -68,16 +70,34 @@ CREATE FUNCTION cv_json_typeof(raw text) RETURNS text LANGUAGE sql IMMUTABLE PAR
 CREATE FUNCTION cv_json_kind(value json) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT CASE json_typeof(value) WHEN 'string' THEN 'text' WHEN 'boolean' THEN value::text
     WHEN 'number' THEN CASE WHEN value::text ~ '[.eE]' THEN 'real' ELSE 'integer' END ELSE json_typeof(value) END $$;
-CREATE FUNCTION cv_json_extract(value text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT cv_json_raw(cv_document(value) #> cv_json_path(path)) $$;
-CREATE FUNCTION cv_json_member(value text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT (cv_document(value) #> cv_json_path(path))::text $$;
-CREATE FUNCTION cv_json_text(value text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT cv_text(cv_json_extract(value, path)) $$;
-CREATE FUNCTION cv_json_comparable(value text, path text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT cv_json_order(cv_json_extract(value, path)) $$;
+-- Ces deux lectures restent de simples appels (plpgsql) : recopiées dans les prédicats des index partiels, elles se préparaient à chaque écriture.
+-- Un nom de champ qui n’est nulle part dans le texte est absent, sans analyser le document ; une clé écrite avec \u se lit quand même.
+CREATE FUNCTION cv_json_absent(value text, path text) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT strpos(path, '.') > 0 AND strpos(path, '[') = 0 AND strpos(path, '"') = 0 AND strpos(value, split_part(path, '.', -1)) = 0 AND strpos(value, '\u') = 0 $$;
+CREATE FUNCTION cv_json_extract(value text, path text) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+  BEGIN IF public.cv_json_absent(value, path) THEN RETURN NULL; END IF; RETURN public.cv_json_raw(public.cv_document(value) #> public.cv_json_path(path)); END $$;
+CREATE FUNCTION cv_json_member(value text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT (public.cv_document(value) #> public.cv_json_path(path))::text $$;
+CREATE FUNCTION cv_json_text(value text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT public.cv_text(public.cv_json_extract(value, path)) $$;
+CREATE FUNCTION cv_json_comparable(value text, path text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT public.cv_json_order(public.cv_json_extract(value, path)) $$;
 CREATE FUNCTION cv_json_extract_all(value text, VARIADIC paths text[]) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT '[' || string_agg(coalesce((cv_document(value) #> cv_json_path(path))::text, 'null'), ',' ORDER BY rank) || ']' FROM unnest(paths) WITH ORDINALITY AS wanted(path, rank) $$;
-CREATE FUNCTION cv_json_type(value text, path text DEFAULT '$') RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT cv_json_kind(cv_document(value) #> cv_json_path(path)) $$;
+  SELECT '[' || string_agg(coalesce((public.cv_document(value) #> public.cv_json_path(path))::text, 'null'), ',' ORDER BY rank) || ']' FROM unnest(paths) WITH ORDINALITY AS wanted(path, rank) $$;
+CREATE FUNCTION cv_json_type(value text, path text DEFAULT '$') RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+  BEGIN IF public.cv_json_absent(value, path) THEN RETURN NULL; END IF; RETURN public.cv_json_kind(public.cv_document(value) #> public.cv_json_path(path)); END $$;
+-- Dans un déclencheur, NEW et OLD ne sont analysés qu’une fois : relire le texte pour chaque champ coûtait l’essentiel d’une écriture (cachedJson, dialect.mjs).
+CREATE FUNCTION cv_parsed(value text) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT CASE WHEN strpos(value, '\u') = 0 THEN value::jsonb ELSE public.cv_document_repaired(value)::jsonb END $$;
+CREATE FUNCTION cv_parsed_if_valid(value text) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT CASE WHEN value IS JSON THEN public.cv_parsed(value) END $$;
+CREATE FUNCTION cv_json_differs(one text, path text, other text, other_path text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+  BEGIN RETURN public.cv_json_extract(one, path) IS DISTINCT FROM public.cv_json_extract(other, other_path); END $$;
+-- jsonb range les clés d’un objet dans son ordre à lui : objets et listes se relisent dans le texte.
+CREATE FUNCTION cv_json_raw(value jsonb, source text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE jsonb_typeof(value) WHEN 'null' THEN NULL WHEN 'boolean' THEN CASE value::text WHEN 'true' THEN '1' ELSE '0' END WHEN 'object' THEN public.cv_json_extract(source, path) WHEN 'array' THEN public.cv_json_extract(source, path) ELSE value::text END $$;
+CREATE FUNCTION cv_json_member(value jsonb, source text, path text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE jsonb_typeof(value) WHEN 'object' THEN public.cv_json_member(source, path) WHEN 'array' THEN public.cv_json_member(source, path) ELSE value::text END $$;
+CREATE FUNCTION cv_json_kind(value jsonb) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE jsonb_typeof(value) WHEN 'string' THEN 'text' WHEN 'boolean' THEN value::text WHEN 'number' THEN CASE WHEN value::text ~ '\.|\d{22}' THEN 'real' ELSE 'integer' END ELSE jsonb_typeof(value) END $$;
 CREATE FUNCTION cv_json(value text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT value::json::text $$;
 CREATE FUNCTION cv_json_array_length(value text, path text DEFAULT '$') RETURNS bigint LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT CASE json_typeof(found) WHEN 'array' THEN json_array_length(found) ELSE 0 END FROM (SELECT cv_document(value) #> cv_json_path(path)) AS inside(found) WHERE found IS NOT NULL $$;
+  SELECT CASE json_typeof(found) WHEN 'array' THEN json_array_length(found) ELSE 0 END FROM (SELECT public.cv_document(value) #> public.cv_json_path(path)) AS inside(found) WHERE found IS NOT NULL $$;
 CREATE FUNCTION cv_json_quote(value anyelement) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT to_json(value)::text $$;
 CREATE FUNCTION cv_json_array(VARIADIC items text[]) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT '[' || array_to_string(items, ',', 'null') || ']' $$;
 CREATE FUNCTION cv_json_object(VARIADIC items text[]) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
@@ -89,14 +109,14 @@ CREATE FUNCTION cv_json_pair_step(state text[], label text, item text) RETURNS t
 CREATE FUNCTION cv_json_pair_end(state text[]) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT '{' || array_to_string(state, ',') || '}' $$;
 CREATE AGGREGATE cv_json_group_object(text, text) (SFUNC = cv_json_pair_step, STYPE = text[], FINALFUNC = cv_json_pair_end, INITCOND = '{}');
 CREATE FUNCTION cv_json_greater(kept text, item text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN kept IS NULL OR (cv_json_order(item), cv_text(item)) > (cv_json_order(kept), cv_text(kept)) THEN item ELSE kept END $$;
+  SELECT CASE WHEN kept IS NULL OR (public.cv_json_order(item), public.cv_text(item)) > (public.cv_json_order(kept), public.cv_text(kept)) THEN item ELSE kept END $$;
 CREATE FUNCTION cv_json_lesser(kept text, item text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN kept IS NULL OR (cv_json_order(item), cv_text(item)) < (cv_json_order(kept), cv_text(kept)) THEN coalesce(item, kept) ELSE kept END $$;
+  SELECT CASE WHEN kept IS NULL OR (public.cv_json_order(item), public.cv_text(item)) < (public.cv_json_order(kept), public.cv_text(kept)) THEN coalesce(item, kept) ELSE kept END $$;
 CREATE AGGREGATE cv_json_max(text) (SFUNC = cv_json_greater, STYPE = text);
 CREATE AGGREGATE cv_json_min(text) (SFUNC = cv_json_lesser, STYPE = text);
 CREATE FUNCTION cv_json_each(source text, path text DEFAULT '$') RETURNS TABLE (key text, value text, type text, atom text) LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT item.key, cv_json_raw(item.value), cv_json_kind(item.value), CASE WHEN json_typeof(item.value) NOT IN ('array', 'object') THEN cv_json_raw(item.value) END
-  FROM (SELECT cv_document(source) #> cv_json_path(path)) AS inside(found) CROSS JOIN LATERAL (
+  SELECT item.key, public.cv_json_raw(item.value), public.cv_json_kind(item.value), CASE WHEN json_typeof(item.value) NOT IN ('array', 'object') THEN public.cv_json_raw(item.value) END
+  FROM (SELECT public.cv_document(source) #> public.cv_json_path(path)) AS inside(found) CROSS JOIN LATERAL (
     SELECT (rank - 1)::text AS key, element AS value, rank FROM json_array_elements(CASE json_typeof(found) WHEN 'array' THEN found ELSE '[]' END) WITH ORDINALITY AS list(element, rank)
     UNION ALL SELECT to_json(field.key)::text, field.value, field.rank FROM json_each(CASE json_typeof(found) WHEN 'object' THEN found ELSE '{}' END) WITH ORDINALITY AS field(key, value, rank)
     UNION ALL SELECT NULL, found, 1 WHERE json_typeof(found) NOT IN ('array', 'object')
@@ -105,10 +125,10 @@ CREATE FUNCTION cv_json_remove(value text, VARIADIC paths text[]) RETURNS text L
   DECLARE step text;
   BEGIN
     FOREACH step IN ARRAY paths LOOP
-      IF cardinality(cv_json_path(step)) <> 1 THEN RAISE EXCEPTION 'json_remove : chemin non traduit %', step; END IF;
+      IF cardinality(public.cv_json_path(step)) <> 1 THEN RAISE EXCEPTION 'json_remove : chemin non traduit %', step; END IF;
       IF json_typeof(value::json) <> 'object' THEN CONTINUE; END IF;
       SELECT '{' || coalesce(string_agg(to_json(field.key)::text || ':' || field.value::text, ',' ORDER BY rank), '') || '}' INTO value
-        FROM json_each(value::json) WITH ORDINALITY AS field(key, value, rank) WHERE field.key <> (cv_json_path(step))[1];
+        FROM json_each(value::json) WITH ORDINALITY AS field(key, value, rank) WHERE field.key <> (public.cv_json_path(step))[1];
     END LOOP;
     RETURN value;
   END $$;
@@ -117,20 +137,20 @@ CREATE FUNCTION cv_json_put(value json, path text[], item text) RETURNS text LAN
   BEGIN
     IF place IS NULL THEN RETURN item; END IF;
     IF kind = 'object' THEN
-      SELECT string_agg(to_json(field.key)::text || ':' || CASE WHEN field.key = place THEN cv_json_put(field.value, path[2:], item) ELSE field.value::text END, ',' ORDER BY rank)
+      SELECT string_agg(to_json(field.key)::text || ':' || CASE WHEN field.key = place THEN public.cv_json_put(field.value, path[2:], item) ELSE field.value::text END, ',' ORDER BY rank)
         INTO result FROM json_each(value) WITH ORDINALITY AS field(key, value, rank);
       IF value -> place IS NULL AND cardinality(path) = 1 THEN result := concat_ws(',', result, to_json(place)::text || ':' || item); END IF;
       RETURN '{' || coalesce(result, '') || '}';
     ELSIF kind = 'array' AND place ~ '^\d+$' THEN
       size := json_array_length(value);
-      SELECT string_agg(CASE WHEN rank - 1 = place::integer THEN cv_json_put(entry, path[2:], item) ELSE entry::text END, ',' ORDER BY rank)
+      SELECT string_agg(CASE WHEN rank - 1 = place::integer THEN public.cv_json_put(entry, path[2:], item) ELSE entry::text END, ',' ORDER BY rank)
         INTO result FROM json_array_elements(value) WITH ORDINALITY AS list(entry, rank);
       IF place::integer = size AND cardinality(path) = 1 THEN result := concat_ws(',', result, item); END IF;
       RETURN '[' || coalesce(result, '') || ']';
     END IF;
     RETURN value::text;
   END $$;
-CREATE FUNCTION cv_json_set(value text, path text, item text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT cv_json_put(value::json, cv_json_path(path), item) WHERE path IS NOT NULL $$;
+CREATE FUNCTION cv_json_set(value text, path text, item text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT public.cv_json_put(value::json, public.cv_json_path(path), item) WHERE path IS NOT NULL $$;
 CREATE FUNCTION cv_printf(model text, VARIADIC items text[]) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
   DECLARE part text[]; result text := ''; at integer := 0;
   BEGIN
@@ -149,7 +169,7 @@ CREATE FUNCTION cv_json_patch(value text, patch text) RETURNS text LANGUAGE plpg
     IF json_typeof(patch::json) <> 'object' THEN RETURN patch; END IF;
     IF json_typeof(value::json) <> 'object' THEN value := '{}'; END IF;
     SELECT '{' || coalesce(string_agg(to_json(coalesce(old.key, new.key))::text || ':' ||
-        CASE WHEN new.key IS NULL THEN old.value::text ELSE cv_json_patch(coalesce(old.value::text, '{}'), new.value::text) END, ',' ORDER BY old.rank NULLS LAST, new.rank), '') || '}' INTO merged
+        CASE WHEN new.key IS NULL THEN old.value::text ELSE public.cv_json_patch(coalesce(old.value::text, '{}'), new.value::text) END, ',' ORDER BY old.rank NULLS LAST, new.rank), '') || '}' INTO merged
       FROM json_each(value::json) WITH ORDINALITY AS old(key, value, rank) FULL JOIN json_each(patch::json) WITH ORDINALITY AS new(key, value, rank) ON new.key = old.key
       WHERE new.key IS NULL OR json_typeof(new.value) <> 'null';
     RETURN merged;
@@ -158,11 +178,11 @@ CREATE FUNCTION cv_json_patch(value text, patch text) RETURNS text LANGUAGE plpg
 -- Écrire dans une table STRICT : SQLite refuse un texte ou une fraction dans une colonne d’entiers.
 CREATE FUNCTION cv_strict_number(value text, label text) RETURNS numeric LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
   BEGIN
-    IF value IS NOT NULL AND cv_number(value) IS NULL THEN RAISE EXCEPTION USING MESSAGE = 'cannot store TEXT value in numeric column ' || label, ERRCODE = 'CV002'; END IF;
-    RETURN cv_number(value);
+    IF value IS NOT NULL AND public.cv_number(value) IS NULL THEN RAISE EXCEPTION USING MESSAGE = 'cannot store TEXT value in numeric column ' || label, ERRCODE = 'CV002'; END IF;
+    RETURN public.cv_number(value);
   END $$;
 CREATE FUNCTION cv_strict_integer(value text, label text) RETURNS bigint LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
-  DECLARE found numeric := cv_strict_number(value, label);
+  DECLARE found numeric := public.cv_strict_number(value, label);
   BEGIN
     IF found <> trunc(found) THEN RAISE EXCEPTION USING MESSAGE = 'cannot store REAL value in INTEGER column ' || label, ERRCODE = 'CV002'; END IF;
     RETURN found::bigint;
@@ -196,8 +216,8 @@ CREATE FUNCTION cv_rename_table(previous text, wanted text) RETURNS void LANGUAG
     DELETE FROM sqlite_sequence WHERE name = wanted;
     UPDATE sqlite_sequence SET name = wanted WHERE name = previous;
     FOR item IN SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS expression FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
-      WHERE d.adrelid = format('%I', wanted)::regclass AND pg_get_expr(d.adbin, d.adrelid) LIKE 'cv_next_id(%' LOOP
-      EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT cv_next_id(%L, %L, %s)', wanted, item.attname, wanted, item.attname, (item.expression LIKE '%true)')::text);
+      WHERE d.adrelid = format('%I', wanted)::regclass AND pg_get_expr(d.adbin, d.adrelid) LIKE '%cv_next_id(%' LOOP
+      EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT public.cv_next_id(%L, %L, %s)', wanted, item.attname, wanted, item.attname, (item.expression LIKE '%true)')::text);
     END LOOP;
   END $$;
 CREATE FUNCTION cv_drop_table(wanted text, optional boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -218,7 +238,7 @@ CREATE FUNCTION cv_fts_match(body text, query text) RETURNS boolean LANGUAGE plp
       IF part[3] = 'AND' THEN CONTINUE; END IF;
       IF part[3] ~ '^\w+$' THEN part[1] := part[3]; END IF; -- Un mot sans guillemets.
       IF part[1] IS NULL THEN RAISE EXCEPTION 'fts5: syntax error near "%"', part[3]; END IF;
-      words := cv_fts_tokens(replace(part[1], '""', '"'));
+      words := public.cv_fts_tokens(replace(part[1], '""', '"'));
       seen := true;
       holds := holds AND btrim(words) <> '' AND strpos(body, CASE WHEN part[2] IS NULL THEN words ELSE rtrim(words) END) > 0;
     END LOOP;
@@ -904,7 +924,8 @@ CREATE VIEW board_live_embed_audit AS SELECT board_id, id AS publication_id, own
 CREATE FUNCTION workshop_timer_insert_phase_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.ends_at IS NOT NULL) THEN INSERT INTO workshop_timer_phases (board_id, token) VALUES (NEW.board_id, lower(cv_hex(cv_randomblob(16)))); END IF;
+  IF (NEW.ends_at IS NOT NULL) THEN
+  INSERT INTO workshop_timer_phases (board_id, token) VALUES (NEW.board_id, lower(cv_hex(cv_randomblob(16)))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER workshop_timer_insert_phase AFTER INSERT ON workshop_timers FOR EACH ROW EXECUTE FUNCTION workshop_timer_insert_phase_fn();
@@ -919,84 +940,102 @@ CREATE TRIGGER workshop_timer_replace_phase AFTER UPDATE OF ends_at ON workshop_
 CREATE FUNCTION board_version_mark_dirty_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.revision > OLD.revision) THEN IF (NEW.archived = 0) THEN IF (NOT EXISTS (SELECT 1 FROM board_version_jobs WHERE (board_id = NEW.id))) THEN INSERT INTO board_version_jobs (board_id, due_at) VALUES (NEW.id, (cv_integer(cv_round((cv_unixepoch(NEW.updated_at, true) * 1000))) + 3600000)); END IF; END IF; END IF;
+  IF (NEW.revision > OLD.revision) THEN
+  IF (NEW.archived = 0) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_version_jobs WHERE (board_id = NEW.id))) THEN
+  INSERT INTO board_version_jobs (board_id, due_at) VALUES (NEW.id, (cv_integer(cv_round((cv_unixepoch(NEW.updated_at, true) * 1000))) + 3600000)); END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_mark_dirty AFTER UPDATE OF revision ON boards FOR EACH ROW EXECUTE FUNCTION board_version_mark_dirty_fn();
 CREATE FUNCTION board_version_archive_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.archived <> 0) THEN DELETE FROM board_version_jobs WHERE (board_id = NEW.id); END IF;
+  IF (NEW.archived <> 0) THEN
+  DELETE FROM board_version_jobs WHERE (board_id = NEW.id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_archive AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION board_version_archive_fn();
 CREATE FUNCTION board_version_replays_archive_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.archived = 0) THEN IF (NEW.archived <> 0) THEN DELETE FROM board_version_replays WHERE (board_id = NEW.id); END IF; END IF;
+  IF (OLD.archived = 0) THEN
+  IF (NEW.archived <> 0) THEN
+  DELETE FROM board_version_replays WHERE (board_id = NEW.id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_replays_archive AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION board_version_replays_archive_fn();
 CREATE FUNCTION retain_anonymous_note_attribution_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  INSERT INTO board_anonymous_note_attributions (board_id, object_id) SELECT NEW.board_id, cv_text((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END)) FROM board_operations AS creation WHERE ((((((creation.board_id = NEW.board_id) AND (creation.revision = NEW.revision)) AND ((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.kind') END) = cv_json_quote('create'::text))) AND ((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.type') END) = cv_json_quote('sticky'::text))) AND (cv_json_typeof((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END)) = 'text')) AND (length(cv_text((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END))) > 0)) ON CONFLICT DO NOTHING;
+  INSERT INTO board_anonymous_note_attributions (board_id, object_id) SELECT NEW.board_id, cv_text((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END)) FROM board_operations AS creation WHERE ((((((creation.board_id = NEW.board_id) AND (creation.revision = NEW.revision)) AND ((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.kind') END) = '"create"')) AND ((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.type') END) = '"sticky"')) AND (cv_json_typeof((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END)) = 'text')) AND (length(cv_text((CASE WHEN cv_json_valid(creation.payload) THEN cv_json_extract(creation.payload, '$.object.id') END))) > 0)) ON CONFLICT DO NOTHING;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retain_anonymous_note_attribution AFTER INSERT ON private_workshop_anonymous_operations FOR EACH ROW EXECUTE FUNCTION retain_anonymous_note_attribution_fn();
 CREATE FUNCTION respect_card_assignment_notification_opt_out_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM card_assignment_notification_opt_outs WHERE (user_id = NEW.recipient_id)) THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM card_assignment_notification_opt_outs WHERE (user_id = NEW.recipient_id)) THEN
+  RETURN NULL; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER respect_card_assignment_notification_opt_out BEFORE INSERT ON card_assignment_notifications FOR EACH ROW EXECUTE FUNCTION respect_card_assignment_notification_opt_out_fn();
 CREATE FUNCTION discard_deleted_card_assignment_notifications_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.deleted = 1) THEN IF (OLD.deleted = 0) THEN DELETE FROM card_assignment_notifications WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF;
+  IF (NEW.deleted = 1) THEN
+  IF (OLD.deleted = 0) THEN
+  DELETE FROM card_assignment_notifications WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER discard_deleted_card_assignment_notifications AFTER UPDATE OF deleted ON board_objects FOR EACH ROW EXECUTE FUNCTION discard_deleted_card_assignment_notifications_fn();
 CREATE FUNCTION discard_archived_card_assignment_notifications_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.archived <> 0) THEN IF (OLD.archived = 0) THEN DELETE FROM card_assignment_notifications WHERE (board_id = NEW.id); END IF; END IF;
+  IF (NEW.archived <> 0) THEN
+  IF (OLD.archived = 0) THEN
+  DELETE FROM card_assignment_notifications WHERE (board_id = NEW.id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER discard_archived_card_assignment_notifications AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION discard_archived_card_assignment_notifications_fn();
 CREATE FUNCTION board_discovery_archive_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.archived <> 0) THEN IF (OLD.archived = 0) THEN DELETE FROM board_discovery_jobs WHERE (board_id = NEW.id); END IF; END IF;
+  IF (NEW.archived <> 0) THEN
+  IF (OLD.archived = 0) THEN
+  DELETE FROM board_discovery_jobs WHERE (board_id = NEW.id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_discovery_archive AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION board_discovery_archive_fn();
 CREATE FUNCTION scim_active_user_session_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM scim_directory_users WHERE ((user_id = NEW.user_id) AND (active = 0))) THEN PERFORM * FROM (SELECT cv_raise('SCIM account is suspended')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM scim_directory_users WHERE ((user_id = NEW.user_id) AND (active = 0))) THEN
+  PERFORM * FROM (SELECT cv_raise('SCIM account is suspended')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER scim_active_user_session BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION scim_active_user_session_fn();
 CREATE FUNCTION board_version_embeds_board_changed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((OLD.archived = 0) AND (NEW.archived <> 0))) OR (OLD.owner_id <> NEW.owner_id)) THEN UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'board_changed' WHERE ((board_id = NEW.id) AND (retired_at IS NULL)); END IF;
+  IF ((((OLD.archived = 0) AND (NEW.archived <> 0))) OR (OLD.owner_id <> NEW.owner_id)) THEN
+  UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'board_changed' WHERE ((board_id = NEW.id) AND (retired_at IS NULL)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_embeds_board_changed AFTER UPDATE OF archived, owner_id ON boards FOR EACH ROW EXECUTE FUNCTION board_version_embeds_board_changed_fn();
 CREATE FUNCTION board_version_embeds_owner_role_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN IF (NEW.role <> 'owner') THEN UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF; END IF;
+  IF (OLD.role = 'owner') THEN
+  IF (NEW.role <> 'owner') THEN
+  UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_embeds_owner_role AFTER UPDATE OF role ON board_members FOR EACH ROW EXECUTE FUNCTION board_version_embeds_owner_role_fn();
 CREATE FUNCTION board_version_embeds_owner_removed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF;
+  IF (OLD.role = 'owner') THEN
+  UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_version_embeds_owner_removed AFTER DELETE ON board_members FOR EACH ROW EXECUTE FUNCTION board_version_embeds_owner_removed_fn();
@@ -1010,28 +1049,34 @@ CREATE TRIGGER board_version_embeds_organization AFTER INSERT ON organization_bo
 CREATE FUNCTION board_version_embeds_owner_suspended_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.active = 1) THEN IF (NEW.active = 0) THEN UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_suspended' WHERE ((owner_id = NEW.user_id) AND (retired_at IS NULL)); END IF; END IF;
+  IF (OLD.active = 1) THEN
+  IF (NEW.active = 0) THEN
+  UPDATE board_version_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_suspended' WHERE ((owner_id = NEW.user_id) AND (retired_at IS NULL)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_version_embeds_owner_suspended AFTER UPDATE OF active ON scim_directory_users FOR EACH ROW EXECUTE FUNCTION board_version_embeds_owner_suspended_fn();
 CREATE FUNCTION board_live_embeds_board_changed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((OLD.archived = 0) AND (NEW.archived <> 0))) OR (OLD.owner_id <> NEW.owner_id)) THEN UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'board_changed' WHERE ((board_id = NEW.id) AND (retired_at IS NULL)); END IF;
+  IF ((((OLD.archived = 0) AND (NEW.archived <> 0))) OR (OLD.owner_id <> NEW.owner_id)) THEN
+  UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'board_changed' WHERE ((board_id = NEW.id) AND (retired_at IS NULL)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_live_embeds_board_changed AFTER UPDATE OF archived, owner_id ON boards FOR EACH ROW EXECUTE FUNCTION board_live_embeds_board_changed_fn();
 CREATE FUNCTION board_live_embeds_owner_role_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN IF (NEW.role <> 'owner') THEN UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF; END IF;
+  IF (OLD.role = 'owner') THEN
+  IF (NEW.role <> 'owner') THEN
+  UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_live_embeds_owner_role AFTER UPDATE OF role ON board_members FOR EACH ROW EXECUTE FUNCTION board_live_embeds_owner_role_fn();
 CREATE FUNCTION board_live_embeds_owner_removed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF;
+  IF (OLD.role = 'owner') THEN
+  UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_access' WHERE (((board_id = OLD.board_id) AND (owner_id = OLD.user_id)) AND (retired_at IS NULL)); END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_live_embeds_owner_removed AFTER DELETE ON board_members FOR EACH ROW EXECUTE FUNCTION board_live_embeds_owner_removed_fn();
@@ -1045,35 +1090,42 @@ CREATE TRIGGER board_live_embeds_organization AFTER INSERT ON organization_board
 CREATE FUNCTION board_live_embeds_owner_suspended_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.active = 1) THEN IF (NEW.active = 0) THEN UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_suspended' WHERE ((owner_id = NEW.user_id) AND (retired_at IS NULL)); END IF; END IF;
+  IF (OLD.active = 1) THEN
+  IF (NEW.active = 0) THEN
+  UPDATE board_live_embeds SET digest = NULL::text, retired_at = cv_integer(cv_round((cv_now(true) * 1000))), reason = 'owner_suspended' WHERE ((owner_id = NEW.user_id) AND (retired_at IS NULL)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_live_embeds_owner_suspended AFTER UPDATE OF active ON scim_directory_users FOR EACH ROW EXECUTE FUNCTION board_live_embeds_owner_suspended_fn();
 CREATE FUNCTION revoke_board_read_grants_on_lifecycle_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.owner_id <> OLD.owner_id) OR (NEW.archived <> OLD.archived)) THEN DELETE FROM board_read_grants WHERE (board_id = NEW.id); END IF;
+  IF ((NEW.owner_id <> OLD.owner_id) OR (NEW.archived <> OLD.archived)) THEN
+  DELETE FROM board_read_grants WHERE (board_id = NEW.id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER revoke_board_read_grants_on_lifecycle AFTER UPDATE OF owner_id, archived ON boards FOR EACH ROW EXECUTE FUNCTION revoke_board_read_grants_on_lifecycle_fn();
 CREATE FUNCTION revoke_suspended_account_board_read_grants_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.active = 0) THEN IF (OLD.active <> 0) THEN DELETE FROM board_read_grants WHERE (owner_id = NEW.user_id); END IF; END IF;
+  IF (NEW.active = 0) THEN
+  IF (OLD.active <> 0) THEN
+  DELETE FROM board_read_grants WHERE (owner_id = NEW.user_id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER revoke_suspended_account_board_read_grants AFTER UPDATE OF active ON scim_directory_users FOR EACH ROW EXECUTE FUNCTION revoke_suspended_account_board_read_grants_fn();
 CREATE FUNCTION revoke_moved_board_read_grants_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.organization_id IS DISTINCT FROM OLD.organization_id) OR (NEW.space_id IS DISTINCT FROM OLD.space_id)) THEN DELETE FROM board_read_grants WHERE (board_id = NEW.board_id); END IF;
+  IF ((NEW.organization_id IS DISTINCT FROM OLD.organization_id) OR (NEW.space_id IS DISTINCT FROM OLD.space_id)) THEN
+  DELETE FROM board_read_grants WHERE (board_id = NEW.board_id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER revoke_moved_board_read_grants AFTER UPDATE OF organization_id, space_id ON organization_boards FOR EACH ROW EXECUTE FUNCTION revoke_moved_board_read_grants_fn();
 CREATE FUNCTION revoke_board_note_grants_on_lifecycle_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.owner_id <> OLD.owner_id) OR (NEW.archived <> OLD.archived)) THEN DELETE FROM board_note_grants WHERE (board_id = NEW.id); END IF;
+  IF ((NEW.owner_id <> OLD.owner_id) OR (NEW.archived <> OLD.archived)) THEN
+  DELETE FROM board_note_grants WHERE (board_id = NEW.id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER revoke_board_note_grants_on_lifecycle AFTER UPDATE OF owner_id, archived ON boards FOR EACH ROW EXECUTE FUNCTION revoke_board_note_grants_on_lifecycle_fn();
@@ -1087,7 +1139,9 @@ CREATE TRIGGER revoke_placed_board_note_grants AFTER INSERT ON organization_boar
 CREATE FUNCTION revoke_suspended_owner_board_note_grants_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.active = 0) THEN IF (OLD.active <> 0) THEN DELETE FROM board_note_grants WHERE (owner_id = NEW.user_id); END IF; END IF;
+  IF (NEW.active = 0) THEN
+  IF (OLD.active <> 0) THEN
+  DELETE FROM board_note_grants WHERE (owner_id = NEW.user_id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER revoke_suspended_owner_board_note_grants AFTER UPDATE OF active ON scim_directory_users FOR EACH ROW EXECUTE FUNCTION revoke_suspended_owner_board_note_grants_fn();
@@ -1101,7 +1155,8 @@ CREATE TRIGGER close_visitor_links_when_board_enters_organization AFTER INSERT O
 CREATE FUNCTION retire_organization_visitor_links_on_policy_change_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (((OLD.version IS DISTINCT FROM NEW.version) OR (OLD.mode IS DISTINCT FROM NEW.mode)) OR (OLD.allowed_label_ids IS DISTINCT FROM NEW.allowed_label_ids)) THEN DELETE FROM board_visitor_links WHERE (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id))); END IF;
+  IF (((OLD.version IS DISTINCT FROM NEW.version) OR (OLD.mode IS DISTINCT FROM NEW.mode)) OR (OLD.allowed_label_ids IS DISTINCT FROM NEW.allowed_label_ids)) THEN
+  DELETE FROM board_visitor_links WHERE (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_policy_change AFTER UPDATE OF mode, version, allowed_label_ids ON organization_visitor_link_policies FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_policy_change_fn();
@@ -1122,7 +1177,8 @@ CREATE TRIGGER retire_organization_visitor_links_on_organization_delete BEFORE D
 CREATE FUNCTION retire_organization_visitor_links_on_catalog_publish_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((OLD.published_version IS DISTINCT FROM NEW.published_version) OR (OLD.published IS DISTINCT FROM NEW.published)) THEN DELETE FROM board_visitor_links WHERE (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id))); END IF;
+  IF ((OLD.published_version IS DISTINCT FROM NEW.published_version) OR (OLD.published IS DISTINCT FROM NEW.published)) THEN
+  DELETE FROM board_visitor_links WHERE (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_catalog_publish AFTER UPDATE OF published_version, published ON organization_classifications FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_catalog_publish_fn();
@@ -1143,7 +1199,8 @@ CREATE TRIGGER retire_organization_visitor_links_on_classification_insert AFTER 
 CREATE FUNCTION retire_organization_visitor_links_on_classificatio_5aol3a() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((OLD.version IS DISTINCT FROM NEW.version) OR (OLD.label_id IS DISTINCT FROM NEW.label_id)) THEN DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
+  IF ((OLD.version IS DISTINCT FROM NEW.version) OR (OLD.label_id IS DISTINCT FROM NEW.label_id)) THEN
+  DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_classification_update AFTER UPDATE OF version, label_id ON board_classifications FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_classificatio_5aol3a();
@@ -1164,7 +1221,8 @@ CREATE TRIGGER retire_organization_visitor_links_on_automatic_floor_insert AFTER
 CREATE FUNCTION retire_organization_visitor_links_on_automatic_flo_14xtp6e() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.base_label_id IS DISTINCT FROM NEW.base_label_id) THEN DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
+  IF (OLD.base_label_id IS DISTINCT FROM NEW.base_label_id) THEN
+  DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_automatic_floor_update AFTER UPDATE OF base_label_id ON board_automatic_classifications FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_automatic_flo_14xtp6e();
@@ -1178,7 +1236,8 @@ CREATE TRIGGER retire_organization_visitor_links_on_automatic_floor_delete BEFOR
 CREATE FUNCTION retire_organization_visitor_links_on_board_move_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((OLD.organization_id IS DISTINCT FROM NEW.organization_id) OR (OLD.space_id IS DISTINCT FROM NEW.space_id)) THEN DELETE FROM board_visitor_links WHERE (board_id = OLD.board_id); END IF;
+  IF ((OLD.organization_id IS DISTINCT FROM NEW.organization_id) OR (OLD.space_id IS DISTINCT FROM NEW.space_id)) THEN
+  DELETE FROM board_visitor_links WHERE (board_id = OLD.board_id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_board_move AFTER UPDATE OF organization_id, space_id ON organization_boards FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_board_move_fn();
@@ -1199,78 +1258,106 @@ CREATE TRIGGER retire_organization_visitor_links_on_organization__1hj2nwl BEFORE
 CREATE FUNCTION retire_organization_visitor_links_on_organization__fjitve() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((OLD.user_id IS DISTINCT FROM NEW.user_id) OR (OLD.organization_id IS DISTINCT FROM NEW.organization_id)) THEN DELETE FROM board_visitor_links WHERE ((owner_id = OLD.user_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id)))); END IF;
+  IF ((OLD.user_id IS DISTINCT FROM NEW.user_id) OR (OLD.organization_id IS DISTINCT FROM NEW.organization_id)) THEN
+  DELETE FROM board_visitor_links WHERE ((owner_id = OLD.user_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations WHERE (organization_id = OLD.organization_id)))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_organization__1s7tjxn AFTER UPDATE OF user_id, organization_id ON organization_members FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_organization__fjitve();
 CREATE FUNCTION retire_organization_visitor_links_on_board_owner_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
+  IF (OLD.role = 'owner') THEN
+  DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_board_owner_delete BEFORE DELETE ON board_members FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_board_owner_delete_fn();
 CREATE FUNCTION retire_organization_visitor_links_on_board_owner_change_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.role = 'owner') THEN IF ((((OLD.role IS DISTINCT FROM NEW.role) OR (OLD.user_id IS DISTINCT FROM NEW.user_id)) OR (OLD.board_id IS DISTINCT FROM NEW.board_id))) THEN DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF; END IF;
+  IF (OLD.role = 'owner') THEN
+  IF ((((OLD.role IS DISTINCT FROM NEW.role) OR (OLD.user_id IS DISTINCT FROM NEW.user_id)) OR (OLD.board_id IS DISTINCT FROM NEW.board_id))) THEN
+  DELETE FROM board_visitor_links WHERE ((board_id = OLD.board_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_board_owner_change AFTER UPDATE OF role, user_id, board_id ON board_members FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_board_owner_change_fn();
 CREATE FUNCTION retire_organization_visitor_links_on_board_archive_11sj4yl() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.archived = 1) OR (OLD.owner_id IS DISTINCT FROM NEW.owner_id)) THEN DELETE FROM board_visitor_links WHERE ((board_id = OLD.id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
+  IF ((NEW.archived = 1) OR (OLD.owner_id IS DISTINCT FROM NEW.owner_id)) THEN
+  DELETE FROM board_visitor_links WHERE ((board_id = OLD.id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_board_archive_1m2a4og AFTER UPDATE OF archived, owner_id ON boards FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_board_archive_11sj4yl();
 CREATE FUNCTION retire_organization_visitor_links_on_account_suspension_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.active = 1) THEN IF (NEW.active = 0) THEN DELETE FROM board_visitor_links WHERE ((owner_id = NEW.user_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF; END IF;
+  IF (OLD.active = 1) THEN
+  IF (NEW.active = 0) THEN
+  DELETE FROM board_visitor_links WHERE ((owner_id = NEW.user_id) AND (id IN (SELECT link_id FROM board_visitor_link_organizations))); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_organization_visitor_links_on_account_suspension AFTER UPDATE OF active ON scim_directory_users FOR EACH ROW EXECUTE FUNCTION retire_organization_visitor_links_on_account_suspension_fn();
 CREATE FUNCTION retire_last_note_editor_on_replacement_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.deleted = 1) OR (OLD.created_revision <> NEW.created_revision)) THEN DELETE FROM board_note_last_editor_proofs WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id));
+  IF ((NEW.deleted = 1) OR (OLD.created_revision <> NEW.created_revision)) THEN
+  DELETE FROM board_note_last_editor_proofs WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id));
   DELETE FROM board_note_last_editor_badges WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retire_last_note_editor_on_replacement AFTER UPDATE OF deleted, created_revision ON board_objects FOR EACH ROW EXECUTE FUNCTION retire_last_note_editor_on_replacement_fn();
 CREATE FUNCTION forget_unattested_member_note_editor_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('update'::text)) AND ((((((((((((((cv_json_type(NEW.payload, '$.patch.text') IS NOT NULL) OR (cv_json_type(NEW.payload, '$.patch.fill') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.color') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.stroke') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.strokeWidth') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.textColor') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontSize') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontWeight') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontStyle') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.textAlign') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.opacity') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.tags') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.richTextHash') IS NOT NULL)))) ELSE false END) THEN DELETE FROM board_note_last_editor_proofs WHERE (((board_id = NEW.board_id) AND (object_id = cv_json_text(NEW.payload, '$.objectId'))) AND (through_revision < NEW.revision)); END IF;
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((nullif(cv_new_payload #> '{kind}', 'null') = '"update"') AND (((((((((((((((cv_new_payload #> '{patch,text}') IS NOT NULL) OR ((cv_new_payload #> '{patch,fill}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,color}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,stroke}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,strokeWidth}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,textColor}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontSize}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontWeight}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontStyle}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,textAlign}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,opacity}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,tags}') IS NOT NULL)) OR ((cv_new_payload #> '{richTextHash}') IS NOT NULL)))) ELSE false END) THEN
+  DELETE FROM board_note_last_editor_proofs WHERE (((board_id = NEW.board_id) AND (object_id = (cv_new_payload #>> '{objectId}'))) AND (through_revision < NEW.revision)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER forget_unattested_member_note_editor AFTER INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION forget_unattested_member_note_editor_fn();
 CREATE FUNCTION forget_unattested_visitor_note_editor_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('update'::text)) AND ((((((((((((((cv_json_type(NEW.payload, '$.patch.text') IS NOT NULL) OR (cv_json_type(NEW.payload, '$.patch.fill') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.color') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.stroke') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.strokeWidth') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.textColor') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontSize') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontWeight') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.fontStyle') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.textAlign') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.opacity') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.tags') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.visitorRichText') IS NOT NULL)))) ELSE false END) THEN DELETE FROM board_note_last_editor_proofs WHERE (((board_id = NEW.board_id) AND (object_id = NEW.object_id)) AND (through_revision < NEW.revision)); END IF;
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((nullif(cv_new_payload #> '{kind}', 'null') = '"update"') AND (((((((((((((((cv_new_payload #> '{patch,text}') IS NOT NULL) OR ((cv_new_payload #> '{patch,fill}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,color}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,stroke}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,strokeWidth}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,textColor}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontSize}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontWeight}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,fontStyle}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,textAlign}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,opacity}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,tags}') IS NOT NULL)) OR ((cv_new_payload #> '{visitorRichText}') IS NOT NULL)))) ELSE false END) THEN
+  DELETE FROM board_note_last_editor_proofs WHERE (((board_id = NEW.board_id) AND (object_id = NEW.object_id)) AND (through_revision < NEW.revision)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER forget_unattested_visitor_note_editor AFTER INSERT ON board_visitor_operations FOR EACH ROW EXECUTE FUNCTION forget_unattested_visitor_note_editor_fn();
 CREATE FUNCTION forget_unattested_note_outline_or_sketch_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb; cv_new_payload jsonb;
 BEGIN
-  IF (OLD.deleted = 0) THEN IF (NEW.deleted = 0) THEN IF (OLD.created_revision = NEW.created_revision) THEN IF (cv_json_extract(OLD.payload, '$.type') = cv_json_quote('sticky'::text)) THEN IF (cv_json_extract(NEW.payload, '$.type') = cv_json_quote('sticky'::text)) THEN IF ((((((cv_json_extract(OLD.payload, '$.shape') IS NOT DISTINCT FROM cv_json_quote('ellipse'::text))))::integer::bigint <> (((cv_json_extract(NEW.payload, '$.shape') IS NOT DISTINCT FROM cv_json_quote('ellipse'::text))))::integer::bigint) OR (cv_json_extract(OLD.payload, '$.stickySketch') IS DISTINCT FROM cv_json_extract(NEW.payload, '$.stickySketch')))) THEN DELETE FROM board_note_last_editor_proofs WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF; END IF; END IF; END IF; END IF;
+  IF (OLD.deleted = 0) THEN
+  IF (NEW.deleted = 0) THEN
+  IF (OLD.created_revision = NEW.created_revision) THEN
+  cv_old_payload := cv_parsed(OLD.payload);
+  IF (nullif(cv_old_payload #> '{type}', 'null') = '"sticky"') THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (nullif(cv_new_payload #> '{type}', 'null') = '"sticky"') THEN
+  IF ((((((nullif(cv_old_payload #> '{shape}', 'null') IS NOT DISTINCT FROM '"ellipse"')))::integer::bigint <> (((nullif(cv_new_payload #> '{shape}', 'null') IS NOT DISTINCT FROM '"ellipse"')))::integer::bigint) OR (((nullif(cv_old_payload #> '{stickySketch}', 'null')) IS DISTINCT FROM (nullif(cv_new_payload #> '{stickySketch}', 'null')) AND cv_json_differs(OLD.payload, '$.stickySketch', NEW.payload, '$.stickySketch'))))) THEN
+  DELETE FROM board_note_last_editor_proofs WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER forget_unattested_note_outline_or_sketch AFTER UPDATE OF payload ON board_objects FOR EACH ROW EXECUTE FUNCTION forget_unattested_note_outline_or_sketch_fn();
 CREATE FUNCTION board_sticky_reactions_end_incarnation_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_sticky_reactions AS r WHERE ((r.board_id = OLD.board_id) AND (r.object_id = OLD.id))) THEN IF ((((NEW.deleted <> 0) OR (NEW.created_revision <> OLD.created_revision)) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_quote('sticky'::text)))) THEN DELETE FROM board_sticky_reactions WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_sticky_reactions AS r WHERE ((r.board_id = OLD.board_id) AND (r.object_id = OLD.id))) THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF ((((NEW.deleted <> 0) OR (NEW.created_revision <> OLD.created_revision)) OR (nullif(cv_new_payload #> '{type}', 'null') IS DISTINCT FROM '"sticky"'))) THEN
+  DELETE FROM board_sticky_reactions WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_sticky_reactions_end_incarnation AFTER UPDATE OF deleted, created_revision, payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_sticky_reactions_end_incarnation_fn();
 CREATE FUNCTION facilitator_lock_claim_checked_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.object_id))) OR (NOT EXISTS (SELECT 1 FROM board_objects AS object INNER JOIN boards AS board ON (board.id = object.board_id) WHERE ((((((object.board_id = NEW.board_id) AND (object.id = NEW.object_id)) AND (object.deleted = 0)) AND (object.created_revision = NEW.created_revision)) AND (board.archived = 0)) AND (CASE WHEN cv_json_valid(object.payload) THEN ((((cv_json_type(object.payload, '$.locked') = 'true') AND (cv_json_extract(object.payload, '$.type') IN (cv_json_quote('sticky'::text), cv_json_quote('text'::text), cv_json_quote('ellipse'::text)))) AND (COALESCE(cv_json_type(object.payload, '$.frameParentId'), 'null') = 'null')) AND (COALESCE(cv_json_type(object.payload, '$.groupId'), 'null') = 'null')) ELSE false END))))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock_target')) AS controle; END IF;
+  IF (EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.object_id))) OR (NOT EXISTS (SELECT 1 FROM board_objects AS object INNER JOIN boards AS board ON (board.id = object.board_id) WHERE ((((((object.board_id = NEW.board_id) AND (object.id = NEW.object_id)) AND (object.deleted = 0)) AND (object.created_revision = NEW.created_revision)) AND (board.archived = 0)) AND (CASE WHEN cv_json_valid(object.payload) THEN ((((cv_json_type(object.payload, '$.locked') = 'true') AND (cv_json_extract(object.payload, '$.type') IN ('"sticky"', '"text"', '"ellipse"'))) AND (COALESCE(cv_json_type(object.payload, '$.frameParentId'), 'null') = 'null')) AND (COALESCE(cv_json_type(object.payload, '$.groupId'), 'null') = 'null')) ELSE false END))))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock_target')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER facilitator_lock_claim_checked BEFORE INSERT ON board_facilitator_locks FOR EACH ROW EXECUTE FUNCTION facilitator_lock_claim_checked_fn();
@@ -1284,42 +1371,55 @@ CREATE TRIGGER facilitator_lock_claim_immutable BEFORE UPDATE ON board_facilitat
 CREATE FUNCTION facilitator_lock_object_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) OR EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
+  IF (EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) OR EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER facilitator_lock_object_update BEFORE UPDATE ON board_objects FOR EACH ROW EXECUTE FUNCTION facilitator_lock_object_update_fn();
 CREATE FUNCTION facilitator_lock_object_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER facilitator_lock_object_delete BEFORE DELETE ON board_objects FOR EACH ROW EXECUTE FUNCTION facilitator_lock_object_delete_fn();
 CREATE FUNCTION facilitator_lock_object_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_facilitator_locks WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER facilitator_lock_object_insert BEFORE INSERT ON board_objects FOR EACH ROW EXECUTE FUNCTION facilitator_lock_object_insert_fn();
 CREATE FUNCTION board_workshop_tools_guard_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_workshop_tools AS t INNER JOIN boards AS b ON (b.id = t.board_id) WHERE ((((t.board_id = NEW.board_id) AND (t.active = 1)) AND (NEW.user_id <> b.owner_id)) AND (((((cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('create'::text)) AND (((((t.images = 0) AND (cv_json_extract(NEW.payload, '$.object.type') = cv_json_quote('image'::text)))) OR (((t.drawing = 0) AND (cv_json_extract(NEW.payload, '$.object.type') = cv_json_quote('pen'::text)))))))) OR (((((t.images = 0) AND (cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('update'::text))) AND (cv_json_type(NEW.payload, '$.patch.url') IS NOT NULL)) AND EXISTS (SELECT 1 FROM board_objects AS o WHERE ((((o.board_id = NEW.board_id) AND (o.id = cv_json_text(NEW.payload, '$.objectId'))) AND (o.deleted = 0)) AND (cv_json_extract(o.payload, '$.type') = cv_json_quote('image'::text)))))))))) THEN PERFORM * FROM (SELECT cv_raise('workshop_tool_restricted')) AS controle; END IF;
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF EXISTS (SELECT 1 FROM board_workshop_tools AS t INNER JOIN boards AS b ON (b.id = t.board_id) WHERE ((((t.board_id = NEW.board_id) AND (t.active = 1)) AND (NEW.user_id <> b.owner_id)) AND (((((nullif(cv_new_payload #> '{kind}', 'null') = '"create"') AND (((((t.images = 0) AND (nullif(cv_new_payload #> '{object,type}', 'null') = '"image"'))) OR (((t.drawing = 0) AND (nullif(cv_new_payload #> '{object,type}', 'null') = '"pen"'))))))) OR (((((t.images = 0) AND (nullif(cv_new_payload #> '{kind}', 'null') = '"update"')) AND ((cv_new_payload #> '{patch,url}') IS NOT NULL)) AND EXISTS (SELECT 1 FROM board_objects AS o WHERE ((((o.board_id = NEW.board_id) AND (o.id = (cv_new_payload #>> '{objectId}'))) AND (o.deleted = 0)) AND (cv_json_extract(o.payload, '$.type') = '"image"'))))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('workshop_tool_restricted')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_workshop_tools_guard BEFORE INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION board_workshop_tools_guard_fn();
 CREATE FUNCTION board_workshop_shape_tools_guard_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('create'::text)) THEN IF (cv_json_extract(NEW.payload, '$.object.type') IN (cv_json_quote('rect'::text), cv_json_quote('ellipse'::text), cv_json_quote('line'::text), cv_json_quote('arrow'::text), cv_json_quote('connector'::text))) THEN IF EXISTS (SELECT 1 FROM board_workshop_tools AS t INNER JOIN boards AS b ON (b.id = t.board_id) WHERE ((((t.board_id = NEW.board_id) AND (t.active = 1)) AND (t.shapes = 0)) AND (NEW.user_id <> b.owner_id))) THEN IF (NOT EXISTS (SELECT 1 FROM board_workshop_shape_copies AS c WHERE (((((c.board_id = NEW.board_id) AND (c.user_id = NEW.user_id)) AND (c.request_id = NEW.operation_id)) AND (c.revision = NEW.revision)) AND (c.object_id = cv_json_text(NEW.payload, '$.object.id'))))) THEN PERFORM * FROM (SELECT cv_raise('workshop_tool_restricted')) AS controle; END IF; END IF; END IF; END IF;
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (nullif(cv_new_payload #> '{kind}', 'null') = '"create"') THEN
+  IF (cv_json_raw(cv_new_payload #> '{object,type}', NEW.payload, '$.object.type') IN ('"rect"', '"ellipse"', '"line"', '"arrow"', '"connector"')) THEN
+  IF EXISTS (SELECT 1 FROM board_workshop_tools AS t INNER JOIN boards AS b ON (b.id = t.board_id) WHERE ((((t.board_id = NEW.board_id) AND (t.active = 1)) AND (t.shapes = 0)) AND (NEW.user_id <> b.owner_id))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_workshop_shape_copies AS c WHERE (((((c.board_id = NEW.board_id) AND (c.user_id = NEW.user_id)) AND (c.request_id = NEW.operation_id)) AND (c.revision = NEW.revision)) AND (c.object_id = (cv_new_payload #>> '{object,id}'))))) THEN
+  PERFORM * FROM (SELECT cv_raise('workshop_tool_restricted')) AS controle; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_workshop_shape_tools_guard BEFORE INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION board_workshop_shape_tools_guard_fn();
 CREATE FUNCTION capture_board_read_grant_revision_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.feed_start_revision IS NULL) THEN UPDATE board_read_grants SET feed_start_revision = (SELECT revision FROM boards WHERE (id = NEW.board_id)) WHERE (id = NEW.id); END IF;
+  IF (NEW.feed_start_revision IS NULL) THEN
+  UPDATE board_read_grants SET feed_start_revision = (SELECT revision FROM boards WHERE (id = NEW.board_id)) WHERE (id = NEW.id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER capture_board_read_grant_revision AFTER INSERT ON board_read_grants FOR EACH ROW EXECUTE FUNCTION capture_board_read_grant_revision_fn();
@@ -1333,7 +1433,9 @@ CREATE TRIGGER board_table_rows_invalidate AFTER UPDATE ON board_table_fields FO
 CREATE FUNCTION remove_deleted_card_assignee_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.deleted = 1) THEN IF (OLD.deleted = 0) THEN DELETE FROM board_card_assignees WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF;
+  IF (NEW.deleted = 1) THEN
+  IF (OLD.deleted = 0) THEN
+  DELETE FROM board_card_assignees WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER remove_deleted_card_assignee AFTER UPDATE OF deleted ON board_objects FOR EACH ROW EXECUTE FUNCTION remove_deleted_card_assignee_fn();
@@ -1354,56 +1456,73 @@ CREATE TRIGGER board_object_preimages_removed AFTER DELETE ON board_object_preim
 CREATE FUNCTION board_document_suggestions_clear_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (OLD.created_revision <> NEW.created_revision)) THEN DELETE FROM board_document_suggestions WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF;
+  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (OLD.created_revision <> NEW.created_revision)) THEN
+  DELETE FROM board_document_suggestions WHERE ((board_id = NEW.board_id) AND (object_id = NEW.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_document_suggestions_clear AFTER UPDATE OF deleted, created_revision ON board_objects FOR EACH ROW EXECUTE FUNCTION board_document_suggestions_clear_fn();
 CREATE FUNCTION board_presenter_notes_discard_deleted_frame_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.deleted = 0) THEN IF (NEW.deleted = 1) THEN DELETE FROM board_presenter_notes WHERE ((board_id = OLD.board_id) AND (frame_id = OLD.id)); END IF; END IF;
+  IF (OLD.deleted = 0) THEN
+  IF (NEW.deleted = 1) THEN
+  DELETE FROM board_presenter_notes WHERE ((board_id = OLD.board_id) AND (frame_id = OLD.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presenter_notes_discard_deleted_frame AFTER UPDATE OF deleted ON board_objects FOR EACH ROW EXECUTE FUNCTION board_presenter_notes_discard_deleted_frame_fn();
 CREATE FUNCTION board_presenter_note_cuts_discard_archived_board_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.archived <> 0) THEN IF (OLD.archived = 0) THEN DELETE FROM board_presenter_note_cuts WHERE (board_id = OLD.id); END IF; END IF;
+  IF (NEW.archived <> 0) THEN
+  IF (OLD.archived = 0) THEN
+  DELETE FROM board_presenter_note_cuts WHERE (board_id = OLD.id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presenter_note_cuts_discard_archived_board AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION board_presenter_note_cuts_discard_archived_board_fn();
 CREATE FUNCTION board_outline_guard_legacy_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE (board_id = OLD.board_id))) THEN IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = cv_json_quote('text'::text))) THEN PERFORM * FROM (SELECT cv_raise('presentation_outline_paragraph_client_required')) AS controle; END IF; END IF;
+  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE (board_id = OLD.board_id))) THEN
+  IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = '"text"')) THEN
+  PERFORM * FROM (SELECT cv_raise('presentation_outline_paragraph_client_required')) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_outline_guard_legacy_update BEFORE UPDATE OF steps ON board_presentation_outlines FOR EACH ROW EXECUTE FUNCTION board_outline_guard_legacy_update_fn();
 CREATE FUNCTION board_outline_guard_legacy_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM boards WHERE (id = OLD.board_id)) THEN IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE (board_id = OLD.board_id))) THEN IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = cv_json_quote('text'::text))) THEN PERFORM * FROM (SELECT cv_raise('presentation_outline_paragraph_client_required')) AS controle; END IF; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM boards WHERE (id = OLD.board_id)) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_paragraph_writes WHERE (board_id = OLD.board_id))) THEN
+  IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = '"text"')) THEN
+  PERFORM * FROM (SELECT cv_raise('presentation_outline_paragraph_client_required')) AS controle; END IF; END IF; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_outline_guard_legacy_delete BEFORE DELETE ON board_presentation_outlines FOR EACH ROW EXECUTE FUNCTION board_outline_guard_legacy_delete_fn();
 CREATE FUNCTION board_outline_guard_frame_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = OLD.board_id))) THEN IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = cv_json_quote('frame'::text))) THEN PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF;
+  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = OLD.board_id))) THEN
+  IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = '"frame"')) THEN
+  PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_outline_guard_frame_update BEFORE UPDATE ON board_presentation_outlines FOR EACH ROW EXECUTE FUNCTION board_outline_guard_frame_update_fn();
 CREATE FUNCTION board_outline_guard_frame_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM boards WHERE (id = OLD.board_id)) THEN IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = OLD.board_id))) THEN IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = cv_json_quote('frame'::text))) THEN PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM boards WHERE (id = OLD.board_id)) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = OLD.board_id))) THEN
+  IF EXISTS (SELECT 1 FROM LATERAL cv_json_each(OLD.steps) AS json_each WHERE (cv_json_extract(cv_text(value), '$.kind') = '"frame"')) THEN
+  PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_outline_guard_frame_delete BEFORE DELETE ON board_presentation_outlines FOR EACH ROW EXECUTE FUNCTION board_outline_guard_frame_delete_fn();
 CREATE FUNCTION board_outline_guard_frame_replace_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = NEW.board_id))) THEN IF EXISTS (SELECT 1 FROM board_presentation_outlines AS plan CROSS JOIN LATERAL cv_json_each(plan.steps) AS step WHERE ((plan.board_id = NEW.board_id) AND (cv_json_extract(cv_text(step.value), '$.kind') = cv_json_quote('frame'::text)))) THEN PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF;
+  IF (NOT EXISTS (SELECT 1 FROM board_presentation_outline_frame_writes WHERE (board_id = NEW.board_id))) THEN
+  IF EXISTS (SELECT 1 FROM board_presentation_outlines AS plan CROSS JOIN LATERAL cv_json_each(plan.steps) AS step WHERE ((plan.board_id = NEW.board_id) AND (cv_json_extract(cv_text(step.value), '$.kind') = '"frame"'))) THEN
+  PERFORM * FROM (SELECT cv_raise('presentation_outline_frame_client_required')) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_outline_guard_frame_replace BEFORE INSERT ON board_presentation_outlines FOR EACH ROW EXECUTE FUNCTION board_outline_guard_frame_replace_fn();
@@ -1417,7 +1536,8 @@ CREATE TRIGGER board_outline_instructions_discard_unpinned AFTER UPDATE OF steps
 CREATE FUNCTION board_outline_instructions_discard_deleted_object_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (NEW.created_revision <> OLD.created_revision)) THEN DELETE FROM board_outline_instructions WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF;
+  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (NEW.created_revision <> OLD.created_revision)) THEN
+  DELETE FROM board_outline_instructions WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_outline_instructions_discard_deleted_object AFTER UPDATE OF deleted, created_revision ON board_objects FOR EACH ROW EXECUTE FUNCTION board_outline_instructions_discard_deleted_object_fn();
@@ -1431,14 +1551,17 @@ CREATE TRIGGER board_outline_titles_discard_unpinned AFTER UPDATE OF steps ON bo
 CREATE FUNCTION board_outline_titles_discard_deleted_object_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (NEW.created_revision <> OLD.created_revision)) THEN DELETE FROM board_outline_titles WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF;
+  IF ((((OLD.deleted = 0) AND (NEW.deleted = 1))) OR (NEW.created_revision <> OLD.created_revision)) THEN
+  DELETE FROM board_outline_titles WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_outline_titles_discard_deleted_object AFTER UPDATE OF deleted, created_revision ON board_objects FOR EACH ROW EXECUTE FUNCTION board_outline_titles_discard_deleted_object_fn();
 CREATE FUNCTION board_frame_stages_protect_frame_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.deleted = 0) THEN IF (NEW.deleted = 1) THEN PERFORM * FROM (SELECT cv_raise('Reveal or clear the prepared frame before deletion') WHERE EXISTS (SELECT 1 FROM board_frame_stages WHERE (((board_id = OLD.board_id) AND (frame_id = OLD.id)) AND (note_count > 0)))) AS controle;
+  IF (OLD.deleted = 0) THEN
+  IF (NEW.deleted = 1) THEN
+  PERFORM * FROM (SELECT cv_raise('Reveal or clear the prepared frame before deletion') WHERE EXISTS (SELECT 1 FROM board_frame_stages WHERE (((board_id = OLD.board_id) AND (frame_id = OLD.id)) AND (note_count > 0)))) AS controle;
   DELETE FROM board_frame_stages WHERE (((board_id = OLD.board_id) AND (frame_id = OLD.id)) AND (note_count = 0)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
@@ -1446,119 +1569,159 @@ CREATE TRIGGER board_frame_stages_protect_frame BEFORE UPDATE OF deleted ON boar
 CREATE FUNCTION board_attachments_free_deleted_blob_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.blob_id IS NOT NULL) THEN DELETE FROM board_attachment_blobs WHERE ((id = OLD.blob_id) AND (NOT EXISTS (SELECT 1 FROM board_attachments WHERE (blob_id = OLD.blob_id)))); END IF;
+  IF (OLD.blob_id IS NOT NULL) THEN
+  DELETE FROM board_attachment_blobs WHERE ((id = OLD.blob_id) AND (NOT EXISTS (SELECT 1 FROM board_attachments WHERE (blob_id = OLD.blob_id)))); END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_attachments_free_deleted_blob AFTER DELETE ON board_attachments FOR EACH ROW EXECUTE FUNCTION board_attachments_free_deleted_blob_fn();
 CREATE FUNCTION board_attachments_free_removed_blob_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.blob_id IS NOT NULL) THEN IF (NEW.blob_id IS DISTINCT FROM OLD.blob_id) THEN DELETE FROM board_attachment_blobs WHERE ((id = OLD.blob_id) AND (NOT EXISTS (SELECT 1 FROM board_attachments WHERE (blob_id = OLD.blob_id)))); END IF; END IF;
+  IF (OLD.blob_id IS NOT NULL) THEN
+  IF (NEW.blob_id IS DISTINCT FROM OLD.blob_id) THEN
+  DELETE FROM board_attachment_blobs WHERE ((id = OLD.blob_id) AND (NOT EXISTS (SELECT 1 FROM board_attachments WHERE (blob_id = OLD.blob_id)))); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_attachments_free_removed_blob AFTER UPDATE OF blob_id ON board_attachments FOR EACH ROW EXECUTE FUNCTION board_attachments_free_removed_blob_fn();
 CREATE FUNCTION board_attachment_transcripts_purge_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.blob_id IS NOT NULL) THEN IF (NEW.blob_id IS NULL) THEN DELETE FROM board_attachment_transcripts WHERE ((board_id = NEW.board_id) AND (attachment_id = NEW.id)); END IF; END IF;
+  IF (OLD.blob_id IS NOT NULL) THEN
+  IF (NEW.blob_id IS NULL) THEN
+  DELETE FROM board_attachment_transcripts WHERE ((board_id = NEW.board_id) AND (attachment_id = NEW.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_attachment_transcripts_purge AFTER UPDATE OF blob_id ON board_attachments FOR EACH ROW EXECUTE FUNCTION board_attachment_transcripts_purge_fn();
 CREATE FUNCTION board_retention_archive_changed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.archived <> OLD.archived) THEN IF (((NEW.archived = 1) OR (OLD.archived = 1))) THEN INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) SELECT board_id, organization_id, NULL::bigint, 1 FROM organization_boards WHERE (board_id = NEW.id) ON CONFLICT (board_id) DO UPDATE SET version = (board_retention_holds.version + 1) WHERE (board_retention_holds.organization_id = excluded.organization_id); END IF; END IF;
+  IF (NEW.archived <> OLD.archived) THEN
+  IF (((NEW.archived = 1) OR (OLD.archived = 1))) THEN
+  INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) SELECT board_id, organization_id, NULL::bigint, 1 FROM organization_boards WHERE (board_id = NEW.id) ON CONFLICT (board_id) DO UPDATE SET version = (board_retention_holds.version + 1) WHERE (board_retention_holds.organization_id = excluded.organization_id); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_retention_archive_changed AFTER UPDATE OF archived ON boards FOR EACH ROW EXECUTE FUNCTION board_retention_archive_changed_fn();
 CREATE FUNCTION retention_hold_boards_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.id) AND (h.held_at IS NOT NULL))) THEN PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.id) AND (h.held_at IS NOT NULL))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER retention_hold_boards_delete BEFORE DELETE ON boards FOR EACH ROW EXECUTE FUNCTION retention_hold_boards_delete_fn();
 CREATE FUNCTION retention_hold_board_attachments_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER retention_hold_board_attachments_delete BEFORE DELETE ON board_attachments FOR EACH ROW EXECUTE FUNCTION retention_hold_board_attachments_delete_fn();
 CREATE FUNCTION retention_hold_board_versions_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER retention_hold_board_versions_delete BEFORE DELETE ON board_versions FOR EACH ROW EXECUTE FUNCTION retention_hold_board_versions_delete_fn();
 CREATE FUNCTION retention_hold_board_auto_versions_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER retention_hold_board_auto_versions_delete BEFORE DELETE ON board_auto_versions FOR EACH ROW EXECUTE FUNCTION retention_hold_board_auto_versions_delete_fn();
 CREATE FUNCTION retention_hold_board_attachments_blob_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN IF (OLD.blob_id IS NOT NULL) THEN IF (NEW.blob_id IS NULL) THEN PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_retention_holds AS h WHERE ((h.board_id = OLD.board_id) AND (h.held_at IS NOT NULL))) THEN
+  IF (OLD.blob_id IS NOT NULL) THEN
+  IF (NEW.blob_id IS NULL) THEN
+  PERFORM * FROM (SELECT cv_raise('board_retention_hold')) AS controle; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER retention_hold_board_attachments_blob BEFORE UPDATE OF blob_id ON board_attachments FOR EACH ROW EXECUTE FUNCTION retention_hold_board_attachments_blob_fn();
 CREATE FUNCTION board_synced_copy_watch_source_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  INSERT INTO board_synced_copy_source_versions (board_id, id, generation, revision) SELECT original.board_id, original.id, original.created_revision, 1 FROM board_objects AS original WHERE (((((original.board_id = NEW.source_board_id) AND (original.id = NEW.source_object_id)) AND (original.created_revision = NEW.source_generation)) AND (original.deleted = 0)) AND (CASE WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions WHERE (((board_id = original.board_id) AND (id = original.id)) AND (generation = original.created_revision))) THEN false WHEN cv_json_valid(original.payload) THEN (cv_json_extract(original.payload, '$.type') IN (cv_json_quote('sticky'::text), cv_json_quote('text'::text), cv_json_quote('rect'::text), cv_json_quote('ellipse'::text), cv_json_quote('document'::text), cv_json_quote('chart'::text), cv_json_quote('code'::text), cv_json_quote('table'::text))) ELSE false END)) ON CONFLICT DO NOTHING;
+  INSERT INTO board_synced_copy_source_versions (board_id, id, generation, revision) SELECT original.board_id, original.id, original.created_revision, 1 FROM board_objects AS original WHERE (((((original.board_id = NEW.source_board_id) AND (original.id = NEW.source_object_id)) AND (original.created_revision = NEW.source_generation)) AND (original.deleted = 0)) AND (CASE WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions WHERE (((board_id = original.board_id) AND (id = original.id)) AND (generation = original.created_revision))) THEN false WHEN cv_json_valid(original.payload) THEN (cv_json_extract(original.payload, '$.type') IN ('"sticky"', '"text"', '"rect"', '"ellipse"', '"document"', '"chart"', '"code"', '"table"')) ELSE false END)) ON CONFLICT DO NOTHING;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_synced_copy_watch_source AFTER INSERT ON board_synced_copies FOR EACH ROW EXECUTE FUNCTION board_synced_copy_watch_source_fn();
 CREATE FUNCTION board_synced_copy_change_source_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb; cv_new_payload jsonb;
 BEGIN
-  IF (NEW.deleted = 0) THEN IF (OLD.deleted = 0) THEN IF (NEW.created_revision = OLD.created_revision) THEN IF (CASE WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions WHERE (((board_id = NEW.board_id) AND (id = NEW.id)) AND (generation = NEW.created_revision))) THEN (CASE WHEN (cv_json_valid(OLD.payload) AND cv_json_valid(NEW.payload)) THEN ((((((((((((((cv_json_member(OLD.payload, '$.type') IS DISTINCT FROM cv_json_member(NEW.payload, '$.type')) OR (cv_json_member(OLD.payload, '$.text') IS DISTINCT FROM cv_json_member(NEW.payload, '$.text'))) OR (cv_json_member(OLD.payload, '$.color') IS DISTINCT FROM cv_json_member(NEW.payload, '$.color'))) OR (cv_json_member(OLD.payload, '$.fill') IS DISTINCT FROM cv_json_member(NEW.payload, '$.fill'))) OR (cv_json_member(OLD.payload, '$.stroke') IS DISTINCT FROM cv_json_member(NEW.payload, '$.stroke'))) OR (cv_json_member(OLD.payload, '$.textColor') IS DISTINCT FROM cv_json_member(NEW.payload, '$.textColor'))) OR (cv_json_member(OLD.payload, '$.shape') IS DISTINCT FROM cv_json_member(NEW.payload, '$.shape'))) OR (cv_json_member(OLD.payload, '$.strokeWidth') IS DISTINCT FROM cv_json_member(NEW.payload, '$.strokeWidth'))) OR (cv_json_member(OLD.payload, '$.opacity') IS DISTINCT FROM cv_json_member(NEW.payload, '$.opacity'))) OR (cv_json_member(OLD.payload, '$.fontWeight') IS DISTINCT FROM cv_json_member(NEW.payload, '$.fontWeight'))) OR (cv_json_member(OLD.payload, '$.fontStyle') IS DISTINCT FROM cv_json_member(NEW.payload, '$.fontStyle'))) OR (cv_json_member(OLD.payload, '$.textAlign') IS DISTINCT FROM cv_json_member(NEW.payload, '$.textAlign'))) OR (cv_json_member(OLD.payload, '$.fontSize') IS DISTINCT FROM cv_json_member(NEW.payload, '$.fontSize')))) ELSE true END) ELSE false END) THEN UPDATE board_synced_copy_source_versions SET revision = (revision + 1) WHERE (((board_id = NEW.board_id) AND (id = NEW.id)) AND (generation = NEW.created_revision)); END IF; END IF; END IF; END IF;
+  IF (NEW.deleted = 0) THEN
+  IF (OLD.deleted = 0) THEN
+  IF (NEW.created_revision = OLD.created_revision) THEN
+  cv_old_payload := cv_parsed_if_valid(OLD.payload);
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF (CASE WHEN EXISTS (SELECT 1 FROM board_synced_copy_source_versions WHERE (((board_id = NEW.board_id) AND (id = NEW.id)) AND (generation = NEW.created_revision))) THEN (CASE WHEN (cv_json_valid(OLD.payload) AND cv_json_valid(NEW.payload)) THEN (((((((((((((((cv_old_payload #> '{type}') IS DISTINCT FROM (cv_new_payload #> '{type}')) OR ((cv_old_payload #> '{text}') IS DISTINCT FROM (cv_new_payload #> '{text}'))) OR ((cv_old_payload #> '{color}') IS DISTINCT FROM (cv_new_payload #> '{color}'))) OR ((cv_old_payload #> '{fill}') IS DISTINCT FROM (cv_new_payload #> '{fill}'))) OR ((cv_old_payload #> '{stroke}') IS DISTINCT FROM (cv_new_payload #> '{stroke}'))) OR ((cv_old_payload #> '{textColor}') IS DISTINCT FROM (cv_new_payload #> '{textColor}'))) OR ((cv_old_payload #> '{shape}') IS DISTINCT FROM (cv_new_payload #> '{shape}'))) OR ((cv_old_payload #> '{strokeWidth}') IS DISTINCT FROM (cv_new_payload #> '{strokeWidth}'))) OR ((cv_old_payload #> '{opacity}') IS DISTINCT FROM (cv_new_payload #> '{opacity}'))) OR ((cv_old_payload #> '{fontWeight}') IS DISTINCT FROM (cv_new_payload #> '{fontWeight}'))) OR ((cv_old_payload #> '{fontStyle}') IS DISTINCT FROM (cv_new_payload #> '{fontStyle}'))) OR ((cv_old_payload #> '{textAlign}') IS DISTINCT FROM (cv_new_payload #> '{textAlign}'))) OR ((cv_old_payload #> '{fontSize}') IS DISTINCT FROM (cv_new_payload #> '{fontSize}')))) ELSE true END) ELSE false END) THEN
+  UPDATE board_synced_copy_source_versions SET revision = (revision + 1) WHERE (((board_id = NEW.board_id) AND (id = NEW.id)) AND (generation = NEW.created_revision)); END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_synced_copy_change_source AFTER UPDATE OF payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_synced_copy_change_source_fn();
 CREATE FUNCTION board_synced_copy_retire_source_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((NEW.deleted <> OLD.deleted) OR (NEW.created_revision <> OLD.created_revision)) THEN DELETE FROM board_synced_copy_source_versions WHERE (((board_id = OLD.board_id) AND (id = OLD.id)) AND (generation = OLD.created_revision)); END IF;
+  IF ((NEW.deleted <> OLD.deleted) OR (NEW.created_revision <> OLD.created_revision)) THEN
+  DELETE FROM board_synced_copy_source_versions WHERE (((board_id = OLD.board_id) AND (id = OLD.id)) AND (generation = OLD.created_revision)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_synced_copy_retire_source AFTER UPDATE OF deleted, created_revision ON board_objects FOR EACH ROW EXECUTE FUNCTION board_synced_copy_retire_source_fn();
 CREATE FUNCTION board_activity_typed_ballot_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_value jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (cv_json_type(NEW.value, '$.choices') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_type(NEW.value, '$.row') IS NOT DISTINCT FROM 'integer')) AND (cv_json_type(NEW.value, '$.column') IS NOT DISTINCT FROM 'integer')) AND (cv_json_comparable(NEW.value, '$.row') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_comparable(NEW.value, '$.column') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
+  cv_new_value := cv_parsed_if_valid(NEW.value);
+  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (jsonb_typeof(cv_new_value #> '{choices}') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_kind(cv_new_value #> '{row}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_kind(cv_new_value #> '{column}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_order(cv_json_raw(cv_new_value #> '{row}', NEW.value, '$.row')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_order(cv_json_raw(cv_new_value #> '{column}', NEW.value, '$.column')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_typed_ballot_insert BEFORE INSERT ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION board_activity_typed_ballot_insert_fn();
 CREATE FUNCTION board_activity_typed_ballot_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_value jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (cv_json_type(NEW.value, '$.choices') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_type(NEW.value, '$.row') IS NOT DISTINCT FROM 'integer')) AND (cv_json_type(NEW.value, '$.column') IS NOT DISTINCT FROM 'integer')) AND (cv_json_comparable(NEW.value, '$.row') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_comparable(NEW.value, '$.column') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
+  cv_new_value := cv_parsed_if_valid(NEW.value);
+  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (jsonb_typeof(cv_new_value #> '{choices}') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_kind(cv_new_value #> '{row}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_kind(cv_new_value #> '{column}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_order(cv_json_raw(cv_new_value #> '{row}', NEW.value, '$.row')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_order(cv_json_raw(cv_new_value #> '{column}', NEW.value, '$.column')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_typed_ballot_update BEFORE UPDATE OF board_id, activity_id, value ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION board_activity_typed_ballot_update_fn();
 CREATE FUNCTION board_activity_typed_ballot_guest_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_value jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (cv_json_type(NEW.value, '$.choices') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_type(NEW.value, '$.row') IS NOT DISTINCT FROM 'integer')) AND (cv_json_type(NEW.value, '$.column') IS NOT DISTINCT FROM 'integer')) AND (cv_json_comparable(NEW.value, '$.row') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_comparable(NEW.value, '$.column') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
+  cv_new_value := cv_parsed_if_valid(NEW.value);
+  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (jsonb_typeof(cv_new_value #> '{choices}') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_kind(cv_new_value #> '{row}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_kind(cv_new_value #> '{column}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_order(cv_json_raw(cv_new_value #> '{row}', NEW.value, '$.row')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_order(cv_json_raw(cv_new_value #> '{column}', NEW.value, '$.column')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_typed_ballot_guest_insert BEFORE INSERT ON board_activity_guest_responses FOR EACH ROW EXECUTE FUNCTION board_activity_typed_ballot_guest_insert_fn();
 CREATE FUNCTION board_activity_typed_ballot_guest_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_value jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (cv_json_type(NEW.value, '$.choices') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_type(NEW.value, '$.row') IS NOT DISTINCT FROM 'integer')) AND (cv_json_type(NEW.value, '$.column') IS NOT DISTINCT FROM 'integer')) AND (cv_json_comparable(NEW.value, '$.row') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_comparable(NEW.value, '$.column') BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
+  cv_new_value := cv_parsed_if_valid(NEW.value);
+  IF EXISTS (SELECT 1 FROM board_activities AS activity WHERE ((((activity.board_id = NEW.board_id) AND (activity.id = NEW.activity_id)) AND (activity.kind IN ('quiz', 'matrix', 'poll'))) AND ((((CASE WHEN ((cv_json_valid(NEW.value))::integer::bigint IS DISTINCT FROM 1) THEN false WHEN (activity.kind = 'quiz') THEN ((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'integer') AND (cv_json_comparable(NEW.value, '$') BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options'))) WHEN (activity.kind = 'poll') THEN (((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 1)) AND (jsonb_typeof(cv_new_value #> '{choices}') IS NOT DISTINCT FROM 'array')) AND (cv_json_array_length(NEW.value, '$.choices') BETWEEN 1 AND cv_json_comparable(activity.settings, '$.maxSelections'))) AND (cv_json_array_length(NEW.value, '$.choices') = (SELECT count(DISTINCT choice.value) FROM LATERAL cv_json_each(NEW.value, '$.choices') AS choice WHERE ((choice.type = 'integer') AND (cv_json_order(choice.value) BETWEEN 1 AND cv_json_array_length(activity.settings, '$.options')))))) ELSE ((((((cv_json_type(NEW.value) IS NOT DISTINCT FROM 'object') AND ((SELECT count(*) FROM LATERAL cv_json_each(NEW.value) AS json_each) = 2)) AND (cv_json_kind(cv_new_value #> '{row}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_kind(cv_new_value #> '{column}') IS NOT DISTINCT FROM 'integer')) AND (cv_json_order(cv_json_raw(cv_new_value #> '{row}', NEW.value, '$.row')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.rows') - 1)))) AND (cv_json_order(cv_json_raw(cv_new_value #> '{column}', NEW.value, '$.column')) BETWEEN 0 AND ((cv_json_array_length(activity.settings, '$.columns') - 1)))) END)))::integer::bigint IS DISTINCT FROM (true)::integer::bigint))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid activity ballot type')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_typed_ballot_guest_update BEFORE UPDATE OF board_id, activity_id, value ON board_activity_guest_responses FOR EACH ROW EXECUTE FUNCTION board_activity_typed_ballot_guest_update_fn();
 CREATE FUNCTION board_activity_close_guest_count_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_results jsonb;
 BEGIN
-  IF (OLD.closed_at IS NULL) THEN IF (NEW.closed_at IS NOT NULL) THEN IF EXISTS (SELECT 1 FROM board_activity_guest_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id))) THEN IF (((cv_json_type(NEW.results, '$.responseCount') IS DISTINCT FROM 'integer') OR (cv_json_comparable(NEW.results, '$.responseCount') <> (((SELECT count(*) FROM board_activity_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id))) + (SELECT count(*) FROM board_activity_guest_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id)))))))) THEN PERFORM * FROM (SELECT cv_raise('Activity closure must count guest responses')) AS controle; END IF; END IF; END IF; END IF;
+  IF (OLD.closed_at IS NULL) THEN
+  IF (NEW.closed_at IS NOT NULL) THEN
+  IF EXISTS (SELECT 1 FROM board_activity_guest_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id))) THEN
+  cv_new_results := cv_parsed(NEW.results);
+  IF (((cv_json_kind(cv_new_results #> '{responseCount}') IS DISTINCT FROM 'integer') OR (cv_json_order(cv_json_raw(cv_new_results #> '{responseCount}', NEW.results, '$.responseCount')) <> (((SELECT count(*) FROM board_activity_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id))) + (SELECT count(*) FROM board_activity_guest_responses WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.id)))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Activity closure must count guest responses')) AS controle; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_close_guest_count BEFORE UPDATE OF closed_at ON board_activities FOR EACH ROW EXECUTE FUNCTION board_activity_close_guest_count_fn();
@@ -1587,21 +1750,24 @@ CREATE TRIGGER quiz_publication_member_change AFTER UPDATE OF pseudonym, board_i
 CREATE FUNCTION quiz_publication_ballot_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = NEW.board_id) AND (inputs_changed = 0))) THEN UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = NEW.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = NEW.board_id) AND (activity_id = NEW.activity_id))))); END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = NEW.board_id) AND (inputs_changed = 0))) THEN
+  UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = NEW.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = NEW.board_id) AND (activity_id = NEW.activity_id))))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER quiz_publication_ballot_insert AFTER INSERT ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION quiz_publication_ballot_insert_fn();
 CREATE FUNCTION quiz_publication_ballot_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = OLD.board_id) AND (inputs_changed = 0))) THEN UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = OLD.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.activity_id))))); END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = OLD.board_id) AND (inputs_changed = 0))) THEN
+  UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = OLD.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.activity_id))))); END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER quiz_publication_ballot_delete AFTER DELETE ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION quiz_publication_ballot_delete_fn();
 CREATE FUNCTION quiz_publication_ballot_change_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = OLD.board_id) AND (inputs_changed = 0))) OR EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = NEW.board_id) AND (inputs_changed = 0)))) THEN UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = OLD.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.activity_id)))));
+  IF (EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = OLD.board_id) AND (inputs_changed = 0))) OR EXISTS (SELECT 1 FROM board_presentation_quiz_publications WHERE ((board_id = NEW.board_id) AND (inputs_changed = 0)))) THEN
+  UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = OLD.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = OLD.board_id) AND (activity_id = OLD.activity_id)))));
   UPDATE board_presentation_quiz_publications SET inputs_changed = 1 WHERE (((board_id = NEW.board_id) AND (inputs_changed = 0)) AND (run_id = (SELECT run_id FROM board_presentation_quiz_rounds WHERE ((board_id = NEW.board_id) AND (activity_id = NEW.activity_id))))); END IF;
   RETURN NEW;
 END $canevif$;
@@ -1616,7 +1782,8 @@ CREATE TRIGGER board_activity_audience_organization_sponsor_ended AFTER DELETE O
 CREATE FUNCTION board_activity_audience_organization_catalog_changed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.published_version IS DISTINCT FROM NEW.published_version) THEN DELETE FROM board_activity_audiences WHERE (id IN (SELECT audience_id FROM board_activity_audience_organization WHERE (organization_id = NEW.organization_id))); END IF;
+  IF (OLD.published_version IS DISTINCT FROM NEW.published_version) THEN
+  DELETE FROM board_activity_audiences WHERE (id IN (SELECT audience_id FROM board_activity_audience_organization WHERE (organization_id = NEW.organization_id))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_audience_organization_catalog_changed AFTER UPDATE OF published_version ON organization_classifications FOR EACH ROW EXECUTE FUNCTION board_activity_audience_organization_catalog_changed_fn();
@@ -1630,7 +1797,8 @@ CREATE TRIGGER board_activity_audience_organization_classification_added AFTER I
 CREATE FUNCTION board_activity_audience_organization_classificatio_1i9og5g() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.version IS DISTINCT FROM NEW.version) THEN DELETE FROM board_activity_audiences WHERE ((board_id = NEW.board_id) AND EXISTS (SELECT 1 FROM board_activity_audience_organization WHERE ((audience_id = board_activity_audiences.id) AND (organization_id = NEW.organization_id)))); END IF;
+  IF (OLD.version IS DISTINCT FROM NEW.version) THEN
+  DELETE FROM board_activity_audiences WHERE ((board_id = NEW.board_id) AND EXISTS (SELECT 1 FROM board_activity_audience_organization WHERE ((audience_id = board_activity_audiences.id) AND (organization_id = NEW.organization_id)))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_audience_organization_classification_changed AFTER UPDATE OF version ON board_classifications FOR EACH ROW EXECUTE FUNCTION board_activity_audience_organization_classificatio_1i9og5g();
@@ -1644,7 +1812,8 @@ CREATE TRIGGER board_activity_audience_organization_attached AFTER INSERT ON org
 CREATE FUNCTION board_activity_audience_organization_moved_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((OLD.organization_id IS DISTINCT FROM NEW.organization_id) OR (OLD.space_id IS DISTINCT FROM NEW.space_id)) THEN DELETE FROM board_activity_audiences WHERE (board_id = NEW.board_id); END IF;
+  IF ((OLD.organization_id IS DISTINCT FROM NEW.organization_id) OR (OLD.space_id IS DISTINCT FROM NEW.space_id)) THEN
+  DELETE FROM board_activity_audiences WHERE (board_id = NEW.board_id); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_audience_organization_moved AFTER UPDATE OF organization_id, space_id ON organization_boards FOR EACH ROW EXECUTE FUNCTION board_activity_audience_organization_moved_fn();
@@ -1658,35 +1827,40 @@ CREATE TRIGGER board_activity_audience_organization_detached AFTER DELETE ON org
 CREATE FUNCTION board_activity_responses_quiz_deadline_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_responses_quiz_deadline_insert BEFORE INSERT ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION board_activity_responses_quiz_deadline_insert_fn();
 CREATE FUNCTION board_activity_responses_quiz_deadline_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_responses_quiz_deadline_update BEFORE UPDATE ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION board_activity_responses_quiz_deadline_update_fn();
 CREATE FUNCTION board_activity_guest_responses_quiz_deadline_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_guest_responses_quiz_deadline_insert BEFORE INSERT ON board_activity_guest_responses FOR EACH ROW EXECUTE FUNCTION board_activity_guest_responses_quiz_deadline_insert_fn();
 CREATE FUNCTION board_activity_guest_responses_quiz_deadline_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.duration_seconds IS NOT NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_guest_responses_quiz_deadline_update BEFORE UPDATE ON board_activity_guest_responses FOR EACH ROW EXECUTE FUNCTION board_activity_guest_responses_quiz_deadline_update_fn();
 CREATE FUNCTION board_presentation_quiz_members_deadline_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE (((((round.board_id = NEW.board_id) AND (round.run_id = NEW.run_id)) AND (round.duration_seconds IS NOT NULL)) AND (question.closed_at IS NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE (((((round.board_id = NEW.board_id) AND (round.run_id = NEW.run_id)) AND (round.duration_seconds IS NOT NULL)) AND (question.closed_at IS NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= ((question.opened_at + ((round.duration_seconds * 1000))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_members_deadline BEFORE INSERT ON board_presentation_quiz_members FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_members_deadline_fn();
@@ -1700,21 +1874,28 @@ CREATE TRIGGER board_activity_responses_quiz_speed_insert AFTER INSERT ON board_
 CREATE FUNCTION board_activity_responses_quiz_speed_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.version IS DISTINCT FROM OLD.version) THEN INSERT INTO board_presentation_quiz_ballot_speed (board_id, run_id, activity_id, user_id, version, speed_points) SELECT NEW.board_id, round.run_id, NEW.activity_id, NEW.user_id, NEW.version, (500 + (((500 * (CASE WHEN 0 IS NULL OR (CASE WHEN ((round.duration_seconds * 1000)) IS NULL OR (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000)))) IS NULL THEN NULL ELSE LEAST(((round.duration_seconds * 1000)), (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000))))) END) IS NULL THEN NULL ELSE GREATEST(0, (CASE WHEN ((round.duration_seconds * 1000)) IS NULL OR (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000)))) IS NULL THEN NULL ELSE LEAST(((round.duration_seconds * 1000)), (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000))))) END)) END))) / ((round.duration_seconds * 1000)))) FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = round.board_id) AND (run.id = round.run_id)) INNER JOIN board_presentation_quiz_members AS member ON (((member.board_id = round.board_id) AND (member.run_id = round.run_id)) AND (member.user_id = NEW.user_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.speed_bonus = 1)) AND (run.status = 'draft')) ON CONFLICT (board_id, activity_id, user_id) DO UPDATE SET version = excluded.version, speed_points = excluded.speed_points; END IF;
+  IF (NEW.version IS DISTINCT FROM OLD.version) THEN
+  INSERT INTO board_presentation_quiz_ballot_speed (board_id, run_id, activity_id, user_id, version, speed_points) SELECT NEW.board_id, round.run_id, NEW.activity_id, NEW.user_id, NEW.version, (500 + (((500 * (CASE WHEN 0 IS NULL OR (CASE WHEN ((round.duration_seconds * 1000)) IS NULL OR (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000)))) IS NULL THEN NULL ELSE LEAST(((round.duration_seconds * 1000)), (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000))))) END) IS NULL THEN NULL ELSE GREATEST(0, (CASE WHEN ((round.duration_seconds * 1000)) IS NULL OR (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000)))) IS NULL THEN NULL ELSE LEAST(((round.duration_seconds * 1000)), (((question.opened_at + ((round.duration_seconds * 1000)))) - cv_integer(cv_round((cv_now(true) * 1000))))) END)) END))) / ((round.duration_seconds * 1000)))) FROM board_presentation_quiz_rounds AS round INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = round.board_id) AND (run.id = round.run_id)) INNER JOIN board_presentation_quiz_members AS member ON (((member.board_id = round.board_id) AND (member.run_id = round.run_id)) AND (member.user_id = NEW.user_id)) WHERE ((((round.board_id = NEW.board_id) AND (round.activity_id = NEW.activity_id)) AND (round.speed_bonus = 1)) AND (run.status = 'draft')) ON CONFLICT (board_id, activity_id, user_id) DO UPDATE SET version = excluded.version, speed_points = excluded.speed_points; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_activity_responses_quiz_speed_update AFTER UPDATE OF version ON board_activity_responses FOR EACH ROW EXECUTE FUNCTION board_activity_responses_quiz_speed_update_fn();
 CREATE FUNCTION presentation_quiz_speed_publication_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.status = 'draft') THEN IF (NEW.status = 'published') THEN IF (NEW.score_version IS DISTINCT FROM 1) THEN IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds WHERE (((board_id = OLD.board_id) AND (run_id = OLD.id)) AND (speed_bonus = 1))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz requires speed scoring')) AS controle; END IF; END IF; END IF; END IF;
+  IF (OLD.status = 'draft') THEN
+  IF (NEW.status = 'published') THEN
+  IF (NEW.score_version IS DISTINCT FROM 1) THEN
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_rounds WHERE (((board_id = OLD.board_id) AND (run_id = OLD.id)) AND (speed_bonus = 1))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz requires speed scoring')) AS controle; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER presentation_quiz_speed_publication BEFORE UPDATE OF status ON board_presentation_quizzes FOR EACH ROW EXECUTE FUNCTION presentation_quiz_speed_publication_fn();
 CREATE FUNCTION presentation_quiz_speed_purge_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.status = 'draft') THEN IF (NEW.status IN ('published', 'abandoned')) THEN DELETE FROM board_presentation_quiz_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF; END IF;
+  IF (OLD.status = 'draft') THEN
+  IF (NEW.status IN ('published', 'abandoned')) THEN
+  DELETE FROM board_presentation_quiz_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER presentation_quiz_speed_purge AFTER UPDATE OF status ON board_presentation_quizzes FOR EACH ROW EXECUTE FUNCTION presentation_quiz_speed_purge_fn();
@@ -1743,14 +1924,17 @@ CREATE TRIGGER quiz_publication_speed_delete AFTER DELETE ON board_presentation_
 CREATE FUNCTION board_presentation_quiz_guest_ballot_speed_sealed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.publication_key IS NULL) THEN IF (NEW.publication_key IS NOT NULL) THEN DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.run_id)); END IF; END IF;
+  IF (OLD.publication_key IS NULL) THEN
+  IF (NEW.publication_key IS NOT NULL) THEN
+  DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.run_id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_speed_sealed AFTER UPDATE OF publication_key ON board_presentation_quiz_guest_cohorts FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_speed_sealed_fn();
 CREATE FUNCTION board_presentation_quiz_guest_ballot_speed_abandoned_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.status = 'abandoned') THEN DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF;
+  IF (NEW.status = 'abandoned') THEN
+  DELETE FROM board_presentation_quiz_guest_ballot_speed WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_speed_abandoned AFTER UPDATE OF status ON board_presentation_quizzes FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_speed_abandoned_fn();
@@ -1771,21 +1955,24 @@ CREATE TRIGGER board_presentation_quiz_guest_ballot_speed_cohort_retired BEFORE 
 CREATE FUNCTION board_presentation_quiz_guest_enrollment_deadline_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_activity_audiences AS "grant" ON (("grant".id = cohort.grant_id) AND ("grant".board_id = cohort.board_id)) INNER JOIN board_presentation_quiz_rounds AS round ON (((round.board_id = cohort.board_id) AND (round.run_id = cohort.run_id)) AND (round.activity_id = "grant".activity_id)) INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE (((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (round.duration_seconds IS NOT NULL)) AND (question.closed_at IS NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= (question.opened_at + (round.duration_seconds * 1000))))) THEN PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_activity_audiences AS "grant" ON (("grant".id = cohort.grant_id) AND ("grant".board_id = cohort.board_id)) INNER JOIN board_presentation_quiz_rounds AS round ON (((round.board_id = cohort.board_id) AND (round.run_id = cohort.run_id)) AND (round.activity_id = "grant".activity_id)) INNER JOIN board_activities AS question ON ((question.board_id = round.board_id) AND (question.id = round.activity_id)) WHERE (((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (round.duration_seconds IS NOT NULL)) AND (question.closed_at IS NULL)) AND (cv_integer(cv_round((cv_now(true) * 1000))) >= (question.opened_at + (round.duration_seconds * 1000))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Presentation quiz deadline reached')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_enrollment_deadline BEFORE INSERT ON board_presentation_quiz_guest_enrollments FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_enrollment_deadline_fn();
 CREATE FUNCTION board_presentation_quiz_guest_ballot_bundles_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (((false OR (NOT EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = cohort.board_id) AND (run.id = cohort.run_id)) WHERE ((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (cohort.publication_key IS NULL)) AND (run.status <> 'abandoned'))))) OR ((SELECT (((count(*) <= 20) AND (count(*) = count(DISTINCT key))))::integer::bigint FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS jsonb_each) IS DISTINCT FROM (true)::integer::bigint)) OR EXISTS (SELECT 1 FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS proof WHERE (((1)) <> 0 AND (((((((proof.type <> 'array') OR (cv_json_array_length(cv_text(proof.value)) <> 2)) OR ((((((length(cv_text(proof.key)) BETWEEN 1 AND 128) AND (cv_glob('[A-Za-z0-9]', cv_substr(cv_text(proof.key), 1, 1)))) AND (NOT cv_glob('*[^A-Za-z0-9_.:-]*', cv_text(proof.key))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[0]') = 'integer') AND (cv_json_comparable(cv_text(proof.value), '$[0]') > 0))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[1]') = 'integer') AND (((cv_json_comparable(cv_text(proof.value), '$[1]') = 0) OR (cv_json_comparable(cv_text(proof.value), '$[1]') BETWEEN 500 AND 1000))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (NOT EXISTS (SELECT 1 FROM board_activity_guest_responses AS ballot INNER JOIN board_presentation_quiz_rounds AS round ON ((round.board_id = ballot.board_id) AND (round.activity_id = ballot.activity_id)) WHERE ((((((ballot.board_id = NEW.board_id) AND (ballot.activity_id = cv_text(proof.key))) AND (ballot.participant_id = NEW.participant_id)) AND (round.run_id = NEW.run_id)) AND (round.speed_bonus = 1)) AND (ballot.version >= cv_json_comparable(cv_text(proof.value), '$[0]')))))))))) THEN PERFORM * FROM (SELECT cv_raise('Invalid guest quiz proof bundle')) AS controle; END IF;
+  IF (((false OR (NOT EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = cohort.board_id) AND (run.id = cohort.run_id)) WHERE ((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (cohort.publication_key IS NULL)) AND (run.status <> 'abandoned'))))) OR ((SELECT (((count(*) <= 20) AND (count(*) = count(DISTINCT key))))::integer::bigint FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS jsonb_each) IS DISTINCT FROM (true)::integer::bigint)) OR EXISTS (SELECT 1 FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS proof WHERE (((1)) <> 0 AND (((((((proof.type <> 'array') OR (cv_json_array_length(cv_text(proof.value)) <> 2)) OR ((((((length(cv_text(proof.key)) BETWEEN 1 AND 128) AND (cv_glob('[A-Za-z0-9]', cv_substr(cv_text(proof.key), 1, 1)))) AND (NOT cv_glob('*[^A-Za-z0-9_.:-]*', cv_text(proof.key))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[0]') = 'integer') AND (cv_json_comparable(cv_text(proof.value), '$[0]') > 0))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[1]') = 'integer') AND (((cv_json_comparable(cv_text(proof.value), '$[1]') = 0) OR (cv_json_comparable(cv_text(proof.value), '$[1]') BETWEEN 500 AND 1000))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (NOT EXISTS (SELECT 1 FROM board_activity_guest_responses AS ballot INNER JOIN board_presentation_quiz_rounds AS round ON ((round.board_id = ballot.board_id) AND (round.activity_id = ballot.activity_id)) WHERE ((((((ballot.board_id = NEW.board_id) AND (ballot.activity_id = cv_text(proof.key))) AND (ballot.participant_id = NEW.participant_id)) AND (round.run_id = NEW.run_id)) AND (round.speed_bonus = 1)) AND (ballot.version >= cv_json_comparable(cv_text(proof.value), '$[0]')))))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid guest quiz proof bundle')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_insert BEFORE INSERT ON board_presentation_quiz_guest_ballot_bundles FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_insert_fn();
 CREATE FUNCTION board_presentation_quiz_guest_ballot_bundles_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((((NEW.board_id <> OLD.board_id) OR (NEW.run_id <> OLD.run_id)) OR (NEW.participant_id <> OLD.participant_id)) OR (NOT EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = cohort.board_id) AND (run.id = cohort.run_id)) WHERE ((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (cohort.publication_key IS NULL)) AND (run.status <> 'abandoned'))))) OR ((SELECT (((count(*) <= 20) AND (count(*) = count(DISTINCT key))))::integer::bigint FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS jsonb_each) IS DISTINCT FROM (true)::integer::bigint)) OR EXISTS (SELECT 1 FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS proof WHERE (((proof.value IS DISTINCT FROM cv_json_extract(convert_from(OLD.payload, 'UTF8'), (('$."' || cv_text(proof.key)) || '"')))) AND (((((((proof.type <> 'array') OR (cv_json_array_length(cv_text(proof.value)) <> 2)) OR ((((((length(cv_text(proof.key)) BETWEEN 1 AND 128) AND (cv_glob('[A-Za-z0-9]', cv_substr(cv_text(proof.key), 1, 1)))) AND (NOT cv_glob('*[^A-Za-z0-9_.:-]*', cv_text(proof.key))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[0]') = 'integer') AND (cv_json_comparable(cv_text(proof.value), '$[0]') > 0))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[1]') = 'integer') AND (((cv_json_comparable(cv_text(proof.value), '$[1]') = 0) OR (cv_json_comparable(cv_text(proof.value), '$[1]') BETWEEN 500 AND 1000))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (NOT EXISTS (SELECT 1 FROM board_activity_guest_responses AS ballot INNER JOIN board_presentation_quiz_rounds AS round ON ((round.board_id = ballot.board_id) AND (round.activity_id = ballot.activity_id)) WHERE ((((((ballot.board_id = NEW.board_id) AND (ballot.activity_id = cv_text(proof.key))) AND (ballot.participant_id = NEW.participant_id)) AND (round.run_id = NEW.run_id)) AND (round.speed_bonus = 1)) AND (ballot.version >= cv_json_comparable(cv_text(proof.value), '$[0]')))))))))) THEN PERFORM * FROM (SELECT cv_raise('Invalid guest quiz proof bundle')) AS controle; END IF;
+  IF ((((((NEW.board_id <> OLD.board_id) OR (NEW.run_id <> OLD.run_id)) OR (NEW.participant_id <> OLD.participant_id)) OR (NOT EXISTS (SELECT 1 FROM board_presentation_quiz_guest_cohorts AS cohort INNER JOIN board_presentation_quizzes AS run ON ((run.board_id = cohort.board_id) AND (run.id = cohort.run_id)) WHERE ((((cohort.board_id = NEW.board_id) AND (cohort.run_id = NEW.run_id)) AND (cohort.publication_key IS NULL)) AND (run.status <> 'abandoned'))))) OR ((SELECT (((count(*) <= 20) AND (count(*) = count(DISTINCT key))))::integer::bigint FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS jsonb_each) IS DISTINCT FROM (true)::integer::bigint)) OR EXISTS (SELECT 1 FROM LATERAL cv_json_each(convert_from(NEW.payload, 'UTF8')) AS proof WHERE (((proof.value IS DISTINCT FROM cv_json_extract(convert_from(OLD.payload, 'UTF8'), (('$."' || cv_text(proof.key)) || '"')))) AND (((((((proof.type <> 'array') OR (cv_json_array_length(cv_text(proof.value)) <> 2)) OR ((((((length(cv_text(proof.key)) BETWEEN 1 AND 128) AND (cv_glob('[A-Za-z0-9]', cv_substr(cv_text(proof.key), 1, 1)))) AND (NOT cv_glob('*[^A-Za-z0-9_.:-]*', cv_text(proof.key))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[0]') = 'integer') AND (cv_json_comparable(cv_text(proof.value), '$[0]') > 0))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (((((cv_json_type(cv_text(proof.value), '$[1]') = 'integer') AND (((cv_json_comparable(cv_text(proof.value), '$[1]') = 0) OR (cv_json_comparable(cv_text(proof.value), '$[1]') BETWEEN 500 AND 1000))))))::integer::bigint IS DISTINCT FROM (true)::integer::bigint)) OR (NOT EXISTS (SELECT 1 FROM board_activity_guest_responses AS ballot INNER JOIN board_presentation_quiz_rounds AS round ON ((round.board_id = ballot.board_id) AND (round.activity_id = ballot.activity_id)) WHERE ((((((ballot.board_id = NEW.board_id) AND (ballot.activity_id = cv_text(proof.key))) AND (ballot.participant_id = NEW.participant_id)) AND (round.run_id = NEW.run_id)) AND (round.speed_bonus = 1)) AND (ballot.version >= cv_json_comparable(cv_text(proof.value), '$[0]')))))))))) THEN
+  PERFORM * FROM (SELECT cv_raise('Invalid guest quiz proof bundle')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_update BEFORE UPDATE ON board_presentation_quiz_guest_ballot_bundles FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_update_fn();
@@ -1800,21 +1987,26 @@ CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_ballot_deleted AFTER
 CREATE FUNCTION board_presentation_quiz_guest_ballot_bundles_ballot_moved_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF ((((NEW.board_id <> OLD.board_id) OR (NEW.activity_id <> OLD.activity_id)) OR (NEW.participant_id <> OLD.participant_id))) THEN IF EXISTS (SELECT 1 FROM board_presentation_quiz_guest_ballot_bundles WHERE (((board_id = OLD.board_id) AND (participant_id = OLD.participant_id)) AND (cv_json_type(convert_from(payload, 'UTF8'), (('$."' || OLD.activity_id) || '"')) IS NOT NULL))) THEN PERFORM * FROM (SELECT cv_raise('Guest quiz proof bundle references this ballot')) AS controle; END IF; END IF;
+  IF ((((NEW.board_id <> OLD.board_id) OR (NEW.activity_id <> OLD.activity_id)) OR (NEW.participant_id <> OLD.participant_id))) THEN
+  IF EXISTS (SELECT 1 FROM board_presentation_quiz_guest_ballot_bundles WHERE (((board_id = OLD.board_id) AND (participant_id = OLD.participant_id)) AND (cv_json_type(convert_from(payload, 'UTF8'), (('$."' || OLD.activity_id) || '"')) IS NOT NULL))) THEN
+  PERFORM * FROM (SELECT cv_raise('Guest quiz proof bundle references this ballot')) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_ballot_moved BEFORE UPDATE OF board_id, activity_id, participant_id ON board_activity_guest_responses FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_ballot_moved_fn();
 CREATE FUNCTION board_presentation_quiz_guest_ballot_bundles_sealed_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.publication_key IS NULL) THEN IF (NEW.publication_key IS NOT NULL) THEN DELETE FROM board_presentation_quiz_guest_ballot_bundles WHERE ((board_id = NEW.board_id) AND (run_id = NEW.run_id)); END IF; END IF;
+  IF (OLD.publication_key IS NULL) THEN
+  IF (NEW.publication_key IS NOT NULL) THEN
+  DELETE FROM board_presentation_quiz_guest_ballot_bundles WHERE ((board_id = NEW.board_id) AND (run_id = NEW.run_id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_sealed AFTER UPDATE OF publication_key ON board_presentation_quiz_guest_cohorts FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_sealed_fn();
 CREATE FUNCTION board_presentation_quiz_guest_ballot_bundles_abandoned_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NEW.status = 'abandoned') THEN DELETE FROM board_presentation_quiz_guest_ballot_bundles WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF;
+  IF (NEW.status = 'abandoned') THEN
+  DELETE FROM board_presentation_quiz_guest_ballot_bundles WHERE ((board_id = NEW.board_id) AND (run_id = NEW.id)); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_abandoned AFTER UPDATE OF status ON board_presentation_quizzes FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_abandoned_fn();
@@ -1834,106 +2026,162 @@ END $canevif$;
 CREATE TRIGGER board_presentation_quiz_guest_ballot_bundles_cohort_retired BEFORE DELETE ON board_presentation_quiz_guest_cohorts FOR EACH ROW EXECUTE FUNCTION board_presentation_quiz_guest_ballot_bundles_cohor_ij4pvo();
 CREATE FUNCTION board_rich_text_require_update_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb; cv_old_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_text AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN PERFORM * FROM (SELECT (CASE WHEN ((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (cv_json_extract(NEW.payload, '$.text') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.text'))) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.type'))) THEN cv_raise('board_rich_text_permit_required') END)) AS controle; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_text AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  cv_old_payload := cv_parsed(OLD.payload);
+  PERFORM * FROM (SELECT (CASE WHEN ((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (((nullif(cv_new_payload #> '{text}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{text}', 'null')) AND cv_json_differs(NEW.payload, '$.text', OLD.payload, '$.text')))) OR (((nullif(cv_new_payload #> '{type}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{type}', 'null')) AND cv_json_differs(NEW.payload, '$.type', OLD.payload, '$.type')))) THEN cv_raise('board_rich_text_permit_required') END)) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_rich_text_require_update_permit BEFORE UPDATE OF payload, created_revision, deleted, board_id, id ON board_objects FOR EACH ROW EXECUTE FUNCTION board_rich_text_require_update_permit_fn();
 CREATE FUNCTION board_rich_text_require_delete_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_text AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN PERFORM * FROM (SELECT cv_raise('board_rich_text_permit_required')) AS controle; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_text AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_rich_text_permit_required')) AS controle; END IF; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_rich_text_require_delete_permit BEFORE DELETE ON board_objects FOR EACH ROW EXECUTE FUNCTION board_rich_text_require_delete_permit_fn();
 CREATE FUNCTION board_rich_cell_require_object_update_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb; cv_old_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN IF (((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (cv_json_extract(NEW.payload, '$.text') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.text'))) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.type')))) THEN PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  cv_old_payload := cv_parsed(OLD.payload);
+  IF (((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (((nullif(cv_new_payload #> '{text}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{text}', 'null')) AND cv_json_differs(NEW.payload, '$.text', OLD.payload, '$.text')))) OR (((nullif(cv_new_payload #> '{type}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{type}', 'null')) AND cv_json_differs(NEW.payload, '$.type', OLD.payload, '$.type'))))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_rich_cell_require_object_update_permit BEFORE UPDATE OF payload, created_revision, deleted, board_id, id ON board_objects FOR EACH ROW EXECUTE FUNCTION board_rich_cell_require_object_update_permit_fn();
 CREATE FUNCTION board_rich_cell_require_object_delete_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_rich_cell_require_object_delete_permit BEFORE DELETE ON board_objects FOR EACH ROW EXECUTE FUNCTION board_rich_cell_require_object_delete_permit_fn();
 CREATE FUNCTION board_rich_cell_require_layout_update_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.object_id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.object_id)))) THEN PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.object_id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.object_id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_rich_cell_require_layout_update_permit BEFORE UPDATE ON board_table_fields FOR EACH ROW EXECUTE FUNCTION board_rich_cell_require_layout_update_permit_fn();
 CREATE FUNCTION board_rich_cell_require_layout_delete_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.object_id)) AND (r.created_revision = OLD.created_revision))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.object_id)))) THEN PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_rich_table_cells AS r WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.object_id)) AND (r.created_revision = OLD.created_revision))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.object_id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_rich_cell_permit_required')) AS controle; END IF; END IF;
   RETURN OLD;
 END $canevif$;
 CREATE TRIGGER board_rich_cell_require_layout_delete_permit BEFORE DELETE ON board_table_fields FOR EACH ROW EXECUTE FUNCTION board_rich_cell_require_layout_delete_permit_fn();
 CREATE FUNCTION board_image_crops_replace_after_url_write_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('update'::text)) AND (cv_json_type(NEW.payload, '$.patch.url') IS NOT NULL)) ELSE false END) THEN DELETE FROM board_image_crops WHERE ((board_id = NEW.board_id) AND (object_id = cv_json_text(NEW.payload, '$.objectId'))); END IF;
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((nullif(cv_new_payload #> '{kind}', 'null') = '"update"') AND ((cv_new_payload #> '{patch,url}') IS NOT NULL)) ELSE false END) THEN
+  DELETE FROM board_image_crops WHERE ((board_id = NEW.board_id) AND (object_id = (cv_new_payload #>> '{objectId}'))); END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_image_crops_replace_after_url_write AFTER INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION board_image_crops_replace_after_url_write_fn();
 CREATE FUNCTION board_image_edit_stamp_after_write_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((cv_json_extract(NEW.payload, '$.kind') = cv_json_quote('update'::text)) AND (((((((((((cv_json_type(NEW.payload, '$.patch.url') IS NOT NULL) OR (cv_json_type(NEW.payload, '$.patch.x') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.y') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.w') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.h') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.locked') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.groupId') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.frameParentId') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.opacity') IS NOT NULL)) OR (cv_json_type(NEW.payload, '$.patch.type') IS NOT NULL)))) ELSE false END) THEN INSERT INTO board_image_edit_stamps (board_id, object_id, generation, revision) SELECT board_id, id, created_revision, NEW.revision FROM board_objects WHERE ((((board_id = NEW.board_id) AND (id = cv_json_text(NEW.payload, '$.objectId'))) AND (deleted = 0)) AND (cv_json_extract(payload, '$.type') = cv_json_quote('image'::text))) ON CONFLICT (board_id, object_id) DO UPDATE SET generation = excluded.generation, revision = excluded.revision; END IF;
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF (CASE WHEN cv_json_valid(NEW.payload) THEN ((nullif(cv_new_payload #> '{kind}', 'null') = '"update"') AND ((((((((((((cv_new_payload #> '{patch,url}') IS NOT NULL) OR ((cv_new_payload #> '{patch,x}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,y}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,w}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,h}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,locked}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,groupId}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,frameParentId}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,opacity}') IS NOT NULL)) OR ((cv_new_payload #> '{patch,type}') IS NOT NULL)))) ELSE false END) THEN
+  INSERT INTO board_image_edit_stamps (board_id, object_id, generation, revision) SELECT board_id, id, created_revision, NEW.revision FROM board_objects WHERE ((((board_id = NEW.board_id) AND (id = (cv_new_payload #>> '{objectId}'))) AND (deleted = 0)) AND (cv_json_extract(payload, '$.type') = '"image"')) ON CONFLICT (board_id, object_id) DO UPDATE SET generation = excluded.generation, revision = excluded.revision; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_image_edit_stamp_after_write AFTER INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION board_image_edit_stamp_after_write_fn();
 CREATE FUNCTION board_image_crops_invalidate_incarnation_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_image_crops WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN IF ((((NEW.created_revision IS DISTINCT FROM OLD.created_revision) OR (NEW.deleted <> 0)) OR (CASE WHEN cv_json_valid(NEW.payload) THEN (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_quote('image'::text)) ELSE true END))) THEN DELETE FROM board_image_crops WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_image_crops WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF ((((NEW.created_revision IS DISTINCT FROM OLD.created_revision) OR (NEW.deleted <> 0)) OR (CASE WHEN cv_json_valid(NEW.payload) THEN (nullif(cv_new_payload #> '{type}', 'null') IS DISTINCT FROM '"image"') ELSE true END))) THEN
+  DELETE FROM board_image_crops WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_image_crops_invalidate_incarnation AFTER UPDATE OF created_revision, deleted, payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_image_crops_invalidate_incarnation_fn();
 CREATE FUNCTION board_image_edit_stamp_invalidate_incarnation_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_image_edit_stamps WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN IF ((((NEW.created_revision IS DISTINCT FROM OLD.created_revision) OR (NEW.deleted <> 0)) OR (CASE WHEN cv_json_valid(NEW.payload) THEN (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_quote('image'::text)) ELSE true END))) THEN DELETE FROM board_image_edit_stamps WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
+  IF EXISTS (SELECT 1 FROM board_image_edit_stamps WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id))) THEN
+  cv_new_payload := cv_parsed_if_valid(NEW.payload);
+  IF ((((NEW.created_revision IS DISTINCT FROM OLD.created_revision) OR (NEW.deleted <> 0)) OR (CASE WHEN cv_json_valid(NEW.payload) THEN (nullif(cv_new_payload #> '{type}', 'null') IS DISTINCT FROM '"image"') ELSE true END))) THEN
+  DELETE FROM board_image_edit_stamps WHERE ((board_id = OLD.board_id) AND (object_id = OLD.id)); END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_image_edit_stamp_invalidate_incarnation AFTER UPDATE OF created_revision, deleted, payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_image_edit_stamp_invalidate_incarnation_fn();
 CREATE FUNCTION board_grid_area_require_insert_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_new_payload jsonb;
 BEGIN
-  IF (NEW.deleted = 0) THEN IF (((cv_json_type(NEW.payload, '$.gridArea') = 'object') OR (((cv_json_type(NEW.payload, '$.frameParentId') = 'text') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = NEW.board_id) AND (f.id = cv_json_text(NEW.payload, '$.frameParentId'))) AND (f.deleted = 0)) AND (cv_json_type(f.payload, '$.gridArea') = 'object'))))))) THEN IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = NEW.board_id) AND (p.object_id = NEW.id)))) THEN PERFORM * FROM (SELECT cv_raise('board_grid_area_permit_required')) AS controle; END IF; END IF; END IF;
+  IF (NEW.deleted = 0) THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (((jsonb_typeof(cv_new_payload #> '{gridArea}') = 'object') OR (((jsonb_typeof(cv_new_payload #> '{frameParentId}') = 'string') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = NEW.board_id) AND (f.id = (cv_new_payload #>> '{frameParentId}'))) AND (f.deleted = 0)) AND (jsonb_typeof(cv_parsed(f.payload) -> 'gridArea') = 'object'))))))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = NEW.board_id) AND (p.object_id = NEW.id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_grid_area_permit_required')) AS controle; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_grid_area_require_insert_permit BEFORE INSERT ON board_objects FOR EACH ROW EXECUTE FUNCTION board_grid_area_require_insert_permit_fn();
 CREATE FUNCTION board_grid_area_require_update_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb; cv_new_payload jsonb;
 BEGIN
-  IF (((((OLD.deleted = 0) AND (((cv_json_type(OLD.payload, '$.gridArea') = 'object') OR (((cv_json_type(OLD.payload, '$.frameParentId') = 'text') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = OLD.board_id) AND (f.id = cv_json_text(OLD.payload, '$.frameParentId'))) AND (f.deleted = 0)) AND (cv_json_type(f.payload, '$.gridArea') = 'object'))))))))) OR (((NEW.deleted = 0) AND (((cv_json_type(NEW.payload, '$.gridArea') = 'object') OR (((cv_json_type(NEW.payload, '$.frameParentId') = 'text') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = NEW.board_id) AND (f.id = cv_json_text(NEW.payload, '$.frameParentId'))) AND (f.deleted = 0)) AND (cv_json_type(f.payload, '$.gridArea') = 'object'))))))))))) THEN IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN PERFORM * FROM (SELECT (CASE WHEN (((((((((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.type'))) OR (cv_json_extract(NEW.payload, '$.x') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.x'))) OR (cv_json_extract(NEW.payload, '$.y') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.y'))) OR (cv_json_extract(NEW.payload, '$.w') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.w'))) OR (cv_json_extract(NEW.payload, '$.h') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.h'))) OR (cv_json_extract(NEW.payload, '$.rotation') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.rotation'))) OR (cv_json_extract(NEW.payload, '$.frameParentId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.frameParentId'))) OR (cv_json_extract(NEW.payload, '$.groupId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.groupId'))) OR (cv_json_extract(NEW.payload, '$.gridArea') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.gridArea'))) THEN cv_raise('board_grid_area_permit_required') END)) AS controle; END IF; END IF;
+  cv_old_payload := cv_parsed(OLD.payload);
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (((((OLD.deleted = 0) AND (((jsonb_typeof(cv_old_payload #> '{gridArea}') = 'object') OR (((jsonb_typeof(cv_old_payload #> '{frameParentId}') = 'string') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = OLD.board_id) AND (f.id = (cv_old_payload #>> '{frameParentId}'))) AND (f.deleted = 0)) AND (jsonb_typeof(cv_parsed(f.payload) -> 'gridArea') = 'object'))))))))) OR (((NEW.deleted = 0) AND (((jsonb_typeof(cv_new_payload #> '{gridArea}') = 'object') OR (((jsonb_typeof(cv_new_payload #> '{frameParentId}') = 'string') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = NEW.board_id) AND (f.id = (cv_new_payload #>> '{frameParentId}'))) AND (f.deleted = 0)) AND (jsonb_typeof(cv_parsed(f.payload) -> 'gridArea') = 'object'))))))))))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  PERFORM * FROM (SELECT (CASE WHEN (((((((((((((NEW.deleted IS DISTINCT FROM OLD.deleted) OR (NEW.created_revision IS DISTINCT FROM OLD.created_revision)) OR (NEW.board_id IS DISTINCT FROM OLD.board_id)) OR (NEW.id IS DISTINCT FROM OLD.id)) OR (((nullif(cv_new_payload #> '{type}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{type}', 'null')) AND cv_json_differs(NEW.payload, '$.type', OLD.payload, '$.type')))) OR (((nullif(cv_new_payload #> '{x}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{x}', 'null')) AND cv_json_differs(NEW.payload, '$.x', OLD.payload, '$.x')))) OR (((nullif(cv_new_payload #> '{y}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{y}', 'null')) AND cv_json_differs(NEW.payload, '$.y', OLD.payload, '$.y')))) OR (((nullif(cv_new_payload #> '{w}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{w}', 'null')) AND cv_json_differs(NEW.payload, '$.w', OLD.payload, '$.w')))) OR (((nullif(cv_new_payload #> '{h}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{h}', 'null')) AND cv_json_differs(NEW.payload, '$.h', OLD.payload, '$.h')))) OR (((nullif(cv_new_payload #> '{rotation}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{rotation}', 'null')) AND cv_json_differs(NEW.payload, '$.rotation', OLD.payload, '$.rotation')))) OR (((nullif(cv_new_payload #> '{frameParentId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{frameParentId}', 'null')) AND cv_json_differs(NEW.payload, '$.frameParentId', OLD.payload, '$.frameParentId')))) OR (((nullif(cv_new_payload #> '{groupId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{groupId}', 'null')) AND cv_json_differs(NEW.payload, '$.groupId', OLD.payload, '$.groupId')))) OR (((nullif(cv_new_payload #> '{gridArea}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{gridArea}', 'null')) AND cv_json_differs(NEW.payload, '$.gridArea', OLD.payload, '$.gridArea')))) THEN cv_raise('board_grid_area_permit_required') END)) AS controle; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_grid_area_require_update_permit BEFORE UPDATE OF payload, created_revision, deleted, board_id, id ON board_objects FOR EACH ROW EXECUTE FUNCTION board_grid_area_require_update_permit_fn();
 CREATE FUNCTION board_grid_area_require_note_restore_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (OLD.deleted = 1) THEN IF (NEW.deleted = 0) THEN IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN IF EXISTS (SELECT 1 FROM board_object_preimages AS r INNER JOIN board_operations AS o ON ((o.board_id = r.board_id) AND (o.revision = r.delete_revision)) WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (cv_json_comparable(o.payload, '$.gridAreaNoteUndo') IS NOT DISTINCT FROM 1))) THEN PERFORM * FROM (SELECT cv_raise('board_grid_area_permit_required')) AS controle; END IF; END IF; END IF; END IF;
+  IF (OLD.deleted = 1) THEN
+  IF (NEW.deleted = 0) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  IF EXISTS (SELECT 1 FROM board_object_preimages AS r INNER JOIN board_operations AS o ON ((o.board_id = r.board_id) AND (o.revision = r.delete_revision)) WHERE (((r.board_id = OLD.board_id) AND (r.object_id = OLD.id)) AND (cv_json_comparable(o.payload, '$.gridAreaNoteUndo') IS NOT DISTINCT FROM 1))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_grid_area_permit_required')) AS controle; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_grid_area_require_note_restore_permit BEFORE UPDATE OF deleted ON board_objects FOR EACH ROW EXECUTE FUNCTION board_grid_area_require_note_restore_permit_fn();
 CREATE FUNCTION board_shape_rotation_require_permit_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb; cv_new_payload jsonb;
 BEGIN
-  IF (OLD.deleted = 0) THEN IF (NEW.deleted = 0) THEN IF (cv_json_comparable(OLD.payload, '$.rotationActive') = 1) THEN IF (((((((((((cv_json_extract(NEW.payload, '$.rotation') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.rotation')) OR (cv_json_extract(NEW.payload, '$.rotationActive') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.rotationActive'))) OR (cv_json_extract(NEW.payload, '$.type') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.type'))) OR (cv_json_extract(NEW.payload, '$.shape') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.shape'))) OR (cv_json_extract(NEW.payload, '$.frameParentId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.frameParentId'))) OR (cv_json_extract(NEW.payload, '$.groupId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.groupId'))) OR (cv_json_extract(NEW.payload, '$.mindMapParentId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.mindMapParentId'))) OR (cv_json_extract(NEW.payload, '$.prototypeTargetId') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.prototypeTargetId'))) OR (cv_json_extract(NEW.payload, '$.prototypeBranch') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.prototypeBranch'))) OR (cv_json_extract(NEW.payload, '$.prototypeControl') IS DISTINCT FROM cv_json_extract(OLD.payload, '$.prototypeControl')))) THEN IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN PERFORM * FROM (SELECT cv_raise('board_shape_rotation_permit_required')) AS controle; END IF; END IF; END IF; END IF; END IF;
+  IF (OLD.deleted = 0) THEN
+  IF (NEW.deleted = 0) THEN
+  cv_old_payload := cv_parsed(OLD.payload);
+  IF (nullif(cv_old_payload #> '{rotationActive}', 'null') IN ('1', 'true')) THEN
+  cv_new_payload := cv_parsed(NEW.payload);
+  IF (((((((((((((nullif(cv_new_payload #> '{rotation}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{rotation}', 'null')) AND cv_json_differs(NEW.payload, '$.rotation', OLD.payload, '$.rotation'))) OR (((nullif(cv_new_payload #> '{rotationActive}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{rotationActive}', 'null')) AND cv_json_differs(NEW.payload, '$.rotationActive', OLD.payload, '$.rotationActive')))) OR (((nullif(cv_new_payload #> '{type}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{type}', 'null')) AND cv_json_differs(NEW.payload, '$.type', OLD.payload, '$.type')))) OR (((nullif(cv_new_payload #> '{shape}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{shape}', 'null')) AND cv_json_differs(NEW.payload, '$.shape', OLD.payload, '$.shape')))) OR (((nullif(cv_new_payload #> '{frameParentId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{frameParentId}', 'null')) AND cv_json_differs(NEW.payload, '$.frameParentId', OLD.payload, '$.frameParentId')))) OR (((nullif(cv_new_payload #> '{groupId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{groupId}', 'null')) AND cv_json_differs(NEW.payload, '$.groupId', OLD.payload, '$.groupId')))) OR (((nullif(cv_new_payload #> '{mindMapParentId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{mindMapParentId}', 'null')) AND cv_json_differs(NEW.payload, '$.mindMapParentId', OLD.payload, '$.mindMapParentId')))) OR (((nullif(cv_new_payload #> '{prototypeTargetId}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{prototypeTargetId}', 'null')) AND cv_json_differs(NEW.payload, '$.prototypeTargetId', OLD.payload, '$.prototypeTargetId')))) OR (((nullif(cv_new_payload #> '{prototypeBranch}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{prototypeBranch}', 'null')) AND cv_json_differs(NEW.payload, '$.prototypeBranch', OLD.payload, '$.prototypeBranch')))) OR (((nullif(cv_new_payload #> '{prototypeControl}', 'null')) IS DISTINCT FROM (nullif(cv_old_payload #> '{prototypeControl}', 'null')) AND cv_json_differs(NEW.payload, '$.prototypeControl', OLD.payload, '$.prototypeControl'))))) THEN
+  IF (NOT EXISTS (SELECT 1 FROM board_rich_text_permits AS p WHERE ((p.board_id = OLD.board_id) AND (p.object_id = OLD.id)))) THEN
+  PERFORM * FROM (SELECT cv_raise('board_shape_rotation_permit_required')) AS controle; END IF; END IF; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER board_shape_rotation_require_permit BEFORE UPDATE OF payload ON board_objects FOR EACH ROW EXECUTE FUNCTION board_shape_rotation_require_permit_fn();
 CREATE FUNCTION board_version_route_shape_format_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM board_versions AS v INNER JOIN boards AS b ON (b.id = v.board_id) WHERE (((v.id = NEW.version_id) AND (v.board_id = NEW.board_id)) AND (CASE WHEN (b.revision = v.revision) THEN ((SELECT cv_json_extract(o.payload, '$.type') FROM board_objects AS o WHERE (((o.board_id = v.board_id) AND (o.id = NEW.object_id)) AND (o.deleted = 0))) IN (cv_json_quote('rect'::text), cv_json_quote('ellipse'::text))) ELSE EXISTS (SELECT 1 FROM LATERAL cv_json_each(v.snapshot) AS o WHERE ((cv_json_text(cv_text(o.value), '$.id') = NEW.object_id) AND (cv_json_extract(cv_text(o.value), '$.type') IN (cv_json_quote('rect'::text), cv_json_quote('ellipse'::text))))) END))) THEN INSERT INTO board_version_shape_rich_text (board_id, version_id, object_id, format) VALUES (NEW.board_id, NEW.version_id, NEW.object_id, NEW.format);
+  IF EXISTS (SELECT 1 FROM board_versions AS v INNER JOIN boards AS b ON (b.id = v.board_id) WHERE (((v.id = NEW.version_id) AND (v.board_id = NEW.board_id)) AND (CASE WHEN (b.revision = v.revision) THEN ((SELECT cv_json_extract(o.payload, '$.type') FROM board_objects AS o WHERE (((o.board_id = v.board_id) AND (o.id = NEW.object_id)) AND (o.deleted = 0))) IN ('"rect"', '"ellipse"')) ELSE EXISTS (SELECT 1 FROM LATERAL cv_json_each(v.snapshot) AS o WHERE ((cv_json_text(cv_text(o.value), '$.id') = NEW.object_id) AND (cv_json_extract(cv_text(o.value), '$.type') IN ('"rect"', '"ellipse"')))) END))) THEN
+  INSERT INTO board_version_shape_rich_text (board_id, version_id, object_id, format) VALUES (NEW.board_id, NEW.version_id, NEW.object_id, NEW.format);
   DELETE FROM board_version_rich_text WHERE (((board_id = NEW.board_id) AND (version_id = NEW.version_id)) AND (object_id = NEW.object_id)); END IF;
   RETURN NEW;
 END $canevif$;
@@ -1941,7 +2189,8 @@ CREATE TRIGGER board_version_route_shape_format AFTER INSERT ON board_version_ri
 CREATE FUNCTION board_auto_version_route_shape_formats_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (NOT EXISTS (SELECT 1 FROM board_auto_version_shape_rich_text AS s WHERE (s.version_id = NEW.version_id))) THEN INSERT INTO board_auto_version_shape_rich_text (version_id, formats, byte_count) SELECT NEW.version_id, formats, octet_length(formats) FROM (WITH shapes AS MATERIALIZED (SELECT cv_json_extract(cv_text(o.value), '$.id') AS id FROM board_auto_versions AS v CROSS JOIN LATERAL cv_json_each(v.snapshot) AS o WHERE ((v.id = NEW.version_id) AND (cv_json_extract(cv_text(o.value), '$.type') IN (cv_json_quote('rect'::text), cv_json_quote('ellipse'::text))))) SELECT cv_json_group_array(COALESCE(cv_json(cv_text(entry.value)), 'null') ORDER BY (entry.key IS NOT NULL), cv_json_order(entry.key), cv_text(entry.key)) AS formats FROM board_auto_versions AS v INNER JOIN boards AS b ON (b.id = v.board_id) CROSS JOIN LATERAL cv_json_each(NEW.formats) AS entry WHERE ((v.id = NEW.version_id) AND (CASE WHEN (b.revision = v.revision) THEN ((SELECT cv_json_extract(o.payload, '$.type') FROM board_objects AS o WHERE (((o.board_id = v.board_id) AND (o.id = cv_json_text(cv_text(entry.value), '$.objectId'))) AND (o.deleted = 0))) IN (cv_json_quote('rect'::text), cv_json_quote('ellipse'::text))) ELSE (cv_json_extract(cv_text(entry.value), '$.objectId') IN (SELECT id FROM shapes)) END))) AS derivee223 WHERE (formats <> '[]');
+  IF (NOT EXISTS (SELECT 1 FROM board_auto_version_shape_rich_text AS s WHERE (s.version_id = NEW.version_id))) THEN
+  INSERT INTO board_auto_version_shape_rich_text (version_id, formats, byte_count) SELECT NEW.version_id, formats, octet_length(formats) FROM (WITH shapes AS MATERIALIZED (SELECT cv_json_extract(cv_text(o.value), '$.id') AS id FROM board_auto_versions AS v CROSS JOIN LATERAL cv_json_each(v.snapshot) AS o WHERE ((v.id = NEW.version_id) AND (cv_json_extract(cv_text(o.value), '$.type') IN ('"rect"', '"ellipse"')))) SELECT cv_json_group_array(COALESCE(cv_json(cv_text(entry.value)), 'null') ORDER BY (entry.key IS NOT NULL), cv_json_order(entry.key), cv_text(entry.key)) AS formats FROM board_auto_versions AS v INNER JOIN boards AS b ON (b.id = v.board_id) CROSS JOIN LATERAL cv_json_each(NEW.formats) AS entry WHERE ((v.id = NEW.version_id) AND (CASE WHEN (b.revision = v.revision) THEN ((SELECT cv_json_extract(o.payload, '$.type') FROM board_objects AS o WHERE (((o.board_id = v.board_id) AND (o.id = cv_json_text(cv_text(entry.value), '$.objectId'))) AND (o.deleted = 0))) IN ('"rect"', '"ellipse"')) ELSE (cv_json_extract(cv_text(entry.value), '$.objectId') IN (SELECT id FROM shapes)) END))) AS derivee223 WHERE (formats <> '[]');
   DELETE FROM board_auto_version_rich_text WHERE ((version_id = NEW.version_id) AND (cv_json_array_length(NEW.formats) = (SELECT cv_json_array_length(s.formats) FROM board_auto_version_shape_rich_text AS s WHERE (s.version_id = NEW.version_id))));
   UPDATE board_auto_version_rich_text SET (formats, byte_count) = (SELECT formats, octet_length(formats) FROM (SELECT cv_json_group_array(COALESCE(cv_json(cv_text(entry.value)), 'null') ORDER BY (entry.key IS NOT NULL), cv_json_order(entry.key), cv_text(entry.key)) AS formats FROM LATERAL cv_json_each(NEW.formats) AS entry WHERE (cv_json_extract(cv_text(entry.value), '$.objectId') NOT IN (SELECT cv_json_extract(cv_text(shape.value), '$.objectId') FROM board_auto_version_shape_rich_text AS s CROSS JOIN LATERAL cv_json_each(s.formats) AS shape WHERE (s.version_id = NEW.version_id)))) AS derivee352) WHERE ((version_id = NEW.version_id) AND EXISTS (SELECT 1 FROM board_auto_version_shape_rich_text AS s WHERE (s.version_id = NEW.version_id))); END IF;
   RETURN NEW;
@@ -1951,7 +2200,10 @@ DO $si_absent$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tem
 EXECUTE $texte$CREATE FUNCTION temp_private_content_with_note_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF position(',private_content_with_note,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN IF (OLD.status = 'pending') THEN IF (NEW.status <> 'pending') THEN DELETE FROM board_objects WHERE ((board_id = (SELECT board_id FROM private_workshop_rounds WHERE (id = NEW.round_id))) AND (id = ((((('~private:' || NEW.round_id) || ':') || NEW.user_id) || ':') || NEW.id))); END IF; END IF; END IF;
+  IF position(',private_content_with_note,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN
+  IF (OLD.status = 'pending') THEN
+  IF (NEW.status <> 'pending') THEN
+  DELETE FROM board_objects WHERE ((board_id = (SELECT board_id FROM private_workshop_rounds WHERE (id = NEW.round_id))) AND (id = ((((('~private:' || NEW.round_id) || ':') || NEW.user_id) || ':') || NEW.id))); END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$$texte$;
 EXECUTE $texte$CREATE TRIGGER temp_private_content_with_note AFTER UPDATE OF status ON private_workshop_notes FOR EACH ROW EXECUTE FUNCTION temp_private_content_with_note_fn()$texte$;
@@ -1960,7 +2212,8 @@ DO $si_absent$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'tem
 EXECUTE $texte$CREATE FUNCTION temp_private_content_with_round_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF position(',private_content_with_round,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN DELETE FROM board_objects WHERE (((board_id = OLD.board_id) AND (id >= (('~private:' || OLD.id) || ':'))) AND (id < (('~private:' || OLD.id) || ';'))); END IF;
+  IF position(',private_content_with_round,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN
+  DELETE FROM board_objects WHERE (((board_id = OLD.board_id) AND (id >= (('~private:' || OLD.id) || ':'))) AND (id < (('~private:' || OLD.id) || ';'))); END IF;
   RETURN OLD;
 END $canevif$$texte$;
 EXECUTE $texte$CREATE TRIGGER temp_private_content_with_round BEFORE DELETE ON private_workshop_rounds FOR EACH ROW EXECUTE FUNCTION temp_private_content_with_round_fn()$texte$;
@@ -1968,8 +2221,13 @@ END IF; END $si_absent$;
 DO $si_absent$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'temp_object_hold_update' AND NOT tgisinternal) THEN
 EXECUTE $texte$CREATE FUNCTION temp_object_hold_update_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb;
 BEGIN
-  IF position(',object_hold_update,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN IF (OLD.deleted = 0) THEN IF EXISTS (SELECT 1 FROM board_objects AS hold WHERE ((((((hold.board_id = OLD.board_id) AND (hold.id = (':hold:' || OLD.id))) AND (hold.deleted = 1)) AND (cv_json_comparable(hold.payload, '$.generation') = OLD.created_revision)) AND (cv_json_type(hold.payload, '$.removed') IS NULL)) AND (cv_json_comparable(OLD.payload, '$.locked') = 1))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF; END IF; END IF;
+  IF position(',object_hold_update,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN
+  IF (OLD.deleted = 0) THEN
+  cv_old_payload := cv_parsed(OLD.payload);
+  IF EXISTS (SELECT 1 FROM board_objects AS hold WHERE ((((((hold.board_id = OLD.board_id) AND (hold.id = (':hold:' || OLD.id))) AND (hold.deleted = 1)) AND (cv_json_comparable(hold.payload, '$.generation') = OLD.created_revision)) AND (cv_json_type(hold.payload, '$.removed') IS NULL)) AND (nullif(cv_old_payload #> '{locked}', 'null') IN ('1', 'true')))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF; END IF; END IF;
   RETURN NEW;
 END $canevif$$texte$;
 EXECUTE $texte$CREATE TRIGGER temp_object_hold_update BEFORE UPDATE ON board_objects FOR EACH ROW EXECUTE FUNCTION temp_object_hold_update_fn()$texte$;
@@ -1977,8 +2235,13 @@ END IF; END $si_absent$;
 DO $si_absent$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'temp_object_hold_delete' AND NOT tgisinternal) THEN
 EXECUTE $texte$CREATE FUNCTION temp_object_hold_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
+DECLARE cv_old_payload jsonb;
 BEGIN
-  IF position(',object_hold_delete,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN IF (OLD.deleted = 0) THEN IF EXISTS (SELECT 1 FROM board_objects AS hold WHERE ((((((hold.board_id = OLD.board_id) AND (hold.id = (':hold:' || OLD.id))) AND (hold.deleted = 1)) AND (cv_json_comparable(hold.payload, '$.generation') = OLD.created_revision)) AND (cv_json_type(hold.payload, '$.removed') IS NULL)) AND (cv_json_comparable(OLD.payload, '$.locked') = 1))) THEN PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF; END IF; END IF;
+  IF position(',object_hold_delete,' in coalesce(current_setting('cv.temps', true), '')) > 0 THEN
+  IF (OLD.deleted = 0) THEN
+  cv_old_payload := cv_parsed(OLD.payload);
+  IF EXISTS (SELECT 1 FROM board_objects AS hold WHERE ((((((hold.board_id = OLD.board_id) AND (hold.id = (':hold:' || OLD.id))) AND (hold.deleted = 1)) AND (cv_json_comparable(hold.payload, '$.generation') = OLD.created_revision)) AND (cv_json_type(hold.payload, '$.removed') IS NULL)) AND (nullif(cv_old_payload #> '{locked}', 'null') IN ('1', 'true')))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_facilitator_lock')) AS controle; END IF; END IF; END IF;
   RETURN OLD;
 END $canevif$$texte$;
 EXECUTE $texte$CREATE TRIGGER temp_object_hold_delete BEFORE DELETE ON board_objects FOR EACH ROW EXECUTE FUNCTION temp_object_hold_delete_fn()$texte$;
