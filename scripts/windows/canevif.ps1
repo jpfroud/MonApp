@@ -7,7 +7,6 @@ Canevif @COURT@ sur un PC Windows, avec Docker Desktop. Depuis le dossier du ZIP
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau NOM-DU-PC   ouvrir aussi aux autres PC du réseau, sous ce nom ou cette adresse ;
                                                                           -Reseau localhost referme
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee   ne plus laisser créer de compte ; ouverte rouvre
-  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -PreparerHttps   sur un PC relié à Internet : garder le serveur HTTPS dans un fichier
 
 Les données restent dans le volume Docker « canevif-donnees ». Aucune commande d'ici ne supprime un volume.
 Le reste, IA, réseau, certificat, PC sans Internet : GUIDE-ESSAI-BASCULE.md.
@@ -18,7 +17,6 @@ param(
   # Accepte qu'un retour rouvre Canevif au réseau ou l'inscription.
   [Parameter(ParameterSetName = 'Retour')][switch]$Rouvrir,
   [Parameter(ParameterSetName = 'Administrer', Mandatory = $true)][switch]$Administrer,
-  [Parameter(ParameterSetName = 'PreparerHttps', Mandatory = $true)][switch]$PreparerHttps,
   [Parameter(ParameterSetName = 'Installer')][string]$Reseau = '',
   # Adresse du compte qui administrera tout Canevif. Sans elle, le script la demande ; une réponse vide remet à plus tard.
   [Parameter(ParameterSetName = 'Installer')][Parameter(ParameterSetName = 'Administrer')][string]$Adresse,
@@ -40,39 +38,31 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } c
 $image = 'canevif:recette-@COURT@'
 $commit = '@COMMIT@'
 $application = 'canevif'
+# Serveur HTTPS séparé des essais précédents. Canevif sert désormais le HTTPS lui-même : celui-ci n'est plus gardé que pour le retour.
 $https = 'canevif-https'
-$reseauDocker = 'canevif-reseau'
+$reseauHttps = 'canevif-reseau'
+$preparation = 'canevif-preparation'
 $volume = 'canevif-donnees'
-$volumeHttps = 'canevif-https-donnees'
 $base = '/var/lib/monapp/monapp.sqlite'
 # Présente dans le volume seulement pendant une mise à jour : sa présence au démarrage dit qu'une mise à jour a été coupée.
 $copieInterne = '/var/lib/monapp/mise-a-jour-en-cours.sqlite'
 # Copie que la migration de l'administration exige ; elle ne survit ni à une réussite, ni à une remise en place.
 $avantMigration = '/var/lib/monapp/mise-a-jour-administration.sqlite'
 $archiveImage = Join-Path $PSScriptRoot 'canevif-linux-amd64.tar'
-$archiveHttps = Join-Path $PSScriptRoot 'canevif-https-linux-amd64.tar'
-# Caddy 2.11.9, image officielle. L'empreinte sert au téléchargement ; les couches identifient aussi une image venue d'un fichier.
-$imageHttps = 'caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0'
-$nomHttps = 'canevif-https:2.11.9'
-$couchesHttps = @(
-  'sha256:75f1d9657d880da5f75298e8f40e9928bb6e260c50d26f97af196845307e3064',
-  'sha256:538b20aafc64550968e8f6c8219c50aed66e5af56082b44de65e11f3e6a79ce1',
-  'sha256:5f471d241d8de1309a6b818322285801ae6dc9860c1f8979b34121ca861832b4',
-  'sha256:9967a2865cff91c5c642d08363efa666854a7f6d7d3b27b589cc1a1484dcfa49',
-  'sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef') -join ' '
-$environnementHttps = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin CADDY_VERSION=v2.11.9 XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data'
 $protections = @('--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges')
-$reglagesDuScript = @('MONAPP_SECURE_COOKIES', 'MONAPP_PUBLIC_ORIGIN', 'MONAPP_VISITOR_LINKS', 'MONAPP_VISITOR_CONTRIBUTION')
+$reglagesDuScript = @('MONAPP_HTTPS', 'MONAPP_SECURE_COOKIES', 'MONAPP_PUBLIC_ORIGIN', 'MONAPP_VISITOR_LINKS', 'MONAPP_VISITOR_CONTRIBUTION', 'MONAPP_TRUSTED_PROXY_IPS')
 
 function Dire([string]$texte) { Write-Host $texte }
 
-# Lance docker et rend ce qu'il écrit. Un échec arrête le script, sauf avec -Tolerer.
-function Docker-Lancer([string[]]$Arguments, [switch]$Tolerer) {
+# Lance docker et rend sa réponse. Ses avertissements, écrits à part, ne s'y mêlent qu'en cas d'échec ou avec -Tout.
+# Un échec arrête le script, sauf avec -Tolerer.
+function Docker-Lancer([string[]]$Arguments, [switch]$Tolerer, [switch]$Tout) {
   $avant = $ErrorActionPreference
   # Sans cela, Windows PowerShell 5.1 prend la moindre ligne d'erreur de docker pour un échec.
   $ErrorActionPreference = 'Continue'
-  try { $lignes = & docker @Arguments 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $avant }
-  $texte = ($lignes -join "`n").Trim()
+  try { $lignes = @(& docker @Arguments 2>&1) } finally { $ErrorActionPreference = $avant }
+  if ($LASTEXITCODE -eq 0 -and -not $Tout) { $lignes = @($lignes | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) }
+  $texte = (@($lignes | ForEach-Object { "$_" }) -join "`n").Trim()
   if ($LASTEXITCODE -ne 0 -and -not $Tolerer) { throw "docker $($Arguments[0]) a échoué : $texte" }
   return $texte
 }
@@ -82,18 +72,14 @@ function Retirer([string]$nom) { if (Conteneur-Existe $nom) { Docker-Lancer @('r
 function Arreter([string]$nom) { if (Conteneur-Tourne $nom) { Docker-Lancer @('stop', '-t', '40', $nom) | Out-Null } }
 function Renommer([string]$nom, [string]$nouveau) { if (Conteneur-Existe $nom) { Docker-Lancer @('rename', $nom, $nouveau) | Out-Null } }
 # Aucun guillemet double dans un argument : Windows PowerShell 5.1 et PowerShell 7 ne les transmettent pas de la même façon.
-function Couches([string]$reference) {
-  $lues = Docker-Lancer @('image', 'inspect', '--format', '{{json .RootFS.Layers}}', $reference) -Tolerer
-  if ($LASTEXITCODE -ne 0) { return '' }
-  return $lues -replace '[\[\]"]', '' -replace ',', ' '
-}
-
 # Lance un programme Node de l'image sur le volume, sans réseau.
 function Sur-Les-Donnees([string[]]$commande) {
   return Docker-Lancer (@('run', '--rm', '--pull', 'never', '--network', 'none', '-v', "${volume}:/var/lib/monapp") + $protections + @($image) + $commande)
 }
 function Fichier-Existe([string]$chemin) {
-  return (Sur-Les-Donnees @('node', '-p', "require('node:fs').existsSync('$chemin')")) -eq 'true'
+  $reponse = Sur-Les-Donnees @('node', '-p', "require('node:fs').existsSync('$chemin')")
+  if (@('true', 'false') -cnotcontains $reponse) { throw "Réponse inattendue en cherchant $chemin : $reponse" }
+  return $reponse -ceq 'true'
 }
 
 function Verifier-Docker {
@@ -113,32 +99,8 @@ function Verifier-Fichier([string]$nom) {
 function Preparer-Image {
   Dire 'Vérification et chargement de Canevif…'
   Verifier-Fichier 'canevif-linux-amd64.tar'
-  Verifier-Fichier 'scripts/windows/Caddyfile'
   Docker-Lancer @('load', '-i', $archiveImage) | Out-Null
   if (-not (Docker-Lancer @('image', 'inspect', '--format', '{{json .Config.Labels}}', $image)).Contains("`"org.opencontainers.image.revision`":`"$commit`"")) { throw "L'image chargée n'est pas celle de $commit." }
-}
-
-# Les couches disent ce que l'image contient, ces réglages ce qu'elle lance.
-function Https-Attendu {
-  if ((Couches $nomHttps) -ne $couchesHttps) { return $false }
-  $reglages = (Docker-Lancer @('image', 'inspect', '--format', '{{json .Config}}', $nomHttps)) | ConvertFrom-Json
-  foreach ($nom in @('Entrypoint', 'User', 'Healthcheck', 'OnBuild')) { if ($reglages.PSObject.Properties[$nom] -and $reglages.$nom) { return $false } }
-  return (@($reglages.Env) -join ' ') -eq $environnementHttps
-}
-
-# Une image déjà là, un fichier posé à côté du script, ou Docker Hub : dans les trois cas, les mêmes couches.
-function Preparer-Serveur-Https {
-  if (Https-Attendu) { return }
-  if (-not $PreparerHttps -and (Test-Path -LiteralPath $archiveHttps)) {
-    Dire 'Chargement du serveur HTTPS depuis le fichier…'
-    Docker-Lancer @('load', '-i', $archiveHttps) | Out-Null
-  } else {
-    Dire 'Téléchargement du serveur HTTPS, environ 25 Mo…'
-    Docker-Lancer @('pull', '--platform', 'linux/amd64', $imageHttps) -Tolerer | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Docker Hub ne répond pas. Sur un PC relié à Internet, lancer ce script avec -PreparerHttps, puis copier canevif-https-linux-amd64.tar à côté de lui." }
-    Docker-Lancer @('tag', $imageHttps, $nomHttps) | Out-Null
-  }
-  if (-not (Https-Attendu)) { throw "Le serveur HTTPS n'est pas celui qui est attendu : rien n'a été installé." }
 }
 
 function Reglages-Ia {
@@ -169,7 +131,12 @@ function Reglages-Gardes([string]$nom) {
   }
   $origine = Docker-Lancer @('image', 'inspect', '--format', '{{json .Config.Env}}', $fiche.Image) -Tolerer
   $deLImage = @()
-  if ($LASTEXITCODE -eq 0) { $deLImage = @($origine | ConvertFrom-Json) }
+  # En deux temps : Windows PowerShell 5.1 rend sinon un tableau dans un tableau.
+  if ($LASTEXITCODE -eq 0) { $deLImage = $origine | ConvertFrom-Json; $deLImage = @($deLImage) }
+  $perdus = @($fiche.Config.Env | Where-Object { $_ -notmatch '^MONAPP_' -and $deLImage -notcontains $_ } | ForEach-Object { $_.Split('=')[0] })
+  $perdus += @($fiche.NetworkSettings.Networks.PSObject.Properties | Where-Object { @('bridge', $reseauHttps) -notcontains $_.Name } | ForEach-Object { "réseau $($_.Name)" })
+  if ($fiche.HostConfig.PSObject.Properties['Mounts'] -and $fiche.HostConfig.Mounts) { $perdus += @($fiche.HostConfig.Mounts | ForEach-Object { "montage $($_.Target)" }) }
+  if ($deLImage.Count -and $perdus.Count) { Dire "Réglages que la nouvelle version ne reprend pas : $($perdus -join ', ')." }
   foreach ($reglage in @($fiche.Config.Env)) {
     if ($reglage -notmatch '^MONAPP_' -or $deLImage -contains $reglage -or ($reglagesDuScript -contains $reglage.Split('=')[0] -and $reglage -notmatch '^MONAPP_VISITOR_(LINKS|CONTRIBUTION)=0$') -or ($autreIa -and $reglage -match '^MONAPP_AI_') -or ($script:inscriptionDonnee -and $reglage -like 'MONAPP_PASSWORD_REGISTRATION=*')) { continue }
     if ($reglage -match '["\r\n]') { throw "Le réglage $($reglage.Split('=')[0]) contient un guillemet : le script ne sait pas le reprendre. Rien n'a été touché." }
@@ -178,6 +145,15 @@ function Reglages-Gardes([string]$nom) {
   if ($fiche.HostConfig.Binds) { foreach ($montage in @($fiche.HostConfig.Binds)) { if ($montage -notmatch '(^|:)/var/lib/monapp(:|$)' -and -not ($autreIa -and $montage -match ':/run/secrets/canevif-ai-key(:|$)')) { $gardes += @('-v', $montage) } } }
   if ($fiche.HostConfig.ExtraHosts) { foreach ($hote in @($fiche.HostConfig.ExtraHosts)) { if (-not ($autreIa -and $hote -like 'host.docker.internal:*')) { $gardes += @('--add-host', $hote) } } }
   return $gardes
+}
+
+# Le nom ne suffit pas : ce conteneur doit être un Caddy, sur le réseau de Canevif, qui mène à Canevif.
+function Verifier-Https([string]$nom) {
+  if (-not (Conteneur-Existe $nom)) { return }
+  $fiche = @(Docker-Lancer @('inspect', $nom) | ConvertFrom-Json)[0]
+  if ($fiche.Config.Image -notmatch '^(docker\.io/)?(library/)?caddy[:@]' -or @($fiche.Config.Cmd) -notcontains 'canevif:4173' -or -not $fiche.NetworkSettings.Networks.PSObject.Properties[$reseauHttps]) {
+    throw "Le conteneur « $nom » n'est pas celui que Canevif utilisait. Le renommer ou le retirer, puis recommencer. Rien n'a été touché."
+  }
 }
 
 function Origine-De([string]$nom) {
@@ -194,17 +170,7 @@ function Attendre-Canevif([string]$nom) {
     if (-not (Conteneur-Tourne $nom)) { break }
     Start-Sleep -Seconds 1
   }
-  throw "Canevif n'a pas démarré : $(Docker-Lancer @('logs', '--tail', '15', $nom) -Tolerer)"
-}
-
-function Attendre-Https([string]$hote, [int]$port) {
-  $code = "require('node:https').get({host:'$https',port:$port,path:'/api/ready',rejectUnauthorized:false,servername:require('node:net').isIP('$hote')?'':'$hote',headers:{host:'${hote}:$port'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
-  for ($essai = 0; $essai -lt 30; $essai++) {
-    Docker-Lancer @('exec', $application, 'node', '-e', $code) -Tolerer | Out-Null
-    if ($LASTEXITCODE -eq 0) { return }
-    Start-Sleep -Seconds 1
-  }
-  throw "Le serveur HTTPS n'a pas répondu : $(Docker-Lancer @('logs', '--tail', '15', $https) -Tolerer)"
+  throw "Canevif n'a pas démarré : $(Docker-Lancer @('logs', '--tail', '15', $nom) -Tolerer -Tout)"
 }
 
 # Copie vérifiée des données, dans le volume puis sur ce PC. Canevif est arrêté.
@@ -231,7 +197,8 @@ function Effacer-Copies {
 # Remet l'installation d'avant, d'après ce qui est présent : sert aussi après une coupure de courant.
 function Remettre {
   # « canevif-remplace » est l'ancienne installation, mise de côté : sans elle, le conteneur « canevif » est encore l'ancien.
-  if ((Conteneur-Existe 'canevif-remplace') -or -not $script:ancienne) { Retirer $https; Retirer $application }
+  Retirer $preparation
+  if ((Conteneur-Existe 'canevif-remplace') -or -not $script:ancienne) { Retirer $application }
   else { Arreter $application }
   Retirer 'canevif-copie'
   # Hors de ces deux cas, la base est la bonne, et une copie interne n'est qu'un reste d'un autre jour.
@@ -246,16 +213,9 @@ function Remettre {
   if (Conteneur-Existe $https) { Docker-Lancer @('start', $https) | Out-Null }
 }
 
-function Creer-Application([string]$origine, [string[]]$gardes) {
-  Docker-Lancer (@('run', '-d', '--pull', 'never', '--name', $application, '--restart', 'unless-stopped', '--network', $reseauDocker, '-v', "${volume}:/var/lib/monapp") + $protections + @(
-      '-e', 'MONAPP_SECURE_COOKIES=1', '-e', "MONAPP_PUBLIC_ORIGIN=$origine", '-e', 'MONAPP_VISITOR_LINKS=1', '-e', 'MONAPP_VISITOR_CONTRIBUTION=1') + $gardes + @($image)) | Out-Null
-}
-
-function Creer-Https([string]$hote, [string]$origine, [string]$ecoute, [int]$port) {
-  Docker-Lancer (@('create', '--pull', 'never', '--name', $https, '--restart', 'unless-stopped', '--network', $reseauDocker, '-p', "${ecoute}:${port}:${port}", '-v', "${volumeHttps}:/data", '--tmpfs', '/config', '--entrypoint', 'caddy', '--no-healthcheck') + $protections + @(
-      '-e', "CANEVIF_HOTE=$hote", '-e', "CANEVIF_ORIGINE=$origine", $nomHttps, 'run', '--config', '/data/Caddyfile', '--adapter', 'caddyfile')) | Out-Null
-  Docker-Lancer @('cp', (Join-Path $PSScriptRoot 'scripts/windows/Caddyfile'), "${https}:/data/Caddyfile") | Out-Null
-  Docker-Lancer @('start', $https) | Out-Null
+function Creer-Application([string]$nom, [string]$origine, [string[]]$gardes, [string[]]$options) {
+  Docker-Lancer (@('run', '-d', '--pull', 'never', '--name', $nom, '-v', "${volume}:/var/lib/monapp") + $options + $protections + @(
+      '-e', 'MONAPP_HTTPS=1', '-e', 'MONAPP_SECURE_COOKIES=1', '-e', "MONAPP_PUBLIC_ORIGIN=$origine", '-e', 'MONAPP_VISITOR_LINKS=1', '-e', 'MONAPP_VISITOR_CONTRIBUTION=1') + $gardes + @($image)) | Out-Null
 }
 
 # Personne n'est désigné sans une adresse donnée ici par la personne qui exploite ce PC.
@@ -293,17 +253,15 @@ function Terminer {
   }
 }
 
-# Une mise à jour coupée après le démarrage du serveur HTTPS a pu servir des jours : ce qui a été fait depuis ne doit pas se perdre.
+# Le nouveau « canevif » n'est créé qu'une fois la base prête. Coupée ensuite, la mise à jour a pu servir des jours : ce qui a été fait depuis ne doit pas se perdre.
 function Terminer-Interrompue {
-  if (-not ((Conteneur-Existe 'canevif-remplace') -and (Conteneur-Existe $application) -and (Conteneur-Existe $https))) { return $false }
-  if ((Docker-Lancer @('inspect', '--format', '{{.State.StartedAt}}', $https)).StartsWith('0001')) { return $false }
-  if ((Origine-De $application) -notmatch '^https://([^:/]+):(\d+)$') { return $false }
-  $hoteServi = $Matches[1]; $portServi = [int]$Matches[2]
+  if (-not ((Conteneur-Existe 'canevif-remplace') -and (Conteneur-Existe $application))) { return $false }
+  if ((Docker-Lancer @('inspect', '--format', '{{.State.StartedAt}}', $application)).StartsWith('0001')) { return $false }
   Dire 'La mise à jour précédente a été interrompue tout à la fin : elle se termine…'
-  try { Relancer; Attendre-Https $hoteServi $portServi }
+  try { Relancer }
   catch {
     # Elle a démarré un jour mais ne répond plus : garder ses données sur ce PC avant de remettre celles d'avant.
-    Arreter $https; Arreter $application
+    Arreter $application
     Sauvegarder -Ecartee
     return $false
   }
@@ -316,8 +274,7 @@ function Installer {
   if ($demande -and $demande -notmatch '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$') { throw 'Le nom du réseau doit être celui de ce PC ou son adresse, sans https:// ni port.' }
   if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Le port doit être compris entre 1024 et 65535.' }
   $ia = @(Reglages-Ia)
-  # Dans cet ordre : un fichier HTTPS trafiqué pourrait aussi porter une fausse image de Canevif, que la vraie recouvre alors.
-  Preparer-Serveur-Https
+  Verifier-Https $https
   Preparer-Image
   # Une mise à jour coupée net, par exemple par l'arrêt du PC, se défait avant d'en commencer une autre.
   if ((Conteneur-Existe 'canevif-remplace') -or (Conteneur-Existe 'canevif-https-remplace')) {
@@ -330,6 +287,7 @@ function Installer {
   }
   if (Echange-Fait) { Finir-Echange } else { Defaire-Echange }
   $script:ancienne = Conteneur-Existe $application
+  Verifier-Https $https
   # Sans option, une mise à jour garde l'adresse de l'installation en place.
   $origineAvant = Origine-De $application
   $hote = 'localhost'
@@ -340,44 +298,49 @@ function Installer {
   }
   if ($demande) { $hote = $demande }
   $origine = "https://${hote}:$portChoisi"
-  $ouvert = $hote -ne 'localhost' -and $hote -ne '127.0.0.1'
+  # Sans -Reseau, une mise à jour n'ouvre pas ce qui était fermé.
+  $ouvert = $hote -ne 'localhost' -and $hote -ne '127.0.0.1' -and ($demande -or (Ouvert-Au-Reseau ''))
   $ecoute = if ($ouvert) { '0.0.0.0' } else { '127.0.0.1' }
   $gardes = @(Reglages-Gardes $application) + $ia
   if ($script:inscriptionDonnee) { $gardes += @('-e', "MONAPP_PASSWORD_REGISTRATION=$(if ($Inscription -eq 'fermee') { 0 } else { 1 })") }
   Docker-Lancer @('volume', 'create', $volume) | Out-Null
-  Docker-Lancer @('volume', 'create', $volumeHttps) | Out-Null
-  if (-not (Docker-Lancer @('network', 'ls', '-q', '--filter', "name=^$reseauDocker`$"))) { Docker-Lancer @('network', 'create', $reseauDocker) | Out-Null }
 
-  # Reste d'une exécution coupée : sans « canevif-remplace », la base est la bonne.
+  # Restes d'une exécution coupée : sans « canevif-remplace », la base est la bonne.
+  Retirer $preparation
   Effacer-Copies
 
   $script:aDefaire = $true
+  $httpsSepare = Conteneur-Existe $https
   if ($script:ancienne) { Dire 'Arrêt de la version en place…'; Arreter $https; Arreter $application }
+  # Seul, il ne mène nulle part, et il occupe le port.
+  else { Retirer $https }
   if (Fichier-Existe $base) {
     Sauvegarder
     $script:copieFaite = $true
-  }
+  } elseif ($script:ancienne) { throw "La base $base est introuvable dans le volume $volume." }
   # Canevif en dernier : « canevif-remplace » présent veut dire que tout est écarté.
   Renommer $https 'canevif-https-remplace'
   Renommer $application 'canevif-remplace'
 
   Dire 'Démarrage de la nouvelle version…'
-  Creer-Application $origine $gardes
-  Attendre-Canevif $application
-  Arreter $application
+  # Une première fois sans port : personne n'entre avant que la base soit prête.
+  Creer-Application $preparation $origine $gardes @()
+  Attendre-Canevif $preparation
+  Arreter $preparation
   # L'administration générale s'installe sur une base au repos ; personne n'est désigné par cette étape.
   Sur-Les-Donnees @('node', 'scripts/migrate-workspace-administration.mjs', '--db', $base, '--backup', $avantMigration, '--legacy-drained', '--rollback-ready', '--application') | Out-Null
-  Docker-Lancer @('start', $application) | Out-Null
+  Retirer $preparation
+  Creer-Application $application $origine $gardes @('--restart', 'unless-stopped', '--stop-timeout', '40', '-p', "${ecoute}:${portChoisi}:4173")
   Attendre-Canevif $application
-  Creer-Https $hote $origine $ecoute $portChoisi
-  Attendre-Https $hote $portChoisi
 
   Terminer
   Dire ''
   Dire "Canevif @COURT@ est prêt : $origine"
   Dire 'Le navigateur avertit que le certificat est inconnu : il a été fabriqué sur ce PC. Choisir « Avancé », puis continuer.'
+  if ($httpsSepare) { Dire 'Canevif sert maintenant le HTTPS lui-même. L''ancien serveur est arrêté ; son volume « canevif-https » est gardé pour -Retour. Il ne contient aucun tableau, seulement ses certificats et leurs clés.' }
   if ($origineAvant -ne $origine -and $script:ancienne) { Dire 'L''adresse a changé : se reconnecter, et renvoyer les liens déjà donnés.' }
   if ($ouvert) { Dire "Les PC de votre réseau peuvent ouvrir cette adresse, si le pare-feu de Windows laisse passer le port $portChoisi."; if ($gardes -notcontains 'MONAPP_PASSWORD_REGISTRATION=0') { Dire 'Quiconque l''ouvre peut y créer un compte. Pour l''empêcher : canevif.ps1 -Inscription fermee' } }
+  elseif ($hote -ne 'localhost' -and $hote -ne '127.0.0.1') { Dire "Canevif n'écoute que sur ce PC. Si cette adresse ne s'ouvre pas : canevif.ps1 -Reseau $hote, ou -Reseau localhost." }
   Designer $Adresse $origine
 }
 
@@ -391,7 +354,8 @@ function Finir-Echange { Renommer "$https-echange" "$https-avant"; Renommer "$ap
 function Echange-Fait { return (Conteneur-Existe "$application-echange") -and (Conteneur-Existe $application) }
 function Defaire-Echange {
   if (Conteneur-Existe "$application-echange") { Renommer $application "$application-avant"; Renommer $https "$https-avant" }
-  Renommer "$https-echange" $https; Renommer "$application-echange" $application
+  # Canevif d'abord : tant que « canevif-echange » est là, le reste se défait encore.
+  Renommer "$application-echange" $application; Renommer "$https-echange" $https
 }
 function Relancer {
   Docker-Lancer @('start', $application) | Out-Null
@@ -413,8 +377,9 @@ function Inscription-Fermee([string]$suffixe) {
 
 # Remet la version d'avant en place et garde l'autre. Les données restent celles d'aujourd'hui, après une copie.
 function Revenir {
-  if (Conteneur-Existe 'canevif-remplace') { throw 'Une mise à jour a été interrompue. Relancer d''abord canevif.ps1 sans option.' }
+  if ((Conteneur-Existe 'canevif-remplace') -or (Conteneur-Existe 'canevif-https-remplace')) { throw 'Une mise à jour a été interrompue. Relancer d''abord canevif.ps1 sans option.' }
   # Un retour coupé net après l'échange n'a plus qu'à démarrer.
+  foreach ($suffixe in @('', '-avant', '-echange')) { Verifier-Https "$https$suffixe" }
   $echange = Echange-Fait
   if (-not $echange) { Defaire-Echange }
   if (-not $echange -and -not (Conteneur-Existe 'canevif-avant')) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
@@ -451,6 +416,7 @@ function Revenir {
   $origine = Origine-De $application
   if (-not $origine) { $origine = 'http://localhost:4173' }
   Dire "Version d'avant relancée, avec vos données : $origine"
+  if (Conteneur-Existe $https) { Dire 'Elle se sert de l''ancien serveur HTTPS, Caddy, qui a une faille connue : un programme qui atteint ce port peut fortement ralentir ce PC. Ne pas y rester plus que nécessaire.' }
   Dire 'La même commande ramène à la version que vous venez de quitter.'
 }
 
@@ -462,11 +428,7 @@ $script:ancienne = $false
 $script:copieFaite = $false
 try {
   Verifier-Docker
-  if ($PreparerHttps) {
-    Preparer-Serveur-Https
-    Docker-Lancer @('save', '-o', $archiveHttps, $nomHttps) | Out-Null
-    Dire "Fichier prêt : $archiveHttps. Le copier à côté de canevif.ps1 sur l'autre PC."
-  } elseif ($Administrer) {
+  if ($Administrer) {
     if (-not (Conteneur-Tourne $application)) { throw 'Canevif ne tourne pas. L''installer d''abord.' }
     Designer $Adresse (Origine-De $application)
   } elseif ($Retour) { Revenir } else { Installer }
