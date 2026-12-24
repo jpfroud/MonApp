@@ -75,6 +75,7 @@
 .voting-results nav button[aria-current] { background: var(--accent-surface); color: var(--accent-strong); }
 .voting-results nav strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voting-results nav span, .voting-results__heading p { color: var(--muted); font-size: 13px; }
+.voting-results nav button[aria-current] span { color: inherit; }
 .voting-results section { overflow-y: auto; padding: 24px clamp(16px, 4vw, 56px) 48px; }
 .voting-results__heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .voting-results__heading p { margin-top: 4px; }

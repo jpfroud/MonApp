@@ -79,7 +79,7 @@ function visitorVoter(id, sessionHash) {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, privateRoundActive, recordDeletion = () => {} }) {
+export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, authorizeVisitorReader, curtain = () => null, privateRoundActive, recordDeletion = () => {} }) {
   const columns = 'id, prompt, settings, opened_at, closed_at, results';
   const voting = "AND json_type(settings, '$.voting') = 'object'";
   const newest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
@@ -298,7 +298,26 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     if (privateRoundActive(boardId)) throw conflict('visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
   }
 
+  /**
+   * Totaux qu’un visiteur peut lire. Dès qu’une étape est masquée, les objets cachés ou supprimés en sortent, et avec eux tout nombre qui
+   * les compterait : la réponse ne dit pas si un contenu masqué a reçu des voix.
+   */
+  function visibleTotals(boardId, results) {
+    const hides = curtain(boardId);
+    const entries = results.entries.filter(({ objectId }) => !hides?.(objectId)).map(({ objectId, count, voters, kind }) => ({ objectId, count, voters, kind }));
+    return { entries, withheld: Boolean(results.withheld), voters: hides ? null : results.responseCount,
+      voteCount: hides ? entries.reduce((total, { count }) => total + count, 0) : results.voteCount ?? null, omitted: hides ? 0 : results.omittedEntryCount ?? 0 };
+  }
+
+  /** Votes terminés d’un tableau que ce visiteur peut lire, hors mode privé. */
+  const visitedVotes = (visit, read) => transaction(() => {
+    const boardId = authorizeVisitorReader(...visit);
+    requireVisitorTurn(boardId);
+    return read(boardId);
+  }, 'DEFERRED');
+
   return {
+    requireVisitorTurn,
     isOpen: boardId => Boolean(active(boardId)),
     /** Ajoute à un état déjà autorisé le nombre de personnes présentes qui votent encore. */
     withRemaining: (boardId, state, present) => state.active
@@ -388,11 +407,28 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
         const boardId = authorizeVisitor(sessionHash, linkId, scope);
         const row = followed && byId.get(boardId, followed);
         const results = row && row.closed_at !== null ? readResults(row) : null;
+        const totals = results && visibleTotals(boardId, results);
         return { active: visitorState(boardId, sessionHash, present),
-          closed: results && { id: row.id, name: row.prompt, voters: results.responseCount, voteCount: results.voteCount ?? null, withheld: Boolean(results.withheld),
-            entries: results.entries.map(({ objectId, count, voters }) => ({ objectId, count, voters })) } };
+          closed: totals && { id: row.id, name: row.prompt, voters: totals.voters, voteCount: totals.voteCount, withheld: totals.withheld,
+            entries: totals.entries.map(({ objectId, count, voters }) => ({ objectId, count, voters })) } };
       }, 'DEFERRED');
     },
+    /** Les votes terminés, pour qui lit le tableau par un lien, en contribution ou en lecture. */
+    visitorHistory: visit => visitedVotes(visit, boardId => ({
+      // Sans total ni nombre de votants : comparés au classement, ils diraient combien de voix sont allées à un contenu masqué.
+      sessions: history.all(boardId, historyLimit).map(({ id, name, openedAt, closedAt }) => ({ id, name, openedAt, closedAt })),
+    })),
+    /**
+     * Le classement d’un vote terminé, sans le texte des objets : enregistré à la clôture, il montrerait encore ce qui a été effacé ou
+     * réécrit depuis. La page lit celui des objets qu’elle a reçus.
+     */
+    visitorResults: (visit, id) => visitedVotes(visit, boardId => {
+      const row = byId.get(boardId, id);
+      if (!row || row.closed_at === null) throw new RequestError(404, 'voting_not_found', 'Résultat de vote introuvable.');
+      const results = readResults(row);
+      return { session: { id: row.id, name: row.prompt, votes: scopeOf(row).votes, openedAt: row.opened_at, closedAt: row.closed_at,
+        ...(results ? visibleTotals(boardId, results) : { voters: null, voteCount: null, entries: null, omitted: 0, withheld: false }) } };
+    }),
     voteVisitor(sessionHash, linkId, scope, input, present) {
       return transaction(() => {
         const boardId = authorizeVisitor(sessionHash, linkId, scope);

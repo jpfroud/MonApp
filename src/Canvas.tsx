@@ -8000,7 +8000,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function toggleCommentTool() {
-    const { tool, toolBeforeConnector = tool, selectedIds, onPlaceComment, onToolChange } = current.current;
+    const { tool, toolBeforeConnector = tool, selectedIds, onPlaceComment, onCommentKey, onToolChange } = current.current;
+    if (onCommentKey) return onCommentKey();
     if (toolBeforeConnector === 'comment') onToolChange('select');
     else if (onPlaceComment && !selectedIds.length) onToolChange('comment');
   }

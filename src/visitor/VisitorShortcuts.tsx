@@ -5,10 +5,11 @@ import { t, tc } from '../i18n/text.ts';
 type Shortcut = [label: string, key: string];
 
 /** Raccourcis réellement ouverts à l’invité : ceux de l’animation, du verrou et de l’export n’y figurent pas. */
-export default function VisitorShortcuts({ tools, close }: { tools: VisitorEditing['tools']; close: () => void }) {
+export default function VisitorShortcuts({ tools, comments, close }: { tools: VisitorEditing['tools']; comments: boolean; close: () => void }) {
   const groups: [title: string, shortcuts: Shortcut[]][] = [
     [t('Outils'), [[t('Sélection'), 'V'], [t('Déplacer la vue'), 'H'],
       ...(tools?.sticky ? [[t('Post-it'), 'N']] satisfies Shortcut[] : []), ...(tools?.text ? [[t('Texte'), 'T']] satisfies Shortcut[] : []),
+      ...(comments ? [[t('Commentaire'), 'C']] satisfies Shortcut[] : []),
       ...(tools?.tables ? [[t('Zone'), 'F']] satisfies Shortcut[] : []),
       ...(tools?.shapes ? [[t('Rectangle'), 'R'], [t('Ellipse'), 'O'], [t('Connecteur'), 'L']] satisfies Shortcut[] : []),
       ...(tools?.drawing ? [[t('Dessiner'), 'P'], [t('Alterner le crayon et la sélection'), 'D'], [t('Gomme'), 'E']] satisfies Shortcut[] : [])]],

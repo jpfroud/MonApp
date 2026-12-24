@@ -1010,6 +1010,8 @@ export interface CanvasProps {
   keyboardLaser?: 'board' | 'presentation';
   onTemporaryLaser?: (active: boolean) => void;
   onTemporaryConnector?: (active: boolean) => void;
+  /** Un appui sur C qui n’a rien tracé, pour une page qui a son propre outil Commentaire. */
+  onCommentKey?: () => void;
   prepareConnectorDrop?: (source: BoardObject) => ConnectorDropDraft | undefined;
   toolBeforeConnector?: Tool;
   /** Trajet et extrémité choisis dans le panneau « Formes et connecteurs ». */
