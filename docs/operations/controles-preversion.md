@@ -12,7 +12,7 @@
 
 La passe est donc rouge. Aucun de ses échecs ne montre un défaut du produit :
 
-- **WebKit, verrou de onze types d’objets** : l’essai a dépassé ses deux minutes. Rejoué ici, il passe en 20 secondes seul, et prend de 1,2 à 2 minutes sur une machine chargée, où il dépasse parfois ce délai. Mêmes durées avec une version d’avant ;
+- **WebKit, verrou de onze types d’objets** : l’essai cliquait pile sur la séparation entre deux lignes d’un tableau. Au survol, une poignée de redimensionnement y paraît, et l’outil d’essai refuse alors de cliquer. À la main, le clic choisit bien le tableau. L’essai vise maintenant une ligne. Corrigé après ce commit, sans toucher au produit ;
 - **serveur, droit retiré pendant une révélation** : l’essai supposait que le retrait arrivait avant la fin de la révélation. Il provoque maintenant cet ordre, et passe 18 fois sur 18 sur une machine chargée. Corrigé après ce commit, sans toucher au produit ;
 - **détection de secrets** : une seule alerte, une suite de caractères inventée pour un essai, dans un ancien commit (`846f5af3`). Ce n’est pas un secret. Aucune exception n’a été ajoutée : elle attend l’accord du propriétaire du projet.
 
