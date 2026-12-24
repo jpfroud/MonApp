@@ -48,7 +48,12 @@ test('a saved starting view opens for readers while a direct object link still t
     await page.getByRole('button', { name: 'Vue de départ', exact: true }).click();
     await dialog.getByRole('button', { name: 'Rétablir la vue d’ensemble' }).click();
     await expect(dialog).toHaveCount(0);
+    // Elle a quitté le tableau à l’objet du lien : c’est là qu’il se rouvre. Sans cet endroit, la vue d’ensemble revient.
     await reader.goto('/');
+    await reader.goto(link);
+    await expect(reader.locator('.zoom-percent')).toHaveText('100%');
+    await reader.goto('/');
+    await reader.evaluate(() => localStorage.clear());
     await reader.goto(link);
     await expect(reader.locator('.zoom-percent')).toHaveText('5%');
   } finally { await context.close(); }
