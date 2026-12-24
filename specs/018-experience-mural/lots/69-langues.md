@@ -91,7 +91,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 - `tests/browser/languages-visitors.spec.mjs` : 8 scénarios (entrée, tableau, menus, personnes, commentaires, participation, tableau intégré, IA), à 1440 et 390 px, sur les trois moteurs. Il cherche tout mot français visible ou dans un nom accessible, les débordements et les textes coupés. Écrans regardés aux deux largeurs.
 - `tests/product/langues-visiteurs.test.mjs` : 4 essais sur les 36 noms, les noms saisis, la liste fermée des langues et la consigne de l’IA.
 - 26 parcours touchés, 194 scénarios réussis sur chacun des trois moteurs, dont ceux rejoués après correction. Un essai de `version-embed` échouait parfois sous WebKit chargé, avec ou sans cette tranche : WebKit coupe la réponse d’un cadre interdit avant sa fin. L’essai la compte maintenant à sa fermeture.
-- Suite produit : 3 577 réussis, 67 ignorés, un échec de course dans `board-ai.test.mjs`, qui attend maintenant les deux événements ; ce fichier rejoué, 14 réussis.
+- Suite produit après fusion : 3 578 réussis, 67 ignorés, aucun échec. Une course entre deux connexions dans l’essai d’arrêt de `board-ai.test.mjs` est corrigée.
 - Relecture `enterprise-security-reviewer` : rien de bloquant ni d’important, trois mineurs. Deux corrigés (lien perdu si la langue change pendant la vérification du compte ; cadre sans cookies essayé), un noté plus bas.
 
 **Limites.**
