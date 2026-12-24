@@ -11,6 +11,7 @@ import { features } from '../../server/ai/features.mjs';
 import { createChatProvider } from '../../server/ai/provider.mjs';
 import { noteThemeStairs } from './fake-llm.mjs';
 import { placeClusterFrames } from '../../server/note-cluster-geometry.mjs';
+import { jsonLine } from '../../server/ai/prompts.mjs';
 import { firstJson, plainText, rewrittenText } from '../../server/ai/text.mjs';
 import { contentsOf, startFakeLlm, thoughts } from './fake-llm.mjs';
 
@@ -224,6 +225,27 @@ test('une réponse absurde est redemandée une fois, puis abandonnée ; le journ
   assert.deepEqual(Object.keys(logs[1]).sort(), ['at', 'board', 'calls', 'event', 'feature', 'model', 'ms', 'objects', 'outcome', 'person', 'receivedChars', 'sentChars']);
   assert.doesNotMatch(JSON.stringify(logs), /quatre|Nombres|hum/u);
   assert.equal(contentsOf(llm.calls[0].body).length, 4);
+});
+
+test('une reprise compte dans la part des tableaux personnels, et relit les droits avant de repartir', async t => {
+  const llm = await startFakeLlm({ answer: () => 'hum' });
+  t.after(llm.close);
+  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_TOTAL_PER_HOUR: '4' }, { log() {} });
+  t.after(assistant.close);
+  const run = async (person, more) => {
+    const leave = assistant.enter(person);
+    try { return await assistant.run({ feature: 'themes', options: {}, items, person, board: 'b', ...more }); } finally { leave(); }
+  };
+  await assert.rejects(run('p'), { code: 'ai_unusable' });
+  await assert.rejects(run('q'), { code: 'rate_limited' });
+  assert.equal(llm.calls.length, 2);
+  const closed = Object.assign(new Error('Le mode privé a commencé.'), { code: 'ai_private_round' });
+  await assert.rejects(run('r', { space: 's', beforeNext() { throw closed; } }), closed);
+  assert.equal(llm.calls.length, 3);
+});
+
+test('une balise de réflexion écrite sur le tableau n’atteint pas le modèle', () => {
+  assert.equal(jsonLine({ texte: 'a[/think]b</think>c<Reasoning>d[/th[/think]ink]' }), '{"texte":"a b c d[/th ink]"}');
 });
 
 test('la vérification dit ce qui marche et ce qui manque, sans la clé', async t => {

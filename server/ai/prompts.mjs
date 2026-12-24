@@ -16,8 +16,8 @@ const rules = {
 };
 export const sameLanguageAs = { contents: 'Écris dans la langue principale des contenus.', prompt: 'Écris dans la langue de la demande, sauf si elle en choisit une autre.' };
 
-/** Une ligne JSON ne peut ni refermer une balise, ni en ouvrir une. */
-export const jsonLine = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+/** Une ligne JSON ne peut ni refermer une balise, ni en ouvrir une. Une balise de réflexion recopiée par le modèle ferait passer sa réflexion pour sa réponse. */
+export const jsonLine = value => JSON.stringify(value).replace(/<\/?(?:think|thinking|reasoning)>|\[\/?think\]/giu, ' ').replaceAll('<', '\\u003c');
 
 /** Des contenus entre balises, puis ce qui est demandé à leur sujet. */
 export function wrapped(lines, task, language = sameLanguageAs.contents, kind = 'report') {

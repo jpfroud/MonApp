@@ -160,7 +160,7 @@ function readModelsFile(path, secrets, functions, problems) {
     // Qui écrit cette liste n’a pas forcément le droit de lire les secrets : il ne peut pas en désigner un autre, comme celui du SSO.
     const outside = ['keyFile', 'headersFile'].filter(key => entry[key] !== undefined && !(typeof entry[key] === 'string' && normalize(entry[key]).startsWith(`${secrets}/`)));
     if (outside.length) { problems.push(`Modèle « ${name} », "${outside[0]}" : le fichier se trouve dans le dossier ${secrets}, que règle MONAPP_AI_SECRETS_DIR.`); continue; }
-    if (value.models.length > 1 && !entry.label) problems.push(`Modèle « ${name} », "label" manque : le nom montré aux personnes avant leur premier envoi vers ce modèle.`);
+    if (value.models.length > 1 && !String(entry.label ?? '').trim()) problems.push(`Modèle « ${name} », "label" manque : le nom montré aux personnes avant leur premier envoi vers ce modèle.`);
     models.set(name, readModel(name, read, field => `Modèle « ${name} », "${fields[field]}"`, problems));
   }
   const first = value.default ?? value.models[0].name;

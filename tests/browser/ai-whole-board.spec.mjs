@@ -25,7 +25,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page.locator('#connection-status')).toContainText('En direct');
       await open(page, 'Compte rendu');
       await expect(panel(page)).toContainText('Le texte de tout le tableau va partir vers l’IA « Assistant maison »');
-      await expect(panel(page)).toContainText('avec les totaux des votes terminés');
+      await expect(panel(page)).toContainText('le nom et les totaux des trois derniers votes terminés');
       await accessible(page);
       await shot(page, `ia-rapport-avis-${viewport.width}`);
       expect(llm.calls).toHaveLength(0);

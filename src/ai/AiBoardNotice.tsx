@@ -10,7 +10,7 @@ export function useBoardNotice(accountId: string, label?: string) {
   return {
     accept() { rememberAiNotice(accountId, notice); setRead(true); },
     shown: !read && <ul className="ai-panel__facts">
-      <li>Le texte de tout le tableau va partir vers {target(label)}, avec les totaux des votes terminés. Un nom écrit dans un texte part avec lui.</li>
+      <li>Le texte de tout le tableau va partir vers {target(label)}, avec la nature des objets, le nom et les totaux des trois derniers votes terminés, et votre question s’il y en a une. Un nom écrit dans un texte part avec lui.</li>
       <li>Ne partent pas : les auteurs, les commentaires, les images, ce qu’une étape masque pour vous et les copies liées d’un autre tableau.</li>
       <li>Canevif ne garde ni la demande ni la réponse dans ses journaux.</li>
       <li>L’IA peut se tromper. Rien n’entre sur le tableau sans votre accord.</li>

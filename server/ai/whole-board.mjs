@@ -69,11 +69,16 @@ const common = new Set('les des une que qui quoi est sont pour par sur dans avec
 
 /** Les objets qui partagent le plus de mots avec la question d’abord ; à égalité, l’ordre de lecture. */
 export function closestFirst(items, question) {
-  const asked = [...new Set(words(question).filter(word => !common.has(word)).map(word => word.slice(0, 6)))];
-  const found = items.map(({ text }) => { const own = words(text); return asked.map(start => own.some(word => word.startsWith(start))); });
+  // Une seule lecture de chaque texte : le début de ses mots se cherche dans la liste, quelle que soit la longueur de la question.
+  const asked = new Map([...new Set(words(question).filter(word => !common.has(word)).map(word => word.slice(0, 6)))].slice(0, 30).map((start, at) => [start, at]));
+  const found = items.map(({ text }) => {
+    const hits = new Set();
+    for (const word of words(text)) for (let length = 3; length <= Math.min(6, word.length); length += 1) { const at = asked.get(word.slice(0, length)); if (at !== undefined) hits.add(at); }
+    return hits;
+  });
   // Un mot rare en dit plus qu’un mot présent partout.
-  const weights = asked.map((_, at) => Math.log(1 + items.length / (1 + found.reduce((total, hits) => total + Number(hits[at]), 0))));
-  return items.map((item, index) => ({ item, index, score: found[index].reduce((total, hit, at) => total + (hit ? weights[at] : 0), 0) }))
+  const weights = Array.from(asked.values(), at => Math.log(1 + items.length / (1 + found.reduce((total, hits) => total + Number(hits.has(at)), 0))));
+  return items.map((item, index) => ({ item, index, score: Array.from(found[index]).reduce((total, at) => total + weights[at], 0) }))
     .sort((left, right) => right.score - left.score || left.index - right.index).map(({ item }) => item);
 }
 

@@ -111,6 +111,40 @@ test('la limite d’une heure arrête un grand tableau au milieu, sans rien rend
   assert.equal(f.llm.calls.length, 5);
 });
 
+test('chaque partie compte pour la personne ; un objet supprimé entre deux parties ne part plus', async t => {
+  const f = await fixture(t, { objects: many(300), env: { ...small, MONAPP_AI_PERSON_PER_HOUR: '5' }, answer: reader(JSON.stringify(report)) });
+  const { write } = await f.open(f.owner);
+  let turn = 0;
+  const read = reader(JSON.stringify(report));
+  f.llm.answer = async body => { turn += 1; if (turn === 1) await write({ kind: 'delete', objectId: 'n0040' }); return read(body); };
+  const { data } = await f.ask(f.editor, 'report');
+  assert.deepEqual([data.type, data.code], ['error', 'rate_limited']);
+  assert.equal(f.llm.calls.length, 5);
+  const sent = f.llm.calls.flatMap(({ body }) => contentsOf(body).map(({ n }) => n));
+  assert.ok(sent.includes(40) && !sent.includes(41) && sent.includes(42));
+});
+
+test('deux votes du même nom restent distincts', async t => {
+  const f = await fixture(t, { objects: [note('a', 'Un'), note('b', 'Deux', 200)], answer: () => JSON.stringify(report) });
+  for (const objectId of ['a', 'b']) {
+    const id = randomUUID();
+    await f.ok(f.owner, `${f.at}/voting`, 'POST', { action: 'start', id, name: 'Tri', votes: 1, closers: 'editors', kinds: ['sticky'], objectIds: null });
+    await f.ok(f.owner, `${f.at}/voting`, 'POST', { action: 'vote', id, expectedVersion: 0, votes: [objectId] });
+    await f.ok(f.owner, `${f.at}/voting`, 'POST', { action: 'close', id });
+  }
+  const { result } = await f.ask(f.editor, 'report');
+  assert.deepEqual(result.votes, [{ name: 'Tri', results: [{ id: 'b', count: 1 }] }, { name: 'Tri (2)', results: [{ id: 'a', count: 1 }] }]);
+  assert.deepEqual(contentsOf(f.llm.calls[0].body).map(({ voix }) => voix), [{ 'Tri (2)': 1 }, { Tri: 1 }]);
+});
+
+test('une longue question sur un très grand tableau se trie sans bloquer le serveur', () => {
+  const items = Array.from({ length: 10_000 }, (_, index) => ({ text: `${index} ${'atelier budget équipe '.repeat(36)}` }));
+  const question = Array.from({ length: 500 }, (_, index) => `z${index.toString(36).padStart(3, 'q')}`).join(' ');
+  const start = performance.now();
+  assert.equal(closestFirst(items, question).length, 10_000);
+  assert.ok(performance.now() - start < 4000, `${performance.now() - start} ms`);
+});
+
 test('ordre de lecture, parties et notes : rien ne se perd ni ne se répète', () => {
   const at = (id, x, y, frameParentId) => ({ id, x, y, w: 10, h: 10, ...(frameParentId && { frameParentId }), type: 'sticky', text: id });
   assert.deepEqual(inReadingOrder([at('c', 0, 500), at('b2', 90, 10, 'z'), at('z', 300, 0), at('a', 0, 5), at('b1', 10, 0, 'z'), at('x', 0, 0, 'y'), at('y', 0, 0, 'x')]).map(({ id }) => id), ['a', 'z', 'b1', 'b2', 'c', 'x', 'y']);
