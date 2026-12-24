@@ -1,4 +1,4 @@
-import { holdAtSql } from './object-holds.mjs';
+import { lockedObjectSql, wantedObjectsSql } from './object-holds.mjs';
 
 const writable = new Set(['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'line', 'arrow', 'connector', 'table']);
 
@@ -29,12 +29,12 @@ export function createCurtainReader(db, curtain) {
  * change : une manche privée, une étape masquée, un verrou ou une suppression s’y lisent dès leur enregistrement, avant même que la
  * salle l’apprenne. Un visiteur ne montre que les textes qu’il pourrait enregistrer.
  */
-export function createTypingTargets(db, { privateRoundActive, linkedCopy, curtain, visitorWrites }) {
-  const target = db.prepare(`SELECT created_revision AS generation, json_extract(payload, '$.type') AS type,
+export function createTypingTargets(db, { privateRoundActive, linkedCopies, linkedCopy, curtain, visitorWrites }) {
+  const targets = db.prepare(`SELECT id, created_revision AS generation, json_extract(payload, '$.type') AS type,
     json_extract(payload, '$.locked') AS locked, json_extract(payload, '$.cardMirrorOf') AS mirror
-    FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0`);
-  const held = db.prepare(`SELECT 1 FROM board_facilitator_locks WHERE board_id = :boardId AND object_id = :id
-    UNION ALL SELECT 1 WHERE ${holdAtSql}`);
+    FROM board_objects WHERE board_id = ? AND deleted = 0 AND id IN (SELECT value FROM json_each(?))`);
+  // Un verrou se cherche pour tous les objets écrits à la fois : une lecture par envoi, quel que soit le nombre de personnes.
+  const held = db.prepare(`SELECT wanted.id FROM ${wantedObjectsSql} WHERE ${lockedObjectSql}`);
   const revisions = db.prepare('SELECT revision FROM boards WHERE id = ?');
   const boards = new Map();
 
@@ -57,16 +57,24 @@ export function createTypingTargets(db, { privateRoundActive, linkedCopy, curtai
     facts.verdicts.set(objectId, { generation, revision: facts.revision, at: time, writes });
     return writes;
   }
-  return boardId => {
+  /** `objectIds` : tout ce qui s’écrit en ce moment dans ce tableau. */
+  return (boardId, objectIds) => {
     if (privateRoundActive(boardId)) return () => false;
     const hides = curtain(boardId);
     const time = performance.now();
     const facts = factsOf(boardId, time);
+    const unread = [...new Set(objectIds)].filter(id => !facts.rows.has(id));
+    if (unread.length) {
+      for (const id of unread) facts.rows.set(id, undefined);
+      for (const row of targets.all(boardId, JSON.stringify(unread))) facts.rows.set(row.id, row);
+    }
+    const wanted = [...new Set(objectIds)].flatMap(id => facts.rows.get(id) ? [{ id, generation: facts.rows.get(id).generation }] : []);
+    const locked = new Set(wanted.length ? held.all({ boardId, wanted: JSON.stringify(wanted) }).map(({ id }) => id) : []);
+    const linked = wanted.length > 0 && linkedCopies(boardId);
     return ({ objectId, cell, client }) => {
-      if (!facts.rows.has(objectId)) facts.rows.set(objectId, target.get(boardId, objectId));
       const row = facts.rows.get(objectId);
-      return Boolean(row) && writable.has(row.type) && !row.locked && !held.get({ boardId, id: objectId, generation: row.generation }) && row.mirror === null && (row.type === 'table') === Boolean(cell)
-        && !linkedCopy(boardId, objectId, row.generation) && !hides?.(objectId)
+      return Boolean(row) && writable.has(row.type) && !row.locked && !locked.has(objectId) && row.mirror === null && (row.type === 'table') === Boolean(cell)
+        && !(linked && linkedCopy(boardId, objectId, row.generation)) && !hides?.(objectId)
         && (!client.visitor || visitorMayWrite(facts, boardId, objectId, row.generation, time));
     };
   };

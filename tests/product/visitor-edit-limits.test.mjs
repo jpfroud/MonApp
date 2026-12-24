@@ -266,6 +266,10 @@ test('what a link records is counted from its journal and stops at its limit', a
   const usage = createVisitorLinkUsage(database, { limit: bytes + 100 });
   usage.spend(link.id, 60);
   assert.throws(() => usage.spend(link.id, 41), { status: 409, code: 'visitor_link_full' });
+  usage.begin(); // La transaction n’a rien enregistré : elle se rejoue, et ce qu’elle comptait ne reste pas.
+  usage.spend(link.id, 60);
+  usage.commit();
+  usage.begin();
   usage.spend(link.id, 40);
   // Un nouveau lien repart de zéro : il ne porte pas ce que l’ancien a écrit.
   await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));

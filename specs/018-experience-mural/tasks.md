@@ -44,6 +44,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [64 Frappe et finitions](lots/64-frappe-et-finitions.md) | T79 | 60 | `medium` | livré |
 | [65 Invitation après connexion](lots/65-invitation-apres-connexion.md) | T80 | 61 | `medium` | livré |
 | [66 Dernières lignes du relevé](lots/66-dernieres-lignes-du-releve.md) | T81 | 64 | `medium` | livré |
+| [67 Retours sur la cinquième préversion](lots/67-retours-cinquieme.md) | T82 | 66 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -164,6 +165,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
 - [x] T80 Lot 65 : une invitation survit à la connexion d’entreprise
 - [x] T81 Lot 66 : dernières lignes du relevé Mural
+- [ ] T82 Lot 67 : retours du propriétaire sur la cinquième préversion
 - [x] T83 Lot 68 : IA compatible OpenAI ; branchement, fonctions sur la sélection, création, compte rendu et questions au tableau
 
 ## Clôture

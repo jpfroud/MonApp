@@ -187,6 +187,7 @@ export function createScimGroups(db, {
     patch(scope, id, operations, publishAccess) {
       let access;
       const row = transaction(() => {
+        access = undefined;
         const previous = current(scope, id);
         let { displayName, externalId } = previous;
         let members = new Set(previous.members);

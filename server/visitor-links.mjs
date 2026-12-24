@@ -10,7 +10,7 @@ import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, 
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
 import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
-import { isVisitorEditable, visitorEditHistoryType, visitorEditOperationId } from './visitor-board-edits.mjs';
+import { isVisitorEditable, visitorEditHistoryType, visitorEditLimit, visitorEditOperationId } from './visitor-board-edits.mjs';
 import { createVisitorLinkUsage } from './visitor-link-usage.mjs';
 
 const cookieName = '__Host-monapp_visitor';
@@ -503,6 +503,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     CASE WHEN json_extract(payload, '$.visitorStickyAppearanceField') = 'shape' THEN json_extract(payload, '$.patch') END AS patch
     FROM board_visitor_operations
     WHERE board_id = ? AND author_id = ? AND operation_id = ?`);
+  const readEditReceipts = db.prepare(`SELECT operation_id, object_id, created_revision, revision FROM board_visitor_operations
+    WHERE board_id = ? AND author_id = ? AND operation_id IN (SELECT value FROM json_each(?))`);
   const savepoint = db.prepare('SAVEPOINT visitor_edit_history');
   const rollbackSavepoint = db.prepare('ROLLBACK TO visitor_edit_history');
   const releaseSavepoint = db.prepare('RELEASE visitor_edit_history');
@@ -517,11 +519,13 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     return { undo: noteHistory.head(boardId, author, 'undo')?.id ?? null, redo: noteHistory.head(boardId, author, 'redo')?.id ?? null };
   }
 
-  function editReceipt(boardId, author, { id }) {
+  function editReceipt(boardId, author, { id }, count = visitorEditLimit) {
+    const ids = Array.from({ length: count }, (_, index) => visitorEditOperationId(id, index));
+    const receipts = new Map(readEditReceipts.all(boardId, author, JSON.stringify(ids)).map(row => [row.operation_id, row]));
     const objects = [];
     let revision;
     for (let index = 0; ; index++) {
-      const written = readReceipt.get(boardId, author, visitorEditOperationId(id, index));
+      const written = receipts.get(visitorEditOperationId(id, index));
       if (!written) return { operationId: id, revision, objects, history: editHeads(boardId, author), duplicate: true };
       objects.push([written.object_id, written.created_revision]);
       revision = written.revision;
@@ -578,12 +582,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       const payload = { ...operation, visitorObjectType: visitorEditHistoryType, visitorGesture: request.id, ...version,
         ...(historyAction && { visitorHistoryAction: historyAction }) };
       insertReceipt.run(session.id, revision, author, operation.id, digest, objectId, createdRevision, JSON.stringify(payload), time);
-      if (step) noteHistory.recordEdit(session.id, author, historyAction, step, result);
-      else noteHistory.rememberEdit(session.id, author, operation.id, result);
       return { op: broadcast, revision, userId: author, objectType, ...(textFormat !== undefined && { textFormat }) };
     });
+    noteHistory.recordEdits(session.id, author, historyAction, written.map(({ step, written: result }) => ({ step, result })));
     if (!historyAction) noteHistory.trimEdits(session.id, author);
-    return { receipt: { ...editReceipt(session.id, author, request), duplicate: false }, commits, boardId: session.id };
+    return { receipt: { ...editReceipt(session.id, author, request, written.length), duplicate: false }, commits, boardId: session.id };
   }
 
   function eligible(boardId, actorId, role = 'read') {
@@ -1225,8 +1228,10 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     requireWritable(sessionHash, linkPin, scopePin) {
       transaction(() => { writableSession(sessionHash, linkPin, scopePin); }, 'DEFERRED');
     },
-    writeNote(sessionHash, linkPin, request, scopePin = null) {
+    writeNote(sessionHash, linkPin, asked, scopePin = null) {
       const result = transaction(() => {
+        let request = asked;
+        linkUsage.begin();
         const session = writableSession(sessionHash, linkPin, scopePin);
         const editing = request.kind === 'edit' || request.edit === true ? writeEdits(session, sessionHash, request) : null;
         if (editing && !editing.earlier) return editing;
@@ -1317,6 +1322,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           ...(editing && { objects: [[objectId, createdRevision]], history: editHeads(session.id, author) }), ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(operation.patch) }) },
           commit: { boardId: session.id, op: broadcast, revision, userId: author }, textFormat };
       });
+      linkUsage.commit();
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
       }

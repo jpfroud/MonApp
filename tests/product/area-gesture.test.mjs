@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { scaledAreaMembers } from '../../src/area-scale.ts';
 import {
-  areaAround, areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
+  areaAround, areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, mapParents, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
 } from '../../src/frame-layout.ts';
 
 const area = (id, x, y, w, h, fields = {}) => ({ id, type: 'frame', x, y, w, h, ...fields });
@@ -135,13 +137,124 @@ test('locks keep free objects in place and block the content of an area', () => 
   assert.deepEqual(parents(resolveAreaDrag(drag(sealed, ['a']), 900, 50)), { a: null });
 });
 
-test('tied lines, mind map nodes and linked copies never take an area', () => {
+test('tied lines and linked copies never take an area', () => {
   const objects = [area('zone', 0, 0, 800, 800), note('a', 20, 20), note('b', 220, 20), link('tied', 'a', 'b'), link('half', 'a', undefined, { x: 300, y: 300 }),
-    { ...note('node', 400, 400), type: 'rect', mindMapParentId: null }, note('copy', 500, 500)];
+    note('copy', 500, 500)];
   const gesture = drag(objects, ['zone'], { fixed: object => object.id === 'copy' });
   assert.deepEqual(moved(gesture), ['a', 'b', 'half', 'zone']);
   assert.deepEqual(frameContentSelection([area('zone', 0, 0, 800, 800), note('a', 0, 0, { frameParentId: 'zone' }), note('b', 0, 0, { frameParentId: 'zone' }),
     note('c', 0, 0), link('tied', 'a', 'b'), link('away', 'a', 'c')], ['zone']).map(object => object.id), ['zone', 'a', 'b', 'tied']);
+});
+
+const node = (id, x, y, parentId = null, fields = {}) => ({ id, type: 'rect', x, y, w: 100, h: 40, mindMapParentId: parentId, ...fields });
+/** Une racine, une branche de deux nœuds et une autre idée : 340 × 140 depuis (x, y). */
+const mindMap = (x, y, fields = {}) => [node('root', x, y, null, fields), node('a', x + 120, y, 'root', fields), node('a1', x + 240, y, 'a', fields), node('b', x + 120, y + 100, 'root', fields)];
+const mapIn = zone => ({ a: zone, a1: zone, b: zone, root: zone });
+
+test('a whole mind map enters an area, follows it, and stays out when it straddles the edge', () => {
+  const objects = [area('zone', 0, 0, 500, 400), ...mindMap(50, 50)];
+  assert.deepEqual(moved(drag(objects, ['zone'])), ['a', 'a1', 'b', 'root', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(drag(objects, ['zone']), 5000, 0)), mapIn('zone'));
+  assert.deepEqual(parents(createArea(areaScene(mindMap(50, 50)), area('new', 0, 0, 500, 400))), mapIn('new'));
+  assert.deepEqual(parents(createArea(areaScene(mindMap(50, 50)), area('new', 0, 0, 300, 400))), {}, 'à cheval, rien n’entre');
+  const straddling = [area('zone', 0, 0, 300, 400), ...mindMap(50, 50)];
+  assert.deepEqual(moved(drag(straddling, ['zone'])), ['zone']);
+  assert.deepEqual(parents(resizeArea(areaScene(straddling), straddling[0], { x: 0, y: 0, w: 600, h: 400 })), mapIn('zone'));
+  const held = [area('zone', 0, 0, 500, 400), ...mindMap(50, 50, { frameParentId: 'zone' })];
+  assert.deepEqual(parents(resizeArea(areaScene(held), held[0], { x: 0, y: 0, w: 300, h: 400 })), mapIn(null));
+  assert.deepEqual(areaAround(areaScene(mindMap(50, 50)), ['a'], 0), { x: 50, y: 50, w: 340, h: 140 }, 'une zone autour d’un nœud entoure sa carte');
+});
+
+test('a branch moves alone, and takes its whole map in or out of the area', () => {
+  const objects = [area('zone', 0, 0, 500, 400), ...mindMap(50, 50, { frameParentId: 'zone' })];
+  const branch = drag(objects, ['a', 'a1']);
+  assert.deepEqual(moved(branch), ['a', 'a1']);
+  assert.deepEqual(parents(resolveAreaDrag(branch, 0, 100)), {});
+  assert.deepEqual(parents(resolveAreaDrag(branch, 0, 2000)), mapIn(null));
+  // Un nœud qui dépassait déjà n’en chasse pas la carte au premier geste.
+  const wide = objects.map(object => object.id === 'a1' ? { ...object, x: 450 } : object);
+  assert.deepEqual(parents(resolveAreaDrag(drag(wide, ['b']), 0, 20)), {});
+  const locked = objects.map(object => object.id === 'b' ? { ...object, locked: true } : object);
+  assert.deepEqual(moved(drag(locked, ['a', 'a1'])), ['a', 'a1'], 'un voisin verrouillé ne retient pas la branche');
+  assert.equal(prepareAreaDrag(areaScene(locked), ['b']).error.code, 'frame_layout_locked');
+  assert.deepEqual(moved(drag(locked, ['zone'], { lockedContent: true })), ['a', 'a1', 'b', 'root', 'zone']);
+});
+
+test('a map joined to a group stays whole with it, and a table under a map leaves it free', () => {
+  const objects = [area('zone', 0, 0, 600, 400), ...mindMap(50, 50).map(object => object.id === 'b' ? { ...object, groupId: 'g' } : object), note('mate', 420, 200, { groupId: 'g' })];
+  assert.deepEqual(parents(resolveAreaDrag(drag(objects, ['zone']), 5000, 0)), { ...mapIn('zone'), mate: 'zone' });
+  assert.deepEqual(moved(drag(objects, ['b'])), ['b', 'mate']);
+  const table = { id: 'table', type: 'table', x: 0, y: 0, w: 600, h: 400, text: '' };
+  assert.deepEqual(moved(drag([table, ...mindMap(50, 50)], ['table'], { tableContent: true })), ['table']);
+});
+
+test('a new or attached node joins the area of its map', () => {
+  const held = mindMap(50, 50, { frameParentId: 'zone' });
+  const zone = area('zone', 0, 0, 500, 400);
+  const join = (frame, map) => joinAreas(areaScene([frame, ...map, node('new', 700, 50, 'a1')]), [node('new', 700, 50, 'a1')])[0].frameParentId;
+  assert.equal(join(zone, held), 'zone', 'même s’il dépasse');
+  assert.equal(join(zone, mindMap(50, 50)), undefined);
+  assert.equal(join({ ...zone, locked: true }, held), undefined);
+  // Resté sans zone, il suit quand même la carte.
+  const partial = [zone, ...held, node('new', 200, 200, 'a1')];
+  assert.deepEqual(moved(drag(partial, ['zone'])), ['a', 'a1', 'b', 'new', 'root', 'zone']);
+  assert.deepEqual(frameContentSelection(partial, ['zone']).map(({ id }) => id).sort(), ['a', 'a1', 'b', 'new', 'root', 'zone']);
+  const other = [zone, ...held, node('far', 900, 0), node('leaf', 1050, 0, 'far')];
+  assert.deepEqual([...mapParents(areaScene(other), 'a', { branch: new Set(['leaf']) })], [['leaf', 'zone']]);
+  assert.deepEqual([...mapParents(areaScene(other), 'far', { branch: new Set(['a', 'a1']) })], [['a', null], ['a1', null]]);
+  assert.deepEqual(Object.fromEntries(mapParents(areaScene(other), 'root', { areaId: null })), mapIn(null));
+});
+
+test('a node left without area keeps its map where it is, and joins it as soon as it can', () => {
+  const zone = area('zone', 0, 0, 500, 400);
+  const map = [...mindMap(50, 50, { frameParentId: 'zone' }), node('new', 200, 200, 'a1')];
+  const step = (frame, options) => parents(resolveAreaDrag(drag([frame, ...map], ['b'], options), 5, 5));
+  assert.deepEqual(step({ ...zone, locked: true }), {}, 'zone verrouillée');
+  assert.deepEqual(step(zone, { limit: 5 }), {}, 'zone pleine');
+  assert.deepEqual(step(zone), { new: 'zone' });
+  assert.deepEqual(parents(resolveAreaDrag(drag([zone, ...map], ['zone']), 5000, 0)), { new: 'zone' });
+  assert.deepEqual(parents(resizeArea(areaScene([zone, ...map]), zone, { ...zone, w: 600 })), { new: 'zone' });
+  const locked = map.map(object => object.id === 'b' ? { ...object, locked: true } : object);
+  assert.equal(moved(drag([zone, ...locked], ['zone'], { lockedContent: true })).length, 6, 'un nœud verrouillé suit avec les autres');
+});
+
+test('a map that already overflows stays in its area when its nodes are spaced or scaled', () => {
+  const zone = area('zone', 0, 0, 500, 400);
+  const map = mindMap(50, 50, { frameParentId: 'zone' }).map(object => object.id === 'a1' ? { ...object, x: 450 } : object);
+  assert.deepEqual(parents(placedMembers(areaScene([zone, ...map]), new Map([['b', { x: 200 }], ['root', { x: 40 }]]))), {});
+  const loose = map.map(object => object.id === 'a1' ? { ...object, frameParentId: null } : object);
+  const objects = [zone, ...loose];
+  const places = new Map(objects.map(({ id, x, y, w, h }) => [id, { x: x * 2, y: y * 2, w: w * 2, h: h * 2 }]));
+  assert.deepEqual(parents(scaledAreaMembers(areaScene(objects), places)), {});
+});
+
+test('a map spread over two areas keeps its nodes in each of them', () => {
+  const [root, a, a1, b] = mindMap(50, 50, { frameParentId: 'one' });
+  const objects = [area('one', 0, 0, 500, 400), area('two', 1000, 0, 500, 400), root, a, ...[a1, b].map(object => ({ ...object, x: object.x + 1000, frameParentId: 'two' }))];
+  assert.deepEqual(moved(drag(objects, ['one'])), ['a', 'one', 'root']);
+  assert.deepEqual(frameContentSelection(objects, ['one']).map(({ id }) => id).sort(), ['a', 'one', 'root']);
+});
+
+// Lue dans le modèle : un type ajouté plus tard passe ici sans qu’on y pense.
+const everyType = [.../ObjectType = ([^;]+);/u.exec(readFileSync(new URL('../../src/model.ts', import.meta.url), 'utf8'))[1].matchAll(/'(\w+)'/gu)].map(([, type]) => type);
+
+test('every type of object enters an area and follows it, whatever brought them together', () => {
+  assert.ok(everyType.length >= 16);
+  for (const type of everyType) {
+    const thing = (x, fields = {}) => ({ id: 'thing', type, x, y: 100, w: 120, h: 90, points: [{ x: 0, y: 0 }, { x: 120, y: 90 }], ...fields });
+    const zone = area('zone', 0, 0, 600, 400);
+    const scene = areaScene([thing(100)]);
+    assert.deepEqual(parents(createArea(scene, zone)), { thing: 'zone' }, `${type} : zone dessinée`);
+    assert.deepEqual(parents(createArea(scene, zone, ['thing'])), { thing: 'zone' }, `${type} : ajouté à une zone`);
+    assert.deepEqual(parents(resolveAreaDrag(drag([zone, thing(1100)], ['zone']), 1000, 0)), { thing: 'zone' }, `${type} : zone posée dessus`);
+    assert.deepEqual(parents(resolveAreaDrag(drag([zone, thing(1100)], ['thing']), -1000, 0)), { thing: 'zone' }, `${type} : glissé dedans`);
+    assert.deepEqual(parents(resizeArea(areaScene([zone, thing(1100)]), zone, { ...zone, w: 1400 })), { thing: 'zone' }, `${type} : zone agrandie`);
+    assert.equal(joinAreas(areaScene([zone, thing(100)]), [thing(100)])[0].frameParentId, 'zone', `${type} : créé dedans`);
+    assert.deepEqual(moved(drag([zone, thing(100, { frameParentId: 'zone' })], ['zone'])), ['thing', 'zone'], `${type} : suit la zone`);
+    const locked = thing(1100, { locked: true });
+    assert.deepEqual(parents(resizeArea(areaScene([zone, locked], { lockedContent: true }), zone, { ...zone, w: 1400 })), { thing: 'zone' }, `${type} verrouillé : zone agrandie`);
+    assert.deepEqual(moved(drag([zone, { ...locked, x: 100, frameParentId: 'zone' }], ['zone'], { lockedContent: true })), ['thing', 'zone'], `${type} verrouillé : suit la zone`);
+  }
 });
 
 test('resizing an area takes what it covers and releases what comes out to the area above', () => {
@@ -199,7 +312,7 @@ test('a new area drawn around a selection takes it whole, even from another area
   const grid = area('grid', 1000, 100, 300, 200, { gridArea: { version: 1, noteIds: ['ranged'] } });
   const objects = [area('host', 0, -100, 3000, 3100), area('left', 50, 50, 300, 300, { frameParentId: 'host' }), note('inside', 100, 100, { frameParentId: 'left' }),
     note('pair', 500, 100, { groupId: 'g' }), note('mate', 700, 100, { groupId: 'g' }), link('tied', 'inside', 'pair'), note('between', 380, 120),
-    grid, note('ranged', 1020, 120, { frameParentId: 'grid' }), note('kept', 100, 2000, { locked: true }), note('root', 2000, 2000, { mindMapParentId: null })];
+    grid, note('ranged', 1020, 120, { frameParentId: 'grid' }), note('kept', 100, 2000, { locked: true })];
   const scene = areaScene(objects, { carryGrids: true });
   assert.deepEqual(areaAround(scene, ['inside', 'pair', 'mate', 'tied'], 32), { x: 68, y: 68, w: 764, h: 164 });
   const around = (ids, margin = 32) => {
@@ -214,7 +327,7 @@ test('a new area drawn around a selection takes it whole, even from another area
   assert.deepEqual(around(['left', 'inside', 'between']), ['host', { between: 'new', left: 'new' }, false]);
   assert.deepEqual(around(['grid', 'ranged', 'mate', 'pair'])[1], { mate: 'new', pair: 'new' });
   assert.deepEqual(areaAround(scene, ['grid'], 0), { x: 1000, y: 78, w: 300, h: 222 }, 'le titre au-dessus d’une grille ancienne compte');
-  for (const ids of [[], ['tied'], ['ranged'], ['kept'], ['kept', 'between'], ['root'], ['absent']]) assert.equal(areaAround(scene, ids, 32), undefined, ids.join());
+  for (const ids of [[], ['tied'], ['ranged'], ['kept'], ['kept', 'between'], ['absent']]) assert.equal(areaAround(scene, ids, 32), undefined, ids.join());
   assert.equal(areaAround(areaScene(objects), ['grid'], 32), undefined, 'un serveur qui ne déplace pas les grilles avec leur zone');
   // Le titre d’une zone neuve a sa place au-dessus du contenu ; celui d’une zone plus ancienne, au-dessus de son bord, reste visible dessous.
   assert.deepEqual(areaAround(scene, ['inside'], 32, undefined, 84), { x: 68, y: 16, w: 164, h: 216 });

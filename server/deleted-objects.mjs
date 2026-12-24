@@ -76,12 +76,15 @@ export function deletedObjectRestoreInput(revision, input) {
   return { deletionRevision: Number(revision), operationId: identifier(operationId), draftScope: identifier(draftScope) };
 }
 
-function evictionBoundary({ item_count, bytes }, incoming, maxCount, maxBytes, rows) {
+/** La dernière copie à retirer pour laisser la place, et ce que ces retraits libèrent. */
+function eviction({ item_count, bytes }, incoming, maxCount, maxBytes, rows) {
   if (item_count < maxCount && bytes + incoming <= maxBytes) return undefined;
+  let count = 0;
+  let freed = 0;
   for (const row of rows()) {
-    item_count--;
-    bytes -= row.byte_count;
-    if (item_count < maxCount && bytes + incoming <= maxBytes) return row.ordinal;
+    count++;
+    freed += row.byte_count;
+    if (item_count - count < maxCount && bytes - freed + incoming <= maxBytes) return { ordinal: row.ordinal, count, bytes: freed };
   }
   throw new Error('Inconsistent deleted-object recovery usage');
 }
@@ -114,16 +117,40 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     ORDER BY expires_at, ordinal LIMIT ?`);
   const removeOne = db.prepare('DELETE FROM board_object_preimages WHERE ordinal = ?');
 
+  /** Les plus anciennes copies connues, puis celles que ce lot vient lui-même d’ajouter, dont le rang se relit. */
+  function* oldestOf(room, boardId) {
+    room.oldest ??= boardOldest.all(boardId);
+    const known = room.oldest.length;
+    yield* room.oldest;
+    room.oldest = boardOldest.all(boardId);
+    yield* room.oldest.slice(known);
+  }
+
   return {
     now,
-    capture(boardId, objectId, deleteRevision, payload, extraBytes = 0) {
+    /**
+     * `room` appartient au lot qui supprime plusieurs objets d’un tableau dans une même transaction : la place restante,
+     * lue au premier objet, se suit ensuite par le calcul au lieu de se relire à chacun.
+     */
+    capture(boardId, objectId, deleteRevision, payload, extraBytes = 0, room = undefined) {
       const bytes = Buffer.byteLength(payload) + extraBytes;
       if (bytes > Math.min(maxItemBytes, limits.boardBytes, limits.totalBytes)) return;
-      const forBoard = evictionBoundary(boardUsage.get(boardId), bytes, limits.boardCount, limits.boardBytes, () => boardOldest.iterate(boardId));
-      if (forBoard !== undefined) trimBoard.run(boardId, forBoard);
-      const forGlobal = evictionBoundary(totals.get(), bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
-      if (forGlobal !== undefined) trimGlobal.run(forGlobal);
+      const board = room?.board ?? { ...boardUsage.get(boardId) };
+      const total = room?.total ?? { ...totals.get() };
+      const adjust = ({ count, bytes: size }, ...usages) => { for (const usage of usages) { usage.item_count += count; usage.bytes += size; } };
+      const forBoard = eviction(board, bytes, limits.boardCount, limits.boardBytes, () => room ? oldestOf(room, boardId) : boardOldest.iterate(boardId));
+      if (forBoard) {
+        trimBoard.run(boardId, forBoard.ordinal);
+        adjust({ count: -forBoard.count, bytes: -forBoard.bytes }, board, total);
+        room?.oldest.splice(0, forBoard.count);
+      }
+      const forGlobal = eviction(total, bytes, limits.totalCount, limits.totalBytes, () => globalOldest.iterate());
+      if (forGlobal) trimGlobal.run(forGlobal.ordinal);
       insert.run(boardId, objectId, deleteRevision, now() + deletedObjectRecoveryWindowMs, bytes, payload);
+      if (!room) return;
+      adjust({ count: 1, bytes }, board, total);
+      // Une copie retirée pour tout le service peut venir de ce tableau : relire.
+      Object.assign(room, forGlobal ? { board: undefined, total: undefined, oldest: undefined } : { board, total });
     },
     find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
     /** Type d’un objet supprimé dont la copie est encore gardée. */

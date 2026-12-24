@@ -10,8 +10,9 @@ const notes = stickyReactionCompensationNotes;
 const entries = stickyReactionCompensationEntries;
 const safeInteger = 9007199254740991;
 const sameReceipt = (left, right) => `${left}.board_id = ${right}.board_id AND ${left}.actor_id = ${right}.actor_id AND ${left}.receipt_id = ${right}.receipt_id`;
-const activeNote = row => `EXISTS (SELECT 1 FROM board_objects n WHERE n.board_id = ${row}.board_id AND n.id = ${row}.object_id
-  AND n.created_revision = ${row}.created_revision AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky')`;
+// L’alias `n` est inscrit dans les déclencheurs déjà posés ; une requête dont la ligne s’appelle aussi `n` doit en donner un autre.
+const activeNote = (row, alias = 'n') => `EXISTS (SELECT 1 FROM board_objects ${alias} WHERE ${alias}.board_id = ${row}.board_id AND ${alias}.id = ${row}.object_id
+  AND ${alias}.created_revision = ${row}.created_revision AND ${alias}.deleted = 0 AND json_extract(${alias}.payload, '$.type') = 'sticky')`;
 const currentCounter = row => `coalesce((SELECT c.counter FROM ${stickyReactionCounterTable} c
   WHERE c.board_id = ${row}.board_id AND c.object_id = ${row}.object_id AND c.created_revision = ${row}.created_revision), 0)`;
 const matchingScope = row => `EXISTS (SELECT 1 FROM board_draft_scopes s WHERE s.board_id = ${row}.board_id AND s.user_id = ${row}.actor_id AND s.draft_scope = ${row}.draft_scope)`;
@@ -121,5 +122,18 @@ export function stickyReactionCompensationConsistent(db) {
       OR (r.head_operation_id = r.receipt_id AND r.state <> 'cleared')
       OR r.note_count <> (SELECT count(*) FROM ${notes} n WHERE ${sameReceipt('n', 'r')})
       OR r.reaction_count <> (SELECT count(*) FROM ${entries} e WHERE ${sameReceipt('e', 'r')}) LIMIT 1`).get()
-    && !db.prepare(`SELECT 1 FROM ${notes} n WHERE NOT ${activeNote('n')} OR n.expected_counter > ${currentCounter('n')} LIMIT 1`).get();
+    && !db.prepare(`SELECT 1 FROM ${notes} n WHERE n.expected_counter > ${currentCounter('n')}
+      OR NOT EXISTS (SELECT 1 FROM board_objects target WHERE target.id = n.object_id AND target.deleted = 0 AND json_extract(target.payload, '$.type') = 'sticky') LIMIT 1`).get();
+}
+
+/**
+ * Reçus dont une note n’est plus la création retenue. Le contrôle ci-dessus ne l’a jamais vu : longtemps, son alias comparait la table à
+ * elle-même. Ces bases sont servies et le restent. Un tel reçu ne peut plus rien rétablir ; il ne porte que l’annulation d’un effacement
+ * de réactions, valable trente minutes.
+ */
+const ended = `FROM ${receipts} WHERE EXISTS (SELECT 1 FROM ${notes} n WHERE ${sameReceipt('n', receipts)} AND NOT ${activeNote('n', 'target')})`;
+export const endedStickyReactionReceipts = db => db.prepare(`SELECT count(*) AS count ${ended}`).get().count;
+/** À jouer dans une transaction ; rend le nombre de reçus retirés. */
+export function discardEndedStickyReactionReceipts(db) {
+  return endedStickyReactionReceipts(db) ? Number(db.prepare(`DELETE ${ended}`).run().changes) : 0;
 }

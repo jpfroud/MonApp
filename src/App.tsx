@@ -364,7 +364,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
-import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
+import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, mapParents, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog, type AreaRemoval } from './board-shell/AreaRemovalDialog';
 import { StickyContentDialog } from './board-shell/StickyContentDialog';
@@ -3343,7 +3343,8 @@ function awaitsBatch(state: SyncState, id: string) {
 }
 
 /** Places d’une branche rattachée, tant que le serveur n’a pas répondu ; `order` désigne son étape d’historique. */
-interface BranchPlaces { places: { id: string; from: Point; to: Point }[]; order?: number }
+type BranchPlace = Point & { parentId?: string | null };
+interface BranchPlaces { places: { id: string; from: BranchPlace; to: BranchPlace }[]; order?: number }
 
 /** Une liaison se vérifie sur un nœud déjà enregistré ; ses autres modifications en route partent avant elle, dans l’ordre. */
 function awaitsCreation(state: SyncState, id: string) {
@@ -8620,7 +8621,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     for (const operation of operations) {
       const id = operationObjectId(operation);
       const previous = getProjectedObject(sync, id);
-      if (reattached && previous && positionOnly(operation) && operation.kind === 'update') branchPlaces.push({ id, from: { x: previous.x, y: previous.y }, to: { x: operation.patch.x ?? previous.x, y: operation.patch.y ?? previous.y } });
+      if (reattached && previous && operation.kind === 'update' && !isMindMapLink(operation)) {
+        const { x = previous.x, y = previous.y, frameParentId } = operation.patch;
+        branchPlaces.push({ id, from: { x: previous.x, y: previous.y, ...(frameParentId !== undefined && { parentId: previous.frameParentId ?? null }) },
+          to: { x, y, ...(frameParentId !== undefined && { parentId: frameParentId }) } });
+      }
       if (operation.kind !== 'update') retireSyncedObject(id);
       else if (operation.patch.text !== undefined) observeMindMapSize(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
@@ -8799,9 +8804,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (refused.order !== undefined) setUndoHistory(history => history.filter(({ order }) => order !== refused.order));
     const back = refused.places.flatMap(({ id: moved, from, to }) => {
       const object = getProjectedObject(sync, moved);
-      return object && object.x === to.x && object.y === to.y ? [[moved, from] as const] : [];
+      if (!object || object.x !== to.x || object.y !== to.y) return [];
+      const { parentId, ...place } = from;
+      const rejoins = parentId !== undefined && (object.frameParentId ?? null) === to.parentId;
+      return [newOperation({ kind: 'update', objectId: moved, patch: { ...place, ...(rejoins && { frameParentId: parentId }) },
+        ...(rejoins && { expectedFrameLayout: frameLayoutGuard(object) }) })];
     });
-    if (back.length) enqueueOperations(moveMindMapNodes(new Map(back)), false);
+    if (back.length) enqueueOperations(back, false);
   };
   const moveMindMapNodes = useCallback((places: ReadonlyMap<string, Point & { w?: number; h?: number }>) =>
     [...places].map(([objectId, patch]) => newOperation({ kind: 'update', objectId, patch })), []);
@@ -9029,14 +9038,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
 
   const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
-    if (!enqueueOperations([newOperation({ kind: 'create', object: node }), ...moveMindMapNodes(moves)])) return false;
+    const [object] = placeInAreas([node]);
+    if (!enqueueOperations([newOperation({ kind: 'create', object }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
     return true;
-  }, [enqueueOperations, moveMindMapNodes, onSelection, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, moveMindMapNodes, onSelection, placeInAreas, publishScene, revealMindMapObject]);
 
   const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
@@ -9055,13 +9065,31 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : attachBranch(projectObjects(sync), nodeId, parentId, mindMapNodeFixed);
     if ('refusal' in attached) { setNotice(attached.refusal); return false; }
     if (awaitsCreation(sync, parentId) || awaitsRemoval(sync, parentId)) { setNotice('Ce nœud s’enregistre encore. Réessayez dans un instant.'); return false; }
+    // La branche passe dans la zone de la carte qui la reçoit.
+    const objects = projectObjects(sync);
+    const parents = areaGestures.current ? mapParents(currentAreaScene(objects), parentId, { branch: mindMapBranchIds(objects, [nodeId]) }) : new Map<string, string | null>();
+    const placed = areaUpdates(new Map(objects.map(object => [object.id, object])), parents, new Map([...attached.moves].filter(([id]) => parents.has(id))));
+    if (!placed.ok) { setNotice(placed.error.message); return false; }
     // La liaison d’abord : si elle a changé entre-temps, le serveur la refuse et l’annulation la rend en dernier.
-    if (!enqueueOperations([newOperation(attachMindMapNode(attached.node, parentId, sync.revision)), ...moveMindMapNodes(attached.moves)])) return false;
+    if (!enqueueOperations([newOperation(attachMindMapNode(attached.node, parentId, sync.revision)),
+      ...moveMindMapNodes(new Map([...attached.moves].filter(([id]) => !parents.has(id)))), ...placed.operations.map(newOperation)])) return false;
     revealMindMapObject({ ...attached.node, mindMapParentId: parentId });
     onSelection([nodeId]);
     publishScene();
     return true;
-  }, [canEdit, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, onSelection, publishScene, revealMindMapObject, sync]);
+  }, [canEdit, currentAreaScene, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, onSelection, publishScene, revealMindMapObject, sync]);
+
+  /** Une carte mentale change de zone tout entière. */
+  const moveMapToArea = useCallback((nodeId: string, areaId: string | null) => {
+    const areas = currentAreaScene();
+    if (areas.unitOf.get(nodeId)?.locked) { setNotice('Déverrouillez les nœuds de la carte avant de changer sa zone.'); return false; }
+    if (areas.unitOf.get(nodeId)?.members.every(({ frameParentId }) => (frameParentId ?? null) === areaId)) return true;
+    const parents = mapParents(areas, nodeId, { areaId });
+    const moved = areaUpdates(areas.objects, parents);
+    if (!moved.ok) { setNotice(moved.error.message); return false; }
+    if (areaId && ![...parents.values()].includes(areaId)) { setNotice(areaFullNotice); return false; }
+    return enqueueAtomic(moved.operations.map(newOperation), moved.operations.length > 1);
+  }, [currentAreaScene, enqueueAtomic]);
 
   useEffect(() => {
     if (accessLost || loggingOut || renewingSession) {
@@ -21838,7 +21866,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             </div>}
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
             ? <FrameParentControl key={`frame-parent:${selected.id}`} object={selected} objects={objects} frames={presentationFrames}
-              limit={sync.areaBatches ? areaMemberLimit : undefined} editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
+              limit={sync.areaBatches ? areaMemberLimit : undefined} editable={canEdit && !selected.locked} update={frameParentId => isMindMapNode(selected) && areaGestures.current
+                ? moveMapToArea(selected.id, frameParentId) : updateObject({ frameParentId })}/> : null}
           prototypeTarget={selected && !shapeRotationDegrees(selected) && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
             key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}

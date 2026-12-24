@@ -1,0 +1,283 @@
+/**
+ * Dit si une écriture peut changer le résultat d’une lecture déjà faite, d’après le seul texte des deux requêtes (lot 44, étape A).
+ * Toujours prudent : ce que l’analyse ne reconnaît pas compte pour « oui ».
+ *
+ * Deux requêtes sont étrangères quand elles ne nomment aucune table commune, déclencheurs et suppressions en cascade compris,
+ * ou quand chacune impose à la table commune un identifiant (« id = ? ») et que les deux valeurs diffèrent.
+ */
+import { tokenize } from './dialect.mjs';
+
+const ends = new Set(['order', 'group', 'limit', 'having', 'window', 'returning', 'union', 'except', 'intersect']);
+const joins = new Set(['join', 'left', 'inner', 'cross', 'outer', 'natural']);
+/** Un identifiant se compare octet par octet ; une colonne sans casse, comme une adresse, ne doit pas entrer ici. */
+const isKey = column => column === 'id' || /_id$/u.test(column);
+const word = token => token && (token.kind === 'word' || token.kind === 'name') ? (token.low ?? token.text.toLowerCase()) : undefined;
+const volatile = /\b(?:random|randomblob|changes|total_changes|last_insert_rowid|unixepoch|strftime|datetime|julianday|current_timestamp|current_time|current_date|pragma_\w+)\b|\b(?:date|time)\s*\(|\bpragma\b(?!\s+(?:schema|user)_version\s*$)/iu;
+
+function numbered(sql) {
+  const tokens = tokenize(sql).filter(token => token.kind !== 'space');
+  let count = 0;
+  let plain = true;
+  for (const token of tokens) {
+    if (token.kind !== 'param') continue;
+    if (token.text === '?') token.at = count++;
+    else plain = false; // Paramètre nommé ou numéroté : aucune clé ne se déduit.
+  }
+  return { tokens, plain };
+}
+
+/** Les « alias.colonne = ? » reliés par AND après le WHERE placé en `start`, à la même profondeur ; undefined dès qu’un OR s’en mêle. */
+function equalities(tokens, start) {
+  const found = [];
+  let depth = 0;
+  for (let index = start; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.text === '(' && token.kind === 'op') depth++;
+    if (token.text === ')' && token.kind === 'op' && --depth < 0) break;
+    if (depth) continue;
+    if (token.low === 'or' || token.low === 'between' || token.low === 'case') return undefined;
+    if (ends.has(token.low)) break;
+    if (token.kind !== 'param' || token.at === undefined || !['=', '=='].includes(tokens[index - 1]?.text)) continue;
+    const following = tokens[index + 1];
+    if (following && !(following.low === 'and' || ends.has(following.low) || [')', ';'].includes(following.text))) continue;
+    const column = word(tokens[index - 2]);
+    const dotted = tokens[index - 3]?.text === '.';
+    const before = tokens[index - (dotted ? 5 : 3)];
+    if (!column || !['and', 'where'].includes(before?.low)) continue;
+    found.push({ alias: dotted ? word(tokens[index - 4]) : undefined, column, at: token.at });
+  }
+  return found;
+}
+
+/** « ON alias.colonne = autre.colonne », lu depuis son signe égal, pour la table que ce ON ajoute. */
+function equality(tokens, at, alias) {
+  if (tokens[at].text !== '=' || tokens[at - 2]?.text !== '.' || !['on', 'and'].includes(tokens[at - 4]?.low)) return undefined;
+  const left = { alias: word(tokens[at - 3]), column: word(tokens[at - 1]) };
+  if (tokens[at + 2]?.text !== '.') return undefined;
+  const right = { alias: word(tokens[at + 1]), column: word(tokens[at + 3]) };
+  const next = tokens[at + 4];
+  if (next && !(['and', 'where', 'on', 'or', 'join'].includes(next.low) || joins.has(next.low) || ends.has(next.low) || [')', ','].includes(next.text))) return undefined;
+  if (left.alias === alias && isKey(left.column)) return [{ ...left, other: right }];
+  return right.alias === alias && isKey(right.column) ? [{ ...right, other: left }] : undefined;
+}
+
+/** Les tables nommées dans une lecture et, pour chacune de leurs apparitions, les identifiants imposés. */
+function readFootprint(sql) {
+  const { tokens, plain } = numbered(sql);
+  const words = new Set();
+  const seen = new Map();
+  for (const [index, token] of tokens.entries()) {
+    const name = word(token);
+    if (!name) continue;
+    words.add(name);
+    if (name === 'natural' || name === 'rowid') words.add('*');
+    if (tokens[index + 1]?.text !== '.') seen.set(name, (seen.get(name) ?? 0) + 1);
+  }
+  // « SELECT * » et « t.* » lisent toutes les colonnes ; dans count(*) ou un produit, l’étoile suit autre chose.
+  if (tokens.some((token, index) => token.text === '*' && (['select', 'distinct', 'all'].includes(tokens[index - 1]?.low) || [',', '.'].includes(tokens[index - 1]?.text)))) words.add('*');
+  const places = new Map();
+  if (plain) {
+    for (const [index, token] of tokens.entries()) {
+      if (token.low !== 'from') continue;
+      // Une portée va de son FROM à la parenthèse qui la ferme.
+      const tables = [];
+      const links = [];
+      let loose = false; // Un OR dans un ON retire tout sens à ses égalités.
+      let depth = 0;
+      let where = -1;
+      let expecting = true;
+      for (let at = index + 1; at < tokens.length; at++) {
+        const item = tokens[at];
+        if (item.text === '(' && item.kind === 'op') { depth++; expecting = false; continue; }
+        if (item.text === ')' && item.kind === 'op') { if (--depth < 0) break; continue; }
+        if (depth) continue;
+        if (item.low === 'where') { where = at; break; }
+        if (ends.has(item.low)) break;
+        if (item.low === 'join' || item.text === ',') { expecting = true; loose = false; continue; }
+        if (['or', 'between', 'case', 'not'].includes(item.low)) { loose = true; const { alias } = tables.at(-1) ?? {}; while (links.at(-1)?.alias === alias && links.length) links.pop(); }
+        const link = !loose && equality(tokens, at, tables.at(-1)?.alias);
+        if (link) links.push(...link);
+        if (!expecting || !word(item)) continue;
+        expecting = false;
+        let alias = tokens[at + 1]?.low === 'as' ? word(tokens[at + 2]) : word(tokens[at + 1]);
+        if (!alias || ['on', 'where', 'indexed', 'not', 'using', ...joins, ...ends].includes(alias)) alias = word(item);
+        tables.push({ table: word(item), alias });
+      }
+      // Un ON seul ne compte pas : dans un LEFT JOIN, il ne retire aucune ligne de gauche.
+      const keys = where < 0 ? undefined : equalities(tokens, where);
+      if (keys) for (const { alias, column, other } of links) {
+        // « b.id = a.b_id », avec a.b_id imposé, impose aussi b.id à la table que ce ON ajoute.
+        const known = keys.find(key => key.column === other.column && key.alias === other.alias);
+        if (known) keys.push({ alias, column, at: known.at });
+      }
+      for (const { table, alias } of tables) {
+        const mine = (keys ?? []).filter(key => isKey(key.column) && (key.alias ? key.alias === alias : tables.length === 1));
+        places.set(table, [...places.get(table) ?? [], mine]);
+      }
+    }
+  }
+  // Une apparition que l’analyse n’a pas située retire toute clé à la table.
+  for (const [table, list] of places) if (list.length !== seen.get(table) || list.some(keys => !keys.length)) places.delete(table);
+  return { words, places };
+}
+
+/** La table qu’une écriture change, les colonnes qu’elle pose et les identifiants de la seule ligne touchée. */
+function writeFootprint(sql) {
+  const { tokens, plain } = numbered(sql);
+  const [first] = tokens;
+  const kind = first?.low === 'replace' ? 'insert' : first?.low;
+  if (!['insert', 'update', 'delete'].includes(kind)) return undefined; // WITH … INSERT : tout peut avoir changé.
+  const start = tokens.findIndex(token => token.low === (kind === 'insert' ? 'into' : kind === 'delete' ? 'from' : 'update'));
+  const at = kind === 'update' && tokens[start + 1]?.low === 'or' ? start + 3 : start + 1;
+  const table = word(tokens[at]);
+  if (!table || tokens[at + 1]?.text === '.') return undefined; // « main.table » : tout peut avoir changé.
+  let keys = [];
+  let columns;
+  if (kind === 'insert') {
+    const names = [];
+    let index = at + 1;
+    if (tokens[index]?.text === '(') for (index++; tokens[index]?.text !== ')'; index++) if (tokens[index].text !== ',') names.push(word(tokens[index]));
+    index++;
+    if (plain && names.length && tokens[index]?.low === 'values') {
+      let depth = 0;
+      let column = 0;
+      const values = [[]];
+      for (index++; index < tokens.length; index++) {
+        const token = tokens[index];
+        if (token.text === '(' && token.kind === 'op') { if (depth++ === 0) continue; }
+        if (token.text === ')' && token.kind === 'op' && --depth === 0) break;
+        if (token.text === ',' && depth === 1) values[++column] = [];
+        else values[column].push(token);
+      }
+      const single = tokens[index + 1]?.text !== ',';
+      if (single && first.low === 'insert' && !(tokens[1].low === 'or' && tokens[2].low === 'replace')) {
+        keys = names.flatMap((name, rank) => values[rank]?.length === 1 && values[rank][0].at !== undefined && isKey(name) ? [{ column: name, at: values[rank][0].at }] : []);
+        // « ON CONFLICT (a, b) DO UPDATE » change la ligne qui porte déjà a et b : seules ces colonnes la désignent.
+        const conflict = tokens.findIndex((token, rank) => rank > index && token.low === 'conflict');
+        if (conflict > 0 && tokens.some((token, rank) => rank > conflict && token.low === 'update')) {
+          const target = [];
+          if (tokens[conflict + 1]?.text === '(') for (let rank = conflict + 2; tokens[rank].text !== ')'; rank++) target.push(word(tokens[rank]));
+          keys = keys.filter(key => target.includes(key.column));
+        }
+      }
+    }
+  } else {
+    let where = -1;
+    let depth = 0;
+    columns = new Set();
+    for (let index = at + 1; index < tokens.length; index++) {
+      const token = tokens[index];
+      if (token.text === ')' && token.kind === 'op') depth--;
+      if (depth) { if (token.text === '(' && token.kind === 'op') depth++; continue; }
+      if (token.low === 'where') { where = index; break; }
+      if (token.low === 'from' || ['set', ','].includes(tokens[index - 1]?.low) && token.text === '(') { columns = undefined; break; }
+      if (token.text === '=' && ['set', ','].includes(tokens[index - 2]?.low ?? tokens[index - 2]?.text)) columns.add(word(tokens[index - 1]));
+      if (token.text === '(' && token.kind === 'op') depth++;
+    }
+    if (kind === 'delete') columns = undefined;
+    if (plain && where > 0) keys = (equalities(tokens, where) ?? []).filter(key => isKey(key.column) && (!key.alias || key.alias === table) && !columns?.has(key.column));
+  }
+  return { table, kind, columns, keys };
+}
+
+/** Un schéma donne les écritures qu’une écriture entraîne : déclencheurs, puis suppressions en cascade. */
+export class Footprints {
+  #reads = new Map();
+  #writes = new Map();
+  #effects = new Map(); // table → [{ kind, columns, target, targetKind }]
+  #views = new Map();
+  #moving = new Set(); // Vues dont la réponse change sans écriture.
+  #computed = false; // Une colonne calculée change avec une autre : le nom des colonnes ne prouve plus rien.
+  constructor(catalog) {
+    const add = (table, effect) => this.#effects.set(table, [...this.#effects.get(table) ?? [], effect]);
+    for (const { type, name, tbl_name: owner, sql } of catalog) {
+      if (type === 'view') { this.#views.set(name.toLowerCase(), readFootprint(sql).words); if (volatile.test(sql)) this.#moving.add(name.toLowerCase()); }
+      if (type === 'trigger') {
+        const tokens = tokenize(sql).filter(token => token.kind !== 'space');
+        const start = tokens.findIndex(token => token.low === 'on');
+        const head = tokens.slice(0, start);
+        const kind = head.find((token, index) => index > 2 && ['insert', 'update', 'delete'].includes(token.low))?.low;
+        const of = head.findLastIndex(token => token.low === 'of');
+        const columns = of > 0 && head[of - 1].low === 'update' ? head.slice(of + 1).filter(token => token.text !== ',').map(word) : undefined;
+        for (let index = start; index < tokens.length; index++) {
+          const previous = tokens[index - 1]?.low;
+          let at = index + 1;
+          let targetKind;
+          if (tokens[index].low === 'into') targetKind = 'insert';
+          else if (tokens[index].low === 'from' && previous === 'delete') targetKind = 'delete';
+          else if (tokens[index].low === 'update') { targetKind = 'update'; if (tokens[at]?.low === 'or') at += 2; }
+          if (targetKind && word(tokens[at]) && word(tokens[at]) !== 'set') add(owner.toLowerCase(), { kind, columns, target: word(tokens[at]), targetKind });
+          // Un INSERT qui met à jour en cas de conflit déclenche aussi ce qui suit un UPDATE.
+          if (targetKind === 'insert') add(owner.toLowerCase(), { kind, columns, target: word(tokens[at]), targetKind: 'update' });
+        }
+      }
+      if (type === 'table') {
+        if (/\b(?:generated\s+always|stored|virtual)\b|\bas\s*\(/iu.test(sql) && !/^\s*create\s+virtual/iu.test(sql)) this.#computed = true;
+        const tokens = tokenize(sql).filter(token => token.kind !== 'space');
+        for (const [index, token] of tokens.entries()) {
+          if (token.low !== 'references') continue;
+          const parent = word(tokens[index + 1]);
+          for (let at = index + 2; at < tokens.length && tokens[at].low !== 'references'; at++) {
+            if (tokens[at].low !== 'on' || !['delete', 'update'].includes(tokens[at + 1]?.low) || !['cascade', 'set'].includes(tokens[at + 2]?.low)) continue;
+            add(parent, { kind: tokens[at + 1].low, target: name.toLowerCase(), targetKind: tokens[at + 2].low === 'cascade' ? tokens[at + 1].low : 'update' });
+          }
+        }
+      }
+    }
+  }
+  read(sql) {
+    let known = this.#reads.get(sql);
+    if (known) return known;
+    known = { sql, keep: !volatile.test(sql), ...readFootprint(sql), relations: new Map() };
+    // Une vue peut en lire une autre : un mot ajouté compte à son tour, l’ensemble se parcourt en grandissant.
+    for (const word of known.words) for (const name of this.#views.get(word) ?? []) { known.words.add(name); known.places.delete(name); }
+    if ([...this.#moving].some(view => known.words.has(view))) known.keep = false;
+    this.#reads.set(sql, known);
+    return known;
+  }
+  write(sql) {
+    if (this.#writes.has(sql)) return this.#writes.get(sql);
+    const direct = writeFootprint(sql);
+    if (direct) {
+      direct.touched = new Set();
+      const walk = (table, kind, columns, seen) => {
+        for (const effect of this.#effects.get(table) ?? []) {
+          if (effect.kind && effect.kind !== kind || effect.columns && columns && !effect.columns.some(column => columns.has(column))) continue;
+          direct.touched.add(effect.target);
+          const step = `${effect.target} ${effect.targetKind}`;
+          if (!seen.has(step)) { seen.add(step); walk(effect.target, effect.targetKind, undefined, seen); }
+        }
+      };
+      const seen = new Set();
+      walk(direct.table, direct.kind, direct.columns, seen);
+      if (/\breplace\b/iu.test(sql)) walk(direct.table, 'delete', undefined, seen);
+      if (direct.kind === 'insert' && /\bconflict\b[^]*\bupdate\b/iu.test(sql)) walk(direct.table, 'update', undefined, seen);
+    }
+    this.#writes.set(sql, direct ?? null);
+    return direct ?? null;
+  }
+  /**
+   * Ce qu’une écriture fait à une lecture : false, rien ; true, tout peut avoir changé ;
+   * sinon une paire de rangs [lecture, écriture] par apparition de la table : la lecture tient si chaque paire diffère.
+   */
+  relation(read, sql) {
+    const write = this.write(sql);
+    if (!write || /\bor\s+replace\b/iu.test(sql) && write.kind === 'update' && read.words.has(write.table)) return true;
+    let known = read.relations.get(sql);
+    if (known !== undefined) return known;
+    known = false;
+    if ([...write.touched].some(table => read.words.has(table))) known = true;
+    // Une colonne que la lecture ne nomme nulle part n’a pas pu changer sa réponse.
+    else if (!this.#computed && write.kind === 'update' && write.columns?.size && !read.words.has('*') && ![...write.columns].some(column => read.words.has(column))) known = false;
+    else if (read.words.has(write.table)) {
+      known = (read.places.get(write.table) ?? [[]]).map(keys => {
+        // L’identifiant de l’objet ou de l’opération trie mieux que celui de la personne, et celui-ci mieux que celui du tableau.
+        const shared = keys.flatMap(key => write.keys.filter(item => item.column === key.column).map(item => [key.at, item.at, key.column]));
+        return (shared.find(([, , column]) => column !== 'board_id' && column !== 'user_id') ?? shared.find(([, , column]) => column !== 'board_id') ?? shared[0])?.slice(0, 2);
+      });
+      if (known.some(pair => !pair)) known = true;
+    }
+    read.relations.set(sql, known);
+    return known;
+  }
+}

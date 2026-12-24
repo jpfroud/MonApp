@@ -6902,7 +6902,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Un objet redimensionné quitte la zone dont il dépasse et entre dans celle qui l’entoure désormais. */
   function resizedIntoArea<Patch extends object>(object: BoardObject, box: { x: number; y: number; w: number; h: number }, patch: Patch = box as unknown as Patch) {
-    if (!current.current.areaBatches || object.groupId || lineObject(object) || object.type === 'frame' || shapeRotationDegrees(object)
+    // Un nœud de carte mentale reste dans la zone de sa carte, quelle que soit sa taille.
+    if (!current.current.areaBatches || object.groupId || isMindMapNode(object) || lineObject(object) || object.type === 'frame' || shapeRotationDegrees(object)
       || current.current.linkedCopyIds?.has(object.id)) return { patch };
     // Sous les post-it d’une grille, l’objet y reste : c’est elle qui s’agrandit.
     if (object.frameParentId && isGridArea(objectsById.current.get(object.frameParentId))) return { patch };

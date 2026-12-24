@@ -43,7 +43,7 @@ export function landingOnTables(scene: AreaScene, places: ReadonlyMap<string, Pa
   const units = new Set([...places.keys()].flatMap(id => scene.unitOf.get(id) ?? []));
   const landed = new Map<string, BoardObject>();
   for (const unit of units) {
-    if (!unit.box || unit.frames.length || !unit.eligible || unit.parentId && places.has(unit.parentId) || unit.members.some(member => member.type === 'table')) continue;
+    if (!unit.box || unit.pieces || unit.frames.length || !unit.eligible || unit.parentId && places.has(unit.parentId) || unit.members.some(member => member.type === 'table')) continue;
     const moved = unit.members.find(member => places.has(member.id));
     if (!moved) continue;
     const center = centerOf(unit.box), carrier = tableUnder(scene, unit.members, center);
@@ -80,7 +80,7 @@ export function tableContents(scene: AreaScene): ReadonlyMap<string, readonly Ar
   known.set(scene, contents);
   if (!tablesOf(scene).tables.length) return contents;
   for (const unit of scene.units) {
-    if (!unit.box || unit.frames.length || !unit.eligible && !unit.covered) continue;
+    if (!unit.box || unit.pieces || unit.frames.length || !unit.eligible && !unit.covered) continue;
     const table = tableUnder(scene, unit.members, centerOf(unit.box));
     if (!table || unit.parentId && unit.parentId !== table.frameParentId && scene.objects.get(unit.parentId)?.gridArea) continue;
     const list = contents.get(table.id);

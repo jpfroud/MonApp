@@ -64,8 +64,8 @@ export function createBoardTextHighlights(db) {
       return saved?.generation === generation ? saved : undefined;
     },
     active: boardId => active.all(boardId).map(({ object_id: objectId, saved, text }) => ({ objectId, saved: JSON.parse(saved), text })),
-    write(boardId, objectId, generation, marks, text) {
-      const previous = parse(find.get(boardId, objectRow + objectId));
+    write(boardId, objectId, generation, marks, text, fresh = false) {
+      const previous = fresh ? undefined : parse(find.get(boardId, objectRow + objectId));
       const known = previous?.generation === generation ? previous : undefined;
       const basis = digest(text);
       const { basis: before, marks: held = [] } = known ?? {};

@@ -189,10 +189,12 @@ function prepareHistoryTable(db, table, competingWrites) {
   const hasGesture = db.prepare(`SELECT 1 FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
     WHERE h.board_id = ? AND h.author_id = ? AND json_extract(o.payload, '$.visitorGesture') IS NOT NULL LIMIT 1`);
-  const gestureSteps = db.prepare(`SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision, o.payload
-    FROM ${table} h JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
-    WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.discarded = 0 AND (h.undo_revision IS NOT NULL) = :undone
-      AND json_extract(o.payload, '$.visitorGesture') = :gesture ORDER BY h.original_revision`);
+  // Chaque étape cherche sa ligne du journal par sa clé : une jointure relirait tout le journal par étape sur une base sans statistiques.
+  const logged = value => `(SELECT ${value} FROM board_visitor_operations o
+      WHERE o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id)`;
+  const gestureSteps = db.prepare(`SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision, ${logged('o.payload')} AS payload
+    FROM ${table} h WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.discarded = 0 AND (h.undo_revision IS NOT NULL) = :undone
+      AND ${logged("json_extract(o.payload, '$.visitorGesture')")} = :gesture ORDER BY h.original_revision`);
   const recorded = db.prepare(`SELECT max(max(original_revision, coalesce(undo_revision, 0), coalesce(redo_revision, 0))) AS revision
     FROM ${table} WHERE board_id = ? AND author_id = ?`);
   const dropRedo = db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND author_id = ? AND undo_revision IS NOT NULL`);
@@ -200,9 +202,8 @@ function prepareHistoryTable(db, table, competingWrites) {
   const oldestKept = db.prepare(`SELECT h.original_revision AS revision, json_extract(o.payload, '$.visitorGesture') AS gesture FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
     WHERE h.board_id = ? AND h.author_id = ? ORDER BY h.original_revision DESC LIMIT 1 OFFSET ?`);
-  const dropBefore = db.prepare(`DELETE FROM ${table} WHERE board_id = :boardId AND author_id = :authorId AND original_revision < :revision
-    AND NOT EXISTS (SELECT 1 FROM board_visitor_operations o WHERE :gesture IS NOT NULL AND o.board_id = :boardId AND o.author_id = :authorId
-      AND o.revision = ${table}.original_revision AND json_extract(o.payload, '$.visitorGesture') = :gesture)`);
+  const dropBefore = db.prepare(`DELETE FROM ${table} AS h WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.original_revision < :revision
+    AND (:gesture IS NULL OR coalesce(${logged("json_extract(o.payload, '$.visitorGesture')")}, '') <> :gesture)`);
   const insert = db.prepare(`INSERT INTO ${table} (board_id, author_id, original_revision, object_id, generation, before)
     SELECT board_id, author_id, revision, object_id, created_revision, :before
     FROM board_visitor_operations WHERE board_id = :boardId AND revision = :revision AND author_id = :authorId
@@ -255,12 +256,12 @@ function prepareHistoryTable(db, table, competingWrites) {
       }
       trim(boardId, authorId, hasGesture.get(boardId, authorId) ? editHistoryLimit : historyLimit);
     },
-    rememberEdit(boardId, authorId, operationId, { objectId, createdRevision, revision, before }) {
+    /** Les écritures d’un geste, puis un seul contrôle : chacune doit avoir trouvé son reçu. */
+    rememberEdits(boardId, authorId, results) {
       dropRedo.run(boardId, authorId);
-      if (insert.run({ boardId, authorId, revision, operationId, objectId, generation: createdRevision,
-        before: before === null ? null : JSON.stringify(before) }).changes !== 1) {
-        throw new TypeError('Missing confirmed visitor edit receipt');
-      }
+      const kept = results.map(({ operation, objectId, createdRevision, revision, before }) => insert.run({ boardId, authorId, revision,
+        operationId: operation.id, objectId, generation: createdRevision, before: before === null ? null : JSON.stringify(before) }));
+      if (kept.some(({ changes }) => changes !== 1)) throw new TypeError('Missing confirmed visitor edit receipt');
     },
     trimEdits(boardId, authorId) { trim(boardId, authorId, editHistoryLimit); },
     /** Toutes les écritures d’un même geste, dans l’ordre où il faut les reprendre. */
@@ -288,23 +289,29 @@ function prepareHistoryTable(db, table, competingWrites) {
       }
       return { operation, objectId, generation, before: step.before === null ? null : JSON.parse(step.before), originalRevision, undoRevision, redoRevision };
     },
-    record(boardId, authorId, kind, step, result) {
-      const { generation, originalRevision, objectId, undoRevision } = step;
-      const { revision, createdRevision: nextGeneration } = result;
-      const redoesCreation = kind === 'redo' && step.operation.kind === 'create';
-      const undoesRemoval = kind === 'undo' && step.operation.kind === 'delete'
-        && (step.operation.visitorNoteRemoval === true || step.operation.visitorObjectType === editType);
-      if (revision <= (undoRevision ?? originalRevision) || nextGeneration !== (redoesCreation || undoesRemoval ? revision : generation)) {
-        throw new TypeError('Invalid visitor history receipt generation');
-      }
-      const target = { boardId, authorId, originalRevision, generation, nextGeneration, objectId };
-      const params = { ...target, revision };
-      const change = kind === 'undo' ? commitUndo.run(params) : kind === 'redo' ? commitRedo.run({ ...params, undoRevision }) : null;
-      if (change?.changes !== 1) throw new TypeError('Missing or changed visitor history transition');
-      if (redoesCreation) rebindAfterCreation.run(target);
-      if (undoesRemoval) rebindBeforeRemoval.run(target);
+    record(boardId, authorId, kind, entries) {
+      const changed = entries.map(({ step, result }) => transition(boardId, authorId, kind, step, result));
+      if (changed.some(change => change?.changes !== 1)) throw new TypeError('Missing or changed visitor history transition');
     },
   };
+
+  /** Un pas de la pile ; rend ce que l’écriture a changé, que l’appelant contrôle. */
+  function transition(boardId, authorId, kind, step, result) {
+    const { generation, originalRevision, objectId, undoRevision } = step;
+    const { revision, createdRevision: nextGeneration } = result;
+    const redoesCreation = kind === 'redo' && step.operation.kind === 'create';
+    const undoesRemoval = kind === 'undo' && step.operation.kind === 'delete'
+      && (step.operation.visitorNoteRemoval === true || step.operation.visitorObjectType === editType);
+    if (revision <= (undoRevision ?? originalRevision) || nextGeneration !== (redoesCreation || undoesRemoval ? revision : generation)) {
+      throw new TypeError('Invalid visitor history receipt generation');
+    }
+    const target = { boardId, authorId, originalRevision, generation, nextGeneration, objectId };
+    const params = { ...target, revision };
+    const change = kind === 'undo' ? commitUndo.run(params) : kind === 'redo' ? commitRedo.run({ ...params, undoRevision }) : null;
+    if (redoesCreation) rebindAfterCreation.run(target);
+    if (undoesRemoval) rebindBeforeRemoval.run(target);
+    return change;
+  }
 }
 
 export function createVisitorNoteHistory(db, v13Available = () => false) {
@@ -366,13 +373,13 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
       return (authorId && activeHistory(boardId, authorId)?.state(boardId, authorId)[kind]) || null;
     },
     editSteps(boardId, authorId, kind, gesture) { return activeHistory(boardId, authorId)?.editSteps(boardId, authorId, kind, gesture) ?? []; },
-    rememberEdit(boardId, authorId, operationId, result) {
-      prepareWrite(boardId, authorId, result.revision, 'pen').rememberEdit(boardId, authorId, operationId, result);
+    /** Toutes les écritures d’un geste se suivent : la première choisit la pile, les autres y restent. */
+    recordEdits(boardId, authorId, kind, entries) {
+      const history = prepareWrite(boardId, authorId, entries[0].result.revision, 'pen');
+      if (kind) history.record(boardId, authorId, kind, entries);
+      else history.rememberEdits(boardId, authorId, entries.map(({ result }) => result));
     },
     trimEdits(boardId, authorId) { activeHistory(boardId, authorId)?.trimEdits(boardId, authorId); },
-    recordEdit(boardId, authorId, kind, step, result) {
-      prepareWrite(boardId, authorId, result.revision, 'pen').record(boardId, authorId, kind, step, result);
-    },
     usesV13(boardId, authorId) {
       const history = activeV13History();
       if (!history) return false;
@@ -438,7 +445,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
     },
     record(boardId, authorId, kind, step, result, objectType, shapeColor, connectorField = null, removeNote = false, stickyAppearanceField = null) {
       const history = prepareWrite(boardId, authorId, result.revision, objectType, shapeColor, connectorField, removeNote, stickyAppearanceField);
-      history.record(boardId, authorId, kind, step, result);
+      history.record(boardId, authorId, kind, [{ step, result }]);
     },
   };
 }

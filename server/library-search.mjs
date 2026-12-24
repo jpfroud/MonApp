@@ -169,7 +169,9 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     version: 'SELECT version FROM library_search_state WHERE id = 1',
     setVersion: 'INSERT INTO library_search_state (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
     document: 'SELECT document_id FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
-    addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?) RETURNING document_id',
+    addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
+    addText: `INSERT INTO library_search_fts (rowid, body)
+      SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
     addNewObjectDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
       SELECT ?, 'object', json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
     // Scan the bounded JSON batch once, then look up each document by its unique key.
@@ -177,7 +179,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       SELECT d.document_id, json_extract(entry.value, '$[1]') FROM json_each(?) entry
       CROSS JOIN library_search_documents d ON d.board_id = ? AND d.kind = 'object' AND d.source_id = json_extract(entry.value, '$[0]')
       ORDER BY CAST(entry.key AS INTEGER)`,
-    removeDocument: 'DELETE FROM library_search_documents WHERE document_id = ?',
+    removeDocument: 'DELETE FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
     setText: 'INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)',
     removeText: 'DELETE FROM library_search_fts WHERE rowid = ?',
     bumpObjectGeneration: `INSERT INTO library_search_object_generations (board_id, version)
@@ -202,12 +204,17 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     const existing = statement.document.get(boardId, kind, sourceId);
     if (!text) {
       if (!existing) return false;
-      const { changes } = statement.removeText.run(existing.document_id);
-      statement.removeDocument.run(existing.document_id);
-      return changes > 0;
+      statement.removeText.run(existing.document_id);
+      statement.removeDocument.run(boardId, kind, sourceId);
+      return true;
     }
-    const { document_id: id } = existing ?? statement.addDocument.get(boardId, kind, sourceId);
-    return statement.setText.run(id, text).changes > 0;
+    // Aucune de ces écritures n’attend le numéro donné par la base : elles peuvent partir ensemble.
+    if (existing) statement.setText.run(existing.document_id, text);
+    else {
+      statement.addDocument.run(boardId, kind, sourceId);
+      statement.addText.run(text, boardId, kind, sourceId);
+    }
+    return true;
   }
 
   function indexWrite(write) {

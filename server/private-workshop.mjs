@@ -377,7 +377,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
      * ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
      */
     revealPart(boardId, userId, input, principal, laid, first) {
-      return transaction(() => {
+      let placed; // Copie : `laid` ne change qu’une fois la part enregistrée.
+      const done = transaction(() => {
+        placed = new Map(laid);
         const board = requireOwnPage(boardId, userId, canEdit, principal);
         if (first) rateLimit(userId);
         const round = statement.round.get(boardId);
@@ -387,19 +389,21 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         const weights = new Map(rows.map(row => [row.ordinal, Buffer.byteLength(row.text) + heldBytes(row)]));
         if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes) return null;
         let published;
-        const commits = revealNotes(board, round, rows, new Date().toISOString(), laid, ordered => {
+        const commits = revealNotes(board, round, rows, new Date().toISOString(), placed, ordered => {
           let bytes = 0;
           const end = ordered.findIndex(({ ordinal }) => (bytes += weights.get(ordinal)) > revealPartBytes);
           return published = end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
         });
         return { commits, authors: new Set(published.map(row => row.user_id)) };
       });
+      for (const [place, count] of placed) laid.set(place, count);
+      return done;
     },
     change(boardId, userId, input, principal, laid) {
       return transaction(() => {
         const board = requireOwnPage(boardId, userId, canEdit, principal);
         if (!laid) rateLimit(userId);
-        const result = apply(board, statement.round.get(boardId), userId, input, laid);
+        const result = apply(board, statement.round.get(boardId), userId, input, laid && new Map(laid));
         return { ...result, state: state(board, userId) };
       });
     },
