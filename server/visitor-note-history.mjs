@@ -192,7 +192,7 @@ function prepareHistoryTable(db, table, competingWrites) {
   // Chaque étape cherche sa ligne du journal par sa clé : une jointure relirait tout le journal par étape sur une base sans statistiques.
   const logged = value => `(SELECT ${value} FROM board_visitor_operations o
       WHERE o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id)`;
-  const gestureSteps = db.prepare(`SELECT h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision, ${logged('o.payload')} AS payload
+  const gestureSteps = db.prepare(`SELECT /* board :boardId */ h.original_revision, h.object_id, h.generation, h.before, h.undo_revision, h.redo_revision, ${logged('o.payload')} AS payload
     FROM ${table} h WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.discarded = 0 AND (h.undo_revision IS NOT NULL) = :undone
       AND ${logged("json_extract(o.payload, '$.visitorGesture')")} = :gesture ORDER BY h.original_revision`);
   const recorded = db.prepare(`SELECT max(max(original_revision, coalesce(undo_revision, 0), coalesce(redo_revision, 0))) AS revision
@@ -202,20 +202,20 @@ function prepareHistoryTable(db, table, competingWrites) {
   const oldestKept = db.prepare(`SELECT h.original_revision AS revision, json_extract(o.payload, '$.visitorGesture') AS gesture FROM ${table} h
     JOIN board_visitor_operations o ON o.board_id = h.board_id AND o.revision = h.original_revision AND o.author_id = h.author_id
     WHERE h.board_id = ? AND h.author_id = ? ORDER BY h.original_revision DESC LIMIT 1 OFFSET ?`);
-  const dropBefore = db.prepare(`DELETE FROM ${table} AS h WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.original_revision < :revision
+  const dropBefore = db.prepare(`DELETE /* board :boardId */ FROM ${table} AS h WHERE h.board_id = :boardId AND h.author_id = :authorId AND h.original_revision < :revision
     AND (:gesture IS NULL OR coalesce(${logged("json_extract(o.payload, '$.visitorGesture')")}, '') <> :gesture)`);
-  const insert = db.prepare(`INSERT INTO ${table} (board_id, author_id, original_revision, object_id, generation, before)
+  const insert = db.prepare(`INSERT /* board :boardId */ INTO ${table} (board_id, author_id, original_revision, object_id, generation, before)
     SELECT board_id, author_id, revision, object_id, created_revision, :before
     FROM board_visitor_operations WHERE board_id = :boardId AND revision = :revision AND author_id = :authorId
       AND operation_id = :operationId AND object_id = :objectId AND created_revision = :generation`);
   const discard = db.prepare(`UPDATE ${table} SET discarded = 1
     WHERE board_id = ? AND author_id = ? AND original_revision = ?`);
-  const commitUndo = db.prepare(`UPDATE ${table} SET undo_revision = :revision, generation = :nextGeneration
+  const commitUndo = db.prepare(`UPDATE /* board :boardId */ ${table} SET undo_revision = :revision, generation = :nextGeneration
     WHERE board_id = :boardId AND author_id = :authorId AND original_revision = :originalRevision
       AND generation = :generation AND undo_revision IS NULL
       AND EXISTS (SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND author_id = :authorId
         AND revision = :revision AND object_id = :objectId AND created_revision = :nextGeneration)`);
-  const commitRedo = db.prepare(`UPDATE ${table} SET undo_revision = NULL, redo_revision = :revision, generation = :nextGeneration
+  const commitRedo = db.prepare(`UPDATE /* board :boardId */ ${table} SET undo_revision = NULL, redo_revision = :revision, generation = :nextGeneration
     WHERE board_id = :boardId AND author_id = :authorId AND original_revision = :originalRevision
       AND generation = :generation AND undo_revision = :undoRevision
       AND EXISTS (SELECT 1 FROM board_visitor_operations WHERE board_id = :boardId AND author_id = :authorId
@@ -325,7 +325,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
   const imports = new Map([penHistory, noteRemovalHistory, connectorStylesHistory, connectorHistory, colorHistory, shapeHistory, textHistory, stickyHistory]
     .map((target, targetIndex) => [target,
     new Map(histories.slice(targetIndex + 1).map((source, offset) => [source,
-      db.prepare(`INSERT INTO ${historyTables[targetIndex]} (${historyColumns})
+      db.prepare(`INSERT /* board ?0 */ INTO ${historyTables[targetIndex]} (${historyColumns})
         SELECT ${historyColumns} FROM ${historyTables[targetIndex + offset + 1]} WHERE board_id = ? AND author_id = ?`)]))]));
 
   let v13History;
@@ -334,7 +334,7 @@ export function createVisitorNoteHistory(db, v13Available = () => false) {
     if (!v13History) {
       v13History = prepareHistoryTable(db, visitorHistoryV13Table, competingWrites);
       imports.set(v13History, new Map(histories.map((source, index) => [source,
-        db.prepare(`INSERT INTO ${visitorHistoryV13Table} (${historyColumns})
+        db.prepare(`INSERT /* board ?0 */ INTO ${visitorHistoryV13Table} (${historyColumns})
           SELECT ${historyColumns} FROM ${historyTables[index]} WHERE board_id = ? AND author_id = ?`)])));
     }
     return v13History;

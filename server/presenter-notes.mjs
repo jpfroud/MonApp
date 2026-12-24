@@ -67,7 +67,8 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
   const frame = db.prepare(`SELECT created_revision FROM board_objects
     WHERE board_id = ? AND id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`);
   const read = db.prepare('SELECT text, version FROM board_presenter_notes WHERE board_id = ? AND user_id = ? AND frame_id = ?');
-  const slots = db.prepare(`SELECT
+  // La borne de toute l’installation se lit sans attendre les autres tableaux : des notes écrites au même instant la dépassent de quelques-unes.
+  const slots = db.prepare(`SELECT /* board :boardId */
     (SELECT COUNT(*) FROM board_presenter_notes WHERE board_id = :boardId AND user_id = :userId) +
     (SELECT COUNT(*) FROM board_presenter_note_cuts WHERE board_id = :boardId AND user_id = :userId AND expires_at > :cutoff) AS member_slots,
     (SELECT COUNT(*) FROM board_presenter_notes) +

@@ -58,9 +58,8 @@ function projectComment({ id, object_id, created_revision, author_name, body, cr
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const badCursor = () => invalid('Repère de commentaires invalide.');
 
-export function createVisitorComments(db) {
-  // A new server process requires a fresh first page. Authorization is checked separately for every page.
-  const cursorKey = randomBytes(32);
+/** `cursorKey` : a new server process requires a fresh first page. Authorization is checked separately for every page. */
+export function createVisitorComments(db, cursorKey = randomBytes(32)) {
   const permit = db.prepare('INSERT INTO board_visitor_comment_links (link_id) VALUES (?)');
   const permitted = db.prepare('SELECT 1 FROM board_visitor_comment_links WHERE link_id = ?');
   const insertComment = db.prepare(`INSERT INTO board_visitor_comments

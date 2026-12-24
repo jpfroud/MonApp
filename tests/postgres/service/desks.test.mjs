@@ -29,6 +29,14 @@ after(async () => { for (const work of undo) await work(); });
 const note = (text = 'Idée') => ({ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 80, h: 60, text });
 const nameOf = path => new URL(path).pathname.slice(1);
 
+/** Retient les écritures de ce tableau pendant `ms`, à partir du retour ; `released` : la fin. */
+async function holdBoard(base, id, ms) {
+  const done = query(base, "SELECT pg_advisory_xact_lock(4, hashtext($1)), pg_sleep($2::float8 / 1000)", [id, ms]);
+  await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 4 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
+  return { released: done };
+}
+const waiting = base => until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).length);
+
 /** Un serveur, une personne propriétaire, une autre qui édite, deux tableaux. */
 async function workshop(t, { through } = {}) {
   const database = await servedDatabase();
@@ -58,13 +66,8 @@ async function workshop(t, { through } = {}) {
       return { ...live, scope: draftScope, write(op) { const full = { id: randomUUID(), ...op }; live.send({ type: 'op', draftScope, op: full }); return full.id; },
         answered: id => live.next(message => message.op?.id === id || message.opId === id || message.operationId === id || message.id === id, 10_000) };
     },
-    /** Retient les écritures de ce tableau pendant `ms`, à partir du retour ; `released` : la fin. */
-    async hold(id, ms) {
-      const done = query(base, "SELECT pg_advisory_xact_lock(4, hashtext($1)), pg_sleep($2::float8 / 1000)", [id, ms]);
-      await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 4 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
-      return { released: done };
-    },
-    waits: () => until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).length),
+    hold: (id, ms) => holdBoard(base, id, ms),
+    waits: () => waiting(base),
     recorded: async (person, id) => (await query(base, 'SELECT operation_id AS id FROM board_operations WHERE board_id = $1 AND user_id = $2 ORDER BY revision', [id, person.id])).map(row => row.id),
   };
 }
@@ -138,6 +141,29 @@ test('supprimer, rétablir, grouper, déplacer un planificateur, commenter, vote
       const { timer } = await f.call(f.owner, `/api/boards/${second}/workshop?timerPause=1`, 'POST', { action: 'timer-start', durationSeconds: 60 });
       assert.ok(timer.endsAt);
       await quick.next(message => message.type === 'workshop-timer');
+    },
+    async verrou() {
+      const at = `/api/boards/${second}/object-lock/${written[1].id}`;
+      const { generation } = await f.call(f.owner, at);
+      await f.call(f.owner, at, 'PUT', { operationId: randomUUID(), draftScope: quick.scope, expectedGeneration: generation, expectedToken: null, mode: 'facilitator' });
+      await quick.next(message => message.op?.objectId === written[1].id && message.op.patch?.locked === true);
+      assert.equal((await f.call(f.owner, at)).mode, 'facilitator');
+    },
+    async plan() {
+      const at = `/api/boards/${second}/presentation-outline`;
+      const [{ outline: { version } }, { revision }] = [await f.call(f.owner, at), await f.call(f.owner, `/api/boards/${second}`)];
+      const { outline } = await f.call(f.owner, at, 'PATCH', { action: 'add', objectId: written[1].id, expectedVersion: version, observedRevision: revision, draftScope: quick.scope });
+      assert.deepEqual(outline.steps.map(({ id }) => id), [written[1].id]);
+    },
+    async regroupement() {
+      const pair = ['#aabbcc', '#ffe39b'].map((color, index) => ({ ...note(`note ${index}`), x: 400 * index, color }));
+      for (const object of pair) await quick.answered(quick.write({ kind: 'create', object }));
+      const at = `/api/boards/${second}/note-color-clusters`;
+      const input = { draftScope: quick.scope, requestId: randomUUID(), noteIds: pair.map(({ id }) => id), titles: null };
+      const { preview } = await f.call(f.owner, `${at}/preview`, 'POST', input);
+      await f.call(f.owner, at, 'POST', { ...input, previewToken: preview.token });
+      const { objects } = await f.call(f.owner, `/api/boards/${second}`);
+      assert.deepEqual(pair.map(({ id }) => objects.find(object => object.id === id).frameParentId).sort(), preview.groups.map(({ frame }) => frame.id).sort());
     },
   };
   for (const [name, step] of Object.entries(steps)) {
@@ -218,6 +244,77 @@ test('un lien visiteur fermé pendant une écriture du tableau : la visite suiva
   assert.ok((await closed).status < 300, `${(await closed).status}`);
   assert.notEqual((await guest.edit([create(visitorSticky(900, 0))])).status, 200);
   assert.equal((await server.scene(owner, id)).objects.length, 1 + answers.filter(({ status }) => status === 200).length);
+});
+
+test('une personne ne remplit pas la file d’un tableau : au-delà de 32 demandes, elle est arrêtée, et les autres écrivent', { timeout: 60_000 }, async t => {
+  const f = await workshop(t);
+  const id = await f.board();
+  const [editor, owner] = [await f.join(f.editor, id), await f.join(f.owner, id)];
+  const { released } = await f.hold(id, 3_000);
+  const first = editor.write({ kind: 'create', object: note() });
+  await f.waits();
+  const ask = person => request(f.app.url, `/api/boards/${id}/comments`, { cookie: person.cookie, method: 'POST', body: { text: 'Avis' }, headers: { 'X-MonApp-Account': person.id } });
+  const asked = Array.from({ length: 40 }, () => ask(f.editor));
+  const settled = ask(f.owner);
+  const statuses = (await Promise.all(asked)).map(({ status }) => status);
+  assert.deepEqual([201, 429].map(wanted => statuses.filter(status => status === wanted).length), [32, 8]);
+  assert.equal((await settled).status, 201);
+  await released;
+  await editor.answered(first);
+  await owner.answered(owner.write({ kind: 'create', object: note() }));
+  assert.equal((await ask(f.editor)).status, 201, 'une place rendue sert de nouveau');
+});
+
+test('un regroupement joué par un poste nomme ses zones dans la langue de la page et suit le plan préparé', { timeout: 60_000 }, async t => {
+  const f = await workshop(t);
+  const id = await f.board();
+  const page = await f.join(f.owner, id);
+  const notes = ['prix du billet', 'prix du train', 'accueil'].map((text, index) => ({ ...note(text), x: 200 * index, color: ['#aabbcc', '#ffe39b', '#ffe39b'][index] }));
+  for (const object of notes) await page.answered(page.write({ kind: 'create', object }));
+  const preview = async (kind, language, more) => {
+    const { status, data } = await request(f.app.url, `/api/boards/${id}/note-${kind}-clusters/preview`, { cookie: f.owner.cookie, method: 'POST',
+      body: { draftScope: page.scope, requestId: randomUUID(), noteIds: notes.map(note => note.id), ...more }, headers: { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Language': language } });
+    assert.equal(status, 200, data.code);
+    return data.preview.groups.map(({ frame }) => frame.text);
+  };
+  assert.deepEqual(await preview('color', 'en', { titles: null }), ['Group 1', 'Group 2']);
+  assert.deepEqual(await preview('color', 'fr', { titles: null }), ['Groupe 1', 'Groupe 2']);
+  assert.ok((await preview('keyword', 'en')).includes('No shared keyword'));
+});
+
+test('un visiteur qui écrit, commente et vote n’attend pas le tableau voisin', { timeout: 60_000 }, async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('Nour');
+  const object = visitorSticky(0, 0);
+  const [first, second] = [await server.board(owner, 'Voisin'), await server.board(owner, 'Atelier', [object])];
+  const link = await server.link(owner, second, 'contribute', { noteComments: true });
+  const guest = await server.guest(link);
+  const call = async (path, options) => {
+    const answer = await server.call(path, options);
+    assert.ok(answer.status < 300, `${path} : ${answer.status} ${answer.data?.code}`);
+    return answer.data;
+  };
+  const page = await server.member(owner, second);
+  const voting = randomUUID();
+  await call(`/api/boards/${second}/voting`, { ...owner, method: 'POST', body: { action: 'start', id: voting, name: 'Priorités', votes: 2, closers: 'editors', kinds: ['sticky'], objectIds: null } });
+  const generation = await guest.generation(object.id);
+  const slow = await server.member(owner, first);
+  let over = false;
+  const { released } = await holdBoard(server.base, first, 5_000);
+  void released.then(() => { over = true; });
+  const late = randomUUID();
+  slow.send({ type: 'op', draftScope: slow.draftScope, op: { id: late, kind: 'create', object: note() } });
+  await waiting(server.base);
+  const visit = { cookie: guest.cookie, headers: guest.headers, method: 'POST' };
+  const added = visitorSticky(300, 0);
+  assert.equal((await guest.edit([create(added)])).status, 200);
+  await page.next(message => message.op?.object?.id === added.id || message.operations?.some(({ op }) => op.object?.id === added.id));
+  await call('/api/visitors/comments', { ...visit, body: { id: randomUUID(), objectId: object.id, expectedCreatedRevision: generation, text: 'Bonjour' } });
+  const { active } = await call('/api/visitors/voting', { ...visit, body: { action: 'vote', id: voting, expectedVersion: 0, votes: [object.id] } });
+  assert.deepEqual(active.mine.votes, [object.id]);
+  assert.equal(over, false, 'le visiteur a attendu le tableau voisin');
+  await released;
+  await slow.next(message => message.op?.id === late);
 });
 
 test('une session fermée hors du service pendant que l’écriture attend son tour : elle est refusée', { timeout: 60_000 }, async t => {

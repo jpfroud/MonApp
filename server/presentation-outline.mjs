@@ -150,7 +150,7 @@ const outlineChanged = () => new RequestError(409, 'presentation_outline_changed
 export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged, announceRestored }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
-    SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
+    SELECT /* board ?0 */ item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
       json_extract(item.payload, '$.frameParentId') AS parentId, json_extract(rank.value, '$.hidden') AS hidden,
       json_extract(rank.value, '$.marks') AS marks, NULLIF(${objectType}, 'sticky') AS currentKind, ${sketchGroup}, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
     FROM board_presentation_outlines outline
@@ -162,12 +162,12 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ORDER BY rank.key
   `);
   const oneStep = db.prepare(`
-    SELECT ${stepColumns}, ${sketchGroup} FROM board_objects item
+    SELECT /* board ?0 */ ${stepColumns}, ${sketchGroup} FROM board_objects item
     WHERE item.board_id = ? AND item.id = ? AND ${eligibleRoot}
   `);
   const sketches = createOutlineSketches(db);
   const pinnedObject = db.prepare(`
-    SELECT item.payload FROM board_presentation_outlines outline
+    SELECT /* board ?0 */ item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation')

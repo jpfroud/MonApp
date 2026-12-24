@@ -1,5 +1,6 @@
 /** Ce qu’un poste sait faire (board-desks.mjs), le même travail dans un autre fil ou sur place, et le passage des erreurs d’un fil à l’autre. */
 import { readFor } from './board-reads.mjs';
+import { withPageLanguage } from './board-words.mjs';
 import { databaseLinkLost, databaseTaken } from './database.mjs';
 import { readOpenings, readSessions } from './live-opening.mjs';
 import { Phrase } from './phrase.mjs';
@@ -23,6 +24,34 @@ const requests = {
   timer: (store, boardId, userId, ...rest) => store.workshop.change(boardId, userId, ...rest),
   toggleReaction: (store, boardId, userId, ...rest) => store.stickyReactions.toggle(boardId, userId, ...rest),
   writeReaction: (store, boardId, userId, ...rest) => store.stickyReactions.write(boardId, userId, ...rest),
+  facilitatorLock: (store, boardId, userId, ...rest) => store.facilitatorLock(boardId, userId, ...rest),
+  facilitatorLockBatch: (store, boardId, userId, ...rest) => store.facilitatorLockBatch(boardId, userId, ...rest),
+  unlockAll: (store, boardId, userId, ...rest) => store.applyStickyUnlockAll(boardId, userId, ...rest),
+  stickyLocks: (store, boardId, userId, ...rest) => store.changeStickyLocks(boardId, userId, ...rest),
+  imageCrop: (store, boardId, userId, ...rest) => store.changeImageCropAction(boardId, userId, ...rest),
+  convertObject: (store, boardId, userId, ...rest) => store.convertBoardObject(boardId, userId, ...rest),
+  convertObjects: (store, boardId, userId, ...rest) => store.convertBoardObjects(boardId, userId, ...rest),
+  connectorAttachment: (store, boardId, userId, ...rest) => store.connectorAttachment(boardId, userId, ...rest),
+  cluster: (store, boardId, userId, mode, action, ...rest) => noteClusters(store, mode)[action](boardId, userId, ...rest),
+  outline: (store, boardId, userId, ...rest) => store.presentationOutline.set(boardId, userId, ...rest),
+  outlineCover: (store, boardId, userId, ...rest) => store.presentationOutline.setCover(boardId, userId, ...rest),
+  outlineInstruction: (store, boardId, userId, ...rest) => store.presentationOutline.setInstruction(boardId, userId, ...rest),
+  presentationSequence: (store, boardId, userId, ...rest) => store.presentationSequences.set(boardId, userId, ...rest),
+  timelineMilestones: (store, boardId, userId, ...rest) => store.timelineMilestones.update(boardId, userId, ...rest),
+  presenterNote: (store, boardId, userId, ...rest) => store.presenterNotes.set(boardId, userId, ...rest),
+  saveFrameStage: (store, boardId, userId, ...rest) => store.frameStages.save(boardId, userId, ...rest),
+  revealFrameStage: (store, boardId, userId, ...rest) => store.frameStages.reveal(boardId, userId, ...rest),
+};
+/** Les regroupements de post-it, par façon de regrouper. */
+export const noteClusters = (store, mode) => ({
+  manual: { preview: store.previewNoteCluster, apply: store.applyNoteCluster, history: store.changeNoteClusterHistory },
+  color: { preview: store.previewNoteColorClusters, apply: store.applyNoteColorClusters, history: store.changeNoteColorClusterHistory },
+  tags: store.noteTagClusters, authors: store.noteAuthorClusters, keywords: store.noteKeywordClusters, themes: store.noteThemeClusters,
+})[mode];
+/** Demandes d’un visiteur : sa visite, le lien et ses droits se relisent dans la transaction de l’écriture. */
+const visits = {
+  note: (store, ...input) => store.visitorLinks.writeNote(...input),
+  comment: (store, ...input) => store.visitorLinks.writeComment(...input),
 };
 function requireMember(store, { userId, sessionHash }) {
   if (store.sessionInfo(sessionHash)?.user.id !== userId) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
@@ -37,10 +66,20 @@ export const deskWork = {
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
-    return store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args));
+    return withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)));
   },
-  /** Des votes arrivés ensemble : un refus ne retient pas les autres. `changed` : un vote a commencé, fini ou disparu. */
-  ballots: (store, boardId, ballots) => store.withinBoard(boardId, () => store.commitActivityRequests(ballots.map(({ member, input, principal }) => () => {
+  /** Sans poste, le tableau de la visite n’est pas toujours connu d’avance : l’écriture le trouve elle-même. */
+  visit(store, boardId, name, ...input) {
+    if (!Object.hasOwn(visits, name)) throw new Error(`Demande de visiteur inconnue d’un poste : ${name}`);
+    const work = () => visits[name](store, ...input);
+    return boardId ? store.withinBoard(boardId, work) : work();
+  },
+  /**
+   * Des votes arrivés ensemble, de membres et de visiteurs : un refus ne retient pas les autres. `changed` : un vote a commencé, fini ou
+   * disparu. `present` : les personnes dans la salle, si un visiteur vote ; sa réponse compte ceux qui votent encore.
+   */
+  ballots: (store, boardId, ballots, present) => store.withinBoard(boardId, () => store.commitActivityRequests(ballots.map(({ member, visitor, input, principal }) => () => {
+    if (visitor) return { state: store.voting.voteVisitor(...visitor, input, present && (() => present)), changed: false };
     requireMember(store, member);
     let changed = false;
     const state = store.voting.change(boardId, member.userId, input, principal, () => { changed = true; });
@@ -86,6 +125,7 @@ export function hearNews(store, events) {
     if (kind === 'passages') store.recallPassages(value);
     else if (kind === 'covers') store.noteRestoredCovers(value);
     else if (kind === 'objects') store.forgetObjects(value);
+    else if (kind === 'usage') store.visitorLinks.noteLinkUsage(...value);
   }
 }
 

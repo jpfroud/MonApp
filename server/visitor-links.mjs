@@ -450,7 +450,7 @@ function readStickyGeometryReceipt(patch) {
 
 const auditRole = contribution => contribution ? 'editor' : 'viewer';
 
-export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
+export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, onLinkUsage, readBackground, readStartView, readTags = () => [],
   iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
@@ -467,7 +467,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution, cap.max_sessions ${activeBoard}
     LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} ${capacityJoin}
     WHERE l.token_hash IN (${linkHashes('').map(() => '?').join(', ')}) AND l.expires_at > ?`);
-  const guestSession = db.prepare(`SELECT l.id AS link_id, l.token_hash, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
+  // Une visite n’ouvre que le tableau de son lien, le même tant que le lien existe.
+  const guestSession = db.prepare(`SELECT /* board */ l.id AS link_id, l.token_hash, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
     o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution,
     cm.link_id IS NOT NULL AS note_comments ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
@@ -496,7 +497,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
   const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
-  const insertAuthor = db.prepare('INSERT INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
+  const insertAuthor = db.prepare('INSERT /* board */ INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
   const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision,
     json_extract(payload, '$.kind') AS kind, json_extract(payload, '$.visitorObjectType') AS object_type,
     json_extract(payload, '$.visitorShapeColor') AS shape_color, json_extract(payload, '$.visitorConnectorAnchors') AS connector_anchors,
@@ -514,7 +515,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const noteHistory = createVisitorNoteHistory(db, historyV13Available);
-  const linkUsage = createVisitorLinkUsage(db);
+  const linkUsage = createVisitorLinkUsage(db, { onMeasured: onLinkUsage });
 
   /** Têtes de pile après l’écriture : l’annulation est proposée sans attendre une nouvelle lecture. */
   function editHeads(boardId, author) {
@@ -1226,11 +1227,18 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         throw error;
       }
     },
-    /** Même contrôle que l’écriture, avant de lire un envoi volumineux. */
+    /** Même contrôle que l’écriture, avant de lire un envoi volumineux. Rend le tableau de la visite. */
     requireWritable(sessionHash, linkPin, scopePin) {
-      transaction(() => { writableSession(sessionHash, linkPin, scopePin); }, 'DEFERRED');
+      return transaction(() => writableSession(sessionHash, linkPin, scopePin).id, 'DEFERRED');
     },
-    writeNote(sessionHash, linkPin, asked, scopePin = null) {
+    /** Le tableau de cette visite : dit derrière quels gestes passe ce qu’elle demande. L’écriture revérifie tout, dans sa transaction. */
+    boardOf(sessionHash, linkPin) {
+      if (!linkPin) throw accessUnavailable();
+      return transaction(() => authorizedSession(sessionHash, linkPin, now()).id, 'DEFERRED');
+    },
+    noteLinkUsage: linkUsage.note,
+    /** `breakout` : des sous-groupes sont en cours ; à donner quand l’appelant n’est pas le fil des salles. */
+    writeNote(sessionHash, linkPin, asked, scopePin = null, breakout = undefined) {
       let countUsage;
       const result = transaction(() => {
         let request = asked;
@@ -1239,7 +1247,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const editing = request.kind === 'edit' || request.edit === true ? writeEdits(session, sessionHash, request) : null;
         if (editing && !editing.earlier) return editing;
         if (editing) request = editing.earlier;
-        if (request.freeTextStyle && breakoutActive(session.id)) {
+        if (request.freeTextStyle && (breakout ?? breakoutActive(session.id))) {
           throw new RequestError(409, 'visitor_free_text_style_unavailable', 'Le réglage du texte reprend à la fin des sous-groupes.');
         }
         const savedAuthor = readAuthor.get(sessionHash);
@@ -1255,7 +1263,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const removeNote = request.removeNote === true;
         const stickyAppearanceField = request.stickyAppearanceField ?? null;
         if (stickyAppearanceField !== null && (!['tags', 'stroke', 'strokeWidth', 'shape'].includes(stickyAppearanceField) || !historyV13Available()
-          || breakoutActive(session.id) || !['update', 'undo', 'redo'].includes(request.kind))) {
+          || (breakout ?? breakoutActive(session.id)) || !['update', 'undo', 'redo'].includes(request.kind))) {
           throw stickyAppearanceField === 'shape'
             ? new RequestError(409, 'visitor_note_shape_unavailable', 'La reprise de ce format est indisponible.')
             : stickyAppearanceField === 'stroke' || stickyAppearanceField === 'strokeWidth'

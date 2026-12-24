@@ -113,6 +113,8 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | C : des postes, plusieurs fils ayant chacun son stockage et sa connexion | Réécrire les 926 `prepare` en asynchrone, domaine par domaine | Les règles et leur ordre ne changent pas ; SQLite garde son chemin ; le gain arrive par les travaux chauds | `MONAPP_BOARD_DESKS=0` |
 | C : le cœur du tableau et l’ouverture d’abord | L’ordre de la tranche 5, du plus isolé au plus risqué | Mesuré : ils portent l’accusé et l’ouverture ; les autres domaines ne pèsent rien dans la charge | – |
 | C : avant d’écrire, le fil principal attend ce que les postes ont en cours | Verrouiller chaque lecture de droit | Un droit retiré s’enregistre avant ou après une écriture et sa publication, jamais entre | `settle` dans `board-desks.mjs` |
+| C3 : une instruction relue à la main porte sa marque, `/* board … */`, à côté du code | Une liste de textes recopiés dans `footprint.mjs` | Elle suit l’instruction quand on la change, et la raison se lit au même endroit | `marked` dans `footprint.mjs` |
+| C3 : une clé commune à tous les fils, tirée au démarrage | La ranger dans la base | Rien de secret n’est écrit ; D la tirera d’un Secret | `process-keys.mjs` |
 | C : une page n’a qu’une seconde de travail en attente | Refuser au-delà d’un nombre fixe | Un gros planificateur prend une seconde sur PostgreSQL ; un nombre fixe bloquait tout le service | `writesAllowed` dans `live.mjs` |
 | C : la même demande de création rend le même tableau, rangée avec les demandes d’import | Une table neuve | Aucun changement du schéma SQLite | `earlierBoard` dans `store.mjs` |
 | C2 : une page garde deux écritures seules en file, pas plus | La seule borne d’une seconde, calculée sur les écritures passées | Une rafale lourde après des gestes légers retenait tout le service ; un tableau joue de toute façon ses écritures une à une | `waitingApart` dans `live.mjs` |
@@ -405,6 +407,55 @@ C1 tenait déjà le but sur cette machine : les 163 à 523 ms relevés en C1 ven
 - La borne globale des copies d’objets supprimés peut se dépasser de quelques objets jusqu’à la suppression suivante.
 - Une base PostgreSQL d’essai créée avant ce lot est refusée au démarrage : la recréer.
 
+## Résultat de l’étape C, troisième partie (C3)
+
+**Un export, une recherche ou une arrivée en nombre ne font plus attendre les autres.** SQLite reste la base par défaut ; son schéma ne change pas.
+
+**Ce qui passe maintenant par les postes, sous PostgreSQL.**
+
+- Lectures lourdes : tableau entier, versions, exports, recherche. Une à la fois par compte. L’accès se relit avant de répondre.
+- Ouverture : la lecture propre à chacun se demande en un seul envoi.
+- Écritures des visiteurs, notes, commentaires et votes ; plan et suite de présentation, notes de l’animateur, zones préparées ; verrous d’animation ; regroupements ; conversions ; recadrage.
+
+**Mesures, priorité 1.** 120 éditeurs, 5 000 objets, temps p95.
+
+| | Avant C3 | Après | SQLite |
+|---|---|---|---|
+| Ouverture | 1 503 à 1 659 ms | 896 à 1 117 ms | 685 à 787 ms |
+| Accusé | 156 à 190 ms | 126 à 141 ms | – |
+
+**Le voisin d’une lecture lourde.** Six tableaux de 4 900 objets, six personnes qui écrivent, deux passages chacun : `node tests/postgres/service/neighbours.mjs`.
+
+| Pendant ce temps | Écriture d’un voisin, avant | Après |
+|---|---|---|
+| 3 personnes lisent des tableaux entiers en boucle | p50 85 à 107 ms, p95 122 à 147 | p50 9 à 10 ms, p95 20 à 28 |
+| 12 personnes cherchent un mot présent partout | 13,6 à 14,8 **secondes** | p50 6 à 7 ms, p95 10 à 11 |
+
+**200 personnes qui se connectent**, mot de passe, accueil et tableau, en 25 s, donc bien plus serrées que « quelques minutes » : écritures des tableaux ouverts p50 7 ms, p95 16, au pire 51, contre un p95 de 9 à 11 au calme. Le fil principal n’a jamais tardé de plus de 22 ms. L’entrée d’une personne prend 114 à 130 ms au p95. Comptes, espaces et administration restent donc sur le fil principal. Si les 200 arrivent en 6 s, le p95 des écritures monte à 167 à 202 ms. Limite existante : 500 connexions par adresse réseau en cinq minutes, à connaître si toute une entreprise sort par la même adresse.
+
+**`board-ai:67` sous WebKit était un défaut du produit.** Une demande annulée n’atteignait pas toujours le modèle d’IA : WebKit oublie un signal issu d’`AbortSignal.any` quand il libère sa mémoire (0 annulation reçue sur 10 après un nettoyage, 10 sur 10 avec un contrôleur simple). Corrigé dans `src/abort-signals.ts` ; l’essai force maintenant ce nettoyage.
+
+**`languages-canvas:119` sous WebKit, 390 px : un défaut du produit, à la souris seulement.** Deux menus à la fois, c’est normal : le menu et son sous-menu. Mais un autre sous-menu s’ouvrait seul : quand le premier se refermait sous une souris immobile, WebKit annonçait un survol de l’entrée du dessous. Au doigt, ce survol est ignoré depuis toujours : un téléphone n’est pas touché. Désormais seul un vrai mouvement de la souris ouvre un sous-menu (`src/BoardContextMenu.tsx`). Nouvel essai dans `canvas-context-menu.spec.mjs` ; sous WebKit, il échoue sur l’ancien code comme dans la CI.
+
+**Défaut trouvé en route, déjà livré en `9f7e95ae`, sous PostgreSQL seulement** : les repères d’auteur de « dernier éditeur » se calculaient avec une clé propre à chaque fil, donc différaient d’un poste à l’autre. Tous les fils partagent maintenant une clé tirée au démarrage (`server/process-keys.mjs`).
+
+**Preuves.**
+
+- `desks.test.mjs`, 25 essais ; `reads.test.mjs`, 5. Produit sur le vrai service, postes compris : 393 réussis, 15 ignorés, aucun échec.
+- Suite SQLite, avant les corrections de la relecture : 3 603 réussis, 67 ignorés ; `one-person-load` a échoué pendant que d’autres essais tournaient, puis passé seul. Après ces corrections, les domaines touchés : 687 réussis, 18 ignorés. Plafonds de `database-calls` inchangés.
+- Treize parcours sous trois moteurs : 371 réussis sur 372, 6 ignorés ; une fenêtre de propriétés de `languages-canvas` a dépassé son délai sous WebKit, puis passé deux fois seule.
+- Contrôle PostgreSQL de `9f7e95ae` rouge pour un seul essai, `one-person-load` : sur une machine lente, PostgreSQL ne rattrape pas assez vite pour que la limite serve. La lenteur était déjà dans la liste connue, mais son motif ne reconnaissait pas le texte du rapport ; corrigé.
+
+**Vu, pas corrigé, hors du lot.** `area-in-place:44` est tombé deux fois en CI sous WebKit, et passe ici quatre fois sur quatre. La trace montre un défaut de la page : `Maj`+clic sur un tableau de cellules, trois objets déjà choisis, garde le tableau seul au lieu de l’ajouter. À chercher dans `src/Canvas.tsx`.
+
+**Limites.**
+
+- Restent sur le fil principal : duplication, restauration d’une version, document exporté par le serveur, bibliothèque et modèles, lecture faite pour l’IA, quiz et activités, lecture des visiteurs.
+- Attendent encore les autres tableaux : une écriture liée à une copie dans un autre tableau, ou inscrite au journal d’un espace.
+- Deux bornes de toute l’installation, zones préparées et notes d’animateur, se lisent sans attendre les autres tableaux : des écritures au même instant peuvent les dépasser de quelques-unes.
+- La liste des tableaux de l’accueil ne se recontrôle pas à l’envoi : un accès retiré pendant ces quelques millisecondes peut encore y laisser un nom, déjà lisible au départ.
+- Mesures faites sur une machine de développement partagée avec le banc. Celles du visiteur, du plan et des verrous se limitent aux essais : rien n’y attend le tableau voisin.
+
 ## Relecture
 
 Étape A : deux passages de `enterprise-security-reviewer`, en lecture seule. Sous SQLite, seul en service, aucun droit ouvert trouvé. Le premier passage a relevé deux points bloquants avant PostgreSQL en production et cinq importants : écrivain unique supposé sans être exigé, rejeu après une liaison perdue, état en mémoire gardé d’un passage annulé, cache actif pendant le rejeu, lot entier lu avant le contrôle de droit. Corrigés, chacun avec un essai quand il s’éprouve sans PostgreSQL. Le second a trouvé un code réseau pris pour un refus certain, une prévision refusée redemandée à chaque appel, et trois restes en mémoire (place d’un commentaire, accès d’un groupe SCIM, quota d’un lien visiteur) ; corrigés aussi. **Ces dernières corrections n’ont pas été relues une troisième fois.** Jouer toute la suite avec chaque transaction rejouée a révélé un défaut de plus, corrigé : une révélation privée en plusieurs parts décalait ses post-its.
@@ -421,7 +472,9 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 
 Étape C1 : un passage de `enterprise-security-reviewer` sur les postes, un second sur les corrections de B1 jamais relues. Rien de critique, aucune fuite entre tableaux, aucune lecture de droit périmée trouvée. Corrigés, avec un essai chacun sauf mention : files sans borne et postes sains tués après 60 s ; ouvertures en cours non comptées ; crédit des gestes en cascade compté après coup ; `/api/ready` qui faisait attendre tout le service ; session non relue avant une écriture seule ; figeage d’un tableau effacé par une page ancienne ; poste jamais rouvert si la base refuse ; aperçu parti sous un ancien verdict (sans essai). Pour B1 : rôles PostgreSQL trop larges acceptés par héritage ; règles `CHECK`, unicité et colonnes obligatoires effacées sans refus ; contrat sans son étiquette ; schéma changé pendant une coupure ; sonde de vie trop courte ; reconnexion refusée en silence (sans essai) ; reprise interrompue pendant l’enregistrement (sans essai) ; droits d’une sauvegarde qui en remplace une autre (documentation). Un troisième passage a relu ces corrections : huit défauts réglés, et cinq restes ou nouveaux, aucun critique. Quatre sont corrigés : une page gardait un curseur accumulé et se faisait couper à la reprise (essai) ; ses dernières écritures se perdaient si elle se fermait aussitôt (essai) ; une publication en erreur pouvait bloquer une page (sans essai) ; la fin d’un geste se jetait avant son début (sans essai). Le cinquième, l’attente du fil principal, a reçu une borne de 30 s (essai), mais la file d’un tableau n’est toujours bornée que par page et par compte. Soupçon non mesuré : 40 ouvertures d’un gros tableau par un seul compte peuvent occuper tous les postes. **Ces dernières corrections n’ont pas été relues.** Assumé : après une bascule vers une réplique en retard, le numéro de service ne dit pas que des écritures ont disparu.
 
-Étape C2 : un passage de `enterprise-security-reviewer` sur le lot et sur les dernières corrections de C1 jamais relues, aucun point bloquant, rien à redire sur ces corrections ni sur les droits. Un important : deux tableaux qui suppriment et rétablissent à la fois pouvaient se bloquer jusqu’à ce que PostgreSQL annule l’un d’eux ; corrigé, avec un essai qui échoue sur le code d’avant. Un mineur : une écriture enregistrée après le départ de son auteur se publiait dans une salle abandonnée ; corrigé, sans essai. Un second passage sur ces corrections, les arrivées groupées et la lecture de session : un défaut, une arrivée en échec privait les suivantes de réponse ; corrigé, avec un essai. **Cette dernière correction n’a pas été relue.**
+Étape C2 : un passage de `enterprise-security-reviewer` sur le lot et sur les dernières corrections de C1 jamais relues, aucun point bloquant, rien à redire sur ces corrections ni sur les droits. Un important : deux tableaux qui suppriment et rétablissent à la fois pouvaient se bloquer jusqu’à ce que PostgreSQL annule l’un d’eux ; corrigé, avec un essai qui échoue sur le code d’avant. Un mineur : une écriture enregistrée après le départ de son auteur se publiait dans une salle abandonnée ; corrigé, sans essai. Un second passage sur ces corrections, les arrivées groupées et la lecture de session : un défaut, une arrivée en échec privait les suivantes de réponse ; corrigé, avec un essai. **Cette dernière correction n’a pas été relue** en C2 ; elle l’a été en C3.
+
+Étape C3 : un passage de `enterprise-security-reviewer` sur le lot, sur les dernières corrections de C2 et sur celle du pont d’essai. Rien de bloquant ; rien à redire sur ces dernières corrections. Un important : les demandes HTTP d’une personne s’empilaient sans limite et pouvaient retenir un tableau, puis tout le service ; 32 au plus attendent maintenant par personne ou par visite, ensuite c’est un refus temporaire (essai). Cinq mineurs. Corrigés : titres écrits en français pour une page en anglais, et plan de mots-clés recalculé sur le poste (essai) ; plafond d’objets d’un visiteur dépassé par des annulations simultanées (sans essai) ; tableau de la visite cherché trop tôt (sans essai) ; droits d’éditer, de copier et mode privé non relus avant l’envoi d’une lecture (essai pour le droit d’éditer). Non retenu : un mode privé qui commence pendant une lecture ; elle montre l’instant d’avant, où rien n’était privé. Une marque posée sur une écriture ne dispense plus du contrôle de ses déclencheurs. Assumé : une personne étrangère au tableau peut encore occuper ces 32 places avec des demandes refusées. **Ces corrections n’ont pas été relues.**
 
 ## Reste à faire
 
@@ -431,10 +484,11 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 - [x] Choix du chemin : raccourci proposé ci-dessus, dont le pilotage a lancé l’étape A.
 - [x] Étape A : moins d’appels. La latence à 120 éditeurs sous PostgreSQL reste à atteindre en B et C.
 - [x] Étape B1 : PostgreSQL en service par réglage, un seul pod, SQLite toujours par défaut.
-- [ ] Étape B2 : retrait de SQLite, sur feu vert du pilotage.
+- [ ] Étape B2 : retrait de SQLite, sur feu vert du pilotage. [Fiche](44-b2-retrait-sqlite.md).
 - [x] Étape C1 : postes, une file par tableau, gestes et ouverture.
 - [x] Étape C2 : gestes du tableau, commentaires, votes et minuteur sur les postes ; ouverture raccourcie.
-- [ ] Fin de l’étape C (visiteurs, présentation, lectures lourdes), puis étape D.
+- [x] Étape C3 : lectures lourdes, ouverture, visiteurs, présentation, verrous, regroupements, conversions.
+- [ ] Étape D : [plan en huit lots](44-d-plusieurs-pods.md).
 
 **Conditions à remplir avant les étapes suivantes.**
 
@@ -443,23 +497,11 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 
 ## Reprise
 
-État au 24 décembre : **étapes C1 et C2 finies.** SQLite reste la base par défaut.
+État au 24 décembre : **étape C finie.** SQLite reste la base par défaut.
 
-**Fin de C, un lot.** Un travail se confie à un poste en l’ajoutant à `desk-work.mjs` ; il ne doit rien lire d’une salle. Une demande HTTP passe par `board-requests.mjs`. Une instruction que l’analyse croit hors du tableau se relit à la main, puis s’ajoute à `reviewed` dans `footprint.mjs`.
+**La suite, dans cet ordre** : [B2, retrait de SQLite](44-b2-retrait-sqlite.md), puis [D, plusieurs pods](44-d-plusieurs-pods.md). Aucune des deux n’est commencée.
 
-| Domaine | Ce qui reste | Priorité |
-|---|---|---|
-| Lectures lourdes par HTTP : tableau entier, versions, exports, recherche | Les jouer sur un poste, comme l’ouverture | 1 |
-| Ouverture | La lecture propre à chacun, une quinzaine d’allers-retours | 1 |
-| Visiteurs | Leurs écritures passent par HTTP ; `visitorBreakoutActive` vient d’une salle : le donner au départ du travail | 2 |
-| Présentation, verrous d’animation, regroupements, conversions | Écritures courtes du fil principal | 2 |
-| Comptes, espaces, administration, annuaire | Rares : peuvent rester sur le fil principal | 3 |
-
-**Pour D** : la session relue juste avant l’écriture (`requireMember`) ne suffit que dans un seul processus. Rejouer les bascules sous charge pour compter les refus.
-
-**Puis B2, un lot :** retrait de SQLite, `server/postgres/frozen.mjs`, `prepare-organization-sso.mjs`, migrations et contrats de transition, mode roulant, essais qui copient un fichier de base (13 et 2, nommés dans `ecarts.mjs`) ; suite PostgreSQL obligatoire. **Avant la première mise en service**, geler `0001-socle` : ensuite, une étape `0002` par changement.
-
-**Puis D**, plusieurs pods (tranche 6) : non réestimée.
+**Ajouter un travail aux postes.** L’écrire dans `desk-work.mjs` ; il ne doit rien lire d’une salle. Une demande HTTP passe par `board-requests.mjs`, une lecture par `board-reads.mjs`. Si l’analyse croit une instruction hors du tableau, elle se rejoue sous le verrou unique : juste, mais lente. La relire avec ses déclencheurs et ses cascades, puis écrire après son premier mot `/* board ?0 */` (rang du paramètre) ou `/* board :boardId */`.
 
 Essais des postes : `tests/postgres/service/desks.test.mjs`. Essais du produit sur le vrai service : `tests/postgres/served.sh` ; `MONAPP_BOARD_DESKS=0` les rejoue sans poste.
 

@@ -43,8 +43,7 @@ export function boardSpaceMoveImpact(rows, roleLevels) {
   return impact;
 }
 
-export function createBoardSpaceMoveReceipts(db) {
-  const key = randomBytes(32);
+export function createBoardSpaceMoveReceipts(db, key = randomBytes(32)) {
   const stored = db.prepare('SELECT version, receipt, expires_at FROM board_space_moves WHERE board_id = ?');
   const save = db.prepare(`INSERT INTO board_space_moves (board_id, version, receipt, expires_at) VALUES (?, 1, ?, ?)
     ON CONFLICT(board_id) DO UPDATE SET version = version + 1, receipt = excluded.receipt, expires_at = excluded.expires_at`);

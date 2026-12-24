@@ -124,8 +124,8 @@ function readFootprint(sql, named) {
 }
 
 /** La table qu’une écriture change, les colonnes qu’elle pose et les identifiants de la seule ligne touchée. */
-function writeFootprint(sql) {
-  const { tokens, plain } = numbered(sql);
+function writeFootprint(sql, named = false) {
+  const { tokens, plain } = numbered(sql, named);
   const [first] = tokens;
   const kind = first?.low === 'replace' ? 'insert' : first?.low;
   if (!['insert', 'update', 'delete'].includes(kind)) return undefined; // WITH … INSERT : tout peut avoir changé.
@@ -195,8 +195,13 @@ const boardTables = new Map([
     'board_grid_area_permits', 'board_table_fields', 'board_table_formula_layouts', 'board_table_row_layouts', 'board_table_shared_views', 'board_table_copy_recovery',
     'board_anonymous_note_attributions', 'board_card_assignees', 'card_assignment_notifications', 'board_card_recovery_origins', 'board_document_suggestions',
     'board_presenter_notes', 'board_presenter_note_cuts', 'board_outline_instructions', 'board_outline_titles', 'board_frame_stages', 'comments',
-    'board_activities', 'board_activity_responses', 'board_presentation_quiz_ballot_speed', 'board_presentation_quiz_publications', 'workshop_timers',
-    'workshop_timer_phases'].map(name => [name, 'board_id']),
+    'board_activities', 'board_activity_responses', 'board_activity_guest_responses', 'board_presentation_quiz_ballot_speed',
+    'board_presentation_quiz_guest_ballot_speed', 'board_presentation_quiz_guest_ballot_bundles', 'board_presentation_quiz_publications', 'workshop_timers',
+    'workshop_timer_phases', 'board_facilitator_locks', 'board_sticky_unlock_requests', 'board_workshop_tools', 'board_timeline_milestones',
+    'board_presentation_outlines', 'board_presentation_outline_paragraph_writes', 'board_presentation_outline_frame_writes', 'board_presentation_sequences',
+    'board_note_cluster_receipts', 'board_note_color_cluster_receipts', 'board_note_tag_cluster_receipts', 'board_note_author_cluster_receipts',
+    'board_note_keyword_cluster_receipts', 'board_visitor_operations', 'board_visitor_comments',
+    'board_visitor_comment_receipts', 'board_visitor_note_history', ...Array.from({ length: 12 }, (_, index) => `board_visitor_note_history_v${index + 2}`)].map(name => [name, 'board_id']),
 ]);
 /**
  * Un total pour tout le service, qu’un déclencheur tient à jour ligne par ligne : PostgreSQL y range les tableaux l’un après l’autre jusqu’à
@@ -209,6 +214,12 @@ const sharedTotals = new Set(['board_object_recovery_totals']);
  * Instructions dont l’analyse ne voit pas à quel tableau elles se tiennent, relues une par une, avec le rang du tableau s’il y est dit. Sommaire de recherche : le numéro d’un document
  * vient d’une lecture de ce tableau, et la génération est celle du tableau nommé. Le rang, s’il y en a un, est celui du tableau.
  */
+/**
+ * La même relecture, écrite après le premier mot de l’instruction par celui qui la tient : « board ?0 », le tableau est le premier paramètre ; « board :boardId »,
+ * son nom ; « board » seul, rien ne le nomme et la raison est dite à côté. Chaque ligne lue ou écrite doit alors appartenir à ce tableau.
+ */
+const mark = /\/\* board((?: (?:\?\d+|[:$@]\w+))*) \*\//u;
+const marked = sql => mark.exec(sql)?.[1].split(' ').filter(Boolean).map(rank => rank.startsWith('?') ? Number(rank.slice(1)) : rank);
 const oneLine = sql => sql.trim().replaceAll(/\s+/gu, ' ');
 const reviewed = new Map([
   // Le texte enrichi d’un objet supprimé : tout part de la ligne de ce tableau, que chaque jointure et la sous-requête suivent.
@@ -328,16 +339,20 @@ export class Footprints {
     const given = rank => typeof rank === 'number' ? args[rank] : args[0]?.[rank] ?? args[0]?.[rank.slice(1)];
     return ranks !== null && ranks.every(rank => given(rank) === boardId);
   }
+  #staysHome = write => Boolean(write) && [...write.touched].every(table => boardTables.has(table) || sharedTotals.has(table));
   #scopeOf(sql, writes) {
     const known = reviewed.get(oneLine(sql));
     if (known) return known;
+    const said = marked(sql);
+    // La marque vaut pour le texte relu ; ses déclencheurs et ses cascades, eux, peuvent changer sans elle.
+    if (said) return !writes || this.#staysHome(this.write(sql)) ? said : null;
     const { words } = this.read(sql);
     const { places } = readFootprint(sql, true);
     const write = writes ? this.write(sql) : undefined;
     const ranks = [];
     if (writes) {
-      const own = write && write.keys.find(({ column }) => column === boardTables.get(write.table));
-      if (!own || [...write.touched].some(table => !boardTables.has(table) && !sharedTotals.has(table)) || words.has('select')) return null;
+      const own = write && (writeFootprint(sql, true)?.keys ?? []).find(({ column }) => column === boardTables.get(write.table));
+      if (!own || !this.#staysHome(write) || words.has('select')) return null;
       ranks.push(own.at);
     }
     for (const [table, column] of boardTables) {

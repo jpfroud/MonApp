@@ -93,12 +93,15 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
   const pressed = useContext(PressContext);
   const [open, setOpen] = useState<{ label: string; focus: boolean }>();
   const hover = useRef(0);
+  const hovered = useRef<string>(undefined);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => () => window.clearTimeout(hover.current), []);
 
   // La souris ouvre et referme le sous-menu au survol ; un court délai laisse traverser la liste en diagonale.
+  // Seul un vrai mouvement compte : un sous-menu qui se referme sous une souris immobile fait « entrer » le pointeur dans l’entrée du dessous.
   const hoverItem = (event: ReactPointerEvent, action: BoardContextAction) => {
-    if (event.pointerType !== 'mouse') return;
+    if (event.pointerType !== 'mouse' || hovered.current === action.label) return;
+    hovered.current = action.label;
     window.clearTimeout(hover.current);
     if (open?.label === action.label) return;
     hover.current = window.setTimeout(() => {
@@ -107,6 +110,7 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
   };
   const closeSubmenu = useCallback((label: string) => {
     setOpen(undefined);
+    hovered.current = undefined;
     triggers.current.get(label)?.focus({ preventScroll: true });
   }, []);
 
@@ -116,7 +120,8 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
       const common = {
         type: 'button', 'aria-label': action.label, disabled: action.disabled, tabIndex: -1,
         className: action.danger ? 'board-context-menu__danger' : undefined,
-        onPointerEnter: (event: ReactPointerEvent) => hoverItem(event, action),
+        onPointerMove: (event: ReactPointerEvent) => hoverItem(event, action),
+        onPointerLeave: () => { hovered.current = undefined; },
       } as const;
       const content = <>{action.icon}<span>{action.label}</span>{action.checked && <Check className="board-context-menu__check" size={16} aria-hidden="true"/>}</>;
       if (action.submenu) return <Fragment key={action.label}>
