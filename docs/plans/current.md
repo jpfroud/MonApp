@@ -11,7 +11,7 @@
 | Sujet | État | Où |
 |---|---|---|
 | Cinquième préversion, `7d206f30` | Prête derrière le bouton du propriétaire, qui publie | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
-| « Dernier éditeur » et thèmes des textes | Livrés dans `a338b27f` ; seconde relecture de sécurité et bascule réelle en cours | [lot 66](../../specs/018-experience-mural/lots/66-dernieres-lignes-du-releve.md) |
+| « Dernier éditeur » et thèmes des textes | Livrés dans `a338b27f` ; relus deux fois et bascule réelle essayée, `2f086538` ; hors de la cinquième | [lot 66](../../specs/018-experience-mural/lots/66-dernieres-lignes-du-releve.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
 | PostgreSQL et plusieurs pods | ADR 0007 proposé, à valider avant la bascule ; tranche 1 livrée, tranche 2 en cours, essais seulement | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
 | Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../project/feature-parity.md) |
