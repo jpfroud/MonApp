@@ -1,3 +1,4 @@
+import { createTextMeasure } from './text-measure.ts';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { BoardObject, Point } from './model';
 import { plainCanvasLines } from './plain-text-lines.ts';
@@ -18,9 +19,9 @@ export const usualColumn = 150, usualRow = 80;
 const widestWord = 480;
 const same = (first: number, second: number, slack = 0.01) => Math.abs(first - second) <= slack;
 
-let context: CanvasRenderingContext2D | null | undefined;
+const textMeasure = createTextMeasure();
 const measureOnCanvas: TableMeasure = (font, text) => {
-  context ??= globalThis.document?.createElement('canvas').getContext('2d') ?? null;
+  const context = textMeasure();
   if (!context) return Array.from(text).length * 9;
   if (context.font !== font) context.font = font;
   return context.measureText(text.replaceAll('\t', '    ')).width;

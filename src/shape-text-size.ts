@@ -1,3 +1,4 @@
+import { createTextMeasure } from './text-measure.ts';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
@@ -17,7 +18,8 @@ export const fitsShapeText = (object: BoardObject) => object.fontSize === undefi
 type Word = { text: string; width: number; letters?: number[] };
 type Context = Pick<CanvasRenderingContext2D, 'font' | 'measureText'> | null;
 
-let context: Context | undefined;
+const textMeasure = createTextMeasure();
+let context: CanvasRenderingContext2D | null = null;
 const sizes = new WeakMap<BoardObject, number>();
 const recent = new Map<string, number>();
 
@@ -51,7 +53,7 @@ function wrap(paragraphs: Word[][], width: number, limit: number) {
 }
 
 function fit(object: BoardObject, text: string, width: number, height: number) {
-  if (context === undefined && typeof document !== 'undefined') context = document.createElement('canvas').getContext('2d');
+  context = textMeasure();
   if (context) context.font = `${object.fontStyle ?? 'normal'} ${object.fontWeight === 'bold' ? 700 : 550} ${shapeTextSize}px Inter, Segoe UI, sans-serif`;
   const paragraphs = text.split('\n').map(line => (line.match(/[ \t]+|[^ \t]+/gu) ?? [])
     .map(word => ({ text: word, width: measureText(word.replaceAll('\t', '    ')) })));

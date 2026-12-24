@@ -1,3 +1,4 @@
+import { createTextMeasure } from './text-measure.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -11,7 +12,7 @@ export const stickyTextLeading = 1.24;
 const largestLine = 1 / 5;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
-let measureContext: CanvasRenderingContext2D | null | undefined;
+const textMeasure = createTextMeasure();
 
 export function wrapsBetweenCharacters(text: string) {
   return characterWrappingScripts.test(text);
@@ -127,8 +128,7 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
     && last.size === object.fontSize && last.weight === weight && last.italic === italic && last.align === align) return last.layout;
 
   const { padding, paddingTop, width, height } = stickyTextBox(object, tag);
-  if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
-  const context = measureContext;
+  const context = textMeasure();
   const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
   const wrap = (size: number, breakWords = true) => {
     if (context) context.font = `${italic} ${weight} ${size}px ${stickyTextFont}`;

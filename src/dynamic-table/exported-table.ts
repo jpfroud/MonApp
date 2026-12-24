@@ -1,3 +1,4 @@
+import { createTextMeasure } from '../text-measure.ts';
 import type { BoardPaper } from '../board-background.ts';
 import { inkOnFill, paperUnder } from '../canvas-object-style.ts';
 import { frameTitleLine } from '../frame-title-line.ts';
@@ -41,9 +42,9 @@ export const kindIcons: Record<ColumnKind, string> = {
 };
 
 type Measure = (text: string, size: number, weight: number) => number;
-let context: CanvasRenderingContext2D | null | undefined;
+const textMeasure = createTextMeasure();
 const measure: Measure = (text, size, weight) => {
-  if (context === undefined) context = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  const context = textMeasure();
   if (!context) return [...text].length * size * 0.55;
   context.font = `${weight} ${size}px ${exportedTableFont}`;
   return context.measureText(text).width;

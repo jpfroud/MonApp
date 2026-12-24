@@ -1,3 +1,4 @@
+import { createTextMeasure } from './text-measure.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import type { BoardPaper } from './board-background.ts';
@@ -33,7 +34,7 @@ export type RichCanvasTextLayout = Readonly<Layout>;
 
 const boardFont = 'Inter, Segoe UI, sans-serif';
 const layouts = new Map<string, { format: BoardLabelTextFormat; key: string; layout: Layout }>();
-let measureContext: CanvasRenderingContext2D | null | undefined;
+const textMeasure = createTextMeasure();
 
 export function clearRichCanvasLayouts() {
   layouts.clear();
@@ -146,8 +147,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     paragraphs.push({ start, end, segments: projection?.segments ?? [], tokens: tokenize(line, start), list: list.get(start) });
     start = end + 1;
   }
-  if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
-  const context = measureContext;
+  const context = textMeasure();
   let activeFont = '';
   function selectFont(style: BoardRichTextSegmentStyle, size: number) {
     const font = canvasFont(style, size, fallback);
@@ -351,9 +351,10 @@ export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanva
 
 function measuredAdvance(layout: Layout, start: number, end: number, style: BoardRichTextSegmentStyle) {
   const text = layout.source.slice(start, end).replaceAll('\t', '    ');
-  if (!text || !measureContext) return text.length * layout.size * 0.55;
-  measureContext.font = canvasFont(style, layout.size, layout.fallback);
-  return measureContext.measureText(text).width;
+  const context = text ? textMeasure() : null;
+  if (!context) return text.length * layout.size * 0.55;
+  context.font = canvasFont(style, layout.size, layout.fallback);
+  return context.measureText(text).width;
 }
 
 /** Abscisse d’un point d’insertion depuis le début du texte de sa ligne. */
