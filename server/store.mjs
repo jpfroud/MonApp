@@ -57,7 +57,7 @@ import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachm
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
 import { createFacilitatorLocks, facilitatorLockClaimSchema, initializeFacilitatorLocks, inspectFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
-import { facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
+import { facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
@@ -181,7 +181,7 @@ import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './org
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { createGeneralAccess, personalInvite } from './general-access.mjs';
-import { createOrganizationSsoOwnerCheck, requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
+import { createOrganizationSsoOwnerCheck, requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
