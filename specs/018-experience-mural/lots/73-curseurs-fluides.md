@@ -23,7 +23,7 @@ La page demande les chemins (`cursorPaths=1`, ou `visitor-paths-watch` pour un v
 
 ## Mesures
 
-Deux vrais navigateurs, un geste à vitesse constante, la place du curseur relevée à chaque image. « Écart » : changement moyen de vitesse d’une image à la suivante ; 0 est parfait, les chiffres relevés chez Mural donnent environ 0,09. « Retard » : de la main d’Anne à l’écran de Bruno, sur la même machine. Même parcours sur le code d’avant (`02777e3e`), Chromium.
+Deux vrais navigateurs, un geste à vitesse constante, la place du curseur relevée à chaque image. « Écart » : changement moyen de vitesse d’une image à la suivante ; 0 est parfait, les chiffres relevés chez Mural donnent environ 0,09. « Retard » : de la main d’Anne à l’écran de Bruno, sur la même machine. Même parcours sur le code d’avant (`02777e3e`), Chromium. L’outil comptait alors une image de trop dans le retard, soit 17 ms, avant comme après, sauf à 120 Hz ; il est corrigé depuis.
 
 | Ce qui bouge | Écart avant | Écart après | Retard avant | Retard après |
 |---|---|---|---|---|

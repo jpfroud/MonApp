@@ -32,7 +32,9 @@ export function watchFrames(page, { hz } = {}) {
       window.cancelAnimationFrame = id => { waiting.delete(id); };
     } else {
       window.requestAnimationFrame = callback => { log.requested++; return native(callback); };
-      const watch = time => { native(watch); if (log.active) play(time); };
+      // Ce relevé passe avant le dessin de l’image : il lit donc la précédente, à qui il rend son heure.
+      let drawn;
+      const watch = time => { native(watch); if (log.active && drawn !== undefined) play(drawn); drawn = time; };
       native(watch);
     }
     const prototype = CanvasRenderingContext2D.prototype;
