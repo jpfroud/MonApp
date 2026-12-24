@@ -69,6 +69,10 @@ export async function migrate(location, { contracts = [], account }) {
     const added = plan([...before.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
     for (const name of added) await inTransaction(client, () => installStep(client, name));
     await inTransaction(client, () => grant(client, account));
+    // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
+    const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
+      WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);
+    if (unknown) await client.query(`ANALYZE ${unknown}`);
     return { added, installed: (await installedSteps(client)).map(({ name }) => name) };
   });
 }

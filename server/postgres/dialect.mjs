@@ -94,6 +94,59 @@ const textArguments = new Set(['printf', 'lower', 'upper', 'replace', 'substr', 
   'json_array_length', 'json_remove', 'json_patch', 'jsonb_extract', 'jsonb_remove', 'jsonb_patch', 'jsonb']);
 const numberArguments = new Set(['sum', 'avg', 'abs', 'round', 'char', 'randomblob']);
 
+/**
+ * Les étapes d’un déclencheur, où le JSON de NEW et d’OLD n’est analysé qu’une fois, juste avant la première étape qui le lit.
+ * Une condition qui vérifie elle-même le JSON le trouve NULL s’il est invalide ; ailleurs, un JSON invalide reste une erreur.
+ * Les comparaisons courantes deviennent celles de jsonb : PostgreSQL prépare chaque expression à chaque transaction, et une petite coûte moins.
+ * Deux nombres y sont égaux par leur valeur, comme dans SQLite ; un null y reste une absence, d’où nullif.
+ */
+const field = kinds => `cv_json_(${kinds})\\((NEW|OLD)\\.(\\w+), '(\\$(?:\\.[A-Za-z_]\\w*)+)'\\)`;
+const anyField = new RegExp(field('extract|type|text|comparable|member'), 'gu');
+const twoFields = new RegExp(`${field('extract|member')} IS DISTINCT FROM ${field('extract|member')}`, 'gu');
+const oneWord = new RegExp(`${field('extract')} (=|<>|IS DISTINCT FROM|IS NOT DISTINCT FROM) '("\\w+")'`, 'gu');
+const oneFlag = new RegExp(`${field('comparable')} = 1(?![\\d.])`, 'gu');
+const oneKind = new RegExp(`${field('type')} (=|IS NOT DISTINCT FROM) '(object|array|text)'`, 'gu');
+const oneText = new RegExp(`= ${field('text')}`, 'gu');
+const otherKind = /cv_json_type\((\w+)\.payload, '\$\.(\w+)'\) = 'object'/gu;
+const present = new RegExp(`${field('type')} (IS NOT NULL|IS NULL)`, 'gu');
+function cachedJson(steps) {
+  const all = steps.join('\n');
+  const variables = new Set();
+  const lines = steps.flatMap(step => {
+    const first = [];
+    const read = (row, column, path) => {
+      const variable = `cv_${row.toLowerCase()}_${column}`;
+      if (!variables.has(variable)) {
+        variables.add(variable);
+        first.push(`${variable} := cv_parsed${all.includes(`cv_json_valid(${row}.${column})`) ? '_if_valid' : ''}(${row}.${column});`);
+      }
+      return `${variable} #> '{${path.slice(2).replaceAll('.', ',')}}'`;
+    };
+    const value = (...place) => `nullif(${read(...place)}, 'null')`;
+    const text = step.replaceAll(/cv_json_quote\('(\w+)'::text\)/gu, `'"$1"'`)
+      .replaceAll(twoFields, (whole, kind, row, column, path, other, row2, column2, path2) => {
+        if (kind !== other) return whole;
+        if (kind === 'member') return `(${read(row, column, path)}) IS DISTINCT FROM (${read(row2, column2, path2)})`;
+        // jsonb distingue true de 1, que SQLite confond : une différence se confirme sur le texte, en un seul appel.
+        return `((${value(row, column, path)}) IS DISTINCT FROM (${value(row2, column2, path2)}) AND cv_json_differs(${row}.${column}, '${path}', ${row2}.${column2}, '${path2}'))`;
+      })
+      .replaceAll(oneWord, (whole, kind, row, column, path, sign, word) => `${value(row, column, path)} ${sign} '${word}'`)
+      .replaceAll(oneFlag, (whole, kind, row, column, path) => `${value(row, column, path)} IN ('1', 'true')`)
+      .replaceAll(oneKind, (whole, kind, row, column, path, sign, wanted) => `jsonb_typeof(${read(row, column, path)}) ${sign} '${wanted === 'text' ? 'string' : wanted}'`)
+      .replaceAll(oneText, (whole, kind, row, column, path) => `= (${read(row, column, path).replace('#>', '#>>')})`)
+      .replaceAll(present, (whole, kind, row, column, path, test) => `(${read(row, column, path)}) ${test}`)
+      .replaceAll(otherKind, (whole, row, key) => ['NEW', 'OLD'].includes(row) ? whole : `jsonb_typeof(cv_parsed(${row}.payload) -> '${key}') = 'object'`)
+      .replaceAll(anyField, (whole, kind, row, column, path) => {
+        const found = read(row, column, path);
+        if (kind === 'type') return `cv_json_kind(${found})`;
+        const raw = `cv_json_${kind === 'member' ? 'member' : 'raw'}(${found}, ${row}.${column}, '${path}')`;
+        return { text: `cv_text(${raw})`, comparable: `cv_json_order(${raw})` }[kind] ?? raw;
+      });
+    return [...first, text];
+  });
+  return { declared: variables.size ? `DECLARE ${[...variables].map(variable => `${variable} jsonb;`).join(' ')}\n` : '', lines };
+}
+
 class Translator {
   constructor(sql, { schema = new Schema(), parameterKinds = () => 'any', temporary } = {}) {
     this.source = sql;
@@ -674,7 +727,9 @@ class Translator {
       this.need(')');
       const alias = this.alias() ?? `derivee${this.at}`;
       add(alias, columns);
-      return `(${nested}) AS ${name(alias)}`;
+      // Des champs tirés d’une liste JSON se lisent une fois par élément ; recopiés dans la requête, ils se liraient à chaque emploi.
+      const once = /^SELECT (?!DISTINCT).* FROM LATERAL cv_json_each\([^()]*\) AS \w+$/su.test(nested) ? ' OFFSET 0' : '';
+      return `(${nested}${once}) AS ${name(alias)}`;
     }
     const table = this.table();
     if (this.is('(')) {
@@ -976,8 +1031,8 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     const target = short(`${temporary ? 'temp_' : ''}${trigger}`);
     const routine = name(short(`${target}_fn`));
     // Un IF par condition : « NULL AND … » calcule la suite dans PostgreSQL, alors que SQLite s’arrête là.
-    const steps = body.join('\n  ');
-    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\nBEGIN\n  ${conditions.map(one => `IF ${one} THEN `).join('')}${steps}${' END IF;'.repeat(conditions.length)}\n`
+    const { declared, lines } = cachedJson([...conditions.map(one => `IF ${one} THEN`), ...body]);
+    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\n${declared}BEGIN\n  ${lines.join('\n  ')}${' END IF;'.repeat(conditions.length)}\n`
       + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$`,
     `CREATE TRIGGER ${name(target)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`];
     if (!exists) return definition.join(';\n');

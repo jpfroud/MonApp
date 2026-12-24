@@ -20,7 +20,7 @@ function requireShape(ok, message) {
 }
 
 /** `10.0.0.5/32:8000`, `[fd00::/8]:8000` ou `projet:8000` : un bloc d’adresses ou un projet du cluster, et un port. */
-function destination(value) {
+export function destination(value) {
   const [, block, port] = /^(.+):(\d{1,5})$/u.exec(value) ?? [];
   requireShape(block && portNumber(port), 'Une destination --egress-to s’écrit adresse/préfixe:port ou projet:port.');
   const ports = [{ protocol: 'TCP', port: Number(port) }];

@@ -2,7 +2,7 @@
 import { connect, createServer } from 'node:net';
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { from, to } = workerData;
+const { from, to, delay = 0 } = workerData;
 const pairs = new Set();
 const state = { open: true, marker: undefined, deliver: true, cuts: 0 };
 const server = createServer(client => {
@@ -22,7 +22,14 @@ const server = createServer(client => {
     }
     base.write(chunk);
   });
-  base.on('data', chunk => { if (!silent) client.write(chunk); });
+  base.on('data', chunk => {
+    if (silent) return;
+    if (!delay) return client.write(chunk);
+    // setTimeout arrondit à la milliseconde supérieure : l’attente active garde le délai demandé, sur un cœur à part.
+    const until = performance.now() + delay;
+    const send = () => performance.now() < until ? setImmediate(send) : client.write(chunk);
+    send();
+  });
   for (const [one, other] of [pair, pair.toReversed()]) one.on('error', () => {}).on('close', () => { other.destroy(); pairs.delete(pair); });
 });
 const cut = () => { for (const pair of pairs) for (const socket of pair) socket.destroy(); };
