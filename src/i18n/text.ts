@@ -17,6 +17,7 @@ export let language = 'fr';
 export let locale = 'fr-FR';
 let texts = new Map<string, string | PluralForms>();
 let plurals = new Intl.PluralRules('fr');
+let sources: Map<string, string[]> | undefined;
 
 /** Les espaces insécables et fines comptent comme des espaces : elles se voient mal dans un catalogue. */
 export const textKey = (text: string) => text.normalize('NFC').replace(/[\u00a0\u202f]/gu, ' ');
@@ -28,6 +29,7 @@ export function installTexts(next: { language: string; locale: string; catalogue
   locale = next.locale;
   texts = new Map(next.catalogues.flatMap(catalogue => Object.entries(catalogue)));
   plurals = new Intl.PluralRules(next.language);
+  sources = undefined;
 }
 
 export const fill = (text: string, values?: Readonly<Record<string, unknown>>) => values
@@ -36,6 +38,29 @@ export const fill = (text: string, values?: Readonly<Record<string, unknown>>) =
 function find(key: string, french: string) {
   const found = texts.get(key);
   return typeof found === 'string' ? found : french;
+}
+
+/**
+ * Phrases françaises dont ce texte affiché peut venir : un nom durable, le même dans toutes les langues. Plusieurs quand
+ * la traduction les confond ; aucune si le texte n’est pas une traduction. Une phrase à un trou se relit aussi.
+ */
+export function frenchSources(text: string): string[] {
+  if (language === 'fr') return [textKey(text)];
+  if (!sources) {
+    sources = new Map();
+    for (const [key, translation] of texts) if (typeof translation === 'string') {
+      const phrase = key.replace(/ ⟦.*⟧$/u, '');
+      sources.set(translation, [...sources.get(translation) ?? [], phrase]);
+    }
+  }
+  const whole = sources.get(text);
+  if (whole) return whole;
+  return [...sources].flatMap(([translation, phrases]) => {
+    const [before, hole, after, ...more] = translation.split(/\{(\w+)\}/u);
+    if (!hole || more.length || !(before + after).trim() || text.length <= before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return [];
+    const inside = sources!.get(text.slice(before.length, text.length - after.length)) ?? [];
+    return phrases.flatMap(phrase => inside.map(value => fill(phrase, { [hole]: value })));
+  });
 }
 
 /** Texte brut d’une phrase, trous compris : pour `rich`. */
