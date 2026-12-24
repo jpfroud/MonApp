@@ -110,7 +110,7 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
       {fieldError && <p id={`${field}-error`} className="form-error" role="alert">{fieldError}</p>}
     </div>
     {!parsed.issue && <div className="sticky-batch-preview">
-      <p role="status">{plural(count, '1 note à créer', '{count} notes à créer', { count })}</p>
+      <p role="status">{plural(count, '{count} note à créer', '{count} notes à créer', { count })}</p>
       {parsed.mode === 'cells' && parsed.layout && <small>
         {plural(parsed.layout.rows, '1 ligne', '{count} lignes', { count: parsed.layout.rows })} × {plural(parsed.layout.columns, '1 colonne', '{count} colonnes', { count: parsed.layout.columns })}
       </small>}

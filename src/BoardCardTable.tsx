@@ -152,7 +152,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
     if (!canReplicateContent) return;
     try {
       const csv = cardTableCsv(projection);
-      downloadFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${boardName}-cartes.csv`);
+      downloadFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), t('{name}-cartes.csv', { name: boardName }));
     } catch (error) { setFailure(error instanceof Error ? error.message : t('L’export CSV n’a pas pu être produit.')); }
   }
 

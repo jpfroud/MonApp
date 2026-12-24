@@ -64,8 +64,8 @@ export default function CanvasBoundsSettings({ state, centers, editable, objects
           disabled={busy} onChange={event => edit({ height: event.target.value })}/></label>
       </div>}
       {displayed.bounded && <p className="appearance-feedback">{t('De 320 à 60 000 unités par côté.')}{centers && t(' Le cadre se centre sur le contenu.')}{' '}{t('Les objets gardent leur position.')}</p>}
-      {outside > 0 && <p className="appearance-feedback" role="status">{plural(outside, 'Un objet reste hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.',
-        '{count} objets restent hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.', { count: outside.toLocaleString(locale) })}</p>}
+      {outside > 0 && <p className="appearance-feedback" role="status">{plural(outside, 'Un objet reste hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.',
+        '{count} objets restent hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.', { count: outside.toLocaleString(locale) })}</p>}
       {stale && <p className="appearance-feedback" role="status">{rich('Le réglage partagé a changé. <link>Relire les dimensions</link>', { link: text => <button className="text-button" type="button"
         onClick={() => { setDraft(undefined); setError(''); }}>{text}</button> })}</p>}
       <button className="button button-secondary" type="button" disabled={busy || stale || !valid || !changed} onClick={() => void submit()}>

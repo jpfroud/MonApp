@@ -2,18 +2,19 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-const waiting = Object.keys(JSON.parse(source('src/i18n/pending.json'))).filter(path => path.startsWith('src/')).map(source).join('\n');
+const waiting = Object.keys(JSON.parse(source('src/i18n/pending.json'))).filter(path => path.startsWith('src/')).map(source).join('\n')
+  .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gmu, '').replace(/\b(?:t|tc|rich)\((?:'[^'\n]*', )?'[^'\n]*'/gu, '');
+const phrases = new Set([...waiting.matchAll(/'([^'\n]+)'|"([^"\n]+)"|>([^<>{}]+)(?=[<{])/gu)].map(([, ...texts]) => texts.find(Boolean).trim().replace(/\s+/gu, ' ')));
+const glued = [...waiting.matchAll(/`([^`$\n]*)\$\{/gu)].map(([, start]) => start).filter(start => start.length > 5);
 /**
- * Ce qui se lit en français sans attendre une autre tranche : une phrase encore écrite dans un fichier de `pending.json` est mise de côté,
- * et redevient une faute dès que ce fichier quitte la liste.
+ * Ce qui se lit en français sans attendre une autre tranche : une phrase entière encore écrite en dur dans un fichier de `pending.json`
+ * est mise de côté, et redevient une faute dès que ce fichier quitte la liste.
  */
 export const overdue = found => found.filter(line => {
   const text = line.slice(line.indexOf(': ') + 2);
   const [first, ...rest] = text.split(' ');
-  const glued = waiting.includes(`${first} \${`) || waiting.includes(`'${first}'`) && waiting.includes(`'${rest.join(' ')}'`);
-  return !waiting.includes(text) && !glued;
+  return !phrases.has(text) && !glued.some(start => text.startsWith(start)) && !(phrases.has(first) && phrases.has(rest.join(' ')));
 });
-
 const shots = process.env.MONAPP_SHOTS;
 export const shoot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${page.viewportSize().width}-${name}.png` }); };
 

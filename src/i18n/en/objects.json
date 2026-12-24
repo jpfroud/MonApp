@@ -26,10 +26,6 @@
     "one": "1 row",
     "other": "{count} rows"
   },
-  "1 note à créer | {count} notes à créer": {
-    "one": "1 note to create",
-    "other": "{count} notes to create"
-  },
   "10 filtres maximum.": "10 filters maximum.",
   "Abandonner la liaison": "Discard the connection",
   "Abandonner la liaison (Échap)": "Discard the connection (Esc)",
@@ -89,7 +85,7 @@
   "Ajouter une colonne décimale": "Add a decimal column",
   "Ajouter une colonne à droite": "Add a column on the right",
   "Ajouter une icône": "Add an icon",
-  "Ajouter une ligne dans « {label} »": "Add a row in “{label}”",
+  "Ajouter une ligne dans « {label} »": "Add a row to “{label}”",
   "Ajouter une ligne en bas": "Add a row at the bottom",
   "Ajouter une légende": "Add a caption",
   "Ajouter à mes couleurs": "Add to my colors",
@@ -666,7 +662,7 @@
   "La page s’est fermée pendant votre saisie, et ce texte ne peut pas reprendre à sa place.": "The page closed while you were typing, and this text can’t go back where it was.",
   "La page s’est fermée pendant votre saisie, et cet objet a changé depuis.": "The page closed while you were typing, and this object has changed since.",
   "La page s’est fermée pendant votre saisie, et cet objet n’est plus là.": "The page closed while you were typing, and this object is no longer there.",
-  "La page s’est fermée pendant votre saisie, et un mode privé est en cours.": "The page closed while you were typing, and a private mode is on.",
+  "La page s’est fermée pendant votre saisie, et un mode privé est en cours.": "The page closed while you were typing, and private mode is on.",
   "La plage contient plus de {notes} cellules renseignées. Choisissez une plage plus petite.": "The range has more than {notes} filled cells. Choose a smaller range.",
   "La plage ne tient pas : un tableau compte au plus {rows} lignes et {columns} colonnes.": "The range doesn’t fit: a table can have up to {rows} rows and {columns} columns.",
   "La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.": "The range overlaps merged cells. Unmerge them, then paste again.",
@@ -1341,6 +1337,10 @@
     "other": "{count} cards outside this period"
   },
   "{count} cartes au plus": "Up to {count} cards",
+  "{count} note à créer | {count} notes à créer": {
+    "one": "1 note to create",
+    "other": "{count} notes to create"
+  },
   "{count} paragraphes au plus": "Up to {count} paragraphs",
   "{count} point à vérifier | {count} points à vérifier": {
     "one": "{count} item to review",
@@ -1355,6 +1355,7 @@
     "other": "{label}, {count} objects. Alt and right arrow to move between them."
   },
   "{name} · Objet sélectionné": "{name} · Selected object",
+  "{name}-cartes.csv": "{name}-cards.csv",
   "{rows} lignes et {columns} colonnes au plus": "Up to {rows} rows and {columns} columns",
   "{title} (ligne {number})": "{title} (row {number})",
   "{title} · Préparation privée jusqu’à la révélation sur le tableau.": "{title} · Private preparation until it’s revealed on the board.",
