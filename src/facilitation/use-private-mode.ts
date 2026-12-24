@@ -102,6 +102,14 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     if (!object || !stored || object.content === undefined || object.content === stored) return note;
     return { ...note, object: { ...contents.current.get(stored), type: object.type, content: stored } };
   }, []);
+  /** Ce qu’une écriture jamais partie doit rendre à son auteur, d’après ce que le serveur gardait de la note. */
+  const unsent = useCallback((id: string, note: PrivateNote | null, known: PrivateNote | undefined): { text?: string; object?: PrivateNote; removals?: number; drawings?: number } => {
+    // Révélée avant que son retrait arrive : son auteur la croit effacée.
+    if (!note) return { removals: known ? 1 : 0 };
+    // Seule la place d’un contenu déjà rangé a pu se perdre : il est sur le tableau.
+    if (holdsContent(note)) return note.object?.content === undefined || note.object.content !== known?.object?.content ? { object: note } : {};
+    return { ...(note.text !== known?.text && { text: note.text }), drawings: !known && withoutText(note) ? 1 : 0 };
+  }, []);
   /** `own` : la note dont cet état suit l’envoi. */
   const receive = useCallback((next: PrivateState | null, own?: string) => {
     const { current } = work;
@@ -123,19 +131,15 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     const objects = waiting.filter(holdsContent);
     let drawings = waiting.filter(withoutText).length;
     let removals = 0;
+    const keep = (left: ReturnType<typeof unsent>) => {
+      if (left.text !== undefined) lost.push(left.text);
+      if (left.object) objects.push(left.object);
+      drawings += left.drawings ?? 0;
+      removals += left.removals ?? 0;
+    };
     if (previous ? next?.round?.id !== previous : !next?.round && current.drafts.size) {
-      const known = new Map(current.state?.notes.map(note => [note.id, note.text]));
-      for (const [id, { note }] of current.drafts) {
-        if (note && holdsContent(note)) {
-          // Seule la place d’un contenu déjà rangé a pu se perdre : il est sur le tableau.
-          if (note.object?.content === undefined || note.object.content !== contentOf(current.state, id)) objects.push(note);
-          continue;
-        }
-        if (note && note.text !== known.get(id)) lost.push(note.text);
-        if (note && !known.has(id) && withoutText(note)) drawings += 1;
-        // Révélée avant que son retrait arrive : son auteur la croit effacée.
-        else if (!note && known.has(id)) removals += 1;
-      }
+      const known = new Map(current.state?.notes.map(note => [note.id, note]));
+      for (const [id, { note }] of current.drafts) keep(unsent(id, note, known.get(id)));
       current.drafts.clear();
       current.undo = [];
       current.redo = [];
@@ -153,6 +157,15 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       if (current.state!.notes.some(({ id }) => !kept.has(id) && !current.removed.has(id))) {
         current.undo = [];
         current.redo = [];
+        // Une révélation lourde publie par parts, la manche restant ouverte : ce qui s’écrivait encore dans ces notes revient à son auteur.
+        for (const note of current.state!.notes) {
+          const draft = current.drafts.get(note.id)?.note;
+          if (!draft || kept.has(note.id) || current.removed.has(note.id)) continue;
+          keep(unsent(note.id, draft, note));
+          current.drafts.delete(note.id);
+          current.refused.delete(note.id);
+        }
+        publishDrafts();
       }
     }
     giveBack(lost, removals, drawings);
@@ -161,7 +174,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     current.state = next;
     setState(next);
     leavePlaces();
-  }, [adopt, giveBack, giveBackObjects, leavePlaces, publishDrafts]);
+  }, [adopt, giveBack, giveBackObjects, leavePlaces, publishDrafts, unsent]);
 
   useEffect(() => {
     const { current } = work;
@@ -305,6 +318,12 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       }
       if (!latestWrite) return;
       if (removal || failure.code === 'private_note_closed') {
+        if (failure.code === 'private_note_closed') {
+          // Déjà sur le tableau : le texte ou l’image revient à son auteur, et un retrait arrivé trop tard se dit.
+          const left = unsent(id, current.drafts.get(id)!.note, current.state?.notes.find(note => note.id === id));
+          giveBack(left.text === undefined ? [] : [left.text], removal ? 1 : 0, left.drawings);
+          if (left.object) giveBackObjects([left.object]);
+        }
         current.drafts.delete(id);
         publishDrafts();
         if (!removal) setError(failure.message);
@@ -324,7 +343,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [accountId, boardId, enabled, publishDrafts, receive, setOffline]);
+  }, [accountId, boardId, enabled, giveBack, giveBackObjects, publishDrafts, receive, setOffline, unsent]);
 
   // Chaque écriture de cette personne est aussi annoncée ici : relire, sans interrompre un envoi en cours.
   useEffect(() => { work.current.refresh(); }, [active, revision]);

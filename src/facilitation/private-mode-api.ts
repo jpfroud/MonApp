@@ -49,8 +49,8 @@ export class PrivateRequestError extends Error {
 
 export async function requestPrivateMode(boardId: string, accountId: string, signal: AbortSignal, action?: PrivateAction): Promise<PrivateState> {
   const body = action && JSON.stringify(action);
-  // Une image met plus de temps à partir qu’un post-it.
-  const patience = body && body.length > 32_000 ? 60_000 : 8_000;
+  // Une image met plus de temps à partir qu’un post-it, et une manche pleine d’images à paraître.
+  const patience = body && (body.length > 32_000 || ['close', 'reveal-own'].includes(action.action)) ? 60_000 : 8_000;
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop`, {
     credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
     headers: { 'X-MonApp-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },

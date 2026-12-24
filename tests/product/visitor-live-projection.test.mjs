@@ -128,6 +128,7 @@ async function fixture(t) {
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     widen() { wide = true; },
+    hold: () => live.hold(boardId),
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
     revokeBeforeProjection(actor) { revokeAtProjection = actor.sessionHash; },
     expire() { expiresAt = Date.now() - 1; live.invalidate(); },
@@ -138,6 +139,23 @@ const isType = type => frame => frame.type === type;
 const atRevision = (type, revision) => frame => frame.type === type && frame.revision === revision;
 const baseAck = basis => ({ type: 'projection-base', basis });
 const deltaAck = ack => ({ type: 'projection-applied', ack });
+
+test('while a heavy round appears part by part, visitors wait and read the board once', async t => {
+  const f = await fixture(t);
+  const peer = await f.connect();
+  peer.send(baseAck((await f.attest(peer)).projectionBasis));
+  peer.send(deltaAck((await peer.next(atRevision('projection-delta', f.advance()))).ack));
+  const [first, second] = [f.hold(), f.hold()];
+  const reads = f.deltaReads.length;
+  for (let part = 0; part < 5; part++) { f.advance(`Part ${part}`); await new Promise(resolve => setTimeout(resolve, 30)); }
+  first();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(f.deltaReads.length, reads, 'une autre révélation dure encore');
+  second();
+  const whole = await peer.next(atRevision('projection-delta', 6));
+  assert.deepEqual([whole.fromRevision, whole.objects[0].text], [1, 'Part 4']);
+  assert.equal(peer.frames.filter(isType('projection-delta')).length, 2);
+});
 
 test('visitor projection binds each offer to its socket, preserves one batch in flight and keeps legacy notices', async t => {
   const f = await fixture(t);

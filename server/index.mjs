@@ -3501,26 +3501,27 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const action = privateWorkshopAction(Number(request.headers['content-length']) > 32 * 1024
             ? await withinBudget(user.id, request, heldBodyLimit, () => readJson(request, false, heldBodyLimit)) : await readJson(request, false, 32 * 1024));
-          const change = () => {
+          const change = laid => {
             requirePrincipalSession(request, principal);
-            const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);
+            const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal, laid);
             live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
             return state;
           };
           if (['close', 'reveal-own'].includes(action.action)) {
-            let started = false;
+            const laid = new Map();
+            let resume;
             try {
               for (;;) {
                 requirePrincipalSession(request, principal);
-                const commits = store.privateWorkshop.revealPart(boardId, user.id, action, principal);
-                if (!commits) return json(response, 200, change());
-                started = true;
-                await live.publishRevealPart(boardId, commits);
+                const part = store.privateWorkshop.revealPart(boardId, user.id, action, principal, laid);
+                if (!part) return json(response, 200, change(laid));
+                resume ??= visitorLive?.hold(boardId) ?? (() => {});
+                await live.publishRevealPart(boardId, part.commits, part.authors);
+                // Le reste demeure privé : la révélation se redemande au serveur suivant.
+                if (draining || closing) throw new RequestError(503, 'service_draining', 'Le serveur redémarre. Relancez la révélation dans un instant.');
               }
-            } catch (error) {
-              // Les notes déjà parties ne sont plus privées : chacun relit les siennes.
-              if (started) live.publishPrivateWorkshop(boardId, [], store.privateWorkshop.isActive(boardId));
-              throw error;
+            } finally {
+              resume?.();
             }
           }
           if (!groupCalls || action.action !== 'start') return json(response, 200, change());

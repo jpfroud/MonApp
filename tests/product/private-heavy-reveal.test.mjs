@@ -76,6 +76,29 @@ test('a heavy reveal that stops midway keeps the rest private, and goes on when 
   assert.equal(sql(db => db.prepare("SELECT count(*) AS n FROM board_objects WHERE id LIKE '~private:%'").get().n), 0);
 });
 
+test('a note keeps the place it would have in a single block, whatever the parts', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, true);
+  for (const y of [0, 2800]) assert.equal((await f.round(f.owner, { action: 'save-note', roundId: f.roundId, noteId: `mot${y}`, text: `Mot ${y}`, x: 0, y })).status, 200);
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: f.roundId })).status, 200);
+  const { objects } = (await f.send(f.owner, f.path)).data;
+  assert.deepEqual(objects.filter(({ type }) => type === 'sticky').map(({ x, y }) => [x, y]).sort((a, b) => a[1] - b[1]), [[0, 0], [0, 2800]]);
+});
+
+test('between two parts, each author learns which notes have left, and a late change is refused as already shown', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, true);
+  const closing = f.round(f.owner, { action: 'close', roundId: f.roundId });
+  await f.live.next(({ type, active }) => type === 'private-workshop-changed' && active);
+  const state = (await f.round(f.other)).data;
+  assert.ok(state.round && state.notes.length < 4, 'la manche dure encore');
+  const gone = ['n0', 'n2', 'n4', 'n6'].find(id => !state.notes.some(note => note.id === id));
+  for (const action of [{ action: 'save-note', noteId: gone, text: '', x: 5, y: 5, object: picture('Z') }, { action: 'delete-note', noteId: gone }]) {
+    const { status, data } = await f.round(f.other, { roundId: f.roundId, ...action });
+    assert.deepEqual([status, data.code], [409, 'private_note_closed']);
+  }
+  assert.equal((await closing).status, 200);
+  assert.equal((await f.send(f.owner, f.path)).data.objects.length, 8);
+});
+
 test('kept contents lie after every object, out of reach of any identifier', () => {
   assert.throws(() => identifier(`${heldPrefix}manche:personne:note`));
   for (const id of ['zzzz', 'ZZZZ', '9', ':hold:zzz', ':highlight:zzz']) assert.ok(Buffer.compare(Buffer.from(heldPrefix), Buffer.from(id)) > 0);

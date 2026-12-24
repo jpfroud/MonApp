@@ -236,8 +236,11 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     statement.deleteNote.run(existing.ordinal);
   }
 
-  /** `part` : ne garde que le début de l’ordre de publication, le reste attend la part suivante. */
-  function revealNotes(board, round, rows, time, part = undefined) {
+  /**
+   * `part` : ne garde que le début de l’ordre de publication, le reste attend la part suivante. `laid` : places des objets des parts déjà
+   * publiées, qui ne décalent pas un post-it, comme dans une révélation d’un bloc.
+   */
+  function revealNotes(board, round, rows, time, laid = new Map(), part = undefined) {
     if (!rows.length) return [];
     const originOf = round.anonymous ? coarse : ({ x, y }) => ({ x, y });
     const originKey = ({ x, y }) => `${x},${y}`;
@@ -246,6 +249,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       const key = originKey(originOf(origin));
       occupied.set(key, (occupied.get(key) ?? 0) + count);
     }
+    for (const [key, count] of laid) occupied.set(key, (occupied.get(key) ?? 0) - count);
     const notes = [];
     rows = rows.map(row => {
       const { text, style, object } = unpackPrivateObject(row.text);
@@ -265,6 +269,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         if (!kept) { statement.deleteNote.run(row.ordinal); continue; }
         notes.push({ userId: row.user_id, object: boardObjectInput({ ...kept, ...object, id: randomUUID(), x: row.x, y: row.y, ...(row.text && !isHeldType(object.type) && { text: row.text }) }) });
         statement.publishNote.run(row.ordinal);
+        laid.set(originKey(row), (laid.get(originKey(row)) ?? 0) + 1);
         continue;
       }
       const key = originKey(row);
@@ -291,7 +296,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     return action === 'close' ? statement.pending.all(round.id) : statement.pendingByAuthor.all(round.id, userId);
   }
 
-  function apply(board, round, userId, input) {
+  function apply(board, round, userId, input, laid) {
     const allowed = permissions(board, round, userId);
     const time = new Date().toISOString();
     if (input.action === 'start') {
@@ -315,9 +320,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         deleteNote(round, userId, input.noteId);
         return { notify: 'author', commits: [] };
       case 'reveal-own':
-        return { notify: 'author', commits: revealNotes(board, round, rowsToReveal(board, round, userId, input), time) };
+        return { notify: 'author', commits: revealNotes(board, round, rowsToReveal(board, round, userId, input), time, laid) };
       case 'close': {
-        const commits = revealNotes(board, round, rowsToReveal(board, round, userId, input), time);
+        const commits = revealNotes(board, round, rowsToReveal(board, round, userId, input), time, laid);
         statement.close.run(board.id);
         return { notify: 'all', commits };
       }
@@ -370,7 +375,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
      * Publie la première part d’une révélation lourde, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
      * Chaque part est complète : interrompue, la révélation se reprend en la redemandant.
      */
-    revealPart(boardId, userId, input, principal) {
+    revealPart(boardId, userId, input, principal, laid) {
       return transaction(() => {
         const board = requireOwnPage(boardId, userId, canEdit, principal);
         rateLimit(userId, false);
@@ -380,18 +385,20 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         const heldBytes = held.weights(round);
         const weights = new Map(rows.map(row => [row.ordinal, Buffer.byteLength(row.text) + heldBytes(row)]));
         if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes) return null;
-        return revealNotes(board, round, rows, new Date().toISOString(), ordered => {
+        let published;
+        const commits = revealNotes(board, round, rows, new Date().toISOString(), laid, ordered => {
           let bytes = 0;
           const end = ordered.findIndex(({ ordinal }) => (bytes += weights.get(ordinal)) > revealPartBytes);
-          return end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
+          return published = end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
         });
+        return { commits, authors: new Set(published.map(row => row.user_id)) };
       });
     },
-    change(boardId, userId, input, principal) {
+    change(boardId, userId, input, principal, laid) {
       return transaction(() => {
         const board = requireOwnPage(boardId, userId, canEdit, principal);
         rateLimit(userId);
-        const result = apply(board, statement.round.get(boardId), userId, input);
+        const result = apply(board, statement.round.get(boardId), userId, input, laid);
         return { ...result, state: state(board, userId) };
       });
     },

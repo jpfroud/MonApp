@@ -313,21 +313,24 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   /** Un contenu lourd mais unique, que le serveur vient de remettre : il n’est pas un retard de ce client. */
   function sendWhole(client, content) {
-    if (client.snapshotBytes) return send(client, content);
-    const queued = client.socket.bufferedAmount;
-    // Parti du serveur, ce contenu n’excuse plus aucun retard.
-    if (send(client, content, false, () => { client.snapshotBytes = 0; })) client.snapshotBytes = client.socket.bufferedAmount - queued;
+    if (client.snapshotQueued) return send(client, content);
+    client.snapshotQueued = Boolean(sendExcused(client, content, () => { client.snapshotQueued = false; }));
   }
 
   /** Un contenu lourd dont tous reçoivent les mêmes octets : chaque part s’ajoute à ce que ce client n’a pas à rattraper, jusqu’à `sharedLimit`. */
   function sendShared(client, content) {
     if ((client.snapshotBytes ?? 0) > sharedLimit) return send(client, content);
+    sendExcused(client, content);
+  }
+
+  /** Parti du serveur, ce contenu n’excuse plus que lui-même : un autre peut encore attendre derrière. */
+  function sendExcused(client, content, gone) {
     const queued = client.socket.bufferedAmount;
     let excused = 0;
-    const sent = () => { client.snapshotBytes = Math.max(0, client.snapshotBytes - excused); };
-    if (!send(client, content, false, sent)) return;
+    if (!send(client, content, false, () => { client.snapshotBytes -= excused; gone?.(); })) return;
     excused = client.socket.bufferedAmount - queued;
     client.snapshotBytes = (client.snapshotBytes ?? 0) + excused;
+    return true;
   }
 
   /** Une révélation, images comprises : encodée une fois pour tous, comme un collage d’images. */
@@ -2514,9 +2517,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
     },
     /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
-    async publishRevealPart(boardId, operations) {
+    async publishRevealPart(boardId, operations, authors) {
       const room = rooms.get(boardId);
       if (room) broadcastRevealed(room, operations);
+      // Leurs notes ne sont plus privées : ces personnes, et elles seules, relisent ce qui leur reste.
+      for (const author of authors) for (const client of room?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
       const limit = performance.now() + revealPauseMs;
       do await new Promise(resolve => setTimeout(resolve, 20));
       while (performance.now() < limit && [...rooms.get(boardId)?.clients ?? []].some(({ socket }) => socket.bufferedAmount > ephemeralBufferLimit));

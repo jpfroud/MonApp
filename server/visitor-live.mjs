@@ -241,6 +241,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     } catch { end(client); }
   }
 
+  const held = new Map();
   function flushProjection(client, state) {
     const projection = client.projection;
     if (!projection) return null;
@@ -257,6 +258,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     if (waiting) return waiting.deadline;
     if (!projection.active) return null;
 
+    if (held.has(state.boardId)) return now + reviewIntervalMs;
     const { basis, caps } = projection.active;
     let result;
     try { result = projectionDelta(client.sessionHash, client.linkId, caps, basis); }
@@ -440,6 +442,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
+    /** Une révélation par parts : les visiteurs relisent le tableau une fois à la fin, et non à chaque part. Rend de quoi reprendre. */
+    hold(boardId) {
+      held.set(boardId, (held.get(boardId) ?? 0) + 1);
+      return () => {
+        if (held.get(boardId) > 1) held.set(boardId, held.get(boardId) - 1);
+        else held.delete(boardId);
+        schedule(true);
+      };
+    },
     restartConnections() {
       for (const client of [...clients]) {
         forget(client);

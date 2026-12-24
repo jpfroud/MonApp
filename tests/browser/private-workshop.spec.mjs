@@ -829,6 +829,53 @@ test('notes refused after a series, a removal or an undo are kept once, or not a
   });
 });
 
+test('a change or a removal sent after its note was shown, the round still open, is given back or said', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
+    const { page } = member;
+    const url = `**${path}/private-workshop`;
+    const saved = async () => (await read(member, '/private-workshop')).notes.map(note => note.text).sort();
+    await openFacilitation(owner.page, 'Mode privé');
+    await owner.page.getByRole('switch', { name: 'Chacun peut révéler ses objets avant la fin' }).check();
+    await button(owner.page, 'Lancer le mode privé').click();
+    await expect(bar(page)).toBeVisible();
+    await privateModeRead(page);
+    for (const [index, [x, text]] of [[460, 'Premier'], [760, 'Second']].entries()) {
+      await page.keyboard.press('n');
+      await page.mouse.click(x, 600);
+      await expect(mine(page)).toHaveCount(index + 1);
+      await page.keyboard.type(text);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+    }
+    await expect.poll(saved).toEqual(['Premier', 'Second']);
+
+    // La page n’a pas encore appris que ses notes sont parues.
+    const before = await read(member, '/private-workshop');
+    await page.route(url, route => route.request().method() === 'GET' ? route.fulfill({ json: before }) : route.continue());
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const shown = await page.request.post(`${path}/private-workshop`, { headers: { 'X-MonApp-Account': user.id, Origin: new URL(page.url()).origin },
+      data: { action: 'reveal-own', roundId: before.round.id } });
+    expect(shown.status()).toBe(200);
+
+    const given = page.getByRole('region', { name: 'Texte à reprendre', exact: true });
+    await mine(page).filter({ hasText: 'Premier' }).dblclick();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' corrigé');
+    await page.keyboard.press('Escape');
+    await expect(given).toContainText('Texte non confirmé : 1 objet.');
+    await button(given, 'Fermer').click();
+    await mine(page).filter({ hasText: 'Second' }).focus();
+    await page.keyboard.press('Delete');
+    await expect(given).toContainText('Retrait non confirmé : 1 objet. Supprimez-le s’il est sur le tableau.');
+    await page.unroute(url);
+    await button(given, 'Fermer').click();
+    await expect(bar(page)).toBeVisible();
+    await expect(mine(page)).toHaveCount(0);
+    expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Déjà là', 'Idées', 'Premier', 'Second']);
+  });
+});
+
 test('a late refusal never blocks the next round, and a removal that came too late is said', async ({ browser }) => {
   test.setTimeout(90_000);
   await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
