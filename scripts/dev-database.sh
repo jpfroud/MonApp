@@ -4,7 +4,7 @@
 # Demande PostgreSQL 16 sur la machine ; sinon, « docker compose up --build » apporte le sien. Jamais pour de vraies données.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin=${POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin /opt/homebrew/opt/postgresql@*/bin /usr/local/opt/postgresql@*/bin 2>/dev/null | sort -V | tail -1)}
+bin=${POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin /opt/homebrew/opt/postgresql@*/bin /usr/local/opt/postgresql@*/bin 2>/dev/null | sort -V | tail -1 || true)}
 [ -n "$bin" ] || { echo 'PostgreSQL 16 est absent de cette machine : l’installer, ou lancer « docker compose up --build ».' >&2; exit 1; }
 export POSTGRES_BIN=$bin PATH="$bin:$PATH"
 root=$PWD/.local/postgres base=canevif_dev

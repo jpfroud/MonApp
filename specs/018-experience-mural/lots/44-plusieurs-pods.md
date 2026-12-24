@@ -156,7 +156,7 @@ Aucune perte visible : l’écart entre deux passages du même code dépasse l�
 
 La suite produit tourne sur PostgreSQL 16 sans modifier le serveur, et la liste de ce qui diffère est tenue par le contrôle. SQLite reste seul et par défaut ; son schéma n’a pas changé. Rien en service n’importe la traduction ; `pg` n’est qu’une dépendance de développement.
 
-**Comment la rejouer.** `tests/postgres/run.sh` démarre un PostgreSQL jetable, joue tous les essais et compare le résultat à [ecarts.mjs](../../../tests/postgres/ecarts.mjs). `run.sh tests/product/x.test.mjs` pour un seul. En CI : [postgres.yml](../../../.github/workflows/postgres.yml).
+**Comment la rejouer.** `tests/postgres/run.sh` démarre un PostgreSQL jetable, joue tous les essais et compare le résultat à [ecarts.mjs](../../../tests/postgres/ecarts.mjs). `run.sh tests/product/x.test.mjs` pour un seul. En CI : postgres.yml.
 
 | | SQLite | PostgreSQL, par le pont |
 |---|---|---|
