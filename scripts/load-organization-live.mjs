@@ -9,11 +9,11 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { WebSocket } from 'ws';
+import { openDatabase } from '../server/database.mjs';
 import { fixtureId } from './organization-fixture.mjs';
 import { machine, openSessions, percentile, publicOrigin, startOrganizationServer, watchOthers } from './load-organization.mjs';
 
@@ -93,7 +93,7 @@ async function runClients({ url, seats, seconds, profile }) {
 
 /** Cinq personnes d’un même salon par tableau ; chacune n’a qu’une place. */
 function chooseSeats(database, count) {
-  const db = new DatabaseSync(database, { readOnly: true });
+  const db = openDatabase(database, { readOnly: true });
   const boards = db.prepare('SELECT board_id AS id, space_id AS space FROM organization_boards WHERE space_id IS NOT NULL ORDER BY space_id, board_id').all();
   const members = db.prepare("SELECT user_id AS id FROM board_members WHERE board_id = ? ORDER BY user_id");
   const taken = new Set();

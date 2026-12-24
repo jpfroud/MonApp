@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { activityAudienceSchema } from './activity-audience.mjs';
 import { migratePollStorage } from './activity-poll-migration.mjs';
+import { runTransaction } from './database.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 const activitiesTable = (table) => `
@@ -152,8 +153,7 @@ export function migrateActivities(db) {
     db.exec(ballotGuards + guestBallotsSchema);
     return;
   }
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  runTransaction(db, () => {
     if (needsUpgrade()) {
       // Copy the dependent table first, then replace the pair without disabling foreign keys.
       db.exec(`
@@ -175,11 +175,7 @@ export function migrateActivities(db) {
       if (db.prepare("PRAGMA foreign_key_check('board_activity_responses')").get()) throw new Error('Activity migration violated foreign keys');
     }
     db.exec(ballotGuards + guestBallotsSchema);
-    db.exec('COMMIT');
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;

@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { lstatSync } from 'node:fs';
 import { connect, createServer, isIP } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { openDatabase } from './database.mjs';
 
 const handoverVersion = 2;
 const validId = id => typeof id === 'string' && /^[a-f0-9]{20}$/.test(id);
@@ -64,7 +64,7 @@ export async function startRolling(app, { dbPath, host, port }) {
     if (Buffer.byteLength(path) >= 104) throw refused();
     return path;
   }
-  const registry = new DatabaseSync(join(root, 'owner.sqlite'));
+  const registry = openDatabase(join(root, 'owner.sqlite'));
   registry.exec('PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS slot (k INTEGER PRIMARY KEY CHECK(k=1), owner TEXT NOT NULL)');
   const owner = () => registry.prepare('SELECT owner FROM slot WHERE k=1').get()?.owner;
   const replace = (old, next) => registry.prepare('UPDATE slot SET owner=? WHERE k=1 AND owner=?').run(next, old).changes === 1;

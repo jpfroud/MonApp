@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { chmod, copyFile, lstat, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase, rollbackTransaction } from '../server/database.mjs';
 import { oidcOptions } from '../server/oidc.mjs';
 import { maximumAuthAge, openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from '../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../server/organization-sso-proof.mjs';
@@ -118,9 +118,10 @@ async function copySnapshot(input, copy, files) {
 }
 
 function preparePolicy(candidate, { organizationId, ownerId, expectedVersion, maxAuthAgeSeconds }, profile) {
-  const db = new DatabaseSync(candidate);
+  const db = openDatabase(candidate);
   try {
-    db.exec('PRAGMA trusted_schema = OFF; BEGIN IMMEDIATE;');
+    db.exec('PRAGMA trusted_schema = OFF');
+    beginTransaction(db);
     try {
       const current = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
       const organization = db.prepare('SELECT id FROM main.organizations WHERE id = ? COLLATE BINARY').get(organizationId);
@@ -156,10 +157,10 @@ function preparePolicy(candidate, { organizationId, ownerId, expectedVersion, ma
       if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
         throw denied('candidate_integrity_failed');
       }
-      db.exec('COMMIT');
+      commitTransaction(db);
       return version;
     } catch (error) {
-      if (db.isTransaction) db.exec('ROLLBACK');
+      rollbackTransaction(db);
       throw error;
     }
   } finally { db.close(); }

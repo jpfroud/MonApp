@@ -1,15 +1,16 @@
 import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase } from '../server/database.mjs';
 import { inspectApplicationAdministrationMigration, inspectSpaceOpeningsMigration, inspectVisitorOptionsMigration, inspectWorkspaceAdministrationMigration, installApplicationAdministrationMigration, installSpaceOpeningsMigration, installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../server/store.mjs';
 import { backupMonApp } from './backup.mjs';
 
 function verifyDatabase(path, requireWal, application) {
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = openDatabase(path, { readOnly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; BEGIN');
+    db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON');
+    beginTransaction(db, 'DEFERRED');
     const { hasAdministration } = inspectWorkspaceAdministrationMigration(db, { requireWal });
     const integrity = db.prepare('PRAGMA quick_check').all();
     if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
@@ -18,7 +19,7 @@ function verifyDatabase(path, requireWal, application) {
     const complete = hasAdministration && inspectVisitorOptionsMigration(db, { requireWal }).hasVisitorOptions
       && inspectSpaceOpeningsMigration(db, { requireWal }).hasSpaceOpenings
       && (!application || inspectApplicationAdministrationMigration(db, { requireWal }).hasApplicationAdministration);
-    db.exec('COMMIT');
+    commitTransaction(db);
     return complete;
   } finally { db.close(); }
 }
@@ -31,7 +32,7 @@ export async function migrateWorkspaceAdministration(database, backup, { legacyD
   if (verifyDatabase(source, true, application)) return { migrated: false };
   await backupMonApp(source, archive);
   verifyDatabase(archive, false, application);
-  const db = new DatabaseSync(source);
+  const db = openDatabase(source);
   try {
     db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;');
     // Trois contrats, une commande, et l’administration générale si elle est demandée, chacun dans sa transaction : une base qui porte déjà les premiers ne reçoit que la suite.

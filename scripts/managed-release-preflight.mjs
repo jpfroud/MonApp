@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, openSync, readFileSync, readdirSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, openDatabase } from '../server/database.mjs';
 import { heldObjectSql, holdRow } from '../server/object-holds.mjs';
 import { heldPrefix } from '../server/private-held-content.mjs';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
@@ -292,10 +292,11 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
     if (!lstatSync(databasePath).isFile()) deny(stage);
     const attestedDigest = stoppedDatabaseSha256?.toLowerCase();
     const offline = attestedDigest ? stoppedDatabase(databasePath, attestedDigest) : null;
-    const db = new DatabaseSync(offline?.uri ?? databasePath, { readOnly: true });
+    const db = openDatabase(offline?.uri ?? databasePath, { readOnly: true });
     let locks;
     try {
-      db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; BEGIN DEFERRED');
+      db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON');
+      beginTransaction(db, 'DEFERRED');
       if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') deny(stage);
       const visitorHistory = inspectVisitorHistoryV13Objects(db);
       if (visitorHistory !== 'absent') {

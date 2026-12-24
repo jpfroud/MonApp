@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { copyDatabase, openDatabase } from '../server/database.mjs';
 
 const run = promisify(execFile);
 const moveWithoutOverwrite = `
@@ -45,10 +45,10 @@ export async function backupMonApp(source, output) {
   if (!(await stat(input)).isFile()) throw new Error('La base MonApp doit être un fichier.');
   await mkdir(dirname(destination), { recursive: true });
   const temporary = resolve(dirname(destination), `.monapp-backup-${randomUUID()}.sqlite`);
-  const database = new DatabaseSync(input, { readOnly: true });
+  const database = openDatabase(input, { readOnly: true });
   try {
-    await backup(database, temporary);
-    const restored = new DatabaseSync(temporary);
+    await copyDatabase(database, temporary);
+    const restored = openDatabase(temporary);
     try {
       const mode = restored.prepare('PRAGMA journal_mode = DELETE').get();
       if (mode.journal_mode !== 'delete') throw new Error('La sauvegarde SQLite doit tenir dans un seul fichier.');

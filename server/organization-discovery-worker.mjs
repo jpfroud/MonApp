@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
+import { openDatabase } from './database.mjs';
 import { createOrganizationDiscovery } from './organization-discovery.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
@@ -16,7 +16,7 @@ function unavailable() {
 function runScan({ databasePath, boardId, organizationId }) {
   let response;
   try {
-    const db = new DatabaseSync(databasePath, { readOnly: true });
+    const db = openDatabase(databasePath, { readOnly: true });
     try {
       db.exec('PRAGMA busy_timeout = 2000');
       response = createOrganizationDiscovery(db).scanSnapshot(boardId, organizationId);

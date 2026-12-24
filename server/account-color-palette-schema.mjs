@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openScratchDatabase } from './database.mjs';
 
 // The bridge can recognize this one future additive schema. Installation is a separate operation.
 export const accountColorPaletteSchema = `
@@ -10,7 +10,7 @@ export const accountColorPaletteSchema = `
 `;
 
 export function installAccountColorPaletteTable(db) {
-  const reference = new DatabaseSync(':memory:');
+  const reference = openScratchDatabase();
   try {
     reference.exec(accountColorPaletteSchema);
     const definition = "SELECT sql FROM main.sqlite_schema WHERE name = 'account_color_palettes' AND type = 'table'";

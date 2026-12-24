@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { applicationAdministrationContract, inspectApplicationAdministrationObjects, repairApplicationAdministration } from './application-administration-schema.mjs';
 import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
+import { openDatabase as openFile, runTransaction } from './database.mjs';
 import { oidcOptions } from './oidc.mjs';
 import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
 import { createScimDirectory, reissueDraftScopes } from './scim-directory.mjs';
@@ -18,23 +18,13 @@ const printable = text => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\uFFFD')
 
 function openDatabase(path) {
   if (!path || !statSync(path).isFile()) throw new Error('Base Canevif introuvable.');
-  const db = new DatabaseSync(path);
+  const db = openFile(path);
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
   return db;
 }
 
 function inTransaction(db) {
-  return (work, mode = 'IMMEDIATE') => {
-    db.exec(`BEGIN ${mode}`);
-    try {
-      const result = work();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      if (db.isTransaction) db.exec('ROLLBACK');
-      throw error;
-    }
-  };
+  return (work, mode) => runTransaction(db, work, mode);
 }
 
 /** L’annuaire de cette installation, tel que le serveur le lit au démarrage. */

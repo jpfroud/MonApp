@@ -1,3 +1,5 @@
+import { runTransaction } from './database.mjs';
+
 const jsonField = (column, path) => `CASE WHEN json_valid(${column}) THEN json_extract(${column}, '${path}') END`;
 const deletionKind = jsonField('payload', '$.kind');
 const deletedObject = jsonField('payload', '$.objectId');
@@ -42,17 +44,12 @@ export function initializeNoteAuthorAttribution(db) {
   const migration = 'anonymous-note-attribution-v1';
   const complete = db.prepare('SELECT 1 FROM board_note_attribution_migrations WHERE name = ?');
   if (complete.get(migration)) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  runTransaction(db, () => {
     if (!complete.get(migration)) {
       db.exec(backfillAnonymousNotes);
       db.prepare('INSERT INTO board_note_attribution_migrations (name) VALUES (?)').run(migration);
     }
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 export function createNoteAuthorAttribution(db, { activeName }) {

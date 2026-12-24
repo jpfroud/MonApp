@@ -13,10 +13,10 @@ import { statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { Agent, request as httpRequest } from 'node:http';
 import { availableParallelism, cpus, totalmem } from 'node:os';
-import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { beginTransaction, commitTransaction, openDatabase } from '../server/database.mjs';
 import { fixtureDirectory, fixtureEmail, fixtureId } from './organization-fixture.mjs';
 
 export const publicOrigin = 'https://127.0.0.1:4595';
@@ -50,9 +50,10 @@ export async function startOrganizationServer(database, { authRateLimit = false,
 
 /** Ouvre des sessions d’essai directement dans la base. À faire avant de démarrer le serveur. */
 export function openSessions(database, indexes) {
-  const db = new DatabaseSync(database);
+  const db = openDatabase(database);
   const now = Date.now();
-  db.exec('PRAGMA foreign_keys = ON; BEGIN');
+  db.exec('PRAGMA foreign_keys = ON');
+  beginTransaction(db, 'DEFERRED');
   const session = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET expires_at = excluded.expires_at');
   const metadata = db.prepare("INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES (?, ?, ?, 'oidc') ON CONFLICT DO NOTHING");
   const actors = indexes.map(index => {
@@ -62,7 +63,7 @@ export function openSessions(database, indexes) {
     metadata.run(sha256(token), sha256(`public ${index}`).slice(0, 32), now);
     return { index, id, cookie: `monapp_session=${token}` };
   });
-  db.exec('COMMIT');
+  commitTransaction(db);
   db.close();
   return actors;
 }
@@ -117,7 +118,7 @@ export function watchOthers(url) {
 
 /** Comptes représentatifs : l’habituel, celui qui a le plus de tableaux, et celui dont les tableaux sont les plus vieux. */
 function chooseActors(database) {
-  const db = new DatabaseSync(database, { readOnly: true });
+  const db = openDatabase(database, { readOnly: true });
   const total = db.prepare('SELECT count(*) AS n FROM users').get().n;
   const indexes = new Map(Array.from({ length: total }, (_, index) => [fixtureId('compte', index), index]));
   const counts = db.prepare('SELECT user_id AS id, count(*) AS n FROM board_members GROUP BY user_id ORDER BY n').all();
