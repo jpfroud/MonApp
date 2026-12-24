@@ -102,6 +102,8 @@ Troisième relecture de sécurité (TM-065, TM-071). Exécuté localement le 202
 
 TM-059 et TM-071, lot 34, relus dans le code le 2026-12-23. [Plan](../../tests/product/presentation-outline.test.mjs) : masquer un croquis est refusé, réponse 409, le plan ne change pas. [Rotation d’un bloc](../../tests/product/turn-batch.test.mjs) : 512 Kio au plus pour une rotation, 128 Kio pour un autre déplacement ; un trait verrouillé arrête tout le lot.
 
+TM-048, manche lourde. Exécuté localement le 2026-12-24. [Révélation par parts](../../tests/product/private-heavy-reveal.test.mjs) : droit de terminer relu, ordre des places, reprise après une panne, écriture tardive refusée ; [texte et retrait rendus à leur auteur](../../tests/browser/private-workshop.spec.mjs). Relecture indépendante par un agent, défauts corrigés. Une relecture humaine reste à faire.
+
 TM-048, chemins de côté. Exécuté localement le 2026-12-23. [Grille liée, sous-titres et zone préparée](../../tests/product/private-side-doors.test.mjs) : refusés pendant une manche, rien n’est perdu, tout repasse après. Les trois passaient avant la correction.
 
 TM-072. Exécuté localement le 2026-12-23. [Un refus par essai, durée maximale et retours vers deux images](../../tests/product/organization-visitor-options.test.mjs), [clé des liens](../../tests/product/visitor-link-key.test.mjs) et [parcours HTTPS avec un faux fournisseur](../../tests/browser/organization-visitor-sso.spec.mjs) : option absente, réglage fermé, administrateur non propriétaire, lien d’un autre tableau, connexion rendue obligatoire ou réglée de nouveau pendant une visite, propriétaire suspendu ou remplacé. Risques résiduels : **non acceptés à ce jour**, la décision revient au propriétaire.
