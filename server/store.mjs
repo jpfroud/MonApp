@@ -78,6 +78,7 @@ import { createBoardSettings } from './board-settings.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
+import { colorBatchHash, isColorBatchTarget } from './text-background-batch.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
 import { stickyLookStyles } from './sticky-look.mjs';
@@ -152,7 +153,7 @@ import { colorClusterGroups, planNoteColorClusters } from './note-color-cluster-
 import { createNotePartitionClusterCommands, tagClusterSource } from './note-partition-clusters.mjs';
 import { planNoteTagClusters } from './note-tag-cluster-layout.mjs';
 import { createNoteAuthorAttribution, initializeNoteAuthorAttribution, noteAuthorAttributionSchema } from './note-author-attribution.mjs';
-import { createNoteLastEditor, isNativeEditorPatch, isNoteEditorPatch, nativeEditorChanged, noteEditorChanged, noteLastEditorSchema } from './note-last-editor.mjs';
+import { createNoteLastEditor, isNativeEditorPatch, isNoteEditorPatch, isObjectEditorPatch, isOtherEditorType, nativeEditorChanged, objectEditorChanged, noteEditorChanged, noteLastEditorSchema } from './note-last-editor.mjs';
 import { planNoteAuthorClusters } from './note-author-cluster-layout.mjs';
 import { planNoteKeywordClusters } from './note-keyword-cluster-layout.mjs';
 import { cardAssignmentNotificationSchema, createNotifications, migrateNotificationKinds, notificationSchema } from './notifications.mjs';
@@ -1292,6 +1293,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     rememberRejection: 'INSERT INTO board_operation_rejections (draft_scope, kind, entry_id, code) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
     insertOperation: 'INSERT INTO board_operations (board_id, revision, user_id, operation_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
+    anonymousRevision: 'SELECT 1 FROM private_workshop_anonymous_operations WHERE board_id = ? AND revision = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
     boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
         a.revision IS NOT NULL AS anonymous,
@@ -1976,11 +1978,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeSceneOperation(boardId, userId, operation, revision, time, {
-    requireUnlocked = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
+    requireUnlocked = false, colorFill = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
     validatedStickyStyle = false,
     verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
-    richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
+    richTextEdit = false, richCellEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
     stickyContentReset = false,
   } = {}) {
@@ -2047,6 +2049,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (stored.type === 'card' && stored.cardMirrorOf === undefined && exactRecovery) {
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
+        if (statement.anonymousRevision.get(boardId, previous.created_revision)) statement.keepAnonymous.run(boardId, object.id);
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
         presentationOutline.restoreCover(boardId, userId, object.id, previous.created_revision, revision);
         objectThreads.rejoin(boardId, object.id);
@@ -2270,7 +2273,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(objectTypeConversion && isConversionShapeType(operation.patch.type) ? operation.patch.type : object.type, operation.patch);
-        if (requireUnlocked && !visitorEdit && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && !visitorEdit && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) {
+          if (!colorFill) validateGroupedFormattingTarget(object, operation.patch);
+          else if (!isColorBatchTarget(object)) throw invalid('Les couleurs groupées visent des textes, des formes, des zones et des post-it.');
+        }
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -2410,6 +2416,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
           } else if (['text', 'rect', 'ellipse'].includes(object.type) && (noteFormatChanged !== undefined || isNativeEditorPatch(storedPatch))) {
             noteLastEditor.rememberNative(boardId, object.id, current.created_revision, revision, nativeEditorChanged(object, next, noteFormatChanged));
+          } else if (isOtherEditorType(object.type) && (noteFormatChanged !== undefined || richCellEdit || updatesTableFields || isObjectEditorPatch(storedPatch))) {
+            // Les réglages des colonnes et le style d’une cellule vivent à côté de l’objet : les écrire suffit à en être l’éditeur.
+            noteLastEditor.rememberObject(boardId, next, current.created_revision, revision, objectEditorChanged(object, next,
+              noteFormatChanged || richCellEdit || updatesTableFields && signature(operation.expectedTableFields.fields) !== signature(operation.patch.tableFields)));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null) || object.mindMapBranchLabel !== next.mindMapBranchLabel) {
@@ -3342,6 +3352,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return commits;
   }
 
+  const writtenObject = (boardId, id) => JSON.parse(statement.objectById.get(boardId, id).payload);
+
   // Une note révélée rejoint la plus petite zone libre qui l’entoure, comme un post-it posé à la main.
   function publishPrivateNotes(board, notes, anonymous, time) {
     const members = new Map();
@@ -3362,11 +3374,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const commits = publishNotes(board, notes, anonymous, time);
     // L’animation a choisi de montrer les auteurs : « Dernière modification par » les nomme aussi.
     for (const { op: { object }, revision } of commits) {
-      const writable = ['text', 'rect', 'ellipse'].includes(object.type);
-      if (object.type === 'sticky' && !anonymous) noteLastEditor.remember(board.id, object.id, revision, revision, true);
-      if (writable && !anonymous) noteLastEditor.rememberNative(board.id, object.id, revision, revision, true);
-      // Comme un post-it, un texte révélé sans auteur le reste quand la même personne le corrige.
-      if (writable && anonymous) statement.keepAnonymous.run(board.id, object.id);
+      if (anonymous) {
+        // Comme un post-it, un objet révélé sans auteur le reste quand la même personne le corrige.
+        if (object.type !== 'sticky') statement.keepAnonymous.run(board.id, object.id);
+      } else if (object.type === 'sticky') noteLastEditor.remember(board.id, object.id, revision, revision, true);
+      else if (isOtherEditorType(object.type)) noteLastEditor.rememberObject(board.id, writtenObject(board.id, object.id), revision, revision, true);
+      else noteLastEditor.rememberNative(board.id, object.id, revision, revision, true);
     }
     return commits;
   }
@@ -5876,12 +5889,50 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
+  const textBackgroundUnavailable = () => new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier privé pour modifier ce fond.');
+
+  function requireTextBackgroundTarget(board, objectId, { observedRevision, expectedColor }) {
+    const boardId = board.id;
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted) throw missingObject();
+    if (row.created_revision > observedRevision || observedRevision > board.revision
+      || statement.objectTypeConvertedSince.get(boardId, objectId, observedRevision)) throw objectReplaced();
+    const object = JSON.parse(row.payload);
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Ce texte est verrouillé.');
+    if (!isTextBackgroundTarget(object)) throw invalid('Sélectionnez un texte autonome et visible pour modifier son fond.');
+    if (boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)
+      || boardSyncedCopies.isActiveOrigin(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
+    if (visibleTextBackground(boardId, object.id, row.created_revision) !== expectedColor) {
+      throw new RequestError(409, 'text_background_changed', 'L’arrière-plan du texte a changé.');
+    }
+    return row.created_revision;
+  }
+
+  function writeTextBackground(boardId, userId, { id, objectId }, generation, color, payload, revision, time) {
+    if (color === null) statement.clearTextBackground.run(boardId, objectId);
+    else statement.setTextBackground.run(boardId, objectId, generation, revision, color);
+    noteLastEditor.rememberNative(boardId, objectId, generation, revision, true);
+    statement.insertOperation.run(boardId, revision, userId, id, payload, time);
+  }
+
+  /** Fonds de textes et d’autres objets : tous changent, ou aucun. */
+  function applyColorBatch(boardId, userId, batch, id, scope, sessionHash, principal) {
+    const result = transaction(() => {
+      requireCurrentSession(userId, sessionHash, Date.now());
+      const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+      if (privateWorkshop.isActive(boardId)) throw textBackgroundUnavailable();
+      return writeOperationBatch(board, userId, batch.operations, id, scope, { colorBatch: batch });
+    });
+    if (result.rejection) throw result.rejection;
+    return result;
+  }
+
   function applyTextBackground(boardId, userId, operation, scope, sessionHash, principal) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
       if (privateWorkshop.isActive(boardId)) {
-        throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier privé pour modifier ce fond.');
+        throw textBackgroundUnavailable();
       }
 
       const { expectedTextBackground, ...plain } = operation;
@@ -5894,15 +5945,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous) return { duplicate: true, revision: previous.revision, textBackgroundTargetCurrent: sameIncarnation };
 
       try {
-        if (!row || row.deleted) throw missingObject();
-        if (!sameIncarnation) throw objectReplaced();
-        const object = JSON.parse(row.payload);
-        if (object.locked) throw new RequestError(409, 'object_locked', 'Ce texte est verrouillé.');
-        if (!isTextBackgroundTarget(object)) throw invalid('Sélectionnez un texte autonome et visible pour modifier son fond.');
-        if (boardSyncedCopies.isLinked(boardId, object.id, row.created_revision)
-          || boardSyncedCopies.isActiveOrigin(boardId, object.id, row.created_revision)) throw syncedCopyReadOnly();
-        const visible = visibleTextBackground(boardId, object.id, row.created_revision);
-        if (visible !== expectedColor) throw new RequestError(409, 'text_background_changed', 'L’arrière-plan du texte a changé.');
+        requireTextBackgroundTarget(board, plain.objectId, expectedTextBackground);
       } catch (error) {
         if (!isTerminalFailure(error)) throw error;
         statement.rememberRejection.run(scope, 'op', plain.id, error.code);
@@ -5911,9 +5954,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const revision = board.revision + 1;
       const time = revisionTime();
-      if (color === null) statement.clearTextBackground.run(boardId, plain.objectId);
-      else statement.setTextBackground.run(boardId, plain.objectId, row.created_revision, revision, color);
-      statement.insertOperation.run(boardId, revision, userId, plain.id, payload, time);
+      writeTextBackground(boardId, userId, plain, row.created_revision, color, payload, revision, time);
       statement.updateRevision.run(revision, time, boardId);
       return { duplicate: false, revision, textBackground: color };
     });
@@ -6484,7 +6525,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, strokeCut, liveWorkshop, usedTools } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, strokeCut, colorBatch, liveWorkshop, usedTools } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -6513,6 +6554,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       };
       const mindMapStyleBatchHash = mindMapFormat && createHash('sha256').update(signature([id, operations])).digest('hex');
       const connectionStyleBatchHash = connectionFormat && createHash('sha256').update(signature([id, scope, operations])).digest('hex');
+      const colorsHash = colorBatch && colorBatchHash(id, scope, colorBatch);
       // Formats écrits qui diffèrent de ceux demandés : le surlignage que l’auteur ne voyait pas.
       const keptFormats = [];
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
@@ -6546,6 +6588,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             : stickyRichFontHash ? operationSignature({ ...operation, richTextHash: stickyRichFontHash })
             : objectRichFontHash ? operationSignature({ ...operation, richTextHash: objectRichFontHash })
             : layerStepBatchHash ? operationSignature({ ...operation, layerStepBatchHash })
+            : colorsHash ? operationSignature({ ...operation, colorBatchHash: colorsHash })
             : stickyFormatHash ? operationSignature({ ...operation, ...stickyFormatHash })
               : mindMapStyleBatchHash ? operationSignature({ ...operation, mindMapStyleBatchHash })
                 : connectionStyleBatchHash ? operationSignature({ ...operation, connectionStyleBatchHash }) : undefined;
@@ -6617,7 +6660,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'object_replaced', 'La forme a changé. Sélectionnez-la à nouveau pour la prolonger.');
         }
       }
-      if (isFormattingUpdate(operations[0]) && replicationRestricted(board)) throw formattingRestricted();
+      if ((colorBatch ? colorBatch.backgrounds.size < operations.length : isFormattingUpdate(operations[0])) && replicationRestricted(board)) throw formattingRestricted();
+      const textGenerations = colorBatch && new Map(operations.flatMap(({ id, objectId }) => {
+        const background = colorBatch.backgrounds.get(id);
+        return background ? [[id, requireTextBackgroundTarget(board, objectId, background)]] : [];
+      }));
       if (imageSizeBatch) checkImageSizeBatch(board, imageSizeBatch);
       const formatTargets = stickyClearBatch ? checkStickyClearBatch(board, stickyClearBatch)
         : mindMapRichFontBatch ? checkSelectionRichFontBatch(board, mindMapRichFontBatch)
@@ -6644,6 +6691,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const coverGuard = operations.some(({ kind }) => kind !== 'create') ? presentationOutline.coverGuard(boardId, userId) : null;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
+        if (textGenerations?.has(operation.id)) {
+          writeTextBackground(boardId, userId, operation, textGenerations.get(operation.id), colorBatch.backgrounds.get(operation.id).color, entries[index].payload, revision, time);
+          return revision;
+        }
         const target = formatTargets?.[index];
         const format = operation.kind === 'create' ? formats?.get(operation.object.id) : target?.format;
         if (cutExpiry !== undefined && richCopy.expected.objects[index].type === 'frame') {
@@ -6653,7 +6704,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
           usedTools,
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged, stickyContentReset: Boolean(stickyClearBatch) }),
-          requireUnlocked: true, followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
+          requireUnlocked: true, colorFill: Boolean(colorBatch), followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard,
@@ -8660,6 +8711,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     applyDiagramMove: applyCurrentSessionOperation,
     applyDocumentMerge: applyCurrentSessionOperation,
     applyTextBackground,
+    applyColorBatch,
     applyRichText,
     boardTextFormatsForSnapshot,
     textBackgroundsForSnapshot(boardId, revision, objects) {
@@ -9148,10 +9200,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const editors = noteLastEditor.read(boardId, board.revision, badgesOnly, undefined, native);
         if (!native) return { revision: board.revision, editors };
         const { bounds } = boardCanvasBounds.read(boardId);
-        return { revision: board.revision, nativeObjects: true, editors: editors.filter(({ objectId }) => {
+        return { revision: board.revision, nativeObjects: true, ...(native === 'all' && { allObjects: true }), editors: editors.filter(({ objectId }) => {
           const row = statement.objectById.get(boardId, objectId);
           const object = row && JSON.parse(row.payload);
-          return object && (object.type === 'sticky' || (object.opacity !== 0 && !boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+          return object && object.cardMirrorOf === undefined && (object.type === 'sticky' || (object.opacity !== 0 && !boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
             && centeredOnCanvas(bounds, object)));
         }) };
       }, 'DEFERRED');
@@ -9169,12 +9221,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (row.created_revision > observedRevision || observedRevision > board.revision
           || statement.objectTypeConvertedSince.get(boardId, id, observedRevision)) throw objectReplaced();
         const object = JSON.parse(row.payload);
-        if (object.opacity === 0 || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw missingObject();
+        if (object.opacity === 0 || object.cardMirrorOf !== undefined || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw missingObject();
         if (native) {
           const { bounds } = boardCanvasBounds.read(boardId);
-          if (!['text', 'rect', 'ellipse'].includes(object.type)
+          if ((native === 'all' ? object.type === 'sticky' : !['text', 'rect', 'ellipse'].includes(object.type))
             || !centeredOnCanvas(bounds, object)) throw missingObject();
-          const [editor] = noteLastEditor.read(boardId, board.revision, false, id, true);
+          const [editor] = noteLastEditor.read(boardId, board.revision, false, id, native);
           return { scope: 'native-object-information-v1', revision: board.revision,
             object: { id, type: object.type, text: object.text ?? '' }, editor: editor ?? null };
         }
@@ -9188,7 +9240,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
         if (privateWorkshop.isActive(boardId)) {
-          throw new RequestError(409, 'private_workshop_active', 'Terminez le tour privé pour modifier ces post-it.');
+          throw new RequestError(409, 'private_workshop_active', 'Terminez le tour privé pour modifier ces objets.');
         }
         if (observedRevision > board.revision) throw objectReplaced();
         let changed = false;
@@ -9197,9 +9249,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (!row || row.deleted) throw missingObject();
           if (row.created_revision > observedRevision) throw objectReplaced();
           const object = JSON.parse(row.payload);
-          if (object.type !== 'sticky') throw invalid('Sélectionnez uniquement des post-it.');
-          if (object.locked) throw new RequestError(409, 'object_locked', 'Un post-it de la sélection est verrouillé.');
-          if (boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw syncedCopyReadOnly();
+          if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+          if (object.cardMirrorOf !== undefined || boardSyncedCopies.isLinked(boardId, id, row.created_revision)) throw syncedCopyReadOnly();
           facilitatorLocks.requireMutable(boardId, id);
           changed = noteLastEditor.setBadge(boardId, id, row.created_revision, show) || changed;
         }

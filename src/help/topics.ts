@@ -447,7 +447,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Tout se règle dans la barre au-dessus de l’objet, pour un seul ou pour toute la sélection.',
       parts: [
         { title: 'Changer l’apparence', lines: [
-          'Plusieurs post-it, formes ou zones choisis : « Thèmes de couleurs », sous la palette, les teinte d’un coup. Ceux d’une même couleur restent d’une même couleur.',
+          'Plusieurs post-it, formes, zones ou textes choisis : « Thèmes de couleurs », sous la palette, les teinte d’un coup. Ceux d’une même couleur restent d’une même couleur ; un texte change d’arrière-plan.',
+          '« Afficher le dernier éditeur », dans la barre ou au clic droit, écrit sous chaque objet choisi qui a changé son contenu en dernier. Un auteur anonyme le reste.',
           'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres ; « Couleurs de l’espace » montre celles que l’administration a choisies.',
           '« Propriétés », au clic droit dans « Informations », donne tous les réglages, avec la taille et la position exactes.',
         ] },

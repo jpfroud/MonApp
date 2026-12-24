@@ -40,6 +40,7 @@ import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMes
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
   richCellOperationInput, richTextOperationInput, stickyStyleBatchInput, textBackgroundOperationInput } from './validation.mjs';
+import { colorBatchInput, colorBatchType } from './text-background-batch.mjs';
 import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
@@ -217,6 +218,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: client.canvasCenter ? store.boardCanvasBounds.read(client.boardId) : originCanvasBounds(store.boardCanvasBounds.read(client.boardId)) }),
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
+      ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
@@ -287,6 +289,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionToggle: true }),
       ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
       ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
+      ...(client.objectEditors && { objectEditors: true }),
       ...(client.noteEditors && { noteEditorBadges: store.hasNoteLastEditorBadges(client.boardId), stickyInformation: true }),
       ...(client.objectActivity && { objectActivity: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
@@ -1065,6 +1068,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
+  /** Le fond d’un texte ne part qu’aux pages qui savent le peindre, sous les mêmes droits qu’une commande seule. */
+  function broadcastColors(room, message, backgrounds) {
+    const plain = JSON.stringify(message);
+    const painted = JSON.stringify({ ...message, operations: message.operations.map(entry => {
+      const background = backgrounds.get(entry.op.id);
+      return background ? { ...entry, textBackground: background.color } : entry;
+    }) });
+    for (const client of room.clients) {
+      if (client.textBackgrounds) {
+        if (hasPresentationSession(client) && workshopRights(client)) send(client, painted);
+      } else if (canReceiveContribution(client)) send(client, plain);
+    }
+  }
+
   function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
     const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
@@ -1354,8 +1371,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const objectRichFont = input.type === objectRichFontBatchType;
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
+    const colors = input.type === colorBatchType;
     const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
-      || connectionStyleCommand || stickyStyle;
+      || connectionStyleCommand || stickyStyle || colors;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
     const largeTagBatch = input.type === 'op-batch' && Array.isArray(input.operations)
@@ -1366,9 +1384,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
-      || stickyStyle && client.stickyStyleBatches
+      || stickyStyle && client.stickyStyleBatches || colors && client.colorBatches
       ? atomicLifecycleMessageLimit : input.type === 'op-batch' ? updateBatchLimit(input.operations) : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
+    if (colors && !client.colorBatches) throw invalid('Cette connexion ne prend pas en charge les couleurs groupées des textes.');
+    if (colors && (client.room.breakoutSession || client.room.sharedPresentation)) {
+      throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces fonds.');
+    }
     if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
       throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');
     }
@@ -1425,7 +1447,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
     const objectRichFontBatch = objectRichFont ? objectRichFontInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
-    const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+    const colorBatch = colors ? colorBatchInput(input) : undefined;
+    const operations = colorBatch?.operations ?? richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
@@ -1477,6 +1500,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     let result;
     if (richCopy) {
       result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (colorBatch) {
+      result = store.applyColorBatch(client.boardId, userId, colorBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (frameDropBatch) {
       result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (area) {
@@ -1536,7 +1561,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const kept = new Map(keptFormats.map(({ objectId, format }) => [objectId, format]));
         return kept.size ? formats.filter(({ objectId }) => !kept.has(objectId)).concat(keptFormats) : formats;
       };
-      if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
+      if (colorBatch) {
+        broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
+      } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
         broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
       } else if (stickyClearBatch) {
         broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
@@ -1848,7 +1875,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
       if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
         || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
-        || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style') {
+        || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
+        || input.type === colorBatchType) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
@@ -2045,6 +2073,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
       const richText = url.searchParams.getAll('richText');
       const textBackgrounds = url.searchParams.getAll('textBackgrounds');
+      const colorBatches = url.searchParams.getAll('colorBatches');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
       const richTextHighlights = url.searchParams.getAll('richTextHighlights');
@@ -2088,6 +2117,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const noteEditors = url.searchParams.getAll('noteEditors');
       const nativeObjectEditors = url.searchParams.getAll('nativeObjectEditors');
       const nativeObjectInformation = url.searchParams.getAll('nativeObjectInformation');
+      const objectEditors = url.searchParams.getAll('objectEditors');
       const objectActivity = url.searchParams.getAll('objectActivity');
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
@@ -2120,6 +2150,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         boardSettings: accounts.length === 1 && boardSettings.length === 1 && boardSettings[0] === '1',
         canvasCenter: canvasBounds.length === 1 && canvasCenter.length === 1 && canvasCenter[0] === '1',
         textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
+        colorBatches: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1' && colorBatches.length === 1 && colorBatches[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
         participantTools: canUseWorkshopTools && participantTools.length === 1 && participantTools[0] === '1',
@@ -2190,6 +2221,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
         noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
         nativeObjectEditors: accounts.length === 1 && nativeObjectEditors.length === 1 && nativeObjectEditors[0] === '1',
+        objectEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1' && objectEditors.length === 1 && objectEditors[0] === '1',
         nativeObjectInformation: accounts.length === 1 && nativeObjectInformation.length === 1 && nativeObjectInformation[0] === '1',
         objectActivity: accounts.length === 1 && objectActivity.length === 1 && objectActivity[0] === '1',
         richTextSupported,

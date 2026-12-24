@@ -44,6 +44,7 @@ test('Latest confirmed editor is private, generation-specific and invalidated by
       board_id TEXT, revision INTEGER, author_id TEXT, object_id TEXT, payload TEXT, PRIMARY KEY(board_id, revision)
     );
     CREATE TABLE board_anonymous_note_attributions (board_id TEXT, object_id TEXT, PRIMARY KEY(board_id, object_id));
+    CREATE TABLE private_workshop_anonymous_operations (board_id TEXT, revision INTEGER, PRIMARY KEY(board_id, revision));
   ` + noteLastEditorSchema);
   const ownerId = 'identite-membre-source';
   const visitorId = 'fedcba98-7654-4abc-8765-123456789abc';

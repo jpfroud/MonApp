@@ -2446,7 +2446,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 type LocaleStatus = 'connecting' | 'live' | 'offline';
 type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop' | 'shortcuts';
 
-type NativeInformationType = 'text' | 'rect' | 'ellipse';
+type NativeInformationType = Exclude<BoardObject['type'], 'sticky'>;
 type StickyInformationTarget = { id: string; type: 'sticky' | NativeInformationType; observedRevision: number; connection: WebSocket; role: Role };
 type ObjectActivityTarget = { id: string; observedRevision: number; connection: WebSocket; role: Role };
 type StickyInformation = { revision: number; note: { id: string; type: 'sticky' | NativeInformationType; text: string }; editor: NoteEditor | null };
@@ -2754,6 +2754,7 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
   if (stickyClear) return stickyClearMessage(id, operations, stickyClear);
   if (selectionRichFont) return selectionRichFontMessage(id, operations, selectionRichFont);
   if (operations.some(isConnectionStyle)) return JSON.stringify({ type: 'op-batch-connection-style', id, draftScope, operations });
+  if (operations.some(isTextBackgroundEdit)) return JSON.stringify({ type: 'op-batch-colors', id, draftScope, operations });
   if (layerStep) return JSON.stringify({ type: 'op-batch-layer-step', id, draftScope, operations, layerStep: layerStep.guard });
   const { gridAreas, tables } = richSelection?.scene ?? {};
   if (richSelection?.kind === 'create') return JSON.stringify({
@@ -2929,6 +2930,8 @@ interface SyncState {
   textBackgrounds: ReadonlyMap<string, string>;
   publishedTextBackgrounds: ReadonlyMap<string, string>;
   textBackgroundEdits: boolean;
+  /** Fonds de textes et d’autres objets en une seule commande. */
+  colorBatches: boolean;
   /** Étiquettes du tableau et leurs couleurs ; absent si le serveur n’en tient pas la liste. */
   boardTags?: BoardTagRegistry;
   publishedBoardTags?: readonly BoardTag[];
@@ -3484,6 +3487,8 @@ function isTextBackgroundEdit(operation: BoardOperation | OperationBody | undefi
   return operation?.kind === 'update' && operation.expectedTextBackground !== undefined;
 }
 
+const colorBatchUnavailable = 'Reconnectez le tableau à un serveur compatible avec les couleurs groupées des textes.';
+
 function isPictogramColor(operation: BoardOperation | undefined) {
   return operation?.kind === 'update' && operation.expectedFrameLayout?.pictogramColor !== undefined;
 }
@@ -3539,6 +3544,7 @@ function isFrameDrop(operation: BoardOperation | undefined): operation is FrameD
 const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_unavailable', 'object_replaced', 'object_not_found', 'synced_copy_read_only', 'connection_style_changed']);
 staleLayoutHistoryCodes.add('mind_map_style_changed');
 staleLayoutHistoryCodes.add('sticky_style_changed');
+staleLayoutHistoryCodes.add('text_background_changed');
 for (const code of ['frame_has_children', 'frame_move_incomplete', 'frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'frame_hierarchy_cycle']) {
   staleLayoutHistoryCodes.add(code);
 }
@@ -4934,6 +4940,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [outlinePage, setOutlinePage] = useState(1);
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [nativeObjectEditors, setNativeObjectEditors] = useState(false);
+  const [objectEditorsSupported, setObjectEditorsSupported] = useState(false);
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
   const [nativeInformationSupported, setNativeInformationSupported] = useState(false);
   const [objectActivitySupported, setObjectActivitySupported] = useState(false);
@@ -5125,7 +5132,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
     createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
@@ -5446,28 +5453,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (privateRoundActive && tool !== 'hand' && !(privateKeepsObjects ? privateTools.has(tool) : tool === 'sticky')) setTool('select');
   }, [privateKeepsObjects, privateRoundActive, tool]);
   const nativeEditorSearch = nativeObjectEditors && !breakoutSession && !sharedPresentation;
+  const everyEditor = objectEditorsSupported && !breakoutSession && !sharedPresentation;
   const noteEditorSurface = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
     && !privateRoundActive && noteEditorBadges !== undefined;
   const noteEditorScope = noteEditorSurface ? `${board.id}/${user.id}/${board.role}` : undefined;
   const readNoteEditors = useCallback((query: string, signal: AbortSignal) => request<NoteEditorSnapshot>(
     `/boards/${encodeURIComponent(board.id)}/note-last-editors${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id }), [board.id, user.id]);
-  const loadBadgeEditors = useCallback((signal: AbortSignal) => readNoteEditors('?badges=1', signal), [readNoteEditors]);
-  const loadSearchEditors = useCallback(async (signal: AbortSignal) => {
-    if (nativeEditorSearch) {
-      try { return await readNoteEditors('?objects=1', signal); }
-      catch (error) {
-        // During a rolling upgrade the socket and the HTTP request can reach different versions.
-        if (!(error instanceof ApiRequestError) || error.status !== 404 || signal.aborted) throw error;
-      }
+  /** Pendant une bascule, la liaison et la demande peuvent joindre deux versions : la lecture d’avant prend le relais. */
+  const readFirstEditors = useCallback(async (queries: readonly string[], signal: AbortSignal) => {
+    for (const query of queries.slice(0, -1)) {
+      try { return await readNoteEditors(query, signal); }
+      catch (error) { if (!(error instanceof ApiRequestError) || error.status !== 404 || signal.aborted) throw error; }
     }
-    return readNoteEditors('', signal);
-  }, [nativeEditorSearch, readNoteEditors]);
+    return readNoteEditors(queries[queries.length - 1], signal);
+  }, [readNoteEditors]);
+  const loadBadgeEditors = useCallback((signal: AbortSignal) => readFirstEditors([...(everyEditor ? ['?badges=all'] : []), '?badges=1'], signal), [everyEditor, readFirstEditors]);
+  const loadSearchEditors = useCallback((signal: AbortSignal) => readFirstEditors([...(everyEditor ? ['?objects=all'] : []),
+    ...(nativeEditorSearch ? ['?objects=1'] : []), ''], signal), [everyEditor, nativeEditorSearch, readFirstEditors]);
   const authorizeNoteEditor = useCallback(() => !logoutPending.current && checkOrganizationProof.current(), [logoutPending]);
   const { editors: latestNoteEditors, invalidate: noteEditorBadgeChange } = useNoteLastEditors(noteEditorScope && noteEditorBadges
-    ? `${noteEditorScope}/badges` : undefined, loadBadgeEditors, authorizeNoteEditor);
+    ? `${noteEditorScope}/badges/${everyEditor}` : undefined, loadBadgeEditors, authorizeNoteEditor);
   // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
   const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
-    ? `${noteEditorScope}/${nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
+    ? `${noteEditorScope}/${everyEditor ? 'every' : nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
   const noteEditorChange = useCallback((changed?: number) => {
     noteEditorBadgeChange.current?.(changed);
     searchEditorChange.current?.(changed);
@@ -5985,6 +5993,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         continue;
       }
+      if (batchId && atomic && !state.colorBatches && atomic.operations.some(isTextBackgroundEdit)) {
+        rejectBatch(state, batchId, colorBatchUnavailable, 'text_background_unavailable');
+        setNotice(colorBatchUnavailable);
+        refresh();
+        continue;
+      }
       if (batchId && atomic && !state.stickyStyleBatches && atomic.operations.some(isStickyStyle)) {
         const message = 'Reconnectez le tableau à un serveur compatible avec la copie du style des post-it.';
         rejectBatch(state, batchId, message, 'sticky_style_unavailable');
@@ -6394,6 +6408,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.textBackgrounds = emptyTextBackgrounds;
       state.publishedTextBackgrounds = emptyTextBackgrounds;
       state.textBackgroundEdits = false;
+      state.colorBatches = false;
       state.boardTags = undefined;
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
@@ -6474,7 +6489,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1', largeTables: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextHighlights: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
-        textBackgrounds: '1', textResize: '1',
+        textBackgrounds: '1', colorBatches: '1', textResize: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', shapeSizeResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
@@ -6488,7 +6503,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1', presentationPlan: '1',
-        stickyReactions: '1', stickyReactionNames: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
+        stickyReactions: '1', stickyReactionNames: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', objectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
       const connection = new WebSocket(`${protocol}//${window.location.host}/api/boards/${encodeURIComponent(initialBoard.id)}/live?${liveQuery}`);
@@ -6741,6 +6756,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.stickyAppearance = false;
         state.shapeRotation = false;
         state.textBackgroundEdits = false;
+        state.colorBatches = false;
         state.labelRotation = false;
         state.textResize = false;
         state.presentationOutline = false;
@@ -7262,6 +7278,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.stickyAppearance = data.stickyAppearance === true;
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
+            state.colorBatches = state.textBackgroundEdits && data.colorBatches === true;
+            if (!state.colorBatches) {
+              setUndoHistory(entries => entries.filter(entry => entry.undo.length < 2 || !entry.undo.some(isTextBackgroundEdit)));
+              setRedoHistory(entries => entries.filter(entry => entry.redo.length < 2 || !entry.redo.some(isTextBackgroundEdit)));
+            }
             state.labelRotation = state.shapeRotation && data.labelRotation === true;
             state.presentationOutline = data.presentationOutline === true;
             state.presentationOutlineOrder = state.presentationOutline && data.presentationOutlineOrder === true;
@@ -7420,6 +7441,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setVisitorCommentObjectId(current => current && state.objects.get(current)?.type === 'sticky' ? current : undefined);
             setNoteEditorBadges(data.noteEditorBadges);
             setNativeObjectEditors(data.nativeObjectEditors === true);
+            setObjectEditorsSupported(data.objectEditors === true);
             setStickyInformationSupported(data.stickyInformation === true);
             setNativeInformationSupported(data.nativeObjectInformation === true);
             setObjectActivitySupported(data.objectActivity === true);
@@ -7549,7 +7571,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             const operation = state.pending.get(data.opId);
-            if (operation?.kind === 'update' && operation.expectedTextBackground
+            // Le reçu d’un lot vaut pour toute la sélection : l’instantané dit déjà les fonds en place.
+            if (operation?.kind === 'update' && operation.expectedTextBackground && !state.batchByOperation.has(operation.id)
               && (!data.textBackgroundTargetCurrent || !Number.isSafeInteger(data.revision) || data.revision < 0 || data.revision > state.revision
                 || state.objects.get(operation.objectId)?.type !== 'text'
                 || (state.textBackgrounds.get(operation.objectId) ?? null) !== operation.expectedTextBackground.color)) {
@@ -8441,11 +8464,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return false;
     }
     if (textBackgroundEdit) {
-      const id = operationObjectId(operations[0]);
-      const source = sync.objects.get(id);
-      if (operations.length !== 1 || atomic || !sync.textBackgroundEdits || !sync.ready || !sync.draftScope
-        || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(id) || !isTextBackgroundTarget(source) || source.locked
-        || linkedCopyIds.has(id) || cursorChatPrivate.current || liveBreakoutSession.current
+      const paintable = (operation: BoardOperation) => {
+        const id = operationObjectId(operation);
+        const source = sync.objects.get(id);
+        return !sync.pendingByObject.has(id) && isTextBackgroundTarget(source) && !source.locked && !linkedCopyIds.has(id);
+      };
+      if ((atomic ? !sync.colorBatches : operations.length !== 1) || !sync.textBackgroundEdits || !sync.ready || !sync.draftScope
+        || socket.current?.readyState !== WebSocket.OPEN || !operations.filter(isTextBackgroundEdit).every(paintable)
+        || cursorChatPrivate.current || liveBreakoutSession.current
         || presentationOpen || sharedPresentation || presentationOffer) {
         setNotice('Rouvrez le tableau en édition pour modifier l’arrière-plan du texte.');
         return false;
@@ -8535,7 +8561,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(area ? `Une zone et son contenu réunissent jusqu’à ${areaMemberLimit} objets.` : 'Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
-      const limit = kind === 'update' && !strokeCut && !held && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy ? updateBatchLimit(operations, sync.turnBatches) : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !strokeCut && !held && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy && !textBackgroundEdit ? updateBatchLimit(operations, sync.turnBatches) : atomicLifecycleMessageLimit;
       if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
         : selectionRichFont ? !selectionRichFontFits(batchId, operations, selectionRichFont, limit)
         : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep, undefined, undefined, atomic?.area, pasteChange, strokeCut, held)).byteLength > limit) {
@@ -12101,7 +12127,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || Boolean(area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
       if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -12289,7 +12315,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || Boolean(area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
-      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
+      || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
       if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== entry));
@@ -16954,9 +16980,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !navigationFrame && !sharedPresentation && !sharedMode && !presentationOpen && !presentationOffer && !canvasOnlyActive;
   function stickyInformationObject(id: string) {
     const object = sync.objects.get(id);
-    if (!object || object.opacity === 0 || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
+    if (!object || object.opacity === 0 || isCardMirror(object) || linkedCopyIds.has(id) || mindMapView.hidden.has(id)) return;
     if (object.type === 'sticky' ? !canReadStickyInformation
-      : !canReadNativeInformation || (object.type !== 'text' && object.type !== 'rect' && object.type !== 'ellipse')) return;
+      : !canReadNativeInformation || !objectEditorsSupported && object.type !== 'text' && object.type !== 'rect' && object.type !== 'ellipse') return;
     if (declaredCanvasBounds && (object.type !== 'sticky' || !showOutsideCanvas)
       && !canvasBoundsContainPoint(declaredCanvasBounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 })) return;
     return object as BoardObject & { type: StickyInformationTarget['type'] };
@@ -16983,7 +17009,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && !logoutPending.current && !cursorChatPrivate.current && !liveBreakoutSession.current && authorizeNoteEditor();
     if (current()) {
       const path = '/boards/' + encodeURIComponent(board.id) + '/note-last-editors/' + encodeURIComponent(target.id)
-        + '?observedRevision=' + target.observedRevision + (target.type === 'sticky' ? '' : '&objects=1');
+        + '?observedRevision=' + target.observedRevision + (target.type === 'sticky' ? '' : target.type === 'text' || target.type === 'rect' || target.type === 'ellipse' ? '&objects=1' : '&objects=all');
       void request<StickyInformation | NativeObjectInformation>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         { 'X-MonApp-Account': user.id }).then(data => {
         if (!current() || !data || !Number.isSafeInteger(data.revision) || data.revision < target.observedRevision) return;
@@ -19188,12 +19214,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (sticky && sync.objects.has(sticky.id) && stickyReactionConnection && !selectedSyncedCopy && !toolbarReactionNote) {
       information.push(menuItem('Objet', 'Réactions du post-it', 'spark', () => openSettledView('reactions', sticky)));
     }
-    const notes = selection.filter(object => object.type === 'sticky');
-    if (canEdit && noteEditorSurface && notes.length <= 200 && (!noteEditorBadges || noteEditorSnapshot)
-      && notes.length && notes.every(note => !note.locked && !linkedCopyIds.has(note.id) && sync.objects.has(note.id))) {
-      const show = notes.some(note => !noteEditorLabels?.has(note.id));
+    const badged = everyEditor ? selection : selection.filter(object => object.type === 'sticky');
+    if (noteEditorSurface && canBadgeEditors(badged) && (!noteEditorBadges || noteEditorSnapshot)
+      && badged.every(object => !object.locked && sync.objects.has(object.id))) {
+      const show = badged.some(object => !noteEditorLabels?.has(object.id));
       information.push(menuItem('Objet', show ? 'Afficher le dernier éditeur' : 'Masquer le dernier éditeur', 'people',
-        () => showNoteEditors(notes.map(note => note.id), show)));
+        () => showNoteEditors(badged.map(object => object.id), show)));
     }
     if (single && context.announceSelection) information.push(menuItem('Objet', 'Annoncer la sélection', 'keyboard', context.announceSelection));
     information.push(menuItem('Objet', 'Propriétés', 'settings', () => setPanel('properties')));
@@ -19621,7 +19647,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const patch = patchFor(object);
       return patch ? [newOperation({ kind: 'update', objectId: object.id, patch })] : [];
     });
-    if (!operations.length || !enqueueOperations(operations, true) || formatGroup.length === groupSelection?.length) return;
+    sendGroupFormat(operations);
+  }
+  /** Fond de chaque objet choisi, textes compris : une seule commande, une seule annulation. */
+  function paintObjects(fillFor: (object: BoardObject) => string) {
+    if (!formatGroup || selectionContext.current.selectedIds !== selectedIds) return;
+    const observedRevision = scene.observedRevision ?? sync.revision;
+    const operations = formatGroup.flatMap(object => {
+      const fill = fillFor(object);
+      if (canonicalFillColor(groupFill(object)) === canonicalFillColor(fill)) return [];
+      return [newOperation(object.type === 'text' ? { kind: 'update', objectId: object.id, patch: {}, expectedTextBackground: {
+        observedRevision, expectedColor: groupFill(object) || null, color: (canonicalFillColor(fill) ?? fill).slice(0, 7) } }
+        : { kind: 'update', objectId: object.id, patch: { fill } })];
+    });
+    sendGroupFormat(operations, operations.some(isTextBackgroundEdit));
+  }
+  /** Fond actuel d’un objet de la sélection ; vide pour un texte qui n’en a pas. */
+  const groupFill = (object: BoardObject) => object.type === 'text' ? scene.textBackgrounds?.get(object.id) ?? '' : objectBodyFill(object);
+  function sendGroupFormat(operations: BoardOperation[], together = false) {
+    if (!operations.length || !enqueueOperations(operations, true, together ? {} : undefined) || !formatGroup || formatGroup.length === groupSelection?.length) return;
     const kept = groupSelection!.filter(object => object.locked);
     refuseLocked(kept, kept.length === 1 ? 'Un objet verrouillé est resté sans changement.' : `${kept.length} objets verrouillés sont restés sans changement.`);
   }
@@ -19855,13 +19899,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }));
   }
 
-  /** Dernier éditeur, affiché ou masqué d’un coup pour tous les post-it choisis. */
-  function editorBadgeControl(notes: BoardObject[]) {
-    if (!canEdit || notes.length > 200 || notes.some(note => linkedCopyIds.has(note.id))) return null;
-    const shown = notes.every(note => noteEditorLabels?.has(note.id));
-    return <BarAction disabled={!noteEditorSurface || Boolean(noteEditorBadges && !noteEditorSnapshot) || notes.some(note => !sync.objects.has(note.id))}
+  function canBadgeEditors(objects: readonly BoardObject[]) {
+    return canEdit && objects.length > 0 && objects.length <= 200 && objects.every(object => !linkedCopyIds.has(object.id) && !isCardMirror(object)
+      && (object.type === 'sticky' || everyEditor));
+  }
+
+  /** Dernier éditeur, affiché ou masqué d’un coup pour tous les objets choisis. */
+  function editorBadgeControl(objects: BoardObject[]) {
+    if (!canBadgeEditors(objects)) return null;
+    const shown = objects.every(object => noteEditorLabels?.has(object.id));
+    return <BarAction disabled={!noteEditorSurface || Boolean(noteEditorBadges && !noteEditorSnapshot) || objects.some(object => !sync.objects.has(object.id))}
       label={shown ? 'Masquer le dernier éditeur' : 'Afficher le dernier éditeur'} icon={<UserRoundPen size={17} aria-hidden="true"/>}
-      pressed={shown} run={() => showNoteEditors(notes.map(note => note.id), !shown)}/>;
+      pressed={shown} run={() => showNoteEditors(objects.map(object => object.id), !shown)}/>;
   }
 
   function stickyControls(note: BoardObject) {
@@ -20147,7 +20196,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
     const written = objects.every(object => object.type === 'sticky' || object.type === 'text' || isShape(object));
     const types = written && objects.length === groupSelection?.length && groupTypeControl(objects);
-    const filled = objects.every(object => object.type === 'sticky' || isShape(object) || object.type === 'frame' && sync.frameAppearance && !privateRoundActive);
+    const texts = objects.some(object => object.type === 'text');
+    const paintsTexts = sync.colorBatches && sync.textBackgroundEdits && !privateRoundActive;
+    const filled = objects.every(object => object.type === 'sticky' || isShape(object) || object.type === 'frame' && sync.frameAppearance && !privateRoundActive
+      || paintsTexts && isTextBackgroundTarget(object));
     const outlined = objects.every(isShape);
     const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
     const noted = objects.some(object => object.type === 'sticky');
@@ -20173,11 +20225,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         align={<AlignControl value={common(object => textStyle(object, isBpmnShape(object.shape)).textAlign)} busy={groupBusy}
           change={textAlign => formatObjects(() => ({ textAlign }))}/>}/>}
       <BarGroup>
-        {filled && <ColorControl id="fill" label="Couleur de remplissage" kind="fill" opacity busy={groupBusy} value={common(object => canonicalFillColor(objectBodyFill(object)))}
-          choose={fill => formatObjects(object => ({ fill: common(item => canonicalFillColor(objectBodyFill(item))) === null ? keptOpacity(fill, objectBodyFill(object)) : fill }))}>
+        {filled && <ColorControl id="fill" label={objects.every(object => object.type === 'text') ? 'Arrière-plan des textes' : 'Couleur de remplissage'} kind="fill" opacity={!texts} busy={groupBusy}
+          value={common(object => canonicalFillColor(groupFill(object)))}
+          choose={fill => paintObjects(object => common(item => canonicalFillColor(groupFill(item))) === null ? keptOpacity(fill, groupFill(object)) : fill)}>
           <ColorThemes busy={groupBusy} choose={theme => {
-            const fills = new Map(themedFills(objects.map(objectBodyFill), theme).map((fill, index) => [objects[index].id, keptOpacity(fill, objectBodyFill(objects[index]))]));
-            formatObjects(object => canonicalFillColor(objectBodyFill(object)) === fills.get(object.id) ? undefined : { fill: fills.get(object.id) });
+            const fills = new Map(themedFills(objects.map(groupFill), theme).map((fill, index) => [objects[index].id, keptOpacity(fill, groupFill(objects[index]))]));
+            paintObjects(object => fills.get(object.id) ?? groupFill(object));
           }}/>
         </ColorControl>}
         {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity busy={groupBusy}
@@ -20241,7 +20294,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 : selected?.type === 'pen' && lockTarget && !selected.locked ? drawingControls(selected)
                   : toolbarReactionNote ? <BarGroup>{reactionControl()}</BarGroup> : null;
     if (!lead && !content) return;
-    return <>{lead}{content}</>;
+    const chosen = getSelection();
+    const badge = chosen.length === selectedIds.length && chosen.some(object => object.type !== 'sticky') && chosen.every(object => !object.locked)
+      ? editorBadgeControl(chosen) : null;
+    return <>{lead}{content}{badge && <BarGroup>{badge}</BarGroup>}</>;
   }
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const selectionName = useSelectionName(selectedIds, id => getProjectedObject(sync, id) !== undefined);
