@@ -3012,6 +3012,8 @@ export function createMonAppServer({
         }
         const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders), objects: Boolean(objectHeaders) };
         if (itemId === 'instructions') {
+          const markHeaders = request.headersDistinct['x-monapp-outline-marks'];
+          if (markHeaders && (markHeaders.length !== 1 || markHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');
             if (url.searchParams.size !== 2 || !generation || !/^(?:0|-?[1-9]\d*)$/u.test(generation)) {
@@ -3020,7 +3022,7 @@ export function createMonAppServer({
             const target = outlineInstructionTarget(url.searchParams.get('objectId'), Number(generation));
             requirePrincipalSession(request, principal);
             return json(response, 200, store.presentationOutline.readInstruction(boardId, user.id, target, principal,
-              live.hasActiveBreakout(boardId), kinds));
+              live.hasActiveBreakout(boardId), { ...kinds, marks: Boolean(markHeaders) }));
           }
           const input = outlineInstructionInput(await readJson(request, false, outlineInstructionBodyLimit));
           requirePrincipalSession(request, principal);

@@ -466,7 +466,7 @@ test('a facilitator whose role ends keeps the plan open and the text they were t
 
     await facilitateByApi(owner, board.id, page, false);
     await expect(plan.getByText('Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.', { exact: true })).toBeVisible();
-    await expect(draft).toHaveValue('Posez vos questions');
+    await expect(draft).toHaveText('Posez vos questions');
     await expect(draft).not.toBeEditable();
     await expect(button(plan, 'Enregistrer la consigne')).toHaveCount(0);
     await expect(plan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
@@ -476,7 +476,7 @@ test('a facilitator whose role ends keeps the plan open and the text they were t
     await expect(draft).toBeEditable();
     await button(plan, 'Enregistrer la consigne').click();
     await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
-    await expect(draft).toHaveValue('Posez vos questions');
+    await expect(draft).toHaveText('Posez vos questions');
   } finally { await context.close(); }
 });
 
@@ -544,7 +544,7 @@ test('an instruction is typed at once and never replaces another person’s in s
     answer = undefined;
   };
   await write('Ouverture', 'Posez vos questions');
-  await expect(draft).toHaveValue('Posez vos questions');
+  await expect(draft).toHaveText('Posez vos questions');
   await button(plan, 'Enregistrer la consigne').click();
   await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
   // Fermer la consigne de soi-même, sans l’enregistrer, y renonce : rien ne revient.
@@ -556,12 +556,12 @@ test('an instruction is typed at once and never replaces another person’s in s
   // L’autre consigne arrive pendant la lecture : le plan l’annonce, la saisie reste, l’enregistrement est refusé.
   await write('Bilan', 'Mon texte', () => board.instruct(steps[1], 'Texte d’une autre personne'));
   await expect(plan.getByRole('alert')).toHaveText('Une autre personne vient d’écrire cette consigne.');
-  await expect(draft).toHaveValue('Mon texte');
+  await expect(draft).toHaveText('Mon texte');
   await button(plan, 'Enregistrer la consigne').click();
   await expect(plan.getByRole('alert')).toContainText('La consigne a changé');
   await page.unroute('**/presentation-outline/instructions?*');
   await button(plan, 'Remplacer la saisie par la consigne actuelle').click();
-  await expect(draft).toHaveValue('Texte d’une autre personne');
+  await expect(draft).toHaveText('Texte d’une autre personne');
   await button(plan, 'Fermer la consigne').click();
 
   // Une consigne déjà écrite se relit : le volet dit qu’elle arrive avant de la rendre modifiable.
@@ -574,7 +574,7 @@ test('an instruction is typed at once and never replaces another person’s in s
   await expect(draft).not.toBeEditable();
   await expect.poll(() => typeof answer).toBe('function');
   answer();
-  await expect(draft).toHaveValue('Posez vos questions');
+  await expect(draft).toHaveText('Posez vos questions');
   await expect(draft).toBeEditable();
   await expect(plan.getByText('Chargement de la consigne…', { exact: true })).toHaveCount(0);
 });

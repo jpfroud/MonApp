@@ -4,6 +4,7 @@ import { identifier, invalid, RequestError, requireRecord } from './validation.m
 const textLimit = 2000;
 const previewLimit = 160;
 const boardLimit = 128;
+const markLimit = 200;
 export const outlineMetadataVersion = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 export const outlineInstructionBodyLimit = 16_384;
@@ -43,9 +44,32 @@ export function outlineInstructionTarget(objectId, generation) {
   return { objectId: identifier(objectId), generation };
 }
 
+/**
+ * Gras (1), italique (2) et souligné (4) d’une consigne : des passages [début, fin, somme], dans l’ordre et sans se chevaucher.
+ * Les listes restent dans le texte, « • » ou « 1. » en tête de ligne : une version antérieure les lit telles quelles.
+ */
+function instructionMarks(marks, text) {
+  let last = 0;
+  if (!Array.isArray(marks) || marks.length > markLimit || marks.some(mark => {
+    if (!Array.isArray(mark) || mark.length !== 3 || !mark.every(Number.isSafeInteger)) return true;
+    const [start, end, style] = mark;
+    if (start < last || end <= start || end > (text?.length ?? 0) || style < 1 || style > 7) return true;
+    last = end;
+    return false;
+  })) throw invalid('Mise en forme de la consigne invalide.');
+  return marks;
+}
+
+/** Rangée dans l’étape du plan, avec la version de la consigne qu’elle habille : écrite sans elle, une consigne la perd. */
+export const storedInstructionMarks = (version, marks) => marks.length ? `${version}:${marks.map(mark => mark.join('-')).join(',')}` : undefined;
+export function readInstructionMarks(stored, version) {
+  return version && stored?.startsWith(`${version}:`) ? stored.slice(version.length + 1).split(',').map(mark => mark.split('-').map(Number)) : [];
+}
+
 export function outlineInstructionInput(value) {
-  const { objectId, generation, text, expectedVersion, expectedOutlineVersion, observedRevision, draftScope } = requireRecord(value);
-  if (Object.keys(value).length !== 7 || typeof expectedOutlineVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedOutlineVersion)
+  const { objectId, generation, text, marks, expectedVersion, expectedOutlineVersion, observedRevision, draftScope } = requireRecord(value);
+  const marked = Object.hasOwn(value, 'marks');
+  if (Object.keys(value).length !== (marked ? 8 : 7) || typeof expectedOutlineVersion !== 'string' || !/^[0-9a-f]{64}$/u.test(expectedOutlineVersion)
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0
     || (expectedVersion !== null && (typeof expectedVersion !== 'string' || !outlineMetadataVersion.test(expectedVersion)))) {
     throw invalid('Modification de consigne invalide.');
@@ -53,7 +77,10 @@ export function outlineInstructionInput(value) {
   if (text !== null && (typeof text !== 'string' || text.length > textLimit || !text.isWellFormed() || controls.test(text))) {
     throw invalid(`La consigne accepte jusqu’à ${textLimit} caractères de texte.`);
   }
-  return { ...outlineInstructionTarget(objectId, generation), text: text?.replace(/\r\n?/gu, '\n').trim() || null,
+  const written = text?.replace(/\r\n?/gu, '\n').trim() || null;
+  // Les passages comptent les caractères du texte enregistré : il doit arriver tel quel.
+  if (marked && text !== written) throw invalid('Modification de consigne invalide.');
+  return { ...outlineInstructionTarget(objectId, generation), text: written, ...(marked && { marks: instructionMarks(marks, written) }),
     expectedVersion, expectedOutlineVersion, observedRevision, draftScope: identifier(draftScope) };
 }
 
@@ -83,12 +110,13 @@ export function createOutlineInstructions(db) {
         return row?.generation === step.generation ? { ...step, instructionPreview: row.preview } : step;
       }) };
     },
-    change(boardId, { objectId, generation, text, expectedVersion }) {
+    /** `restyled` : la mise en forme change, même si le texte reste le même. */
+    change(boardId, { objectId, generation, text, expectedVersion }, restyled = false) {
       const current = read(boardId, objectId, generation);
       if (current.version !== expectedVersion) {
         throw new RequestError(409, 'presentation_outline_instruction_changed', 'La consigne a changé. Relisez-la avant d’enregistrer.');
       }
-      if (current.text === text) return { instruction: current, changed: false };
+      if (current.text === text && !restyled) return { instruction: current, changed: false };
       if (text !== null && current.text === null && count.get(boardId).total >= boardLimit) {
         throw new RequestError(409, 'presentation_outline_instruction_limit', `Le plan accepte jusqu’à ${boardLimit} consignes.`);
       }

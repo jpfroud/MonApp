@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
-import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
+import { createOutlineInstructions, outlineInstructionSchema, readInstructionMarks, storedInstructionMarks } from './presentation-outline-instructions.mjs';
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
 import { createOutlineCovers } from './outline-covers.mjs';
 import { createOutlineSketches } from './outline-sketches.mjs';
@@ -89,8 +89,8 @@ export function presentationOutlineInput(value, options = {}) {
 }
 
 const reference = ({ id, generation, kind }) => kind ? { id, generation, kind } : { id, generation };
-// Chaque écriture du plan garde le masquage, même demandée par un client qui l’ignore.
-const storedStep = step => step.hidden ? { ...reference(step), hidden: true } : reference(step);
+// Chaque écriture du plan garde le masquage et la mise en forme des consignes, même demandée par un client qui les ignore.
+const storedStep = ({ hidden, marks, ...step }) => ({ ...reference(step), ...(hidden && { hidden: true }), ...(marks && { marks }) });
 
 function publicOutline(boardId, live, options) {
   const nesting = options.nesting && supportsKind('frame', options);
@@ -152,7 +152,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
       json_extract(item.payload, '$.frameParentId') AS parentId, json_extract(rank.value, '$.hidden') AS hidden,
-      NULLIF(${objectType}, 'sticky') AS currentKind, ${sketchGroup}, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
+      json_extract(rank.value, '$.marks') AS marks, NULLIF(${objectType}, 'sticky') AS currentKind, ${sketchGroup}, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     -- Read each rank once, then look up its object by primary key instead of rescanning the order per object.
@@ -179,6 +179,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ON CONFLICT(board_id) DO UPDATE SET steps = excluded.steps
   `);
   const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
+  const storedMarks = db.prepare(`SELECT json_extract(rank.value, '$.marks') AS marks FROM board_presentation_outlines outline JOIN json_each(outline.steps) rank
+    WHERE outline.board_id = ? AND json_extract(rank.value, '$.id') = ? AND json_extract(rank.value, '$.generation') = ?`);
+  const marksOf = (boardId, { objectId, generation }) => storedMarks.get(boardId, objectId, generation)?.marks ?? null;
   const clear = db.prepare('DELETE FROM board_presentation_outlines WHERE board_id = ?');
   const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
   const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
@@ -209,12 +212,15 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
 
   function saveOutline(boardId, steps) {
     const kept = new Set(steps.map(step => step.id));
-    const stored = [...steps, ...covers.deleted(boardId).filter(step => !kept.has(step.id))].slice(0, stepLimit);
+    writeSteps(boardId, [...steps, ...covers.deleted(boardId).filter(step => !kept.has(step.id))].slice(0, stepLimit).map(storedStep));
+  }
+
+  function writeSteps(boardId, stored) {
     // Older binaries only hold the paragraph permit. A deferred FK prevents committing a frame permit.
     grantWrite.run(boardId);
     grantFrameWrite.run(boardId);
     try {
-      if (stored.length) write.run(boardId, JSON.stringify(stored.map(storedStep)));
+      if (stored.length) write.run(boardId, JSON.stringify(stored));
       else clear.run(boardId);
     } finally {
       endFrameWrite.run(boardId);
@@ -259,7 +265,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       const roots = new Set(input.noteIds);
       return {
         // Masquer ou révéler ne change ni l’ordre ni la place de la zone à créer.
-        version: createHash('sha256').update(JSON.stringify(live.map(({ hidden: _, ...step }) => step))).digest('hex'),
+        version: createHash('sha256').update(JSON.stringify(live.map(({ hidden: _, marks: _marks, ...step }) => step))).digest('hex'),
         nestedStepCount: live.filter(step => step.eligible && step.kind === 'frame' && step.parentId === null && roots.has(step.id)).length,
         append(generation) {
           const frame = oneStep.get(boardId, input.requestId);
@@ -312,13 +318,15 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         return projectedOutline(boardId, currentOutline(boardId, options), options);
       }, 'DEFERRED');
     },
-    readInstruction(boardId, userId, target, principal, breakoutActive, options = {}) {
+    readInstruction(boardId, userId, target, principal, breakoutActive, { marks = false, ...options } = {}) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
         requireAvailable(boardId, breakoutActive);
         const outline = currentOutline(boardId, options);
         requireOutlinedStep(outline, target);
-        return { instruction: instructions.read(boardId, target.objectId, target.generation), outlineVersion: outline.version };
+        const instruction = instructions.read(boardId, target.objectId, target.generation);
+        return { instruction: marks ? { ...instruction, marks: readInstructionMarks(marksOf(boardId, target), instruction.version) } : instruction,
+          outlineVersion: outline.version };
       }, 'DEFERRED');
     },
     setInstruction(boardId, userId, input, principal, breakoutActive, options = {}) {
@@ -328,7 +336,18 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         if (outline.version !== input.expectedOutlineVersion) throw outlineChanged();
         requireOutlinedStep(outline, input);
         if (input.generation > input.observedRevision || input.observedRevision > board.revision) throw outlineObjectChanged();
-        return { ...instructions.change(boardId, input), outlineVersion: outline.version };
+        const { marks } = input;
+        const stored = marksOf(boardId, input);
+        const version = instructions.read(boardId, input.objectId, input.generation).version;
+        const former = readInstructionMarks(stored, version);
+        const { instruction, changed } = instructions.change(boardId, input, marks && JSON.stringify(marks) !== JSON.stringify(former));
+        const next = changed ? storedInstructionMarks(instruction.version, marks ?? []) : stored;
+        // Seule cette étape change : les autres, même celles que le plan ne montre pas, restent telles quelles.
+        if ((next ?? null) !== stored) {
+          writeSteps(boardId, JSON.parse(storedSteps.get(boardId).steps).map(step =>
+            step.id === input.objectId && step.generation === input.generation ? { ...step, marks: next } : step));
+        }
+        return { instruction: marks ? { ...instruction, marks } : instruction, changed, outlineVersion: outline.version };
       });
     },
     set(boardId, userId, input, principal, breakoutActive, options = {}) {
