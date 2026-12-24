@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  PREVERSION_COMMIT: 10941c7f5016662adb15afabdac24bd5b664294f
+  PREVERSION_COMMIT: c0af0de1b85708e399665373b2cee6321397c28f
 jobs:
   image:
     name: Image Linux à valider
