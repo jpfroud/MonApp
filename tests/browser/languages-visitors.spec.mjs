@@ -28,7 +28,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       let release;
       const held = new Promise(resolve => { release = resolve; });
       await early.route('**/api/auth/me', async route => { await held; await route.continue().catch(() => {}); });
-      await early.goto(address);
+      await early.goto(`${address}&tableau=${board.boardId}`);
       await expect(early.getByRole('heading', { name: 'Ouverture du tableau', exact: true })).toBeVisible();
       await early.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English (in progress)' });
       await expect(early.locator('html')).toHaveAttribute('lang', 'en');

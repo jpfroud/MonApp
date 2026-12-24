@@ -323,7 +323,8 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
   let viewerContext;
   const appTls = createServer(tls, (request, response) => {
     const path = new URL(request.url, 'https://fixture.invalid').pathname;
-    if (path.startsWith('/embed/live/')) response.once('finish', () => shells.push({ path, status: response.statusCode }));
+    // WebKit coupe parfois la réponse dès qu’il lit l’interdiction de cadre : elle compte dès sa fermeture, envoyée en entier ou non.
+    if (path.startsWith('/embed/live/')) response.once('close', () => shells.push({ path, status: response.statusCode }));
     if (path.startsWith('/api/embeds/live/')) response.once('finish', () => {
       const cookies = (request.headers.cookie ?? '').split(';').map(value => value.trimStart()).filter(Boolean);
       reads.push({ status: response.statusCode, method: request.method, conditional: Boolean(request.headers['if-none-match']),
