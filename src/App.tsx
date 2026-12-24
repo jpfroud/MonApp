@@ -6651,6 +6651,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         void recover();
       }
 
+      /** Panne : la reprise recommence, de plus en plus espacée, sans compter d’essai. */
+      function retryRenewal() {
+        renewalAttempt = 0;
+        resumeRenewedSession(delay);
+        delay = Math.min(delay * 2, 8000);
+      }
+
       function resumeRenewedSession(wait?: number) {
         const attempt = renewalAttempt++;
         const finalCheck = attempt === renewalDelays.length - 1;
@@ -6663,18 +6670,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
             const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
-            answered = true;
+            answered = response.status === 401 || response.status === 403;
             if (response.ok) {
-              const { user: current } = await response.json() as { user: User | null };
+              const { user: current } = await response.json() as { user?: User | null };
+              answered = current !== undefined;
               accountId = typeof current?.id === 'string' ? current.id : undefined;
             }
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (!answered && !navigator.onLine) {
-            // Sans réseau, un essai resté sans réponse ne compte pas : la session est peut-être toujours valable.
-            renewalAttempt = 0;
-            resumeRenewedSession(1000);
+          if (!answered) {
+            // Seul le serveur dit qu’une session est finie : ni une absence de réponse, ni une panne du relais ne comptent.
+            retryRenewal();
           } else if (accountId === user.id && !finalCheck) {
             connect(true);
           } else if (accountId || finalCheck) {
@@ -6843,12 +6850,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
         const renewingBeforeSnapshot = renewed && !receivedSnapshot;
-        if (event.code === 1006 && navigator.onLine) {
+        let refused = event.code === 1008;
+        if (event.code === 1006 && (navigator.onLine || renewingBeforeSnapshot)) {
           const url = `/api/boards/${encodeURIComponent(initialBoard.id)}${boardOpeningQuery}`;
           const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(3000),
             headers: { 'X-MonApp-Account': user.id } }).catch(() => null);
           if (response?.status !== 403 && response?.body) void response.body.cancel().catch(() => {});
           if (!alive || socket.current !== connection) return;
+          refused = Boolean(response && [401, 403, 404].includes(response.status));
           if (response?.status === 403) {
             if (!renewingBeforeSnapshot) setAccessLost(true);
             const details: unknown = await response.json().catch(() => undefined);
@@ -6875,7 +6884,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         }
         if (renewingBeforeSnapshot) {
-          resumeRenewedSession();
+          // Un refus du serveur garde ses essais comptés ; un direct en panne n’a rien refusé.
+          if (refused) resumeRenewedSession();
+          else retryRenewal();
           return;
         }
         retryTimer = window.setTimeout(connect, delay);

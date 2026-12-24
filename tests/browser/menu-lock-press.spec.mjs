@@ -6,17 +6,18 @@ test.use({ serviceWorkers: 'block' });
 
 for (const input of ['Espace', 'souris']) {
   test(`le menu conserve les verrous observés à l’appui même si le libellé reste identique (${input})`, async ({ page, request }, testInfo) => {
-    await registerByApi(page, 'Anne Sélection');
-    const email = await registerByApi({ request }, 'Lou Édition');
+    // Anne modifie le tableau sans l’animer : son menu verrouille d’un geste, sans choix de niveau.
+    const email = await registerByApi(page, 'Anne Sélection');
+    await registerByApi({ request }, 'Lou Propriétaire');
     const { user } = await (await request.get('/api/auth/me')).json();
     const objects = ['rect', 'ellipse', 'text'].map((type, index) => ({
       id: randomUUID(), type, text: 'ABC'[index], locked: index !== 2,
       x: -265 + index * 190, y: -70, w: 150, h: 115,
     }));
-    const imported = await page.request.post('/api/boards/import', { data: { name: 'Verrous du menu', objects } });
+    const imported = await request.post('/api/boards/import', { data: { name: 'Verrous du menu', objects } });
     expect(imported.status()).toBe(201);
     const { board: { id } } = await imported.json();
-    await grantByApi(page, id, email, 'editor');
+    await grantByApi({ request }, id, email, 'editor');
     const path = '/api/boards/' + id;
     const locks = path + '/object-lock';
     const read = async () => (await page.request.get(path)).json();

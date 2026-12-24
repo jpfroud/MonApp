@@ -899,7 +899,7 @@ test('standalone native object locks work from the toolbar, context menu and key
 });
 
 
-test('grouped, contained, mirrored and connected objects take the ordinary lock only, and give it back untouched', async ({ page }) => {
+test('grouped, contained, mirrored and connected objects take the ordinary lock from the menu, and give it back untouched', async ({ page }) => {
   await registerByApi(page, 'Cibles exclues du cadenas');
   const native = (type, x, y, extra = {}) => ({ id: randomUUID(), type, x, y, w: 118, h: 84, ...extra });
   const frame = native('frame', -400, -160, { w: 180, h: 170, text: 'Zone' });
@@ -921,10 +921,12 @@ test('grouped, contained, mirrored and connected objects take the ordinary lock 
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const locked = async () => (await scene(page, id)).objects.filter(candidate => candidate.locked).map(candidate => candidate.id);
     await canvas.press('Shift+F10');
-    await expect(await command(page, animators)).toHaveCount(0);
-    await item(page, 'Verrouiller').click();
+    // Un objet groupé, posé dans une zone ou qui montre une dépendance garde le seul verrou ordinaire.
+    const levels = [frame, source, mirror, from, to].includes(object) ? 1 : 0;
+    await expect(await command(page, animators)).toHaveCount(levels);
+    await (levels ? await command(page, members) : item(page, 'Verrouiller')).click();
     await expect.poll(locked).toEqual([object.id]);
-    await expect(button(page, locks)).toHaveCount(0);
+    await expect(button(page, locks)).toHaveCount(levels);
     await canvas.press('Shift+F10');
     await item(page, 'Déverrouiller').click();
     await expect.poll(locked).toEqual([]);

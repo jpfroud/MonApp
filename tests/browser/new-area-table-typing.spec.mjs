@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { connectBoard } from '../product/support.mjs';
 import { choosePaletteCommand, openCommandPalette, createBoardByApi, gridAreaByApi, openAtStartView, registerByApi, showObjectProperties, slowReceipts, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -244,4 +246,34 @@ test('Tableau dynamique : la frappe suit le choix de départ, dans la première 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
   }
+});
+
+test('Tableau dynamique : après « Passer », la saisie suit sa colonne quand quelqu’un en insère une avant', async ({ page, baseURL }) => {
+  await open(page);
+  const id = new URL(page.url()).searchParams.get('board');
+  const table = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0];
+  const rowsOf = ({ text }) => JSON.parse(text.slice(text.indexOf('\n')));
+  await button(page, 'Tableaux et zones').click();
+  await panel(page).getByRole('button', { name: /^Tableau dynamique/ }).click();
+  await page.getByRole('group', { name: 'Commencer le tableau', exact: true }).getByRole('button', { name: 'Passer', exact: true }).click();
+  await expect(cell(page)).toHaveAccessibleName('Cellule A1');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(cell(page)).toHaveAccessibleName('Cellule A3');
+  await page.keyboard.type('Alice');
+
+  const session = (await page.context().cookies(baseURL)).find(({ name }) => name === 'monapp_session');
+  const other = connectBoard(baseURL, id, `${session.name}=${session.value}`);
+  try {
+    await other.open;
+    const { draftScope } = await other.next(message => message.type === 'snapshot');
+    const { id: objectId, text } = await table();
+    const op = { id: randomUUID(), kind: 'update', objectId, expectedText: text,
+      patch: { text: text.slice(0, text.indexOf('\n') + 1) + JSON.stringify(rowsOf({ text }).map(cells => ['', ...cells])) } };
+    other.send({ type: 'op', draftScope, op });
+    expect((await other.next(message => message.op?.id === op.id || message.opId === op.id)).type).toBe('op');
+    await expect(cell(page)).toHaveAccessibleName('Cellule B3');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => rowsOf(await table())[2]).toEqual(['', 'Alice']);
+  } finally { await other.close(); }
 });

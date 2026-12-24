@@ -99,10 +99,11 @@ test('une ligne et une colonne figées restent au bord de la vue, et on y écrit
 
   // Au clavier, une cellule cachée par l’en-tête se dégage.
   const under = Math.ceil(edge.y / 80);
-  await click(page, { x: 900, y: under * 80 + 40 }, view);
-  await click(page, { x: 900, y: under * 80 + 40 }, view);
+  // La dernière colonne : la barre du tableau couvre les autres sous l’en-tête.
+  await click(page, { x: 1100, y: under * 80 + 40 }, view);
+  await click(page, { x: 1100, y: under * 80 + 40 }, view);
   for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp');
-  await expect(field(page)).toHaveAccessibleName(`Cellule E${under - 2}`);
+  await expect(field(page)).toHaveAccessibleName(`Cellule F${under - 2}`);
   await expect.poll(async () => {
     const { y } = await field(page).boundingBox();
     const bottom = await layer.evaluate(node => { const { top } = node.getBoundingClientRect(); return top + parseFloat(node.style.getPropertyValue('--edge-y')); });

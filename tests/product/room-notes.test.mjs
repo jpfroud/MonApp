@@ -63,6 +63,14 @@ test('whoever manages the room describes it for its members; the text leaves wit
   await settle(owner, { name: 'Design produit', description: 'Maquettes et parcours' });
   assert.equal(sql("SELECT id FROM organization_audit WHERE type = 'space.described'").length, 1);
 
+  // Décrire depuis une fenêtre ancienne n’annule pas un renommage fait entre-temps.
+  await settle(owner, { name: 'Design RH' });
+  const renamed = () => sql("SELECT id FROM organization_audit WHERE type = 'space.renamed'").length;
+  const before = renamed();
+  assert.equal((await settle(owner, { description: 'Autre usage' })).data.space.name, 'Design RH');
+  assert.equal(renamed(), before);
+  assert.equal((await settle(owner, {})).status, 400);
+
   // 300 caractères de plusieurs octets passent.
   assert.equal((await settle(owner, { name: 'é'.repeat(120), description: '€'.repeat(300) })).status, 200);
   await star(member);
