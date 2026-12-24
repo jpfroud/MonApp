@@ -36,6 +36,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(part('Votes')).toHaveValue('Priorités\n• Prix trop haut : 2 voix\n• Livraison en retard : 1 voix');
       await expect(panel(page)).toContainText('Un point ne cite aucun objet : à vérifier de près.');
       await part('Actions').fill('• Appeler le transporteur lundi');
+      if (viewport.width < 600) {
+        // Montrer un objet ferme le volet : la relecture se retrouve en le rouvrant.
+        await panel(page).getByText('1 objet cité', { exact: true }).click();
+        await button(panel(page), 'Montrer « Livraison en retard » sur le tableau').click();
+        await expect(panel(page)).toHaveCount(0);
+        await button(page, 'Plus d’outils').click();
+        await button(page, 'Assistant IA').click();
+        await expect(part('Actions')).toHaveValue('• Appeler le transporteur lundi');
+        expect(llm.calls).toHaveLength(1);
+      }
       await accessible(page);
       await shot(page, `ia-rapport-${viewport.width}`);
       expect(await board.objects()).toHaveLength(texts.length);
@@ -72,6 +82,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await cite.first().click();
       await expect(page.locator('.selection-toolbar, [data-testid="selection-toolbar"]').or(button(page, 'Demander à l’IA')).first()).toBeVisible();
       await shot(page, `ia-question-montre-${viewport.width}`);
+      if (viewport.width < 600) {
+        await expect(panel(page)).toHaveCount(0);
+        await button(page, 'Plus d’outils').click();
+        await button(page, 'Assistant IA').click();
+      }
+      await expect(panel(page).getByRole('list', { name: 'Questions et réponses' }).locator('> li')).toHaveCount(2);
       expect(await board.objects()).toHaveLength(texts.length);
     });
   });

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Copy, LayoutGrid, SendHorizontal, Sparkles, StickyNote, X } from 'lucide-react';
 import { BoardReading, useBoardNotice } from './AiBoardNotice';
-import { summaryText, type AiAnswer } from './ai-request';
+import type { AiExchange as Exchange, AiKept } from './ai-kept';
+import { summaryText } from './ai-request';
 import { useAiRequest } from './use-ai-request';
 
-type Exchange = { question: string; answer: AiAnswer };
-
-/** Questions et réponses sur le tableau. Chaque passage renvoie aux objets dont il vient ; rien ne se garde une fois le volet fermé. */
-export default function AiQuestions({ chooser, label, boardId, accountId, blocked, scope, excerpt, show, copy, place }: {
-  chooser: ReactNode; label?: string; boardId: string; accountId: string; blocked?: string;
+/** Questions et réponses sur le tableau. Chaque passage renvoie aux objets dont il vient ; rien ne se garde une fois le tableau quitté. */
+export default function AiQuestions({ kept, chooser, label, boardId, accountId, blocked, scope, excerpt, show, copy, place }: {
+  kept: AiKept; chooser: ReactNode; label?: string; boardId: string; accountId: string; blocked?: string;
   scope: () => string | undefined; excerpt: (id: string) => string | undefined; show: (id: string) => void; copy?: (text: string) => void;
   /** Absent si l’animation a retiré l’outil Texte. */
   place?: (text: string) => boolean;
@@ -16,7 +15,7 @@ export default function AiQuestions({ chooser, label, boardId, accountId, blocke
   const { state, ask, stop, reset } = useAiRequest({ boardId, accountId, scope, blocked });
   const notice = useBoardNotice(accountId, label);
   const [question, setQuestion] = useState('');
-  const [thread, setThread] = useState<Exchange[]>([]);
+  const [thread, setThread] = useState<Exchange[]>(kept.thread ?? []);
   const [choosing, setChoosing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -32,7 +31,9 @@ export default function AiQuestions({ chooser, label, boardId, accountId, blocke
     field.current?.focus({ preventScroll: true });
     const answer = await ask({ feature: 'question', prompt: asked });
     if (!answer) return;
-    setThread(current => [...current, { question: asked, answer }].slice(-20));
+    kept.thread = [...thread, { question: asked, answer }].slice(-20);
+    kept.last = 'question';
+    setThread(kept.thread);
     setQuestion('');
     reset();
   }

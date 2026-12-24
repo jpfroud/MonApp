@@ -2,11 +2,11 @@ import { useState, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, Copy, RefreshCw, Sparkles, X } from 'lucide-react';
 import { BoardReading, useBoardNotice } from './AiBoardNotice';
 import { Source } from './AiSource';
+import type { AiKept, AiReportDraft as Draft } from './ai-kept';
 import type { AiAnswer } from './ai-request';
 import { useAiRequest } from './use-ai-request';
 
 export type AiReportSection = { title: string; text: string };
-type Draft = AiReportSection & { sources: string[] };
 const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
 
 /** Les votes viennent du tableau, pas du modèle : leurs totaux sont exacts. */
@@ -18,16 +18,25 @@ function drafts({ report, votes = [] }: AiAnswer, excerpt: (id: string) => strin
 }
 
 /** Le compte rendu d’un atelier : quatre parties à relire, à corriger, puis à poser d’un geste. */
-export default function AiReport({ chooser, label, boardId, accountId, heading, blocked, scope, excerpt, show, copy, pose, close }: {
-  chooser: ReactNode; label?: string; boardId: string; accountId: string; heading: RefObject<HTMLHeadingElement | null>; blocked?: string;
+export default function AiReport({ kept, chooser, label, boardId, accountId, heading, blocked, scope, excerpt, show, copy, pose, close }: {
+  kept: AiKept; chooser: ReactNode; label?: string; boardId: string; accountId: string; heading: RefObject<HTMLHeadingElement | null>; blocked?: string;
   scope: () => string | undefined; excerpt: (id: string) => string | undefined; show: (id: string) => void; copy?: (text: string) => void;
   /** Pose les parties en une étape ; refuse en disant pourquoi. Absent si l’animation a retiré l’outil nécessaire. */
   pose?: (sections: AiReportSection[]) => Promise<void>;
   close: () => void;
 }) {
-  const { state, ask, stop, reset } = useAiRequest({ boardId, accountId, scope, blocked });
+  const { state, ask, stop, reset } = useAiRequest({ boardId, accountId, scope, blocked, known: kept.report?.answer });
   const notice = useBoardNotice(accountId, label);
-  const [sections, setSections] = useState<Draft[]>([]);
+  const [sections, setSections] = useState<Draft[]>(kept.report?.sections ?? []);
+  function keep(answer: AiAnswer, next: Draft[]) {
+    kept.report = { answer, sections: next };
+    kept.last = 'report';
+    setSections(next);
+  }
+  function leave() {
+    delete kept.report;
+    close();
+  }
   const [placing, setPlacing] = useState(false);
   const [problem, setProblem] = useState('');
   const focusHeading = () => heading.current?.focus({ preventScroll: true });
@@ -36,7 +45,7 @@ export default function AiReport({ chooser, label, boardId, accountId, heading, 
     setProblem('');
     focusHeading();
     const answer = await ask({ feature: 'report' });
-    if (answer) setSections(drafts(answer, excerpt));
+    if (answer) keep(answer, drafts(answer, excerpt));
   }
   const filled = sections.map(({ title, text }) => ({ title, text: text.trim() })).filter(({ text }) => text);
   async function place() {
@@ -44,7 +53,7 @@ export default function AiReport({ chooser, label, boardId, accountId, heading, 
     setProblem('');
     try {
       await pose!(filled);
-      close();
+      leave();
     } catch (error) {
       setProblem(error instanceof Error && error.message || 'Le compte rendu n’a pas pu être posé. Réessayez.');
       setPlacing(false);
@@ -71,7 +80,8 @@ export default function AiReport({ chooser, label, boardId, accountId, heading, 
     {blocked && <p className="field-hint">{blocked}</p>}
   </div>;
 
-  const { report } = state.answer;
+  const { answer } = state;
+  const { report } = answer;
   const unsourced = report ? Object.values(report).flat().filter(({ sources }) => !sources.length).length : 0;
   return <div className="ai-panel">
     <p className="sr-only" role="status">Compte rendu prêt.</p>
@@ -81,7 +91,7 @@ export default function AiReport({ chooser, label, boardId, accountId, heading, 
       return <section key={title} className="ai-panel__section" aria-label={title}>
         <h3>{title}</h3>
         <textarea className="ai-panel__after" aria-label={`${title}, modifiable`} rows={Math.min(12, Math.max(2, text.split('\n').reduce((lines, line) => lines + Math.ceil((line.length + 1) / 42), 0)))} maxLength={8000}
-          value={text} placeholder="Rien de relevé. Cette partie ne sera pas posée." onChange={event => setSections(sections.map((other, at) => at === index ? { ...other, text: event.target.value } : other))}/>
+          value={text} placeholder="Rien de relevé. Cette partie ne sera pas posée." onChange={event => keep(answer, sections.map((other, at) => at === index ? { ...other, text: event.target.value } : other))}/>
         {shown.length > 0 && <details className="ai-panel__group"><summary><ChevronDown size={15} aria-hidden="true"/><span>{count(shown.length, 'objet cité', 'objets cités')}</span></summary>
           <ul>{shown.map(({ id, found }) => <li key={id}><Source id={id} text={found} show={show}/></li>)}</ul></details>}
       </section>;
@@ -95,7 +105,7 @@ export default function AiReport({ chooser, label, boardId, accountId, heading, 
     {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
     <div className="ai-panel__actions">
       {pose && <button type="button" className="button button-primary" disabled={Boolean(blocked) || placing || !filled.length} onClick={() => void place()}>{placing ? 'Pose en cours…' : 'Poser sur le tableau'}</button>}
-      <button type="button" className="button button-secondary" disabled={placing} onClick={close}>{pose ? 'Ne rien poser' : 'Fermer'}</button>
+      <button type="button" className="button button-secondary" disabled={placing} onClick={leave}>{pose ? 'Ne rien poser' : 'Fermer'}</button>
     </div>
   </div>;
 }

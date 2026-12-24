@@ -21,6 +21,7 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import AiMenu from './ai/AiMenu';
 import type { AiAsk } from './ai/AiPanel';
+import type { AiKept } from './ai/ai-kept';
 import type { AiReportSection } from './ai/AiReport';
 import type { AiStart } from './ai/AiStudio';
 import type { AiRewrite } from './ai/ai-request';
@@ -4993,6 +4994,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [aiStudioModule, aiStudioLoadError] = useBoardModule(aiStudioOpen, loadAiStudio);
   const AiStudio = aiStudioModule?.default;
   const aiHeading = useRef<HTMLHeadingElement>(null);
+  const aiKept = useRef<AiKept>({});
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
@@ -20384,7 +20386,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!ready()) throw new Error(blocked ?? 'Ce tableau n’est pas modifiable pour l’instant.');
       await run(...values);
     };
-    if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
+    if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} memory={aiKept.current} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
       show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined} pose={whenReady(placeAiObjects)} grow={whenReady(growBranch)}
       poseReport={offered('tables', 'text') ? whenReady(placeAiReport) : undefined} placeText={offered('text') ? text => Boolean(ready()) && placeAiText(text) : undefined}/>;
     return AiPanel && <AiPanel key={aiAsk.token} {...shared} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}

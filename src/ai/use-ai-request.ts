@@ -5,8 +5,8 @@ export type AiState = { kind: 'idle' } | { kind: 'asking'; text: string; progres
 export type AiQuery = Pick<Parameters<typeof askAi>[0], 'feature' | 'objectIds' | 'prompt' | 'options'>;
 
 /** Une demande à la fois. Refermer le volet l’arrête, jusqu’au modèle. */
-export function useAiRequest({ boardId, accountId, scope, blocked }: { boardId: string; accountId: string; scope: () => string | undefined; blocked?: string }) {
-  const [state, setState] = useState<AiState>({ kind: 'idle' });
+export function useAiRequest({ boardId, accountId, scope, blocked, known }: { known?: AiAnswer; boardId: string; accountId: string; scope: () => string | undefined; blocked?: string }) {
+  const [state, setState] = useState<AiState>(known ? { kind: 'ready', answer: known } : { kind: 'idle' });
   const request = useRef<AbortController>(undefined);
   useEffect(() => () => request.current?.abort(), []);
 

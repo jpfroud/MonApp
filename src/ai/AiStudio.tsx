@@ -4,6 +4,7 @@ import { renderBoardSvg } from '../board-svg';
 import type { BoardObject } from '../model';
 import { aiNoticeOf, aiNoticeRead, rememberAiNotice, type AiCreation } from './ai-request';
 import { diagramObjects, gridObject, ideaNotes, treeObjects } from './ai-scene';
+import type { AiKept } from './ai-kept';
 import AiQuestions from './AiQuestions';
 import AiReport, { type AiReportSection } from './AiReport';
 import { useAiRequest, type AiQuery } from './use-ai-request';
@@ -26,7 +27,8 @@ const readings: { id: Choice; label: string; icon: typeof Sparkles }[] = [
 const counts = [5, 8, 12, 20];
 const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
 
-export default function AiStudio({ start, labels, available, boardId, accountId, heading, blocked, scope, excerpt, show, copy, stickyColor, pose, grow, poseReport, placeText, close }: {
+export default function AiStudio({ memory, start, labels, available, boardId, accountId, heading, blocked, scope, excerpt, show, copy, stickyColor, pose, grow, poseReport, placeText, close }: {
+  memory: AiKept;
   start: AiStart;
   labels?: Readonly<Record<string, string>>;
   /** L’installation propose la fonction, et la personne peut poser ce qu’elle crée. */
@@ -49,7 +51,7 @@ export default function AiStudio({ start, labels, available, boardId, accountId,
 }) {
   const offers = creations.filter(({ feature }) => available(feature));
   const branch = start.kind === 'branch' ? start.ids : undefined;
-  const [choice, setChoice] = useState<Choice | undefined>(offers[0]?.id ?? readings.find(({ id }) => available(id))?.id);
+  const [choice, setChoice] = useState<Choice | undefined>(memory.last && available(memory.last) && (memory.last === 'question' ? memory.thread : memory.report) ? memory.last : offers[0]?.id ?? readings.find(({ id }) => available(id))?.id);
   const [prompt, setPrompt] = useState('');
   const [ideas, setIdeas] = useState(8);
   const [texts, setTexts] = useState<string[]>([]);
@@ -143,7 +145,7 @@ export default function AiStudio({ start, labels, available, boardId, accountId,
       <Icon size={17} aria-hidden="true"/><span>{name}</span></label>)}
   </fieldset>;
   const chooser = <>{group('Créer sur le tableau', offers)}{group('Comprendre le tableau', readings.filter(({ id }) => available(id)))}</>;
-  const reading = { chooser, label: labels?.[choice ?? ''], boardId, accountId, blocked, scope, excerpt, show, copy };
+  const reading = { kept: memory, chooser, label: labels?.[choice ?? ''], boardId, accountId, blocked, scope, excerpt, show, copy };
   if (choice === 'report') return <AiReport {...reading} heading={heading} pose={poseReport} close={close}/>;
   if (choice === 'question') return <AiQuestions {...reading} place={placeText}/>;
 
