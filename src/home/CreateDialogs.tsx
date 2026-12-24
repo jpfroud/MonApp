@@ -97,7 +97,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   return <Dialog title={noun} icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={create}>
       <label>{t('Nom du tableau')}<input name="name" ref={name} maxLength={120} autoComplete="off" placeholder={template?.name ?? untitledBoard}
-        defaultValue={copyOf ? `${copyOf.name.slice(0, 111)} (copie)` : typed.current} onFocus={copyOf && (event => event.currentTarget.select())}
+        defaultValue={copyOf ? t('{name} (copie)', { name: copyOf.name.slice(0, 111) }) : typed.current} onFocus={copyOf && (event => event.currentTarget.select())}
         onChange={event => { typed.current = event.currentTarget.value; }}/></label>
       {templates && !copyOf && (template ? <div className="create-template"><span>{rich('Modèle : {name}', { name: <strong>{template.name}</strong> })}</span>
         <button type="button" className="text-button" disabled={busy} onClick={() => setChoosing(true)}>{t('Changer')}</button>
