@@ -147,6 +147,8 @@ La suite produit tourne sur PostgreSQL 16 sans modifier le serveur, et la liste 
 
 Le passage complet a coupé `sticky-reaction-compensation-transition` : le pont recréait un schéma témoin instruction par instruction. Corrigé, ce fichier passe ; lui, `visitor-edit-limits` et les comparaisons directes ont été rejoués, pas la suite entière.
 
+En CI, le contrôle tourne en six parts. `attachment-transcription` y attend environ 300 s avec Node 24.22.3, sur SQLite aussi et dans la CI requise ; avec 24.24.0, quelques secondes. Cause non cherchée, étrangère à la base.
+
 **Ce qui diffère, nommé et motivé dans `ecarts.mjs`.** Rien n’est ignoré : chaque essai est joué, un échec sans la trace attendue ou hors de la liste fait échouer le contrôle, un essai de la liste qui passe aussi. Un essai écarté s’arrête à son premier échec : ce qui suit dans cet essai n’est pas prouvé sur PostgreSQL.
 
 - 13 essais copient le fichier de la base ou en lisent les octets (journal WAL, empreinte, ancienne image) ; 2 autres échouent parce que `prepare-organization-sso.mjs` commence par cette copie. Propre à SQLite : la tranche 3 devra donner leur équivalent.
