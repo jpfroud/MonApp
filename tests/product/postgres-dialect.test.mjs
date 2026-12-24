@@ -42,6 +42,15 @@ test('parameters keep their place, by position, number or name, even when one is
   assert.deepEqual(read("WITH kept AS (SELECT ? AS id) SELECT id FROM kept WHERE id = ?", { 1: 'text', 2: 'text' })[1], [1, 2]);
 });
 
+test('a trigger stops at its first condition that is not true, even when that one is null', () => {
+  const schema = new Schema();
+  translate('CREATE TABLE t (id TEXT PRIMARY KEY, payload TEXT NOT NULL)', { schema });
+  const { statements } = translate(`CREATE TRIGGER g BEFORE UPDATE ON t WHEN json_extract(OLD.payload, '$.a') = 1 AND (NEW.id = 'x' OR NEW.id = 'y') AND NEW.id <> OLD.id
+    BEGIN SELECT RAISE(ABORT, 'non'); END`, { schema });
+  assert.equal(statements.join().match(/\bIF\b[^]*?\bTHEN\b/gu).length, 3);
+  assert.equal(statements.join().match(/\bEND IF;/gu).length, 3);
+});
+
 test('text in strings and comments is never taken for SQL', () => {
   assert.equal(one("SELECT 'a -- ? '' :x' AS t -- fin ?\n FROM notes /* ? */"), "SELECT 'a -- ? '' :x' AS t FROM notes");
 });

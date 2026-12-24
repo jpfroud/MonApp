@@ -9,7 +9,7 @@ import { createStore, inspectStickyReactionCompensationMigration, installStickyR
 import { stickyReactionCompensationReceipts as receipts, stickyReactionCompensationNotes as notes,
   stickyReactionCompensationEntries as entries, stickyReactionCompensationSchema, stickyReactionCompensationObjects,
   stickyReactionCompensationContract, stickyReactionCompensationSchemaIncrement, inspectStickyReactionCompensationObjects,
-  stickyReactionCompensationConsistent } from '../../server/sticky-reaction-compensation-schema.mjs';
+  endedStickyReactionReceipts, stickyReactionCompensationConsistent } from '../../server/sticky-reaction-compensation-schema.mjs';
 import { stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement, stickyReactionCounterTable, stickyReactionCounterObjects, inspectStickyReactionCounterObjects } from '../../server/sticky-reaction-counter-schema.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { backupMonApp } from '../../scripts/backup.mjs';
@@ -313,6 +313,31 @@ test('forged, partial and unobserved combined transitions fail closed; an incomp
   assert.throws(() => inspectStickyReactionCompensationMigration(f.db), { code: 'sqlite_integrity_failed' });
   assert.throws(() => f.open(), { code: 'sqlite_integrity_failed' });
   assert.throws(() => f.open(createStore, false), { code: 'sqlite_integrity_failed' });
+});
+
+test('a receipt bound to a replaced note is told apart and removed at startup, and its database stays served', async t => {
+  for (const rolling of [true, false]) await t.test(rolling ? 'rolling' : 'classic', async child => {
+    const f = await fixture(child);
+    f.activate();
+    f.capture();
+    assert.equal(endedStickyReactionReceipts(f.db), 0);
+    f.open(createStore, rolling);
+    assert.notDeepEqual(rows(f.db), empty, 'un reçu valable reste');
+    // Un écart que les déclencheurs empêchent : écrit sans eux, comme par un outil extérieur, puis le schéma est remis tel quel.
+    const trigger = f.db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'board_sticky_clear_reaction_note_update'").get().sql;
+    f.db.exec('DROP TRIGGER board_sticky_clear_reaction_note_update');
+    f.db.prepare(`UPDATE ${notes} SET created_revision = created_revision - 1, expected_counter = 0 WHERE object_id = ?`).run(f.note.id);
+    f.db.exec(trigger);
+    const before = schema(f.db);
+    assert.equal(stickyReactionCompensationConsistent(f.db), true, 'cette base était déjà acceptée');
+    assert.equal(endedStickyReactionReceipts(f.db), 1);
+    const objects = f.db.prepare('SELECT * FROM board_objects ORDER BY id').all();
+    assert.equal(f.open(createStore, rolling).isDatabaseReady(), true);
+    assert.deepEqual(rows(f.db), empty);
+    assert.equal(endedStickyReactionReceipts(f.db), 0);
+    assert.deepEqual(schema(f.db), before);
+    assert.deepEqual(f.db.prepare('SELECT * FROM board_objects ORDER BY id').all(), objects);
+  });
 });
 
 const previous = process.env.MONAPP_STICKY_REACTION_COMPENSATION_PREVIOUS_STORE;

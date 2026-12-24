@@ -4560,16 +4560,25 @@ async function withdrawProofAfterFirstQuizBlock(t, h, actor, run, publish) {
   let removed = 0;
   // The actual COMMIT returns before this second connection sees the staged rows and withdraws the proof.
   // The ranking worker runs independently with its normal SQLite snapshot and native protocol.
+  const committed = connection => {
+    if (connection === db) return;
+    const current = progress.get(h.board.id, run);
+    if (current) largestBlock = Math.max(largestBlock, current.written);
+    if (!checkpoint && current?.written === quizPublicationBatch) {
+      checkpoint = { ...current };
+      removed = removeProof.run(hash).changes;
+    }
+  };
   const observedCommit = t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
     const result = Reflect.apply(exec, this, [sql]);
-    if (sql === 'COMMIT' && this !== db) {
-      const current = progress.get(h.board.id, run);
-      if (current) largestBlock = Math.max(largestBlock, current.written);
-      if (!checkpoint && current?.written === quizPublicationBatch) {
-        checkpoint = { ...current };
-        removed = removeProof.run(hash).changes;
-      }
-    }
+    if (sql === 'COMMIT') committed(this);
+    return result;
+  });
+  // A remote database groups the round trips of a transaction: its COMMIT does not go through exec.
+  const { transact } = DatabaseSync.prototype;
+  const observedTransaction = transact && t.mock.method(DatabaseSync.prototype, 'transact', function (...args) {
+    const result = Reflect.apply(transact, this, args);
+    if (!this.isTransaction) committed(this);
     return result;
   });
   try {
@@ -4580,6 +4589,7 @@ async function withdrawProofAfterFirstQuizBlock(t, h, actor, run, publish) {
     return response;
   } finally {
     observedCommit.mock.restore();
+    observedTransaction?.mock.restore();
     db.close();
   }
 }

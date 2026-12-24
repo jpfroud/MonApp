@@ -1,0 +1,471 @@
+/**
+ * Une base PostgreSQL, choisie par MONAPP_DB=postgres://…, qui répond au stockage comme la connexion SQLite de Node.
+ *
+ * Toutes les lignes sont dans PostgreSQL. Une base SQLite vide, le témoin (frozen.mjs), répond sur le schéma et nomme les colonnes.
+ * Les transactions du stockage passent par round-trips.mjs. Le pont des essais (tests/postgres/sqlite.mjs) hérite de cette classe :
+ * la suite du produit éprouve donc ce fichier. Les membres précédés de « _ » lui sont réservés.
+ */
+import { databaseTaken } from './codes.mjs';
+import { translate } from './dialect.mjs';
+import { announced } from './foresight.mjs';
+import { footprintsOf, requireInstalled, witness } from './frozen.mjs';
+import { call, tell } from './line.mjs';
+import { postgresLocation } from './location.mjs';
+import { certainRefusal, invalidState, linkLost, sqliteError } from './refusals.mjs';
+import { RoundTrips } from './round-trips.mjs';
+import { bound, decodeJson, StatementSync, statementsOf } from './statements.mjs';
+
+/** Au-delà, une requête part sans être gardée par PostgreSQL : chaque plan y tient de la mémoire. */
+const keptPlans = 4000;
+const writerLock = { name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' };
+const counted = { name: 'cv_write', text: 'UPDATE cv_meta SET writes = writes + 1' };
+const plainRow = value => Object.assign(Object.create(null), value);
+let ids = 0;
+
+/** Les requêtes d’une base ouverte, sans dire d’où vient son schéma ni comment elle s’ouvre. */
+export class PostgresDatabase {
+  _open = false; _id; _shadow; _temps = [];
+  _readOnly = false; _queryOnly = false; _foreignKeys = true; _timeout = 0; _synchronous = 2; _journal = 'wal';
+  _transaction = false; _writer = false; _marks = []; _refused = false; _begun = false;
+  _changes = 0; _own = 0; _names = new Map(); _link;
+  _layer = this._grouping() ? new RoundTrips(this._engine()) : undefined;
+
+  get isOpen() { return this._open; }
+  get isTransaction() { this._ready(); return this._transaction; }
+  _ready() { if (!this._open) throw invalidState('database is not open'); }
+  [Symbol.dispose]() { if (this._open) this.close(); }
+
+  // Ce que le pont des essais remplace.
+  _grouping() { return true; }
+  _call(operation, input, statement) { return call(operation, input, statement); }
+  _tell(operation, input) { tell(operation, input); }
+  /** { schema, cache } : de quoi traduire. */
+  get _state() { throw new Error('Schéma non chargé'); }
+  _footprints() { return this._state.footprints ??= footprintsOf(this._shadow, this._state.temporary ?? []); }
+  _define() { throw new Error('Schéma figé'); }
+  _refresh() {}
+  _early() {}
+  _prelude() { return []; }
+  _shadowed() {}
+  _restore() {}
+  _committed() {}
+  _mark(name, mode) { return { name, mode }; }
+
+  /** Joue des étapes sur la connexion où la transaction a commencé, ou sur la connexion en place. */
+  _run(steps, statement, fresh = !this._transaction) {
+    const { link, results } = this._exchange('run', { steps }, statement, fresh);
+    if (this._transaction) this._link = link;
+    return results;
+  }
+  _script(text, statement, fresh = !this._transaction) {
+    const { link } = this._exchange('script', { text }, statement, fresh);
+    this._link = link;
+  }
+  _exchange(operation, input, statement, fresh) {
+    try {
+      const reply = this._call(operation, { id: this._id, link: fresh ? undefined : this._link, ...input }, statement);
+      this._reached();
+      return reply;
+    } catch (error) { if (error.code === linkLost || error.code === databaseTaken) this._lost(error); throw error; }
+  }
+  _lost() {}
+  _reached() {}
+
+  _settle() {
+    const reading = this._readOnly || this._queryOnly;
+    this._call('settle', { id: this._id, text: this._settings(reading) });
+  }
+  _settings(reading) {
+    return `SET lock_timeout = ${Math.max(1, this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
+      SELECT set_config('cv.temps', '${this._temps.length ? `,${this._temps.join(',')},` : ''}', false)`;
+  }
+
+  // Transactions ouvertes hors du groupement.
+  _control(words) {
+    const [first, second] = words;
+    if (first === 'begin') {
+      if (this._transaction) throw sqliteError(1, 'cannot start a transaction within a transaction');
+      const immediate = second === 'immediate' || second === 'exclusive';
+      try { this._script(immediate ? `BEGIN; ${writerLock.text}` : 'BEGIN ISOLATION LEVEL REPEATABLE READ', undefined, true); }
+      catch (error) { if (error.code !== linkLost) this._script('ROLLBACK'); throw error; }
+      this._refresh();
+      this._marks = [this._mark('', second)];
+      this._transaction = true;
+      this._shadowed('BEGIN');
+      return;
+    }
+    if (first === 'savepoint') {
+      if (!this._transaction) { this._control(['begin']); this._marks[0].implicit = second; }
+      this._script(`SAVEPOINT sp_${second}`);
+      this._marks.push(this._mark(second));
+      this._shadowed(`SAVEPOINT ${second}`);
+      return;
+    }
+    const back = first === 'rollback' && words.includes('to');
+    if (first === 'release' || back) {
+      const { name, at } = this._marked(words);
+      this._script(`${back ? 'ROLLBACK TO' : 'RELEASE'} sp_${name}`);
+      this._shadowed(`${back ? 'ROLLBACK TO' : 'RELEASE'} ${name}`);
+      if (back) this._restore(this._marks[at]);
+      this._marks.length = back ? at + 1 : at;
+      if (!back && this._marks.length === 1 && this._marks[0].implicit) this._control(['commit']);
+      return;
+    }
+    if (!this._transaction) throw sqliteError(1, `cannot ${first === 'rollback' ? 'rollback' : 'commit'} - no transaction is active`);
+    const undo = first === 'rollback';
+    // Un COMMIT refusé annule tout dans PostgreSQL ; dans SQLite, la transaction reste ouverte et attend un ROLLBACK.
+    try { if (!this._refused) this._script(undo ? 'ROLLBACK' : 'COMMIT'); }
+    catch (error) {
+      if (!undo) { this._refused = true; throw error; }
+      if (error.code !== linkLost) throw error; // Une connexion perdue a déjà tout annulé.
+    }
+    this._ended(!undo);
+  }
+  _marked(words) {
+    const name = words.find(word => word && !['release', 'rollback', 'to', 'savepoint', 'transaction'].includes(word));
+    const at = this._marks.findLastIndex((mark, index) => index && mark.name === name);
+    if (at < 0) throw sqliteError(1, `no such savepoint: ${name}`);
+    return { name, at };
+  }
+  _ended(done) {
+    const [mark] = this._marks;
+    this._shadowed(done ? 'COMMIT' : 'ROLLBACK');
+    if (!done) this._restore(mark);
+    else { if (this._writer) this._own++; this._committed(mark); }
+    this._transaction = this._writer = this._refused = false;
+    this._link = undefined;
+    this._marks = [];
+  }
+
+  /** Joue des étapes ; dans une transaction, un point de reprise tient lieu de l’annulation d’une seule instruction. */
+  _steps(steps, write) {
+    const { text } = steps.at(-1);
+    steps = [...this._prelude(text, write), ...steps];
+    if (!this._transaction) {
+      const results = this._run(write ? [writerLock, counted, ...steps] : steps, text);
+      if (write) this._own++;
+      return results.at(-1);
+    }
+    const save = { name: 'cv_save', text: 'SAVEPOINT cv_i' };
+    const release = { name: 'cv_release', text: 'RELEASE cv_i' };
+    const first = write && !this._writer && !(this._readOnly || this._queryOnly);
+    try {
+      const results = this._run([...first ? [save, writerLock, counted, release] : [], save, ...steps, release], text);
+      if (first) this._writer = true;
+      return results.at(-2);
+    } catch (error) {
+      if (error.code === linkLost) throw error;
+      if (first && ![5, 517].includes(error.errcode)) this._writer = true;
+      this._script('ROLLBACK TO cv_i; RELEASE cv_i');
+      throw error;
+    }
+  }
+
+  _pragma(statement) {
+    const { sql, tokens } = statement;
+    const name = tokens[1].low;
+    const argument = tokens[2] && tokens.slice(3).filter(item => item.text !== ')').map(item => item.text).join('');
+    const on = /^(?:on|1|true|yes)$/iu.test(argument ?? '');
+    const row = value => [plainRow(value)];
+    switch (name) {
+      case 'foreign_keys':
+        if (argument && !on) throw new Error('PostgreSQL vérifie toujours les clés étrangères.');
+        return argument ? [] : row({ foreign_keys: 1 });
+      case 'busy_timeout':
+        if (argument && Number(argument) !== this._timeout) { this._timeout = Number(argument); this._settle(); }
+        return row({ timeout: this._timeout });
+      case 'query_only':
+        if (!argument) return row({ query_only: Number(this._queryOnly) });
+        if (this._queryOnly !== on) { this._queryOnly = on; this._settle(); }
+        return [];
+      case 'journal_mode': return row({ journal_mode: this._journal });
+      case 'synchronous':
+        if (argument) { this._synchronous = { off: 0, normal: 1, full: 2, extra: 3 }[argument.toLowerCase()] ?? Number(argument); return []; }
+        return row({ synchronous: this._synchronous });
+      case 'integrity_check': case 'quick_check': return row({ [name]: 'ok' }); // Affaire de PostgreSQL et de sa sauvegarde.
+      case 'wal_checkpoint': return row({ busy: 0, log: 0, checkpointed: 0 });
+      case 'wal_autocheckpoint': case 'trusted_schema': case 'cache_size': return [];
+      case 'data_version': return row({ data_version: this._others() });
+      case 'foreign_key_check': return this._orphans(argument?.replaceAll(/^['"]|['"]$/gu, ''));
+      case 'user_version': case 'schema_version':
+        if (argument) throw new Error(`Propre à SQLite : écriture de ${name}`);
+        return this._shadow.prepare(sql).all();
+      case 'table_info': case 'table_xinfo': case 'table_list': case 'index_list': case 'index_info': case 'index_xinfo': case 'foreign_key_list':
+        return this._shadow.prepare(sql).all();
+      default: throw new Error(`Propre à SQLite : PRAGMA ${name}`);
+    }
+  }
+  /** Écritures d’une autre connexion, comme data_version. */
+  _others() {
+    const [{ rows: [[writes]] }] = this._run([{ name: 'cv_writes', text: 'SELECT writes FROM cv_meta' }]);
+    return 1 + writes - this._own - Number(this._writer);
+  }
+  _orphans(only) {
+    const quote = text => `"${text}"`;
+    const parts = [];
+    for (const { name } of this._shadow.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql IS NOT NULL").all()) {
+      if (only && name !== only) continue;
+      const keys = Map.groupBy(this._shadow.prepare('SELECT * FROM pragma_foreign_key_list(?) ORDER BY id, seq').all(name), key => key.id);
+      for (const [id, columns] of keys) {
+        const parent = columns[0].table;
+        const primary = this._shadow.prepare('SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk').all(parent);
+        if (!primary.length) continue;
+        parts.push(`SELECT '${name}', '${parent}', ${id} FROM ${quote(name)} c WHERE ${columns.map(key => `c.${quote(key.from)} IS NOT NULL`).join(' AND ')}
+          AND NOT EXISTS (SELECT 1 FROM ${quote(parent)} p WHERE ${columns.map((key, index) => `p.${quote(key.to ?? primary[index].name)} = c.${quote(key.from)}`).join(' AND ')})`);
+      }
+    }
+    if (!parts.length) return [];
+    return this._steps([{ text: parts.join('\nUNION ALL ') }], false).rows.map(([table, parent, fkid]) => plainRow({ table, rowid: null, parent, fkid }));
+  }
+
+  /** Une instruction, quelle qu’elle soit ; rend les lignes en tableaux, les genres et le nombre de changements. */
+  _execute(statement, args = [], later = false) {
+    this._ready();
+    const { type, sql } = statement;
+    const layer = this._layer;
+    if (layer?.active) {
+      if (type === 'transaction') { this._checkpoint(statement); return { rows: [], changes: 0 }; }
+      const free = type === 'pragma' && ['schema_version', 'user_version', 'table_info', 'foreign_keys', 'query_only'].includes(statement.tokens[1].low) && statement.tokens.length === 2;
+      if (free) return { objects: this._pragma(statement), changes: 0 };
+      if (type === 'schema') return { objects: this._shadow.prepare(sql).all(...args), changes: 0 };
+      if (!['read', 'write'].includes(type) || /\btotal_changes\(\)|\bpragma_data_version\b/iu.test(sql)) layer.give();
+      if (type === 'write' && (this._readOnly || this._queryOnly)) throw sqliteError(8);
+      const step = { sql, args, compiled: this._compile(statement, args) };
+      if (type === 'read') return layer.read(step);
+      if (!later) return layer.writeAndRead(step);
+      const result = layer.write(step);
+      return { rows: [], get changes() { return result().changes; } };
+    }
+    if (layer?.reading && ['transaction', 'ddl'].includes(type)) layer.written();
+    if (type === 'transaction') { this._control(statement.words.map(word => word?.replace(/^"|"$/gu, ''))); return { rows: [], changes: 0 }; }
+    if (!this._transaction) this._refresh();
+    if (type === 'pragma') return { objects: this._pragma(statement), changes: 0 };
+    if (statement.words[0] === 'vacuum' && /\binto\b/iu.test(sql)) { this._copyInto(String(args[0] ?? statement.tokens.at(-1).text)); return { rows: [], changes: 0 }; }
+    if (type === 'ddl') { this._define(statement); return { rows: [], changes: 0 }; }
+    if (type === 'schema') return { objects: this._shadow.prepare(sql).all(...args), changes: 0 };
+    if (/\btotal_changes\(\)|\bpragma_data_version\b/iu.test(sql)) {
+      const text = sql.replaceAll(/total_changes\(\)/giu, this._changes).replaceAll(/pragma_data_version/giu, () => `(SELECT ${this._others()} AS data_version)`);
+      return { objects: this._shadow.prepare(text).all(...args), changes: 0 };
+    }
+    const early = this._early(statement, args);
+    if (early) return early;
+    if (type === 'write' && (this._readOnly || this._queryOnly)) throw sqliteError(8);
+    const compiled = this._compile(statement, args);
+    if (layer?.reading && type === 'read') return layer.read({ sql, args, compiled });
+    if (type === 'write' && layer?.reading) layer.written();
+    const { rows, count } = this._steps([compiled], type === 'write');
+    if (type === 'write') this._changes += count;
+    return { rows, columns: compiled.columns, changes: type === 'write' ? count : 0 };
+  }
+  _copyInto() { throw new Error('Une base PostgreSQL se sauvegarde avec pg_dump (docs/operations/postgresql.md).'); }
+  _compile(statement, args) {
+    const { sql } = statement;
+    const { values, kinds } = bound(statement, args);
+    const { cache, schema } = this._state;
+    const key = `${sql}\0${JSON.stringify(kinds)}`;
+    let translation = cache.get(key);
+    if (!translation) {
+      const { statements: [text], parameters, columns } = translate(sql, { schema, parameterKinds: item => kinds[item], keys: statement.tokens });
+      translation = { text, parameters, columns };
+      if (cache.size > 2 * keptPlans) cache.clear();
+      cache.set(key, translation);
+    }
+    const { text, parameters, columns } = translation;
+    if (!this._names.has(text) && this._names.size < keptPlans) this._names.set(text, `s${this._names.size}`);
+    const sent = parameters.map(item => { const value = values.get(item); return ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : value === null ? null : String(value); });
+    return { name: this._names.get(text), text, values: sent, columns, write: statement.type === 'write' };
+  }
+
+  // Allers-retours groupés (round-trips.mjs) : le même fil, les mêmes requêtes, plusieurs par envoi.
+  _engine() {
+    return {
+      exclusive: true, // pg_advisory_xact_lock(1) part avec BEGIN ; une transaction de lecture garde son instantané.
+      ending: ({ rank, last }) => rank !== undefined && rank === last,
+      // Une erreur sans code PostgreSQL vient d’ici, avant tout envoi.
+      refused: ({ code, postgres }) => code !== linkLost && (postgres === undefined || certainRefusal(postgres)),
+      send: (steps, about) => this._sendTogether(steps, about),
+      leave: steps => { if (this._begun) this._tell('script', { id: this._id, link: this._link, text: steps.map(step => step.text).join(';') }); this._begun = false; },
+      ended: done => this._ended(done),
+      size: ({ rows }) => rows.length,
+      rows: ({ sql }, { rows, columns }, limit) => {
+        const names = this._columnNames(sql);
+        return rows.slice(0, limit).map(row => Object.fromEntries(names.map((name, index) => [name, columns?.[index]?.kind === 'json' ? decodeJson(row[index]) : row[index]])));
+      },
+      step: (sql, args) => { const [statement] = statementsOf(sql); return { sql, args, compiled: this._compile(statement, args) }; },
+      footprints: () => this._footprints(),
+    };
+  }
+  _columnNames(sql) {
+    const { cache } = this._state;
+    const key = `noms\0${sql}`;
+    if (!cache.has(key)) cache.set(key, this._shadow.prepare(sql).columns().map(column => column.name));
+    return cache.get(key);
+  }
+  _sendTogether(steps, about) {
+    const alone = about.alone && Boolean(steps.at(-1).compiled) && this._transaction;
+    const fresh = !this._transaction || steps[0].kind === 'open';
+    const sent = [];
+    let set = false;
+    const places = steps.map(step => {
+      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push(writerLock); this._begun = true; }
+      else if (step.text) sent.push({ text: step.text });
+      else {
+        if (!set) { sent.push(...this._prelude(step.compiled.text, true)); set = true; }
+        if (step.compiled.write && !this._writer) { sent.push(writerLock, counted); this._writer = true; }
+        // Seule une instruction partie sans autre peut être refusée sans perdre la transaction.
+        if (alone) sent.push({ name: 'cv_save', text: 'SAVEPOINT cv_i' });
+        sent.push(step.compiled);
+      }
+      return sent.length - 1;
+    });
+    if (alone) sent.push({ name: 'cv_release', text: 'RELEASE cv_i' });
+    let results;
+    try { results = this._run(sent.map(({ name, text, values }) => ({ name, text, values })), steps.at(-1).sql, fresh); }
+    catch (error) {
+      if (steps.at(-1).kind === 'close') error.last = sent.length - 1;
+      if (error.code === linkLost) this._begun = false;
+      else if (alone) try { this._script('ROLLBACK TO cv_i; RELEASE cv_i'); } catch { /* BEGIN ou le verrou a été refusé : il ne reste qu’à annuler. */ }
+      throw error;
+    }
+    if (steps.at(-1).kind === 'close') this._begun = false;
+    return steps.map((step, index) => {
+      const { rows, count } = results[places[index]];
+      const write = step.compiled?.write;
+      if (write) this._changes += count;
+      return { rows, columns: step.compiled?.columns, changes: write ? count : 0 };
+    });
+  }
+  /** Points de reprise d’une transaction groupée ; le témoin les suit aussitôt. */
+  _checkpoint({ words }) {
+    const [first] = words;
+    const back = first === 'rollback' && words.includes('to');
+    if (first !== 'savepoint' && first !== 'release' && !back) this._layer.give();
+    if (first === 'savepoint') {
+      const name = words[1];
+      this._shadowed(`SAVEPOINT ${name}`);
+      this._marks.push(this._mark(name));
+      this._layer.savepoint(name, { kind: 'mark', text: `SAVEPOINT sp_${name}` });
+      return;
+    }
+    const { name, at } = this._marked(words);
+    this._shadowed(`${back ? 'ROLLBACK TO' : 'RELEASE'} ${name}`);
+    this._marks.length = back ? at + 1 : at;
+    if (back) this._layer.rollbackTo(name, { kind: 'mark', text: `ROLLBACK TO sp_${name}` });
+    else this._layer.release(name, { kind: 'mark', text: `RELEASE sp_${name}` });
+  }
+  /** Le pont des essais joue sans groupement une base encore vide. */
+  _groups() { return Boolean(this._layer) && !this._transaction; }
+  transact(work, mode, plain) {
+    this._ready();
+    if (!this._groups()) return plain();
+    this._refresh();
+    const locks = /^(?:immediate|exclusive)$/iu.test(mode);
+    this._marks = [this._mark('', mode.toLowerCase())];
+    this._transaction = true;
+    this._begun = false;
+    this._shadowed('BEGIN');
+    return this._layer.transact(work, {
+      begin: { kind: 'open', locks, text: locks ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ' }, commit: { text: 'COMMIT' }, rollback: { text: 'ROLLBACK' }, plain,
+    });
+  }
+  announced(api) { return this._layer ? announced(api, (name, args, work) => this._open && this._announces() ? this._layer.call(name, args, work) : work()) : api; }
+  _announces() { return true; }
+
+  exec(sql) {
+    this._ready();
+    const statements = statementsOf(String(sql));
+    if (statements[0]?.refused) this._shadow.exec(sql);
+    if (this._defineAll(String(sql), statements)) return;
+    for (const statement of statements) {
+      if (['read', 'write'].includes(statement.type) && !/^(?:insert into library_search_fts)/iu.test(statement.sql)) this._check(statement.sql);
+      this._execute(statement, [], true);
+    }
+  }
+  _defineAll() { return false; }
+  _check(sql) { return this._shadow.prepare(sql); }
+  prepare(sql) {
+    this._ready();
+    const checked = this._check(sql);
+    const [statement] = statementsOf(sql);
+    const execute = (args, later) => this._execute(statement, args, later);
+    return new StatementSync(checked.columns().map(column => column.name), execute, sql, checked);
+  }
+}
+
+/** Une base de service, au schéma figé. `serves` : prendre le verrou d’unique processus qui sert. */
+export class ServedDatabase extends PostgresDatabase {
+  #witness; #location;
+  constructor(address, { readOnly = false, serves = false } = {}) {
+    super();
+    this.#location = postgresLocation(address);
+    this._readOnly = readOnly;
+    this._id = `c${++ids}`;
+    this._call('open', { id: this._id, location: this.#location });
+    try {
+      this._open = true;
+      this.#requireModestAccount();
+      const [{ rows }] = this._run([{ text: 'SELECT name, digest FROM cv_schema ORDER BY rank' }]);
+      const installed = rows.map(([name, digest]) => ({ name, digest }));
+      requireInstalled(installed);
+      this.#witness = witness(installed.map(({ name }) => name));
+      this._shadow = this.#witness.shadow;
+      if (serves) this._call('serve', { id: this._id });
+      this._settle();
+    } catch (error) {
+      this._open = false;
+      this._call('close', { id: this._id });
+      throw error.postgres === '42P01' ? Object.assign(new Error('Cette base PostgreSQL ne porte pas encore le schéma de Canevif. Lancer d’abord : node server/postgres/manage.mjs migrate.', { cause: error }), { code: 'postgres_schema_incompatible' }) : error;
+    }
+  }
+  /** Le compte de l’application lit et écrit des lignes, rien d’autre : une faille du serveur ne change ni le schéma, ni les comptes. */
+  #requireModestAccount() {
+    const [{ rows: [[powerful]] }] = this._run([{ text: `SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+      OR has_schema_privilege('public', 'CREATE') OR has_database_privilege(current_database(), 'CREATE')
+      OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(c.relowner, 'MEMBER'))
+      FROM pg_roles r WHERE r.rolname = current_user` }]);
+    if (powerful) throw Object.assign(new Error('Le compte PostgreSQL de l’application a des droits d’administration. Utiliser le compte réservé au service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });
+  }
+  get _state() { return this.#witness; }
+  location() { return null; }
+  close() {
+    this._ready();
+    if (this._transaction) this._control(['rollback']);
+    this._open = false;
+    this._call('close', { id: this._id });
+  }
+  /** Prévenu une fois par coupure : ce que le processus gardait en mémoire peut différer de ce qui s’est enregistré. */
+  onLost;
+  #cut = false;
+  _lost(error) {
+    if (this.#cut && error.code !== databaseTaken) return;
+    this.#cut = true;
+    const { onLost } = this;
+    if (onLost) setImmediate(() => onLost(error));
+  }
+  _reached() { this.#cut = false; }
+
+  /** Le démarrage redit tout son schéma : ce qui est déjà en place ne fait rien, tout le reste est refusé. */
+  _define(statement) {
+    const { sql, words } = statement;
+    if (['analyze', 'reindex', 'vacuum'].includes(words[0])) return;
+    if (words[0] === 'create' && ['temp', 'temporary'].includes(words[1])) {
+      const name = statement.tokens[words[3] === 'if' ? 6 : 3].text;
+      if (this._temps.includes(name)) return;
+      const known = this.#witness.temporary.find(item => item.name === name);
+      if (!known || known.sql !== sql) throw this.#frozen(sql);
+      this._temps.push(name);
+      this._settle();
+      return;
+    }
+    const generation = () => this._shadow.prepare('PRAGMA schema_version').get().schema_version;
+    const before = generation();
+    this._shadow.exec('SAVEPOINT cv_ddl');
+    let changed;
+    try { this._shadow.exec(sql); changed = generation() !== before; }
+    finally { this._shadow.exec('ROLLBACK TO cv_ddl; RELEASE cv_ddl'); }
+    if (changed) throw this.#frozen(sql);
+  }
+  #frozen(sql) {
+    return Object.assign(new Error(`Le schéma PostgreSQL est figé et ne contient pas : ${sql.slice(0, 160)}. Ajouter une étape (scripts/postgres-schema.mjs) ou installer le contrat voulu.`), { code: 'postgres_schema_incompatible' });
+  }
+}

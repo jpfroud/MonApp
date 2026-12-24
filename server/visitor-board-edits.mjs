@@ -435,7 +435,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   /** Retirer sa propre création se rétablit depuis le geste lui-même : la corbeille du tableau garde alors sa place. */
-  function remove(session, revision, id, object, createdRevision, { expectedState, ownCreation = false } = {}) {
+  function remove(session, revision, id, object, createdRevision, { expectedState, ownCreation = false, recoveryRoom } = {}) {
     const { id: boardId } = session;
     if (isLinkedStep(boardId, object.id, createdRevision) || hasComments(boardId, object.id, createdRevision)) {
       throw new RequestError(409, 'visitor_edit_referenced', 'Un commentaire ou un autre objet dépend encore de cet objet.');
@@ -444,7 +444,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const state = stateOf(object, format);
     if (expectedState !== undefined && state !== expectedState) throw historyConflict();
     const written = commit(session, revision, { id, kind: 'delete', objectId: object.id, expectedCreatedRevision: createdRevision },
-      createdRevision, { noteState: state }, { captureForRecovery: !ownCreation });
+      createdRevision, { noteState: state }, { captureForRecovery: !ownCreation, recoveryRoom });
     return ownCreation ? written : { ...written, kept: { formatted: Boolean(format) } };
   }
 
@@ -514,6 +514,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     for (const { kind, object } of plan) if (kind === 'create' && object.groupId) groups.set(object.groupId, (groups.get(object.groupId) ?? 0) + 1);
     const shared = new Set([...groups].filter(([group, count]) => count > 1 && !groupTaken.get(boardId, group)).map(([group]) => group));
     const removed = plan.filter(({ kind }) => kind === 'delete').map(({ objectId }) => objectId);
+    const recoveryRoom = {}; // Rien ne s’écrit entre deux suppressions qu’une autre suppression.
     let unused = false;
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
@@ -524,22 +525,25 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);
       unused = true;
-      return remove(guarded, revision, operationId, object, createdRevision);
+      return remove(guarded, revision, operationId, object, createdRevision, { recoveryRoom });
     }));
     requireRecoverable(boardId, written);
     return written;
   }
 
-  function recover(session, revision, id, { objectId, generation: createdRevision, before, originalRevision, redoRevision }) {
+  /** Copie gardée de l’objet qu’un pas a supprimé, et son style. Un geste les lit toutes avant d’écrire. */
+  function deletedCopy(boardId, cutoff, { originalRevision, redoRevision }) {
+    const deletionRevision = redoRevision ?? originalRevision;
+    const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
+    return { saved, cutoff, format: saved && (boardRichText.readDeleted(boardId, deletionRevision, cutoff) ?? null) };
+  }
+
+  function recover(session, revision, id, { objectId, generation: createdRevision, before }, { saved, cutoff, format }) {
     const { id: boardId } = session;
     const row = objectById.get(boardId, objectId);
     if (!row?.deleted || row.created_revision !== createdRevision) throw historyConflict();
-    const deletionRevision = redoRevision ?? originalRevision;
-    const cutoff = deletedObjects.now();
-    const saved = deletedObjects.find(boardId, deletionRevision, cutoff);
     if (!saved || saved.object_id !== objectId) throw historyConflict();
     const object = JSON.parse(saved.payload);
-    const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff) ?? null;
     if (stateOf(object, format) !== before?.noteState) throw historyConflict();
     const { frameParentId: parent, ...alone } = object;
     requireCovered(boardId, object, parent && areaHolds(boardId, parent, object) ? object : alone, cutoff);
@@ -547,12 +551,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   /** Annule ou rétablit une seule écriture. Un objet modifié depuis par quelqu’un d’autre n’est jamais écrasé. */
-  function revertOne(session, revision, id, kind, step) {
+  function revertOne(session, revision, id, kind, step, { recoveryRoom, copies }) {
     const { id: boardId } = session;
     const { objectId, generation: createdRevision, operation: source, before } = step;
     if (source.kind === 'delete') {
-      return kind === 'undo' ? recover(session, revision, id, step)
-        : remove(session, revision, id, target(boardId, objectId, createdRevision), createdRevision, { expectedState: before?.noteState });
+      return kind === 'undo' ? recover(session, revision, id, step, copies.get(step))
+        : remove(session, revision, id, target(boardId, objectId, createdRevision), createdRevision, { expectedState: before?.noteState, recoveryRoom });
     }
     if (source.kind === 'create' && kind === 'redo') {
       const row = objectById.get(boardId, objectId);
@@ -592,13 +596,16 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const moves = steps.filter(movesOnly).sort((a, b) => a.originalRevision - b.originalRevision);
     const order = steps.map(step => movesOnly(step) ? moves.shift() : step);
     const removed = steps.filter(removes(kind)).map(({ objectId }) => objectId);
+    const cutoff = deletedObjects.now();
+    const copies = new Map(kind === 'undo' ? steps.filter(({ operation }) => operation.kind === 'delete').map(step => [step, deletedCopy(boardId, cutoff, step)]) : []);
+    const recoveryRoom = steps.every(({ operation }) => operation.kind === 'delete') ? {} : undefined;
     let unused = false;
     const written = keepReadable(boardId, () => behindCurtain(session, guarded => order.map((step, index) => {
       if (!unused && removes(kind)(step)) {
         requireUnused(boardId, removed);
         unused = true;
       }
-      return { step, written: revertOne(guarded, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
+      return { step, written: revertOne(guarded, session.revision + index + 1, visitorEditOperationId(id, index), kind, step, { recoveryRoom, copies }) };
     })), entries => entries.map(({ written }) => written));
     requireRecoverable(boardId, written.map(entry => entry.written));
     return written;

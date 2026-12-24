@@ -17,6 +17,13 @@ const elsewhere = new Map([
 /** Le traducteur lit le mot « begin » des déclencheurs ; il ne reçoit aucune connexion et n’exécute rien. */
 const translator = 'server/postgres/dialect.mjs';
 
+/** L’accès à PostgreSQL : il ouvre et ferme ses propres transactions, et seule la porte le charge. */
+const remote = new Map([
+  ['server/postgres/connection.mjs', ['une ouverture de transaction', 'une fin de transaction']],
+  ['server/postgres/installation.mjs', ['une ouverture de transaction', 'une fin de transaction']],
+  ['server/postgres/statements.mjs', ['une ouverture de transaction', 'une fin de transaction']], // Les reconnaît, sans rien exécuter.
+]);
+
 /**
  * SAVEPOINT reste permis à l’intérieur d’une transaction ; cet essai ne vérifie pas qu’elle est ouverte. Seul le schéma de référence en mémoire s’en passe.
  * Un BEGIN de déclencheur suit une ligne de CREATE TRIGGER ; un BEGIN de transaction ouvre une chaîne ou suit un point-virgule.
@@ -46,6 +53,8 @@ test('no server or script file reaches the database around the gate', async () =
       assert.doesNotMatch(source, /^import|\.(?:exec|prepare|query)\(\s*['"`]|\bimport\(/mu);
       continue;
     }
+    if (remote.has(file)) { assert.deepEqual(names, remote.get(file), file); continue; }
+    if (!file.startsWith('server/postgres/')) assert.doesNotMatch(source, /['"`][^'"`]*postgres\/(?:connection|line|session|worker)\.mjs|['"]pg['"]/u, file);
     if (elsewhere.has(file)) assert.deepEqual(names, elsewhere.get(file), file);
     else if (names.length) found.push(`${file} : ${names.join(', ')}`);
   }

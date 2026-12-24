@@ -134,6 +134,8 @@ export function createBoardRichTextStore(db) {
   const writeVersionFormat = db.prepare(`INSERT INTO board_version_rich_text (board_id, version_id, object_id, format)
     SELECT board_id, id, ?, ? FROM board_versions WHERE board_id = ? AND id = ?`);
 
+  const textOf = row => row && { text: JSON.parse(row.payload).text };
+  let settled;
   const decode = row => row ? JSON.parse(row.format) : null;
   const formats = rows => new Map(rows.map(row => [row.object_id, decode(row)]));
   function requireTransaction() {
@@ -171,28 +173,35 @@ export function createBoardRichTextStore(db) {
       db.exec('SAVEPOINT board_rich_text_change');
       try {
         grant.run(boardId, objectId);
+        settled = undefined;
         const result = callback();
         if (result && typeof result.then === 'function') throw new TypeError('Rich text changes must be synchronous');
         revoke.run(boardId, objectId);
         db.exec('RELEASE board_rich_text_change');
         return result;
       } catch (error) {
+        settled = undefined;
         db.exec('ROLLBACK TO board_rich_text_change; RELEASE board_rich_text_change');
         throw error;
       }
     },
+    /** Texte que l’écriture en cours vient de donner à un objet : son format, écrit juste après, n’a pas à le relire. `fresh` : le tableau naît, rien n’y précède cet objet. */
+    settled(boardId, { id, text }, generation, fresh = false) { settled = { boardId, objectId: id, generation, text, fresh }; },
     write(boardId, objectId, generation, format) {
       requireTransaction();
-      const current = liveObject.get(boardId, objectId, generation);
+      const latest = settled;
+      settled = undefined;
+      const known = latest?.boardId === boardId && latest.objectId === objectId && latest.generation === generation;
+      const current = known ? latest : textOf(liveObject.get(boardId, objectId, generation));
       if (!current) throw new Error('Rich text was bound to a different object incarnation');
-      if (format?.label && format.label.basis !== (JSON.parse(current.payload).text ?? '').replace(/\r\n?/gu, '\n')) {
+      if (format?.label && format.label.basis !== (current.text ?? '').replace(/\r\n?/gu, '\n')) {
         throw new Error('Rich text was bound to a different plain text');
       }
       removeObsolete.run(boardId, objectId, generation);
       const { base, marks } = splitHighlights(format);
       if (base === null) remove.run(boardId, objectId, generation);
       else write.run(boardId, objectId, generation, JSON.stringify(base));
-      highlights.write(boardId, objectId, generation, marks, JSON.parse(current.payload).text);
+      highlights.write(boardId, objectId, generation, marks, current.text, known && latest.fresh);
     },
     captureDeleted(boardId, objectId, generation, deleteRevision) {
       requireTransaction();

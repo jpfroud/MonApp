@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { applicationAdministrationContract, inspectApplicationAdministrationObjects, repairApplicationAdministration } from './application-administration-schema.mjs';
 import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
-import { openDatabase as openFile, runTransaction } from './database.mjs';
+import { isPostgres, openDatabase as openFile, runTransaction } from './database.mjs';
 import { oidcOptions } from './oidc.mjs';
 import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
 import { createScimDirectory, reissueDraftScopes } from './scim-directory.mjs';
@@ -17,7 +17,7 @@ import { emailAddress, personName } from './validation.mjs';
 const printable = text => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\uFFFD');
 
 function openDatabase(path) {
-  if (!path || !statSync(path).isFile()) throw new Error('Base Canevif introuvable.');
+  if (!path || !isPostgres(path) && !statSync(path).isFile()) throw new Error('Base Canevif introuvable.');
   const db = openFile(path);
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
   return db;

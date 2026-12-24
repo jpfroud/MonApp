@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { besideDatabase } from './database.mjs';
 
 const keyBytes = 32;
 
@@ -9,7 +10,7 @@ const keyBytes = 32;
  * Sans clé lisible, les liens restent valables ; leur adresse ne peut simplement plus être redonnée.
  */
 export function createVisitorLinkKey(dbPath) {
-  const path = `${dbPath}.visitor-link-key`;
+  const path = besideDatabase(dbPath, 'visitor-link-key');
   let key = dbPath === ':memory:' ? randomBytes(keyBytes) : null;
 
   function read() {

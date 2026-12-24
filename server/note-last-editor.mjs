@@ -205,8 +205,7 @@ export function createNoteLastEditor(db, activeName) {
       // It always differs from the original generation, even for imported objects with negative generations.
       // Old readers join the original generation; old conversions reset tagged evidence.
       // A no-op on a converted note may keep its original note evidence for a later conversion undo.
-      const previous = proofGeneration.get(boardId, id);
-      const scopedGeneration = !changed && previous?.generation === generation ? generation : -generation - 1;
+      const scopedGeneration = !changed && proofGeneration.get(boardId, id)?.generation === generation ? generation : -generation - 1;
       save.run(boardId, id, scopedGeneration, revision, changed ? revision : null);
     },
     /** Les autres types, où la preuve vaut pour un contenu précis. */

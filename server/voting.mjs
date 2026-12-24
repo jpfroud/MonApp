@@ -88,6 +88,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
   const history = db.prepare(`SELECT id, prompt AS name, opened_at AS openedAt, closed_at AS closedAt,
     CASE WHEN json_type(results, '$.voteCount') = 'integer' OR json_type(results, '$.withheld') = 'true' THEN json_extract(results, '$.responseCount') END AS voters,
     json_extract(results, '$.voteCount') AS voteCount ${closedSessions} ORDER BY ordinal DESC LIMIT ?`);
+  const recentClosed = db.prepare(`SELECT ${columns} ${closedSessions} ORDER BY ordinal DESC LIMIT ?`);
   const known = db.prepare('SELECT 1 FROM board_activities WHERE board_id = ? AND id = ?');
   const discarded = db.prepare('SELECT opening_hash FROM discarded_board_activities WHERE board_id = ? AND id = ?');
   const rememberDiscarded = db.prepare('INSERT INTO discarded_board_activities (board_id, id, opening_hash) VALUES (?, ?, ?)');
@@ -341,6 +342,13 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
           voters: results?.responseCount ?? null, voteCount: results?.voteCount ?? null, entries: results?.entries ?? null, omitted: results?.omittedEntryCount ?? 0, withheld: Boolean(results?.withheld) } };
       }, 'DEFERRED');
     },
+    /** Totaux des derniers votes terminés, pour un appelant qui a déjà établi le droit de lire le tableau. Aucun votant n’y figure. */
+    closedTotals: (boardId, limit) => recentClosed.all(boardId, limit).flatMap(row => {
+      const results = readResults(row);
+      return results && !results.withheld ? [{ id: row.id, name: row.prompt, entries: results.entries.map(({ objectId, count }) => ({ objectId, count })) }] : [];
+    }),
+    /** Faux dès qu’un de ces votes terminés a été effacé. */
+    keepsClosed: (boardId, ids) => ids.every(id => typeof byId.get(boardId, id)?.closed_at === 'number'),
     /** `changed` : appelé si un vote commence, finit ou s’efface vraiment ; une demande rejouée ne change rien. */
     change(boardId, userId, input, principal, changed = () => {}) {
       return transaction(() => {

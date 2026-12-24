@@ -141,7 +141,7 @@ export function createMuralBulkImport(db, { transaction, requireOwner, requireCu
           }
         }
         const board = createBoard(ownerId, name, objects, {
-          placement: { organizationId, spaceId }, auditType: 'board.created', auditActorId: principal.accountId, bulkSearchIndex: true, allowMissingBranches: false,
+          placement: { organizationId, spaceId }, auditType: 'board.created', auditActorId: principal.accountId, allowMissingBranches: false,
           background, stickyTags, ...(formats.length && { richTextFormats: new Map(formats.map(({ objectId, format }) => [objectId, format])) }),
         });
         statement.record.run(principal.accountId, requestId, `${passId} ${versionOf(mural.updatedOn)}`, board.id);

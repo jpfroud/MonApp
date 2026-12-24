@@ -49,9 +49,12 @@ CREATE FUNCTION cv_document_repaired(value text) RETURNS json LANGUAGE sql IMMUT
   SELECT regexp_replace(value, '(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])|(?<!\\u[dD][89abAB][0-9a-fA-F]{2}\\u)[dD][c-fC-F][0-9a-fA-F]{2})', '\1\\ufffd', 'g')::json $$;
 CREATE FUNCTION cv_document(value text) RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT CASE WHEN strpos(value, '\u') = 0 THEN value::json ELSE cv_document_repaired(value) END $$;
 CREATE FUNCTION cv_json_valid(value text) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT value IS JSON $$;
-CREATE FUNCTION cv_json_path(path text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+CREATE FUNCTION cv_json_path_parts(path text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT coalesce(array_agg(coalesce(part[1], part[2], part[3], '-' || part[4]) ORDER BY rank), '{}')
   FROM regexp_matches(substr(path, 2), '\."([^"]*)"|\.([^.\[]+)|\[(\d+)\]|\[#-(\d+)\]', 'g') WITH ORDINALITY AS found(part, rank) $$;
+-- Presque tous les chemins nomment un seul champ : sans cette branche, chaque déclencheur les découpe à chaque écriture.
+CREATE FUNCTION cv_json_path(path text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE WHEN path ~ '^\$\.[A-Za-z_]\w*$' THEN ARRAY[substr(path, 3)] ELSE cv_json_path_parts(path) END $$;
 
 -- Une valeur sortie d’un JSON reste écrite en JSON : 12 et "12" restent distincts. Un booléen y devient 1 ou 0, et null disparaît, comme dans SQLite.
 CREATE FUNCTION cv_json_raw(value json) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$

@@ -1,4 +1,4 @@
-import { holdAtSql } from './object-holds.mjs';
+import { lockedObjectSql, wantedObjectsSql } from './object-holds.mjs';
 
 /** Un objet inchangé se relit quand même de temps en temps ; au-delà, son geste attend. */
 const factLifetime = 5000;
@@ -9,6 +9,9 @@ const boardCharactersPerSecond = 8 * 1024 * 1024;
 const serverCharactersPerSecond = 24 * 1024 * 1024;
 /** Un choix plus lourd ne se montre qu’à l’enregistrement. */
 const reviewedCharacterLimit = 16 * 1024 * 1024;
+/** Les objets légers se relisent ensemble ; une image se relit seule, si le crédit le permet encore. */
+const lightBytes = 16 * 1024;
+const readTogether = 200;
 const everyBoard = Symbol('tous les tableaux');
 const postponed = Symbol('relecture remise');
 
@@ -36,12 +39,14 @@ function createCredit() {
  */
 export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtain, visitorMoves }) {
   const read = db.prepare('SELECT payload, created_revision AS generation FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
+  // La taille d’un texte se lit sans lire le texte.
+  const readLight = db.prepare(`SELECT id, CASE WHEN octet_length(payload) <= ${lightBytes} THEN payload END AS payload, created_revision AS generation
+    FROM board_objects WHERE board_id = ? AND deleted = 0 AND id IN (SELECT value FROM json_each(?))`);
   const revisions = db.prepare('SELECT revision FROM boards WHERE id = ?');
   // L’index des objets visibles répond sans lire leur contenu.
-  const present = db.prepare(`SELECT EXISTS (SELECT 1 FROM board_objects INDEXED BY board_objects_visible
-      WHERE board_id = :boardId AND created_revision = :generation AND id = :id AND deleted = 0)
-    AND NOT EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = :boardId AND object_id = :id)
-    AND NOT ${holdAtSql} AS free`);
+  const present = db.prepare(`SELECT wanted.id FROM ${wantedObjectsSql} WHERE EXISTS (SELECT 1 FROM board_objects AS object INDEXED BY board_objects_visible
+      WHERE object.board_id = :boardId AND object.created_revision = wanted.generation AND object.id = wanted.id AND object.deleted = 0)
+    AND NOT ${lockedObjectSql}`);
   const credit = createCredit();
   const boards = new Map();
   let prunedAt = 0;
@@ -60,12 +65,37 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
    * Ce que l’on sait d’un objet, sans son image. Lève `postponed` quand il faudrait le relire et que le crédit manque.
    * `strict` : une étape est masquée, une place d’avant la dernière écriture ne suffit plus.
    */
-  function factOf(boardId, id, revision, time, strict) {
-    let facts = boards.get(boardId);
-    if (!facts) boards.set(boardId, facts = new Map());
-    const known = facts.get(id);
+  const factsOf = boardId => {
+    if (!boards.has(boardId)) boards.set(boardId, new Map());
+    return boards.get(boardId);
+  };
+  const holds = (known, revision, time, strict) => {
     const age = known ? time - known.readAt : Infinity;
-    if (known && (known.revision === revision ? age < factLifetime : !strict && age < rereadInterval)) {
+    return Boolean(known) && (known.revision === revision ? age < factLifetime : !strict && age < rereadInterval);
+  };
+  function keep(boardId, id, row, revision, time) {
+    const characters = row?.payload.length ?? 0;
+    credit.spend(boardId, characters);
+    const object = row && JSON.parse(row.payload);
+    if (object) delete object.url;
+    const fact = { object, generation: row?.generation, characters, revision, readAt: time, usedAt: time };
+    factsOf(boardId).set(id, fact);
+    return fact;
+  }
+  /** Relit ensemble les objets légers qui en ont besoin, tant que le crédit dure ; les autres se liront un par un. */
+  function readFacts(boardId, ids, revision, time, strict) {
+    const facts = factsOf(boardId);
+    const due = ids.filter(id => !holds(facts.get(id), revision, time, strict));
+    for (let from = 0; from < due.length && credit.open(boardId, time); from += readTogether) {
+      const part = due.slice(from, from + readTogether);
+      const rows = new Map(readLight.all(boardId, JSON.stringify(part)).map(row => [row.id, row]));
+      for (const id of part) if (rows.get(id)?.payload !== null) keep(boardId, id, rows.get(id), revision, time);
+    }
+  }
+  function factOf(boardId, id, revision, time, strict) {
+    const known = factsOf(boardId).get(id);
+    const age = known ? time - known.readAt : Infinity;
+    if (holds(known, revision, time, strict)) {
       known.usedAt = time;
       return known;
     }
@@ -74,14 +104,13 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
       known.usedAt = time;
       return known;
     }
-    const row = read.get(boardId, id);
-    const characters = row?.payload.length ?? 0;
-    credit.spend(boardId, characters);
-    const object = row && JSON.parse(row.payload);
-    if (object) delete object.url;
-    const fact = { object, generation: row?.generation, characters, revision, readAt: time, usedAt: time };
-    facts.set(id, fact);
-    return fact;
+    return keep(boardId, id, read.get(boardId, id), revision, time);
+  }
+
+  /** Les objets toujours là, visibles et sans verrou, parmi ceux dont la création est connue. */
+  function freeOf(boardId, asked) {
+    const wanted = [...asked].flatMap(([id, generation]) => generation === undefined ? [] : [{ id, generation }]);
+    return { asked, found: new Set(wanted.length ? present.all({ boardId, wanted: JSON.stringify(wanted) }).map(({ id }) => id) : []) };
   }
 
   function movable(boardId, stream, factFor) {
@@ -98,16 +127,31 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
     return true;
   }
 
-  return boardId => {
+  /** `objectIds` : tout ce qui bouge en ce moment dans ce tableau. La réponse vaut pour un seul passage, sans attente entre deux gestes. */
+  return (boardId, objectIds) => {
     if (privateRoundActive(boardId)) return () => false;
     const revision = revisions.get(boardId)?.revision;
-    return (stream, time) => {
+    let covered;
+    let free;
+    let begun = false;
+    const begin = time => {
+      begun = true;
       prune(time);
+      covered = curtain(boardId);
+      readFacts(boardId, [...new Set(objectIds)], revision, time, Boolean(covered));
+    };
+    const isFree = (ids, factFor) => {
+      free ??= freeOf(boardId, new Map([...new Set(objectIds)].map(id => [id, boards.get(boardId)?.get(id)?.generation])));
+      const later = ids.filter(id => free.asked.get(id) !== factFor(id).generation);
+      const alone = later.length ? freeOf(boardId, new Map(later.map(id => [id, factFor(id).generation]))) : undefined;
+      return ids.every(id => (free.asked.get(id) === factFor(id).generation ? free : alone).found.has(id));
+    };
+    return (stream, time) => {
       try {
-        const covered = curtain(boardId);
+        if (!begun) begin(time);
         const factFor = id => factOf(boardId, id, revision, time, Boolean(covered));
         if (!movable(boardId, stream, factFor)) return false;
-        if (!stream.ids.every(id => present.get({ boardId, id, generation: factFor(id).generation }).free)) return false;
+        if (!isFree(stream.ids, factFor)) return false;
         return !covered || !stream.ids.some(id => covered(id, id => factFor(id).object));
       } catch (error) {
         if (error === postponed) return false;

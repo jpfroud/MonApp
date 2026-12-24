@@ -1182,7 +1182,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function readTyping(room) {
     const time = Date.now();
     try {
-      const shows = store.typingTargets(room.boardId);
+      const shows = store.typingTargets(room.boardId, room.typing.objectIds());
       return room.typing.flush(performance.now(), stream => (stream.client.visitor ? stream.client.writes() && visitorsMayShowTyping(room)
         : !stream.client.closed && stream.client.session.expiresAt > time && cursorChatAllowed(stream.client)) && shows(stream));
     } catch (error) {
@@ -1230,7 +1230,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function readMotions(room) {
     const [now, time] = [performance.now(), Date.now()];
     try {
-      const shows = store.motionTargets(room.boardId);
+      const shows = store.motionTargets(room.boardId, room.motions.objectIds(now));
       return room.motions.flush(now, stream => (stream.visitor ? stream.source.moves()
         : !stream.source.closed && stream.source.session.expiresAt > time && canEdit(stream.source.role)) && shows(stream, now));
     } catch (error) {
@@ -1697,16 +1697,29 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const time = Date.now();
     const current = pending.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time
       && rooms.get(client.boardId) === room);
-    if (!current.length) return;
+    let rest = current;
+    while (rest.length) rest = commitCanvasWrites(room, rest);
+  }
+
+  /** Enregistre ces gestes d’un coup et rend ceux qui attendent encore : l’objet de l’un d’eux peut ne pas accepter un envoi groupé. */
+  function commitCanvasWrites(room, current) {
     let results;
     try { results = store.commitCanvasOperations(current.map(({ request }) => request)); }
     catch (error) {
       flushOperations(room);
       for (const { client, request: { operation } } of current) sendOperationError(client, error, operation.id);
-      return;
+      return [];
     }
-    for (const [index, { client, request: { operation } }] of current.entries()) {
+    for (const [index, { client, request: { operation, scope } }] of current.entries()) {
       const outcome = results[index];
+      if (outcome.value?.alone) {
+        // Rien n’a été écrit pour ce geste ni pour les suivants : il passe seul, à sa place, et les autres repartent après lui.
+        if (room.writtenAlone.size >= 1000) room.writtenAlone.clear();
+        room.writtenAlone.add(operation.objectId);
+        try { applyAlone(client, operation, scope); }
+        catch (error) { sendOperationError(client, error, operation.id); }
+        return current.slice(index + 1).filter(entry => canDeliver(entry.client) && rooms.get(entry.client.boardId) === room);
+      }
       const error = outcome.ok ? outcome.value.rejection : outcome.error;
       if (error) {
         flushOperations(room);
@@ -1714,12 +1727,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       } else publishSingleOperation(client, operation, outcome.value);
     }
     // SQLite is committed. The publication timer combines these revisions with the next writes.
+    return [];
   }
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
     const room = client.room;
     if (!canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
-      room.breakoutSession || !store.canGroupCanvasOperation(client.boardId, operation)) return false;
+      room.breakoutSession || !store.mayGroupCanvasOperation(operation)) return false;
+    // Seul l’objet dit s’il accepte un envoi groupé. La transaction le vérifie ; ici, on ne le relit que s’il a déjà refusé.
+    if (room.writtenAlone.has(operation.objectId)) {
+      if (!store.canGroupCanvasOperation(client.boardId, operation)) return false;
+      room.writtenAlone.delete(operation.objectId);
+    }
     if (canvasWrites.length && canvasWrites[0].client.room !== room) flushCanvasWrites();
     const { boardId, session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
     const request = { boardId, userId, sessionHash, operation, scope, principal };
@@ -1976,20 +1995,28 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw new RequestError(409, 'mind_map_link_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer cette liaison.');
       }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
-      // Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde.
-      if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
-      }
-      publishSingleOperation(client, operation,
-        store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
+      applyAlone(client, operation, scope);
     } catch (error) {
       sendOperationError(client, error, opId, batchId);
     }
   }
 
+  function applyAlone(client, operation, scope) {
+    // Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde.
+    if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
+      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    }
+    publishSingleOperation(client, operation,
+      store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
+  }
+
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
   const knownView = (client, operation) => {
-    const read = id => store.liveObject(client.boardId, id);
+    const read = id => {
+      // Une écriture de cet objet attend peut-être encore : la page ancienne se juge sur ce qu’elle laisse.
+      if (canvasWrites.some(({ request }) => request.boardId === client.boardId && request.operation.objectId === id)) flushCanvasWrites();
+      return store.liveObject(client.boardId, id);
+    };
     if (!client.largeTables) refuseLargeTable(operation, read);
     const viewed = client.tableViews ? operation : keepTableView(operation, read);
     return client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
@@ -2028,7 +2055,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       let room = rooms.get(boardId);
       if (!room) {
         room = {
-          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), operations: [], operationBytes: 0,
+          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), writtenAlone: new Set(), operations: [], operationBytes: 0,
           privateRoundActive: snapshot.privateRoundActive,
           reactions: new Map(), reactionTimes: new Map(),
           followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),

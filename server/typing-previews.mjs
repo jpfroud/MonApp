@@ -78,6 +78,7 @@ export function createTypingPreviews() {
     && stream.cell?.row === cell?.row && stream.cell?.column === cell?.column;
 
   return {
+    objectIds: () => [...streams.values()].map(({ objectId }) => objectId),
     get idle() { return !streams.size && !removed.size && !published.size; },
     update(client, input, time) {
       const { id: userId } = client.session.user;

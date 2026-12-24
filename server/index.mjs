@@ -106,6 +106,7 @@ import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
+import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
 import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
 import { startRolling } from './rolling.mjs';
@@ -353,7 +354,7 @@ export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset, onDatabaseTaken,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -3637,15 +3638,24 @@ export function createMonAppServer({
     const handler = route(request, response).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
+      const lost = error.code === databaseLinkLost; // Rien n’est certain : la page redemande avec le même identifiant.
+      if (lost) response.setHeader('Retry-After', '1');
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
-      return json(response, expected ? error.status : 500, {
+      return json(response, expected ? error.status : lost ? 503 : 500, {
         code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
       });
     });
     handlers.add(handler);
     const settled = () => handlers.delete(handler);
     void handler.then(settled, settled);
+  });
+  // Après une coupure, ce que le processus gardait en mémoire peut différer de ce qui s’est enregistré : chaque page repart de la base.
+  store.onDatabaseLost(error => {
+    console.error('MonApp database:', error.code);
+    live.restartConnections();
+    visitorLive?.restartConnections();
+    if (error.code === databaseTaken) onDatabaseTaken?.(error);
   });
   if (versionCapture) server.once('listening', versionCapture.warm);
   if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
@@ -3764,8 +3774,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
   const dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite');
+  if (rolling) requireSqliteFile(dbPath, 'MONAPP_ROLLING');
   const rollingAsset = rolling ? await publishRollingAssets(defaultStaticDir, dbPath) : undefined;
-  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset });
+  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset,
+    // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
+    onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
+  });
   const { server, close } = app;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';

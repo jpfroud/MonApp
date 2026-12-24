@@ -11,7 +11,7 @@ import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../serv
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
 import { inspectVisitorHistoryV13Objects, visitorTagsHistoryContract, visitorStrokeHistoryContract, visitorBorderHistoryContract, visitorStickyShapeHistoryContract } from '../server/visitor-note-history.mjs';
 import { inspectStickyReactionCounterObjects, stickyReactionCounterContract, stickyReactionIncarnationsCurrent } from '../server/sticky-reaction-counter-schema.mjs';
-import { inspectStickyReactionCompensationObjects, stickyReactionCompensationContract, stickyReactionCompensationConsistent } from '../server/sticky-reaction-compensation-schema.mjs';
+import { endedStickyReactionReceipts, inspectStickyReactionCompensationObjects, stickyReactionCompensationContract, stickyReactionCompensationConsistent } from '../server/sticky-reaction-compensation-schema.mjs';
 import { accountColorPaletteSchema } from '../server/account-color-palette-schema.mjs';
 
 const scope = 'managed-release-preflight';
@@ -334,6 +334,9 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
           || !stickyReactionCompensationConsistent(db)) deny('sticky_reaction_compensation_invalid');
         if (!offline) deny('sticky_reaction_compensation_offline_attestation_required');
         report.stickyReactionCompensationSchema = reactionCompensation;
+        // Signalés, jamais refusés : le démarrage les retire.
+        const ended = endedStickyReactionReceipts(db);
+        if (ended) report.stickyReactionReceiptsEnded = ended;
       }
       report.policyState = databasePolicy(db, profile.sso);
       try { locks = inspectFacilitatorLocks(db); }

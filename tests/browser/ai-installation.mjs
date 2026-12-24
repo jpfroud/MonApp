@@ -10,13 +10,13 @@ export const button = (scope, name) => scope.getByRole('button', { name, exact: 
 export const panel = page => page.getByRole('complementary', { name: 'IA', exact: true });
 export const canvas = page => page.locator('canvas[data-testid="board-canvas"]');
 
-export async function installation(browser, { answer = body => body.response_format ? sortedByFirstWord(body) : summary, ai = true, viewport = { width: 1440, height: 900 } }, execute) {
+export async function installation(browser, { answer = body => body.response_format ? sortedByFirstWord(body) : summary, ai = true, env = {}, viewport = { width: 1440, height: 900 } }, execute) {
   const database = await temporaryDatabase();
   const llm = await startFakeLlm({ answer });
   let app;
   let context;
   try {
-    app = await startServer(database.path, { aiOptions: { log() {}, env: ai ? { MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', MONAPP_AI_LABEL: 'Assistant maison' } : {} } });
+    app = await startServer(database.path, { aiOptions: { log() {}, env: ai ? { MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', MONAPP_AI_LABEL: 'Assistant maison', ...env } : {} } });
     context = await browser.newContext({ baseURL: app.url, viewport });
     const page = await context.newPage();
     await registerByApi(page, 'Camille Martin');

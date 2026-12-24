@@ -23,7 +23,7 @@ test('sans réglage, aucune trace : ni drapeau, ni route', async t => {
 
 test('le résumé lit les objets choisis, eux seuls, sans auteur ; le journal n’en garde que la taille', async t => {
   const f = await fixture(t, { objects: ideas, env: { MONAPP_AI_THINKING: 'none' }, answer: () => 'Deux soucis.\n- Le prix <b>gêne</b> [1, 2]\n- Voir https://piege.example [3]' });
-  assert.deepEqual((await f.ok(f.editor, f.at)).ai, { features: ['summary', 'themes', 'tone', 'title', 'correct', 'rewrite', 'shorten', 'translate', 'ideas', 'mindmap', 'diagram', 'grid', 'branch'] });
+  assert.deepEqual((await f.ok(f.editor, f.at)).ai, { features: ['summary', 'themes', 'tone', 'title', 'correct', 'rewrite', 'shorten', 'translate', 'ideas', 'mindmap', 'diagram', 'grid', 'branch', 'report', 'question'] });
   const { result } = await f.ask(f.editor, 'summary', ['b', 'a', 'forme', 'vide', 'inconnu']);
   assert.deepEqual(result, { skipped: 2, passages: [
     { kind: 'paragraph', text: 'Deux soucis.', sources: [] }, { kind: 'point', text: 'Le prix gêne', sources: ['b', 'a'] }, { kind: 'point', text: 'Voir piege.example', sources: ['forme'] }] });

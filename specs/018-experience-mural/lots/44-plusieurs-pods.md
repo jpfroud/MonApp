@@ -99,6 +99,9 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Contrôle PostgreSQL à part, hors de « CI Success », lancé quand la traduction ou le pont changent | Le rendre obligatoire, ou le jouer à chaque push | PostgreSQL n’est pas encore en service : les autres lots n’ont pas à payer pour lui. Seul `postgres-dialect.test.mjs`, rapide, reste dans la suite requise et signale un SQL intraduisible | Ajouter le job à `product.yml` |
 | Une base PostgreSQL par fichier de base, recopiée d’un modèle | Un schéma PostgreSQL par fichier | Les noms restent inchangés, la copie prend moins de 0,1 s | Dans `tests/postgres/` seulement |
 | Plein texte par mots normalisés et recherche de sous-chaîne | `tsvector` | Mêmes résultats que `fts5` ; un index trigramme reste possible | Dans `compatibility.sql` |
+| Étape A : grouper sous le stockage, dans l’accès à PostgreSQL | Réécrire chaque geste en grandes requêtes | Les règles de droits et leur ordre restent où ils sont ; SQLite ne change pas | Retirer `transact` et `announced` du pont |
+| Rejouer le travail quand une écriture envoyée en retard est refusée | Traduire le refus | Même refus, au même endroit, sans liste à tenir | – |
+| Réparer au démarrage les reçus de réactions sans objet | Refuser la base | Elle est servie aujourd’hui ; le reçu ne sert plus | Retirer l’appel dans `store.mjs` |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
 
 ## Résultat de l’étape 1
@@ -194,27 +197,110 @@ Le nombre de lots est une estimation, pas une mesure. Deux réserves sur l’ét
 
 **Recommandation : A, puis B, puis C et D.** B donne tôt un PostgreSQL réel à essayer, et supprime la seconde base avant le gros du travail.
 
+## Résultat de l’étape A
+
+**Principe.** Un appel est un aller-retour dont le serveur attend la réponse ; c’est lui qui coûte 1 ms, pas la requête. Trois fichiers de `server/postgres/`, inconnus de SQLite :
+
+- `round-trips.mjs` : dans une transaction, les écritures attendent et partent avec la lecture suivante ou avec `COMMIT`. Une écriture refusée en retard annule tout et rejoue le travail, une instruction à la fois : le refus retrouve sa place et son message.
+- `foresight.mjs` : apprend, par méthode du stockage, quelles lectures suivent et d’où viennent leurs valeurs ; l’appel suivant les demande ensemble. Un plan ne garde ni identifiant, ni texte, ni droit. Tant que le code n’a pas commencé à parcourir une liste, elle ne la demande pas : une personne refusée ne fait pas lire tout un lot.
+- `footprint.mjs` : dit si une écriture a pu changer une lecture déjà faite. Dans le doute, elle se refait. Rien ne se garde d’une transaction ou d’un appel à l’autre.
+
+Le reste est dans le produit : une lecture ou un contrôle par geste au lieu d’un par objet.
+
+| Geste | Appels avant | Appels après |
+|---|---|---|
+| Créer, déplacer, colorer | 20, 15, 11 | 2 |
+| Écrire | 19 | 4 |
+| Supprimer, rétablir | 23, 26 | 3 |
+| Relire ses droits | – | 3 |
+| Ouvrir un tableau | 24 | 5 |
+| Coller 200 objets | 3 208 | 3 |
+| Grouper ou déplacer 200 | 1 409, 1 411 | 3 |
+| Supprimer 200 | – | 5 |
+| 32 personnes qui modifient à la fois | – | 3 |
+| Zone autour de 599 objets | environ 11 500 | 10 |
+| **Lecture d’un visiteur** | – | **6** |
+| Présence | – | 0 |
+| **Lecture HTTP d’un tableau** | – | **7** |
+| **Commenter** | – | **8** |
+| **Voter** | – | **11** |
+| **Écriture d’un visiteur** | – | **15** |
+| Visiteur : coller, déplacer, annuler 200 | jusqu’à 2 600 | 15, 15, 20 |
+
+« – » : non mesuré avant. Les gestes en gras dépassent cinq appels. Commenter et voter relisent la session après la lecture de la demande, soit quatre appels ; un visiteur vérifie son lien dans une transaction à part, puis dans celle de l’écriture. Ces contrôles restent séparés : les réunir demanderait de les réécrire.
+
+Ces nombres valent à partir du deuxième ou troisième geste du même genre après un démarrage. Le tout premier coûte davantage : une vingtaine d’appels pour un lot de 200.
+
+`tests/product/database-calls.test.mjs` tient ces plafonds, sous SQLite, dans la suite obligatoire. `tests/product/round-trips.test.mjs` éprouve la couche. `tests/product/replayed-transactions.test.mjs` refuse chaque fin de transaction une fois : un travail rejoué ne doit rien compter deux fois.
+
+**La charge de 120 éditeurs.** Banc du lot 63 : 120 éditeurs, 5 000 objets, 35 s, dont 30 personnes qui écrivent et 30 qui déplacent sans arrêt. Le rythme est de 240 modifications par seconde, et de 600 pendant quatre secondes.
+
+| Mesure | SQLite avant | SQLite après | PostgreSQL à 1 ms, un appel par requête | PostgreSQL à 1 ms, étape A |
+|---|---|---|---|---|
+| Modifications enregistrées | 9 840 sur 9 840 | 9 840 sur 9 840 | 972 | **9 840 sur 9 840** |
+| Personnes déconnectées | 0 | 0 | 120 | **0** |
+| Accusé, p95 | 107 à 109 ms | 107 à 109 ms | 21,3 s | **2,9 et 4,5 s** |
+| Frappe des autres, p95 | 246 à 272 ms | 248 à 264 ms | – | 0,6 et 1,6 s |
+| Déplacement des autres, p95 | 182 à 184 ms | 182 à 183 ms | – | 0,3 et 0,6 s |
+| Ouverture, p95 | 629 à 688 ms | 617 à 648 ms | 3,2 s | 1,6 et 1,9 s |
+
+SQLite : trois passages alternés de chaque version, aucune régression. PostgreSQL : deux passages, sur la même machine de quatre cœurs que le serveur et les 120 clients.
+
+**Le but est atteint pour les données, pas pour la vitesse.** Tout s’enregistre et personne n’est déconnecté, mais pendant la pointe l’accusé prend plusieurs secondes et le banc échoue sur son seuil de latence. Le réseau n’est plus en cause : une modification coûte environ 1 ms de déclencheurs dans PostgreSQL, et une seule connexion bloquante les enchaîne. Il faudra des déclencheurs allégés (étape B) et l’accès asynchrone (étape C).
+
+Trois causes ne se voyaient pas geste par geste, seulement sous cette charge :
+
+- chaque geste relisait son objet avant d’entrer dans l’envoi groupé. La transaction le vérifiait déjà ; elle seule le fait maintenant. Un objet qui ne se groupe pas arrête l’envoi, passe seul à sa place, puis les suivants repartent ;
+- dans un envoi groupé, chaque geste relisait la révision que le précédent venait de changer. Session, accès, étendue et identité d’organisation restent vérifiés pour chacun ; 32 gestes coûtent 3 appels au lieu de 65 ;
+- les aperçus de frappe et de déplacement interrogeaient la base objet par objet, dix fois par seconde. Une lecture vaut pour tous les objets d’un passage.
+
+**Dans PostgreSQL même.** Les gros lots restants attendaient PostgreSQL, non le réseau. Trois causes, corrigées :
+
+- le traducteur rend un `IF` par condition de déclencheur : `NULL AND …` y calculait toute la suite, vingt extractions JSON par écriture ;
+- les requêtes partent avec un plan générique (`plan_cache_mode=force_generic_plan`) : un plan sur mesure calcule d’avance ces extractions. L’étape B doit garder ce réglage ;
+- l’historique d’un visiteur cherche chaque ligne du journal par sa clé : sans statistiques, la jointure relisait tout le journal à chaque étape.
+
+Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écriture, en trois appels. **C’est encore trop lent pour l’essai qui en demande trois par seconde : il reste seul dans la liste `slow`, qui en comptait onze.** Le raccourcir demande d’alléger les déclencheurs de `board_objects`, donc le schéma : à voir en étape B.
+
+**`stickyReactionCompensationConsistent`.** Le contrôle dit maintenant ce qu’il a toujours vérifié, et une base acceptée le reste. L’écart qu’il ne voyait pas, un reçu dont la note a été remplacée, est compté par `endedStickyReactionReceipts` : le contrôle avant livraison le signale (`stickyReactionReceiptsEnded`), le démarrage retire ces reçus. Ils ne portent que l’annulation d’un effacement de réactions, valable trente minutes. Le schéma ne change pas.
+
 ## Relecture
+
+Étape A : deux passages de `enterprise-security-reviewer`, en lecture seule. Sous SQLite, seul en service, aucun droit ouvert trouvé. Le premier passage a relevé deux points bloquants avant PostgreSQL en production et cinq importants : écrivain unique supposé sans être exigé, rejeu après une liaison perdue, état en mémoire gardé d’un passage annulé, cache actif pendant le rejeu, lot entier lu avant le contrôle de droit. Corrigés, chacun avec un essai quand il s’éprouve sans PostgreSQL. Le second a trouvé un code réseau pris pour un refus certain, une prévision refusée redemandée à chaque appel, et trois restes en mémoire (place d’un commentaire, accès d’un groupe SCIM, quota d’un lien visiteur) ; corrigés aussi. **Ces dernières corrections n’ont pas été relues une troisième fois.** Jouer toute la suite avec chaque transaction rejouée a révélé un défaut de plus, corrigé : une révélation privée en plusieurs parts décalait ses post-its.
+
+Reste mineur : après un rejeu, l’effacement du journal d’activité au-delà de 10 000 lignes attend une centaine d’écritures de plus ; la lecture ignore déjà ces lignes.
 
 Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et l’état commun aux transactions, sept importants, un mineur. Tous repris, dans la maquette quand elle pouvait les éprouver : pod isolé de la base, onglets muets, compte suspendu, cession de tableaux. La maquette ainsi modifiée n’a pas été relue une seconde fois.
 
 Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement en tranche 1 ; quatre points bloquants et cinq importants dans la traduction (valeurs JSON rendues en texte, `->`, heure à la milliseconde, déclencheurs créés mais jamais joués, déclencheurs temporaires, caractère nul), tous corrigés. Relecture de fin de tranche 2 : aucun bloquant, quatre importants. Corrigés : lectures servies par le témoin SQLite, écarts acceptés sans regarder leur cause, délais acceptés de même. Assumé : le contrôle PostgreSQL ne tourne pas quand seul le SQL du produit change. Ses points mineurs sont corrigés ou écrits ci-dessus ; ces dernières corrections n’ont pas été relues. La règle stricte sur les lectures a révélé deux vrais écarts, corrigés : une table renommée perdait son compteur, un identifiant écrit par la requête ne l’avançait pas.
+
+Étape A, troisième passage, sur les regroupements nés de la charge : aucun accès ouvert ; deux défauts mineurs, corrigés avec un essai chacun mais non relus ensuite : une page ancienne se jugeait sur un tableau dont une écriture attendait encore ; un déplacement en pause faisait relire ses objets.
 
 ## Reste à faire
 
 - [x] Accord du propriétaire sur l’ADR-0007, 24 décembre. RPO et RTO restent des hypothèses.
 - [x] Tranche 1.
 - [x] Tranche 2, point d’arrêt atteint.
-- [ ] Choix du chemin : raccourci proposé ci-dessus, ou tranches 3 à 8.
-- [ ] Tranches 3 à 8.
+- [x] Choix du chemin : raccourci proposé ci-dessus, dont le pilotage a lancé l’étape A.
+- [x] Étape A : moins d’appels. La latence à 120 éditeurs sous PostgreSQL reste à atteindre en B et C.
+- [ ] Étapes B, C et D.
+
+**Conditions à remplir avant les étapes suivantes.**
+
+- B : dire quels codes de PostgreSQL sont un refus certain (`refused`). Une liaison perdue pendant `COMMIT` se signale et ne se rejoue pas ; la personne redemande avec le même identifiant de geste.
+- B : ajouter PostgreSQL à `docs/security/threat-model.md` et `controls.md`, qui n’en parlent pas.
+- B : alléger les déclencheurs de `board_objects` et `board_operations`, environ 1 ms par modification, puis rejouer la charge de 120 éditeurs.
+- C : `RoundTrips` refuse de servir sans écrivain unique (`exclusive`). Pour retirer le verrou, les lectures de droits devront se verrouiller ou la transaction garder un instantané fixe, avec des essais de concurrence sur un droit retiré.
+- Limite connue : un travail rejoué débite deux fois les compteurs de débit tenus en mémoire. L’effet est un « Réessaie dans un instant » un peu plus tôt, jamais un accès.
 
 ## Reprise
 
-État au 24 décembre : **tranche 2 finie, arrêt demandé ici.** Le pilotage choisit entre le chemin raccourci et les tranches 3 à 8 ; les deux commencent par la même étape.
+État au 24 décembre : **étape A finie.** L’étape B commence par le schéma PostgreSQL figé et la reprise d’une base.
 
-1. Moins d’appels (étape A, ou tranche 4). Compter les appels par geste avec `CANEVIF_TRACE=1` sur le pont, puis regrouper lecture des objets, reçus, plein texte et génération d’index. Partir de l’essai « a crowded area » de `area-batch`.
-2. Vider la liste `slow` de `ecarts.mjs` : c’en est la preuve.
-3. Reprise des données : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
-4. Accès asynchrone : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment.
+1. L’accès réel à PostgreSQL reprend `RoundTrips` du pont (`tests/postgres/sqlite.mjs`) : `transact`, `announced`, envoi groupé.
+2. Reprise des données : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
+3. Accès asynchrone : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment. Voir les conditions ci-dessus.
+
+Comparer chaque lecture resservie à une lecture fraîche : `CANEVIF_ROUND_TRIPS=verify NODE_OPTIONS=--import=file://$PWD/tests/product/database-calls.mjs node --test <essai>`. Avec `replay`, chaque transaction se joue deux fois. `database-calls.test.mjs` échoue par construction dans ces deux modes. Ancien pont, une instruction par appel : `CANEVIF_ONE_BY_ONE=1`. Réseau simulé : `CANEVIF_TEST_DELAY=1`.
 
 Déboguer un essai : `KEEP_POSTGRES=1 CANEVIF_TEST_POSTGRES=/dev/shm/x tests/postgres/run.sh <essai>`, puis `tests/postgres/stop.sh /dev/shm/x`.
