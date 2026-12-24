@@ -2462,7 +2462,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         scenes.set(boardId, { revision, scene: opened.scene });
         if (scenes.size > 4) scenes.delete(scenes.keys().next().value);
       }
-      wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened));
+      try { wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened)); }
+      catch (failure) { socket.destroy(); throw failure; }
     });
   }
 

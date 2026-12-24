@@ -48,3 +48,18 @@ test('des arrivées ensemble lisent le contenu une fois, et chacune ses droits',
   assert.equal(typeof last.scene, 'string');
   assert.equal(settings, 1, 'ce qui vaut pour tous se lit une fois');
 });
+
+test('une arrivée qui échoue en entrant n’empêche pas les suivantes d’avoir leur réponse', () => {
+  const jobs = [];
+  const open = createOpenings({ run: (boardId, name, args, done) => jobs.push({ args, done }) });
+  const answered = [];
+  for (const name of ['un', 'deux', 'trois']) {
+    open('tableau', () => name, (error, opened) => {
+      answered.push(opened.name);
+      if (name === 'un') throw new Error('base perdue');
+    });
+  }
+  const [asks] = jobs[0].args();
+  assert.throws(() => jobs[0].done(undefined, asks.map(name => ({ ok: true, value: { name } }))), /base perdue/);
+  assert.deepEqual(answered, ['un', 'deux', 'trois']);
+});

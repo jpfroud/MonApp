@@ -85,11 +85,16 @@ export function createOpenings(desks) {
     };
     desks.run(boardId, 'openings', depart, (error, outcomes) => {
       const scene = outcomes?.find(({ value }) => value?.scene !== undefined)?.value.scene;
+      const broken = [];
       for (const [index, entry] of taken.entries()) {
         const outcome = outcomes?.[index];
-        if (error || !outcome.ok) entry.done(error ?? outcome.error);
-        else entry.done(undefined, { ...outcome.value, scene: outcome.value.scene ?? scene });
+        // Une arrivée qui échoue en entrant ne prive pas les autres de leur réponse.
+        try {
+          if (error || !outcome.ok) entry.done(error ?? outcome.error);
+          else entry.done(undefined, { ...outcome.value, scene: outcome.value.scene ?? scene });
+        } catch (thrown) { broken.push(thrown); }
       }
+      if (broken.length) throw broken[0]; // Le journal du serveur la garde (board-desks.mjs).
     }, 'read');
   };
 }
