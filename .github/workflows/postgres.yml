@@ -31,4 +31,4 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/6
           PARTS: 2 # Chaque fichier occupe trois processus : à quatre, la machine de GitHub dépasse des délais.
-          FILE_SECONDS: 300
+          FILE_SECONDS: 420 # Sous Node 24.22.3, attachment-transcription dure 310 s, sur SQLite aussi.
