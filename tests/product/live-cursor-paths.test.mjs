@@ -78,6 +78,10 @@ test('une page d’avant anime encore son curseur chez les pages récentes', asy
   const { member, join } = await room(t);
   const recent = await member();
   const [ana, bob] = [await join('Ana', false), await join('Bob')];
+  // La première place peut arriver avec la liste, qui part à chaque arrivée : les chemins viennent ensuite.
+  ana.send({ type: 'visitor-cursor', x: 1, y: 0 });
+  await until(bob, frames => frames.some(({ type, cursors }) => type === 'visitor-cursors' && cursors.some(([id]) => id === ana.id)) || pathOf(frames, 'visitor-cursor-paths', ana.id).length);
+  await until(recent, frames => frames.some(({ type, peers }) => type === 'presence' && peers.some(({ userId, active }) => userId === ana.id && active)) || pathOf(frames, 'cursors', ana.id).length);
   for (const x of [10, 20, 30]) { ana.send({ type: 'visitor-cursor', x, y: 0 }); await wait(45); }
   for (const [live, type] of [[recent, 'cursors'], [bob, 'visitor-cursor-paths']]) await until(live, frames => pathOf(frames, type, ana.id).at(-1)?.x === 30);
   ana.send({ type: 'visitor-cursor' });
