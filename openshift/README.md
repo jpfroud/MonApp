@@ -4,7 +4,9 @@ Le [guide de bascule sur un même nœud](../docs/operations/rolling.md#openshift
 
 Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
-Pour brancher une IA compatible OpenAI, suivre [Brancher une IA](../docs/operations/ia-installation.md). Son rendu s’applique en dernier.
+Pour brancher une IA compatible OpenAI, suivre [Brancher une IA](../docs/operations/ia-installation.md). Son rendu s’applique après ceux du SSO et des appels.
+
+Pour remplacer SQLite par PostgreSQL, dans son propre pod ou fourni par l’organisation, suivre [Canevif sur PostgreSQL](../docs/operations/postgresql.md). Ce rendu passe après tous les autres.
 
 Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).
 

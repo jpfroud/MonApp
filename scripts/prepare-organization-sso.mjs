@@ -4,7 +4,7 @@ import { chmod, copyFile, lstat, mkdtemp, open, realpath, rm, stat } from 'node:
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { beginTransaction, commitTransaction, openDatabase, rollbackTransaction } from '../server/database.mjs';
+import { beginTransaction, commitTransaction, openDatabase, requireSqliteFile, rollbackTransaction } from '../server/database.mjs';
 import { oidcOptions } from '../server/oidc.mjs';
 import { maximumAuthAge, openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from '../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../server/organization-sso-proof.mjs';
@@ -177,7 +177,7 @@ async function removeWorkspace(workspace, parent) {
 export async function prepareOrganizationSsoSnapshot(input, env = process.env) {
   const options = preparationArguments(input);
   const profile = configuredProfile(env);
-  const inputPath = resolve(options.source);
+  const inputPath = resolve(requireSqliteFile(options.source, 'scripts/prepare-organization-sso.mjs'));
   const source = join(await realpath(dirname(inputPath)), basename(inputPath));
   const output = resolve(options.output);
   const outputName = basename(output);

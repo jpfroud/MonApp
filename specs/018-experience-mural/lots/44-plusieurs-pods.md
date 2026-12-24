@@ -103,6 +103,13 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Rejouer le travail quand une écriture envoyée en retard est refusée | Traduire le refus | Même refus, au même endroit, sans liste à tenir | – |
 | Réparer au démarrage les reçus de réactions sans objet | Refuser la base | Elle est servie aujourd’hui ; le reçu ne sert plus | Retirer l’appel dans `store.mjs` |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
+| B1 : un réglage unique, l’adresse dans `MONAPP_DB` | Une dizaine de variables | Un seul endroit dit quelle base sert ; un mot de passe y est refusé | `server/postgres/location.mjs` |
+| B1 : classement `C` exigé | Le classement de l’installation | Même ordre des listes et mêmes majuscules que SQLite | `requireFitDatabase` |
+| B1 : StatefulSet pour la base | Un Deployment, mot du propriétaire | Lui seul garantit qu’il n’y a jamais deux PostgreSQL sur un volume ; c’est bien un déploiement dédié | `render-postgres.mjs` |
+| B1 : image `sclorg/postgresql-16-c9s`, figée par empreinte | L’image officielle `postgres` ; un opérateur | Faite pour un UID quelconque et la racine en lecture seule ; aucun opérateur à installer | L’option `--image` |
+| B1 : un rendu à part, appliqué en dernier | Changer le modèle OpenShift | SQLite reste le défaut ; même usage que le SSO et l’IA | Ne pas l’appliquer |
+| B1 : index de recherche refait au premier démarrage | Le recopier | SQLite ne rend pas le texte qu’il a reçu | – |
+| B1 : JSON lu une fois par déclencheur, comparaison exacte en cas de doute | Récrire les déclencheurs à la main | Une seule source, le schéma SQLite | `cachedJson` dans `dialect.mjs` |
 
 ## Résultat de l’étape 1
 
@@ -264,6 +271,46 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 
 **`stickyReactionCompensationConsistent`.** Le contrôle dit maintenant ce qu’il a toujours vérifié, et une base acceptée le reste. L’écart qu’il ne voyait pas, un reçu dont la note a été remplacée, est compté par `endedStickyReactionReceipts` : le contrôle avant livraison le signale (`stickyReactionReceiptsEnded`), le démarrage retire ces reçus. Ils ne portent que l’annulation d’un effacement de réactions, valable trente minutes. Le schéma ne change pas.
 
+## Résultat de l’étape B, première partie (B1)
+
+**Changement au plan, décidé par le pilotage le 24 décembre.** SQLite reste la base par défaut et n’est pas retiré : la branche reste livrable et les préversions continuent. PostgreSQL devient une vraie base de service, choisie par `MONAPP_DB=postgres://…`. **Le retrait de SQLite est la partie B2, sur feu vert du pilotage.**
+
+[Guide d’exploitation](../../../docs/operations/postgresql.md) : installer, sauvegarder, reprendre une base SQLite, changer le schéma.
+
+**Ce qui existe.**
+
+- **Schéma figé** dans `server/postgres/schema/`, numéroté, avec une empreinte par étape et neuf contrats facultatifs. `node scripts/postgres-schema.mjs` le compare à celui de SQLite ; la suite obligatoire échoue s’ils se séparent. Tant qu’aucune base n’est en service, `--write` le réécrit.
+- **Écrivain unique exigé.** Un verrou PostgreSQL tenu par la liaison du service. Un second pod attend 10 s, puis s’arrête en nommant celui qui sert. Un service qui retrouve la base après qu’un autre l’a servie s’arrête aussi.
+- **Refus certains** : une liste fermée de codes. Tout le reste est un doute. Une liaison perdue pendant `COMMIT` donne `database_link_lost` (503), n’est jamais rejouée, et la page redemande avec le même identifiant de geste.
+- **Deux comptes.** Le service lit et écrit des lignes, rien d’autre, et refuse de démarrer avec un compte puissant. Le mot de passe se lit dans un fichier, la liaison est chiffrée et vérifiée.
+- **Reprise d’une base SQLite**, à blanc puis réelle, dans une seule transaction, chaque valeur comparée. L’original n’est jamais ouvert. Essayée sur des bases synthétiques seulement : 200 605 lignes et 200 Mio de fichiers joints en 19 s, à blanc.
+- **Compose et OpenShift** : PostgreSQL dans son propre pod et son propre volume, ou une base déjà fournie.
+
+**Déclencheurs allégés.** Chaque déclencheur relisait le JSON de l’objet pour chaque condition ; il le lit maintenant une fois. Une modification (objet, puis opération), 2 000 objets, médiane : **1,46 ms avant, 0,59 à 0,73 ms après.**
+
+**La charge de 120 éditeurs**, même banc et même machine que l’étape A, 5 000 objets, 35 s, réseau simulé à 1 ms. p95 en ms ; 9 840 modifications sur 9 840 et aucune personne déconnectée dans tous les passages.
+
+| | Étape A | B1, par le pont, mêmes conditions | B1, vrai service, avec statistiques | SQLite, le même jour |
+|---|---|---|---|---|
+| Accusé | 2 900 et 4 500 | 1 361 et 1 665 | **638, puis 539** | 111 |
+| Frappe des autres | 600 et 1 600 | 450 et 538 | 404 et 421 | 263 |
+| Déplacement des autres | 300 et 600 | 240 et 287 | 261 et 259 | 185 |
+| Ouverture | 1 600 et 1 900 | 1 696 et 1 715 | **2 547 et 2 472** | 645 |
+
+**Le seuil du banc, 250 ms d’accusé, n’est toujours pas tenu**, et l’ouverture est plus lente qu’à l’étape A ; cause non cherchée. Le passage de 638 à 539 suit une correction du traducteur, avec un seul passage de chaque côté. PostgreSQL tournait sans durabilité (`fsync` coupé) : un disque réel ajoutera son temps à chaque confirmation. Le reste tient à la liaison unique et bloquante : étape C. Le planificateur de 453 objets déplacé trois fois par seconde reste trop lent, seul dans la liste `slow`.
+
+**Éprouvé sur un vrai Kubernetes jetable**, dans la session (k3s, profil « restricted », UID 1000730000, certificat au nom du Service) : installation, TLS 1.3, autre pod refusé par la règle réseau, pod de la base supprimé puis reprise seule. Cet essai a révélé deux défauts qu’aucun essai de code ne montrait : `.dockerignore` écartait un fichier du schéma, et l’adresse courte de la base ne correspondait pas au certificat d’OpenShift. **Rien n’est essayé sur OpenShift même** : SCC, certificats de service et pilote de stockage restent à qualifier.
+
+**Limites.**
+
+- Un seul pod sert, et un seul PostgreSQL : sa mise à jour interrompt le service.
+- Un geste qui attend la base arrête tout le processus, 45 s au plus si elle ne répond plus.
+- Un SQLite vide, en mémoire, répond encore aux questions sur le schéma. Il ne contient jamais de ligne et part avec B2.
+- `prepare-organization-sso.mjs`, `backup.mjs` et le mode roulant ne travaillent que sur SQLite et le disent. La connexion d’organisation **obligatoire** se prépare donc avant la reprise, pas sur une base PostgreSQL déjà en service.
+- Un objet JSON dont seul l’ordre des clés change passe pour inchangé dans un déclencheur ; SQLite y voyait un changement.
+- Aucune sauvegarde n’est planifiée : fréquence, durée et lieu reviennent au propriétaire.
+- CI : la suite entière tourne sur PostgreSQL à chaque changement du serveur, mais n’est pas encore obligatoire.
+
 ## Relecture
 
 Étape A : deux passages de `enterprise-security-reviewer`, en lecture seule. Sous SQLite, seul en service, aucun droit ouvert trouvé. Le premier passage a relevé deux points bloquants avant PostgreSQL en production et cinq importants : écrivain unique supposé sans être exigé, rejeu après une liaison perdue, état en mémoire gardé d’un passage annulé, cache actif pendant le rejeu, lot entier lu avant le contrôle de droit. Corrigés, chacun avec un essai quand il s’éprouve sans PostgreSQL. Le second a trouvé un code réseau pris pour un refus certain, une prévision refusée redemandée à chaque appel, et trois restes en mémoire (place d’un commentaire, accès d’un groupe SCIM, quota d’un lien visiteur) ; corrigés aussi. **Ces dernières corrections n’ont pas été relues une troisième fois.** Jouer toute la suite avec chaque transaction rejouée a révélé un défaut de plus, corrigé : une révélation privée en plusieurs parts décalait ses post-its.
@@ -283,23 +330,25 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 - [x] Tranche 2, point d’arrêt atteint.
 - [x] Choix du chemin : raccourci proposé ci-dessus, dont le pilotage a lancé l’étape A.
 - [x] Étape A : moins d’appels. La latence à 120 éditeurs sous PostgreSQL reste à atteindre en B et C.
-- [ ] Étapes B, C et D.
+- [x] Étape B1 : PostgreSQL en service par réglage, un seul pod, SQLite toujours par défaut.
+- [ ] Étape B2 : retrait de SQLite, sur feu vert du pilotage.
+- [ ] Étapes C et D.
 
 **Conditions à remplir avant les étapes suivantes.**
 
-- B : dire quels codes de PostgreSQL sont un refus certain (`refused`). Une liaison perdue pendant `COMMIT` se signale et ne se rejoue pas ; la personne redemande avec le même identifiant de geste.
-- B : ajouter PostgreSQL à `docs/security/threat-model.md` et `controls.md`, qui n’en parlent pas.
-- B : alléger les déclencheurs de `board_objects` et `board_operations`, environ 1 ms par modification, puis rejouer la charge de 120 éditeurs.
+- B : conditions remplies en B1 : refus certains, documents de sécurité, déclencheurs allégés et charge rejouée.
 - C : `RoundTrips` refuse de servir sans écrivain unique (`exclusive`). Pour retirer le verrou, les lectures de droits devront se verrouiller ou la transaction garder un instantané fixe, avec des essais de concurrence sur un droit retiré.
 - Limite connue : un travail rejoué débite deux fois les compteurs de débit tenus en mémoire. L’effet est un « Réessaie dans un instant » un peu plus tôt, jamais un accès.
 
 ## Reprise
 
-État au 24 décembre : **étape A finie.** L’étape B commence par le schéma PostgreSQL figé et la reprise d’une base.
+État au 24 décembre : **étape B1 finie.** La suite attend le feu vert du pilotage pour B2.
 
-1. L’accès réel à PostgreSQL reprend `RoundTrips` du pont (`tests/postgres/sqlite.mjs`) : `transact`, `announced`, envoi groupé.
-2. Reprise des données : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
-3. Accès asynchrone : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment. Voir les conditions ci-dessus.
+1. **B2, retrait de SQLite.** Remplacer le témoin en mémoire (`server/postgres/frozen.mjs`), porter `prepare-organization-sso.mjs`, retirer les migrations SQLite, les contrats de transition et le mode roulant, passer les essais qui copient un fichier de base (13 et 2, nommés dans `ecarts.mjs`), rendre la suite PostgreSQL obligatoire.
+2. **Avant la première mise en service**, geler `0001-socle` : ensuite, une étape `0002` par changement.
+3. **Étape C**, accès asynchrone : retirer le verrou unique et les points de reprise, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment. Voir les conditions ci-dessus.
+
+Éprouver le service : `tests/postgres/run.sh tests/postgres/service/link.test.mjs` (coupures), `import.test.mjs` (reprise), `protection.test.mjs` (TLS, sauvegarde). Charge : `node tests/postgres/service/load.mjs`. Compose de bout en bout : `scripts/check-compose-postgres.sh <image>`.
 
 Comparer chaque lecture resservie à une lecture fraîche : `CANEVIF_ROUND_TRIPS=verify NODE_OPTIONS=--import=file://$PWD/tests/product/database-calls.mjs node --test <essai>`. Avec `replay`, chaque transaction se joue deux fois. `database-calls.test.mjs` échoue par construction dans ces deux modes. Ancien pont, une instruction par appel : `CANEVIF_ONE_BY_ONE=1`. Réseau simulé : `CANEVIF_TEST_DELAY=1`.
 

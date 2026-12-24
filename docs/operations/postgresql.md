@@ -1,0 +1,144 @@
+# Canevif sur PostgreSQL
+
+SQLite reste la base par défaut. PostgreSQL se choisit par un réglage, `MONAPP_DB`. **Un seul Canevif sert une base à la fois** ; plusieurs pods viendront avec les étapes C et D du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md).
+
+À savoir avant de choisir : à 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms), contre 0,1 s avec SQLite. Rien ne se perd, mais SQLite reste plus rapide jusqu’à l’étape C.
+
+## Essayer sur un poste
+
+```bash
+docker compose -f compose.yaml -f compose.postgres.yaml up --build
+```
+
+Les mots de passe et le certificat se fabriquent au premier démarrage, dans des volumes. La base n’a aucun port ouvert sur le poste.
+
+## OpenShift
+
+Le rendu s’applique **en dernier**, après ceux du SSO et de l’IA. Il refuse le mode roulant, qui partage un fichier SQLite.
+
+```bash
+# Une fois : deux mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
+umask 077; dossier=$(mktemp -d)
+openssl rand -hex 32 | tr -d '\n' > "$dossier/owner-password"
+openssl rand -hex 32 | tr -d '\n' > "$dossier/service-password"
+oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$dossier/owner-password" --from-file="$dossier/service-password"
+rm "$dossier"/*-password
+
+node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 50Gi --memory 4Gi \
+  < monapp-resources.json > monapp-postgres-resources.json
+oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f monapp-postgres-resources.json
+```
+
+Ce que le rendu ajoute :
+
+| Ressource | Rôle |
+|---|---|
+| StatefulSet `monapp-postgres`, un pod | Jamais deux PostgreSQL sur le même volume. Image figée par empreinte, UID du projet, racine en lecture seule |
+| Volume `monapp-postgres` | Les données. Distinct de `monapp-data`, qui garde la clé des liens visiteurs |
+| Service interne et certificat | Le certificat et son autorité viennent du cluster (« service serving certificates ») |
+| Règle réseau | Canevif seul joint la base ; la base ne joint personne |
+| Init `schema` du pod Canevif | Installe l’étape de schéma qui manque, avec le compte propriétaire. Le service ne voit pas ce mot de passe |
+
+**Avec une base que l’organisation fournit**, aucun PostgreSQL n’est déployé :
+
+```bash
+node openshift/render-postgres.mjs --secret-name canevif-base --host pg.exemple.ch --port 5432 --database canevif \
+  --service-user canevif --owner-user canevif_proprietaire --ca-config-map autorite-base < monapp-resources.json > monapp-postgres-resources.json
+```
+
+`autorite-base` contient `ca.crt`. Si un rendu précédent a posé une règle de sortie, ajouter `--egress-to 10.0.0.8/32:5432`. L’équipe des bases prépare :
+
+```sql
+CREATE ROLE canevif_proprietaire LOGIN PASSWORD '…';
+CREATE ROLE canevif LOGIN PASSWORD '…';  -- aucun autre droit : le service refuse un compte puissant
+CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+REVOKE ALL ON DATABASE canevif FROM PUBLIC;
+GRANT CONNECT ON DATABASE canevif TO canevif;
+```
+
+PostgreSQL 16 ou plus récent, avec ICU. Le classement `C` est vérifié : un autre changerait l’ordre des listes. Un répartiteur de connexions en mode « transaction », comme PgBouncer, ne convient pas : le verrou de l’écrivain unique vit dans la session. Laisser `autovacuum` actif : sans statistiques, un grand tableau se lit en entier à chaque geste.
+
+## L’adresse
+
+```text
+postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monapp
+```
+
+| Réglage | Sens |
+|---|---|
+| `passwordFile` | Fichier du mot de passe, relu à chaque connexion. Un mot de passe dans l’adresse est refusé |
+| `ca` | Autorité du certificat. Le certificat et le nom d’hôte sont toujours vérifiés |
+| `tls=off` | Liaison en clair, à écrire en toutes lettres |
+| `socket` | Dossier d’une prise locale, sans réseau |
+| `files` | Dossier de la clé des liens visiteurs, qui n’entre pas dans la base |
+
+## Sauvegarder et restaurer
+
+La sauvegarde se fait en service. `scripts/backup.mjs` ne concerne que SQLite. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
+
+```bash
+oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
+```
+
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. **Aucune sauvegarde n’est planifiée** ; la fréquence, la durée et le lieu sont à décider.
+
+Restaurer se fait dans une base neuve, l’ancienne restant à côté :
+
+```bash
+oc scale deployment/monapp --replicas=0
+oc exec -i monapp-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'SQL'
+ALTER DATABASE canevif RENAME TO canevif_avant;
+CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+REVOKE ALL ON DATABASE canevif FROM PUBLIC;
+GRANT CONNECT ON DATABASE canevif TO canevif;
+SQL
+oc exec -i monapp-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
+  --exit-on-error --single-transaction < canevif.dump
+oc scale deployment/monapp --replicas=1   # l’init « schema » rend ses droits au service et refait les statistiques
+```
+
+La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères se vérifient sans droit de lecture. Pour revenir : arrêter Canevif et échanger les deux noms.
+
+## Reprendre une base SQLite
+
+À sens unique : une base passée à PostgreSQL ne revient pas à SQLite. **Garder l’original.** Une vraie base se reprend sur décision du propriétaire seulement.
+
+1. Ouvrir une fois la base SQLite avec **cette même version** de Canevif, puis l’arrêter.
+2. Jouer à blanc. Tout est copié et comparé, puis annulé :
+   ```bash
+   node server/postgres/manage.mjs import --database "$ADRESSE_PROPRIETAIRE" --account canevif --from /chemin/monapp.sqlite
+   ```
+3. Recommencer avec `--apply`.
+4. Copier `monapp.sqlite.visitor-link-key` sous le nom `visitor-link-key`, dans le dossier `files`.
+
+La connexion d’organisation obligatoire se prépare encore sur SQLite, avec `scripts/prepare-organization-sso.mjs` : la préparer avant la reprise, qui l’emporte. Sur une base PostgreSQL déjà en service, elle ne peut pas l’être.
+
+Chaque valeur est comparée, fichiers joints compris, dans une seule transaction : au premier écart, rien ne reste. La commande refuse une base qui n’est pas vide, un Canevif en marche et un schéma d’une autre version. Elle travaille sur une copie, dans le dossier temporaire : prévoir la place de la base. L’index de recherche se refait au premier démarrage.
+
+## Quand quelque chose ne va pas
+
+| Message | Cause et geste |
+|---|---|
+| « Un autre Canevif sert déjà cette base » | Un second service ne peut pas démarrer. Attendre la fin du premier |
+| « a servi cette base pendant la coupure : celui-ci s’arrête » | Le service a perdu sa place ; il s’arrête pour repartir de zéro |
+| `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée : la page la redemande avec le même identifiant |
+| « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
+| `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
+
+- **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
+- **Changer un mot de passe** : modifier le Secret, redémarrer `monapp-postgres`, puis `monapp`.
+- **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
+- **Image de PostgreSQL** : l’empreinte se change dans `openshift/render-postgres.mjs` et `compose.postgres.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
+
+## Changer le schéma
+
+Pour qui développe. Le schéma PostgreSQL est figé dans `server/postgres/schema/`, à partir de celui que `server/store.mjs` donne à une base SQLite neuve.
+
+```bash
+node scripts/postgres-schema.mjs           # compare ; la suite du produit le vérifie aussi
+node scripts/postgres-schema.mjs --write   # réécrit les fichiers
+```
+
+- **Aujourd’hui**, aucune base PostgreSQL n’est en service : après un changement de schéma, lancer `--write` et committer.
+- **Dès la première mise en service**, `0001-socle` ne change plus : écrire une étape `0002-…` et l’ajouter à `server/postgres/frozen.mjs`. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
+- `tests/postgres/run.sh <essai>` joue un essai sur un PostgreSQL jetable, avec la version 16 installée sur le poste.
