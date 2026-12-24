@@ -75,6 +75,7 @@ services:
     restart: unless-stopped # Il s’arrête de lui-même s’il n’est plus le seul à servir la base.
     environment:
       MONAPP_DB: postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=/var/lib/monapp
+      MONAPP_BOARD_DESKS: "${MONAPP_BOARD_DESKS:-}"
     depends_on:
       schema: { condition: service_completed_successfully }
     networks: [default, base]
