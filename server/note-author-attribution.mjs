@@ -59,7 +59,7 @@ export function initializeNoteAuthorAttribution(db) {
 
 export function createNoteAuthorAttribution(db, { activeName }) {
   const read = db.prepare(`
-    WITH selection AS (
+    WITH /* board $boardId */ selection AS (
       SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS generation FROM json_each($selection)
     )
     SELECT selected.id,

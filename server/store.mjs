@@ -41,6 +41,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
 import { phrase } from './phrase.mjs';
+import { createProcessKeys } from './process-keys.mjs';
 import { boardWord } from './board-words.mjs';
 import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
@@ -910,7 +911,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   generalAccessAccounts = false, visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
   visitorBreakoutActive = () => false, publishComments = () => {},
   /** Un poste du serveur (board-desks.mjs) : `desk` ouvre une connexion de plus ; le reste annonce ce que ce fil retient aux autres. */
-  desk, onPassages, onRestoredCovers, onObjectsForgotten,
+  desk, processSecret, onPassages, onRestoredCovers, onObjectsForgotten, onLinkUsage,
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -4030,18 +4031,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateMembership, roleLevels, recordEvent: recordBoardEvent, missingBoard,
     entered: (boardId, userId) => noticeArrival(boardId, 'board-entered', userId),
   });
-  const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
-  const noteClusterReceipts = createNoteClusterReceipts(db);
-  const noteColorClusterReceipts = createNoteClusterReceipts(db, 'color');
-  const noteTagClusterReceipts = createNoteClusterReceipts(db, 'tags');
-  const noteAuthorClusterReceipts = createNoteClusterReceipts(db, 'authors');
-  const noteKeywordClusterReceipts = createNoteClusterReceipts(db, 'keywords');
-  const noteThemeClusterReceipts = createNoteClusterReceipts(db, 'themes');
+  const processKey = createProcessKeys(processSecret);
+  const spaceMoveReceipts = createBoardSpaceMoveReceipts(db, processKey('space-move'));
+  const noteClusterReceipts = createNoteClusterReceipts(db, 'manual', processKey('note-clusters'));
+  const noteColorClusterReceipts = createNoteClusterReceipts(db, 'color', processKey('note-clusters:color'));
+  const noteTagClusterReceipts = createNoteClusterReceipts(db, 'tags', processKey('note-clusters:tags'));
+  const noteAuthorClusterReceipts = createNoteClusterReceipts(db, 'authors', processKey('note-clusters:authors'));
+  const noteKeywordClusterReceipts = createNoteClusterReceipts(db, 'keywords', processKey('note-clusters:keywords'));
+  const noteThemeClusterReceipts = createNoteClusterReceipts(db, 'themes', processKey('note-clusters:themes'));
   const noteAuthorAttribution = createNoteAuthorAttribution(db, {
     activeName: (boardId, authorId) => access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined,
   });
   const noteLastEditor = createNoteLastEditor(db, (boardId, authorId) =>
-    accountActive(authorId) && access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined);
+    accountActive(authorId) && access(boardId, authorId) ? statement.authorName.get(authorId)?.name : undefined, processKey('note-last-editor'));
   const clusterComment = db.prepare(`SELECT 1 FROM comments c LEFT JOIN comment_revisions r ON r.comment_id = c.id
     WHERE c.board_id = ? AND c.object_id IN (SELECT value FROM json_each(?)) AND r.deleted_at IS NULL LIMIT 1`);
   const clusterObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(?))
@@ -4054,7 +4056,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       json_extract(payload, '$.prototypeBranch.checkedTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.uncheckedTargetId') IN (SELECT value FROM targets)
     ) LIMIT 1`);
-  const clusterLocalSyncedCopies = db.prepare(`SELECT 1 FROM board_synced_copies copy
+  const clusterLocalSyncedCopies = db.prepare(`SELECT /* board ?0 */ 1 FROM board_synced_copies copy
     JOIN board_objects source ON source.board_id = copy.source_board_id AND source.id = copy.source_object_id
       AND source.created_revision = copy.source_generation AND source.deleted = 0
     JOIN board_objects target ON target.board_id = copy.board_id AND target.id = copy.id
@@ -4544,7 +4546,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardSyncedCopies = createBoardSyncedCopies(db);
   const syncedTablePresentation = createSyncedTablePresentations(db);
   const tableSharedViews = createBoardTableSharedViews(db);
-  const syncedCopyValidatorKey = randomBytes(32);
+  const syncedCopyValidatorKey = processKey('synced-copy');
 
   function replicationRestricted(board) {
     return board.role !== 'owner' && board.organization_id && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true;
@@ -4881,7 +4883,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   // Like the linked-copy validator, this proof only lives as long as this server process.
-  const workshopPasteKey = randomBytes(32);
+  const workshopPasteKey = processKey('workshop-paste');
   const pasteChanged = () => new RequestError(409, 'workshop_paste_changed', 'La sélection a changé ou la copie a expiré. Copiez-la de nouveau.');
   function workshopPasteProof(boardId, userId, principal, { draftScope, observedRevision, mixed }, origins) {
     const content = origins.map(({ source, generation }) => {
@@ -5776,7 +5778,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
     recordEvent: organizationAudit.record,
   });
-  const visitorComments = createVisitorComments(db);
+  const visitorComments = createVisitorComments(db, processKey('visitor-comments'));
   /** Rend un objet du tableau, ou ce qu’il était avant d’être supprimé. */
   const beforeRemoval = (boardId, cutoff) => id => {
     const row = statement.objectById.get(boardId, id);
@@ -5803,7 +5805,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
-    breakoutActive: visitorBreakoutActive,
+    breakoutActive: visitorBreakoutActive, onLinkUsage,
     edits: visitorEdits,
     allowPen: boardId => !workshopTools.hiddenFromParticipants(boardId).includes('drawing'),
     hiddenTools: workshopTools.hiddenFromParticipants,
@@ -8830,9 +8832,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
      */
     readTogether: (kind, args, work) => db.announced ? transaction(() => { together().open = true; return work(); }, 'DEFERRED') : work(),
     /** Avant d’envoyer ce qu’un poste a lu (board-reads.mjs) : la session et, s’il s’agit d’un tableau, l’accès d’aujourd’hui. */
-    confirmRead: ({ userId, sessionHash, boardId, principal, owner }) => transaction(() => {
+    confirmRead: ({ userId, sessionHash, boardId, principal, right }) => transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
-      if (boardId) requireBoardWithSso(boardId, userId, owner ? role => role === 'owner' : undefined, principal);
+      if (!boardId) return;
+      const board = requireBoardWithSso(boardId, userId, { owner: role => role === 'owner', edit: canEdit }[right], principal);
+      if (right === 'replicate') requireReplication(board);
+      if (right === 'open' && privateWorkshop.isActive(boardId)) {
+        throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
+      }
     }, 'DEFERRED'),
     /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
     stillReadable: (boardIds, userId, principal) => transaction(() => new Set(boardIds.filter(id => {

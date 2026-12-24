@@ -1,0 +1,28 @@
+{
+ "name": "Who does what (RACI)",
+ "description": "For each activity: who does it, who answers for it, who is consulted and who is informed.",
+ "keywords": "raci responsibilities roles matrix accountable consulted informed",
+ "texts": {
+  "Qui fait quoi": "Who does what",
+  "Une lettre par case. Un seul A par ligne : une activité a une seule personne qui en répond.": "One letter per cell. Only one A per row: each activity has a single person who answers for it.",
+  "R": "R",
+  "Réalise le travail": "Does the work (responsible)",
+  "A": "A",
+  "En répond et valide": "Answers for it (accountable)",
+  "C": "C",
+  "Est consulté avant": "Is consulted beforehand",
+  "I": "I",
+  "Est informé après": "Is informed afterwards",
+  "Activité": "Activity",
+  "Direction": "Management",
+  "Pilote du projet": "Project lead",
+  "Équipe métier": "Business team",
+  "Équipe technique": "Technical team",
+  "Service d’accueil": "Front desk",
+  "Définir le besoin": "Define the need",
+  "Choisir la solution": "Choose the solution",
+  "Préparer le budget": "Prepare the budget",
+  "Mettre en service": "Go live",
+  "Ligne sans R : personne ne fait. Ligne sans A : personne ne décide. Trop de C : tout ralentit.": "A row without R: nobody does it. Without A: nobody decides. Too many Cs: everything slows down."
+ }
+}

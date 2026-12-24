@@ -140,14 +140,13 @@ function colorTitlesInput(value) {
   return [...entries.keys()].sort().map(color => ({ color, title: entries.get(color) }));
 }
 
-export function createNoteClusterReceipts(db, mode = 'manual') {
+export function createNoteClusterReceipts(db, mode = 'manual', key = randomBytes(32)) {
   const { table, domain } = receiptModes[mode];
-  const key = randomBytes(32);
   const read = db.prepare(`SELECT request_digest, state FROM ${table}
     WHERE board_id = ? AND actor_id = ? AND request_id = ?`);
   const insert = db.prepare(`INSERT INTO ${table} (board_id, actor_id, request_id, request_digest, state)
     VALUES (?, ?, ?, ?, ?)`);
-  const trim = db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND ordinal < (
+  const trim = db.prepare(`DELETE /* board ?0 ?1 */ FROM ${table} WHERE board_id = ? AND ordinal < (
     SELECT ordinal FROM ${table} WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ${receiptLimit - 1}
   )`);
 

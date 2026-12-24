@@ -109,6 +109,7 @@ import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesIn
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
+import { noteClusters } from './desk-work.mjs';
 import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
 import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
@@ -116,6 +117,7 @@ import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
+import { newProcessSecret } from './process-keys.mjs';
 import { withPageLanguage } from './board-words.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
@@ -470,6 +472,7 @@ export function createMonAppServer({
   const publishComments = (boardId, comments) => { for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment }); };
   /** Les mêmes règles pour le stockage de ce fil et pour celui des postes. */
   const storeRules = {
+    processSecret: newProcessSecret(),
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
@@ -485,6 +488,7 @@ export function createMonAppServer({
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
+    onLinkUsage: (...usage) => desks?.tell([['usage', usage]]),
     onObjectsForgotten(boardId) { desks?.tell([['objects', boardId]]); live?.forgetScene(boardId); },
   });
   desks = createBoardDesks({
@@ -518,7 +522,7 @@ export function createMonAppServer({
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks);
-  const boardRequests = createBoardRequests({ desks, lead: live.leadWrites });
+  const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters });
   const readBoard = createBoardReads({ store, desks });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
@@ -626,6 +630,9 @@ export function createMonAppServer({
       visitorLive?.invalidate();
     }
   }
+
+  /** Le tableau d’une visite, pour ranger sa demande derrière les gestes de ce tableau ; sans poste, rien n’en dépend. */
+  const visitedBoard = (sessionHash, linkPin) => boardRequests.parallel ? store.visitorLinks.boardOf(sessionHash, linkPin) : undefined;
 
   function publishOutlineCovers(boardId, covers) {
     live.publishOutlineCovers(boardId, covers);
@@ -1006,20 +1013,31 @@ export function createMonAppServer({
         limitVisitors('write', address);
         const acceptsEdits = visitorEditsCapability(request);
         // Un envoi volumineux n’est lu que d’une visite qui peut écrire.
-        if (acceptsEdits) store.visitorLinks.requireWritable(visitorSessionHash(request), linkPin, scopePin);
+        const sessionHash = visitorSessionHash(request);
+        const writable = acceptsEdits ? store.visitorLinks.requireWritable(sessionHash, linkPin, scopePin) : undefined;
+        const writeVisit = (asked, publish) => {
+          // Un poste peut s’ouvrir pendant que le corps arrive : le tableau se cherche ici, pas avant.
+          const visited = writable ?? visitedBoard(sessionHash, linkPin);
+          return boardRequests.visit(visited, 'note', sessionHash, () => {
+            // Les reprises parties avant celle-ci ont été comptées : elle attend si elles ont tout pris.
+            if (acceptsEdits) limitVisitors('object', address, 0);
+            return [linkPin, asked, scopePin, visited && live.hasActiveBreakout(visited)];
+          }, result => { publish(result); return result; });
+        };
         const input = await readJson(request, false, acceptsEdits ? visitorEditBodyLimit : 128 * 1024);
         if (acceptsEdits && isVisitorEdit(input)) {
           const edit = visitorEditInput(input);
           const images = edit.operations?.filter(({ kind, object }) => kind === 'create' && object.type === 'image').length;
           if (images) limitVisitors('image', address, images);
           limitVisitors('object', address, edit.operations?.length);
-          const { receipt, commit, commits, boardId, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, edit, scopePin);
-          if (commit || commits) visitorLive.invalidate();
-          if (commits) {
-            // Le nombre d’objets repris n’est connu qu’après coup : il compte pour la suite.
-            if (!edit.operations) limitVisitors.charge('object', address, commits.length - 1);
-            live.publishVisitorEdits(boardId, commits);
-          } else if (commit) live.publishVisitorEdits(commit.boardId, [{ ...commit, ...(textFormat !== undefined && { textFormat }) }]);
+          const { receipt } = await writeVisit(edit, ({ commit, commits, boardId, textFormat }) => {
+            if (commit || commits) visitorLive.invalidate();
+            if (commits) {
+              // Le nombre d’objets repris n’est connu qu’après coup : il compte pour la suite.
+              if (!edit.operations) limitVisitors.charge('object', address, commits.length - 1);
+              live.publishVisitorEdits(boardId, commits);
+            } else if (commit) live.publishVisitorEdits(commit.boardId, [{ ...commit, ...(textFormat !== undefined && { textFormat }) }]);
+          });
           return json(response, 200, receipt);
         }
         const operation = visitorNoteOperation(input,
@@ -1029,12 +1047,12 @@ export function createMonAppServer({
           visitorStickyStrokeHistoryCapability(request), visitorStickyStrokeCapability(request),
           visitorStickyStrokeWidthHistoryCapability(request), visitorStickyStrokeWidthCapability(request),
           visitorStickyShapeHistoryCapability(request), visitorStickyShapeCapability(request));
-        const { receipt, commit, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, operation, scopePin);
-        if (commit) {
+        const { receipt } = await writeVisit(operation, ({ commit, textFormat }) => {
+          if (!commit) return;
           const { boardId, ...applied } = commit;
           visitorLive.invalidate();
           live.publishVisitorNoteOperation(boardId, applied, textFormat, operation.shapeColor, operation.connectorField, operation.freeTextStyle, operation.stickyAppearanceField);
-        }
+        });
         return json(response, 200, receipt);
       }
       if (path === '/api/visitors/voting' && visitorContributionEnabled) {
@@ -1052,6 +1070,10 @@ export function createMonAppServer({
           limitVisitors('write', address);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
+          if (boardRequests.parallel) {
+            const { state } = await boardRequests.vote(visitedBoard(sessionHash, linkId), { visitor: [sessionHash, linkId, scope], input });
+            return json(response, 200, state);
+          }
           return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input, live.voters)));
         }
         return failNotFound();
@@ -1070,8 +1092,11 @@ export function createMonAppServer({
           limitVisitors('write', address);
           const input = visitorCommentInput(await readJson(request));
           if (response.destroyed) return;
-          const { comment, duplicate, topic } = store.visitorLinks.writeComment(visitorSessionHash(request), linkId, scope, input);
-          if (topic) visitorComments.publish(topic);
+          const sessionHash = visitorSessionHash(request);
+          const { comment, duplicate } = await boardRequests.visit(visitedBoard(sessionHash, linkId), 'comment', sessionHash, [linkId, scope, input], result => {
+            if (result.topic) visitorComments.publish(result.topic);
+            return result;
+          });
           return json(response, duplicate ? 200 : 201, { comment, duplicate });
         }
         return failNotFound();
@@ -1939,13 +1964,14 @@ export function createMonAppServer({
         const objectId = identifier(segment(itemId));
         const input = method === 'PUT' ? await readJson(request, false, 768 * 1024) : undefined;
         requirePrincipalSession(request, principal);
-        const blocked = live.nativeObjectEditContextBlocked(boardId);
-        if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, blocked));
-        const { receipt, commit } = store.changeImageCropAction(boardId, user.id, objectId, scope, input, principal, blocked);
-        if (commit) {
-          const { settled, ...applied } = commit;
-          live.publishOperations(boardId, [applied, ...settled]);
-        }
+        if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, live.nativeObjectEditContextBlocked(boardId)));
+        const { receipt } = await boardRequests.write(boardId, 'imageCrop', member, () => [objectId, scope, input, principal, live.nativeObjectEditContextBlocked(boardId)], result => {
+          if (result.commit) {
+            const { settled, ...applied } = result.commit;
+            live.publishOperations(boardId, [applied, ...settled]);
+          }
+          return result;
+        });
         return json(response, 200, { receipt });
       }
       case 'object-conversion': {
@@ -1957,15 +1983,19 @@ export function createMonAppServer({
         if (!itemId) {
           const inputs = objectConversionBatchInput(await readJson(request, false, 1024 * 1024));
           requirePrincipalSession(request, principal);
-          const results = store.convertBoardObjects(boardId, user.id, inputs, principal);
-          live.publishObjectConversions(boardId, results.filter(({ commit }) => commit));
+          const results = await boardRequests.write(boardId, 'convertObjects', member, [inputs, principal], converted => {
+            live.publishObjectConversions(boardId, converted.filter(({ commit }) => commit));
+            return converted;
+          });
           return json(response, results.some(({ commit }) => commit) ? 201 : 200, { receipts: results.map(({ receipt }) => receipt) });
         }
         const objectId = identifier(segment(itemId));
         const input = objectConversionInput(await readJson(request, false, 96 * 1024));
         requirePrincipalSession(request, principal);
-        const result = store.convertBoardObject(boardId, user.id, objectId, input, principal);
-        if (result.commit) live.publishObjectConversion(boardId, result);
+        const result = await boardRequests.write(boardId, 'convertObject', member, [objectId, input, principal], converted => {
+          if (converted.commit) live.publishObjectConversion(boardId, converted);
+          return converted;
+        });
         return json(response, result.commit ? 201 : 200, { receipt: result.receipt });
       }
       case 'sticky-reactions': {
@@ -2048,6 +2078,15 @@ export function createMonAppServer({
           highlights: readsHighlights(request) } }));
       }
       case 'object-lock': {
+        const publishLocks = result => {
+          if (result.commits) live.publishOperations(boardId, result.commits);
+          return result;
+        };
+        const changeLock = (objectId, principal, rest) => boardRequests.write(boardId, 'facilitatorLock', member,
+          () => [objectId, principal, ...typeof rest === 'function' ? rest() : rest], ({ commit, ...receipt }) => {
+            if (commit) live.publishOperation(boardId, commit);
+            return receipt;
+          });
         const placementV3 = itemId && url.search === '?v3=1';
         if (url.searchParams.get('v3-release') === '1' || placementV3) {
           const after = url.searchParams.get('after');
@@ -2067,20 +2106,19 @@ export function createMonAppServer({
           }
           const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
           requirePrincipalSession(request, principal);
-          const { commit, ...receipt } = store.facilitatorLock(boardId, user.id, identifier(segment(itemId)), principal, change,
-            method === 'GET' ? scopes : undefined, { releaseOnlyV3: !placementV3, placementV3: Boolean(placementV3), contextBlocked: contextBlocked || live.nativeObjectEditContextBlocked(boardId) });
-          if (commit) live.publishOperation(boardId, commit);
-          return json(response, 200, receipt);
+          const objectId = identifier(segment(itemId));
+          const lockOptions = () => ({ releaseOnlyV3: !placementV3, placementV3: Boolean(placementV3), contextBlocked: contextBlocked || live.nativeObjectEditContextBlocked(boardId) });
+          if (method === 'GET') return json(response, 200, store.facilitatorLock(boardId, user.id, objectId, principal, undefined, scopes, lockOptions()));
+          return json(response, 200, await changeLock(objectId, principal, () => [change, undefined, lockOptions()]));
         }
         if (!itemId && ['?facilitator=1', '?facilitator=3'].includes(url.search) && (method === 'POST' || method === 'PUT')) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);
           const input = facilitatorLockBatchInput(await readJson(request, false, 8192), method === 'PUT');
           requirePrincipalSession(request, principal);
-          const blocked = live.nativeObjectEditContextBlocked(boardId);
-          const { preview, receipt, commits } = store.facilitatorLockBatch(boardId, user.id, input, principal, blocked, url.search === '?facilitator=3');
+          const { preview, receipt, commits } = await boardRequests.write(boardId, 'facilitatorLockBatch', member,
+            () => [input, principal, live.nativeObjectEditContextBlocked(boardId), url.search === '?facilitator=3'], publishLocks);
           if (preview) return json(response, 200, { preview });
-          if (commits) live.publishOperations(boardId, commits);
           return json(response, commits ? 201 : 200, { receipt });
         }
         if (!itemId && url.search === '?all=1' && (method === 'GET' || method === 'POST')) {
@@ -2088,15 +2126,13 @@ export function createMonAppServer({
           requireFacilitatorLockPrincipal(user.id, principal);
           const input = method === 'POST' ? stickyUnlockAllInput(await readJson(request, false, 1024)) : undefined;
           requirePrincipalSession(request, principal);
-          const breakoutActive = live.hasActiveBreakout(boardId);
           if (!input) {
             const scopes = request.headersDistinct['x-monapp-draft-scope'];
             if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
-            const preview = store.previewStickyUnlockAll(boardId, user.id, identifier(scopes[0]), principal, breakoutActive);
+            const preview = store.previewStickyUnlockAll(boardId, user.id, identifier(scopes[0]), principal, live.hasActiveBreakout(boardId));
             return json(response, 200, { preview });
           }
-          const { receipt, commits } = store.applyStickyUnlockAll(boardId, user.id, input, principal, breakoutActive);
-          if (commits) live.publishOperations(boardId, commits);
+          const { receipt, commits } = await boardRequests.write(boardId, 'unlockAll', member, () => [input, principal, live.hasActiveBreakout(boardId)], publishLocks);
           return json(response, commits ? 201 : 200, { receipt });
         }
         if (!itemId && !url.search && method === 'POST') {
@@ -2104,9 +2140,8 @@ export function createMonAppServer({
           requireFacilitatorLockPrincipal(user.id, principal);
           const input = stickyLockBatchInput(await readJson(request, false, 8192));
           requirePrincipalSession(request, principal);
-          const blocked = input.selection ? live.nativeObjectEditContextBlocked(boardId) : live.hasActiveBreakout(boardId);
-          const { receipt, commits } = store.changeStickyLocks(boardId, user.id, input, principal, blocked);
-          if (commits) live.publishOperations(boardId, commits);
+          const blocked = () => input.selection ? live.nativeObjectEditContextBlocked(boardId) : live.hasActiveBreakout(boardId);
+          const { receipt, commits } = await boardRequests.write(boardId, 'stickyLocks', member, () => [input, principal, blocked()], publishLocks);
           return json(response, commits ? 201 : 200, { receipt });
         }
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
@@ -2116,9 +2151,8 @@ export function createMonAppServer({
         const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
         const editorDraftScopes = method === 'GET' ? request.headersDistinct['x-monapp-draft-scope'] : undefined;
         requirePrincipalSession(request, principal);
-        const { commit, ...receipt } = store.facilitatorLock(boardId, user.id, objectId, principal, change, editorDraftScopes);
-        if (commit) live.publishOperation(boardId, commit);
-        return json(response, 200, receipt);
+        if (method === 'GET') return json(response, 200, store.facilitatorLock(boardId, user.id, objectId, principal, change, editorDraftScopes));
+        return json(response, 200, await changeLock(objectId, principal, [change]));
       }
       case 'table-shared-view': {
         if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
@@ -2706,8 +2740,10 @@ export function createMonAppServer({
         }
         const input = connectorAttachmentInput(await readJson(request, false, 8192));
         requirePrincipalSession(request, principal);
-        const { receipt, commit, settled = [] } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
-        if (commit) live.publishOperations(boardId, [commit, ...settled]);
+        const { receipt, commit } = await boardRequests.write(boardId, 'connectorAttachment', member, () => [input, principal, live.nativeObjectEditContextBlocked(boardId)], result => {
+          if (result.commit) live.publishOperations(boardId, [result.commit, ...result.settled ?? []]);
+          return result;
+        });
         return json(response, commit && input.action === 'reattach' ? 201 : 200, { receipt });
       }
       case 'note-clusters':
@@ -2723,20 +2759,15 @@ export function createMonAppServer({
         }
         const principal = organizationMemberPrincipal(request, user, hash);
         const action = itemId ?? 'apply';
-        const options = {
-          'note-clusters': { mode: 'manual', preview: store.previewNoteCluster, apply: store.applyNoteCluster, history: store.changeNoteClusterHistory },
-          'note-color-clusters': { mode: 'color', preview: store.previewNoteColorClusters, apply: store.applyNoteColorClusters, history: store.changeNoteColorClusterHistory },
-          'note-tag-clusters': { mode: 'tags', ...store.noteTagClusters },
-          'note-author-clusters': { mode: 'authors', ...store.noteAuthorClusters },
-          'note-keyword-clusters': { mode: 'keywords', ...store.noteKeywordClusters },
-          'note-theme-clusters': { mode: 'themes', ...store.noteThemeClusters },
-        }[section];
-        if (options.mode === 'themes') {
+        const mode = { 'note-clusters': 'manual', 'note-color-clusters': 'color', 'note-tag-clusters': 'tags', 'note-author-clusters': 'authors',
+          'note-keyword-clusters': 'keywords', 'note-theme-clusters': 'themes' }[section];
+        const options = noteClusters(store, mode);
+        if (mode === 'themes') {
           // Une annulation reste possible quand l’IA a été débranchée depuis.
           if (!assistant.enabled && action !== 'history') return failNotFound();
           heavyReadRate(user.id);
         }
-        const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, options.mode);
+        const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, mode);
         requirePrincipalSession(request, principal);
         let prepared;
         if (options.preparePlan && input.direction !== 'undo') {
@@ -2753,14 +2784,16 @@ export function createMonAppServer({
             response.off('close', disconnected);
           }
         }
-        const context = options.mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
-        const result = options[action](boardId, user.id, hash, input, principal, context);
-        if (action === 'preview') return json(response, 200, { preview: result });
-        const { receipt, commits } = result;
-        if (commits.length) {
-          live.publishOperations(boardId, commits);
-          if (result.parentArea) live.publishPresentationOutline(boardId);
-        }
+        const context = () => mode === 'manual' ? live.nativeObjectEditContextBlocked(boardId) : prepared;
+        const { preview, receipt, commits } = await boardRequests.write(boardId, 'cluster', member, () => [mode, action, hash, input, principal, context()], result => {
+          if (action === 'preview') return { preview: result };
+          if (result.commits.length) {
+            live.publishOperations(boardId, result.commits);
+            if (result.parentArea) live.publishPresentationOutline(boardId);
+          }
+          return result;
+        });
+        if (action === 'preview') return json(response, 200, { preview });
         return json(response, action === 'apply' && commits.length ? 201 : 200, { receipt });
       }
       case 'ai': {
@@ -3075,9 +3108,10 @@ export function createMonAppServer({
         if (itemId === 'covers') {
           const input = outlineCoverInput(await readJson(request, false, 512));
           requirePrincipalSession(request, principal);
-          const { changed, ...answer } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
-          if (changed) publishOutlineCovers(boardId, answer.covers);
-          return json(response, 200, answer);
+          return json(response, 200, await boardRequests.write(boardId, 'outlineCover', member, () => [input, principal, live.hasActiveBreakout(boardId)], ({ changed, ...answer }) => {
+            if (changed) publishOutlineCovers(boardId, answer.covers);
+            return answer;
+          }));
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format d’étape invalide.');
@@ -3109,10 +3143,10 @@ export function createMonAppServer({
           }
           const input = outlineInstructionInput(await readJson(request, false, outlineInstructionBodyLimit));
           requirePrincipalSession(request, principal);
-          const { changed, ...result } = store.presentationOutline.setInstruction(boardId, user.id, input, principal,
-            live.hasActiveBreakout(boardId), kinds);
-          if (changed) live.publishPresentationOutline(boardId, 'instructions');
-          return json(response, 200, result);
+          return json(response, 200, await boardRequests.write(boardId, 'outlineInstruction', member, () => [input, principal, live.hasActiveBreakout(boardId), kinds], ({ changed, ...result }) => {
+            if (changed) live.publishPresentationOutline(boardId, 'instructions');
+            return result;
+          }));
         }
         const previewHeaders = request.headersDistinct['x-monapp-outline-instructions'];
         if (previewHeaders && (previewHeaders.length !== 1 || previewHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
@@ -3122,11 +3156,12 @@ export function createMonAppServer({
         const outlineOptions = { ...kinds, showInstructions: Boolean(previewHeaders), showTitles };
         const input = method === 'PATCH' ? presentationOutlineInput(await readJson(request, false, showTitles ? 2048 : 1024), outlineOptions) : undefined;
         requirePrincipalSession(request, principal);
-        const breakoutActive = live.hasActiveBreakout(boardId);
-        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, breakoutActive, outlineOptions) });
-        const { outline, changed, covers } = store.presentationOutline.set(boardId, user.id, input, principal, breakoutActive, outlineOptions);
-        if (changed) live.publishPresentationOutline(boardId, input.action === 'rename' ? 'titles' : undefined);
-        if (covers) publishOutlineCovers(boardId, covers);
+        if (!input) return json(response, 200, { outline: store.presentationOutline.read(boardId, user.id, principal, live.hasActiveBreakout(boardId), outlineOptions) });
+        const { outline } = await boardRequests.write(boardId, 'outline', member, () => [input, principal, live.hasActiveBreakout(boardId), outlineOptions], result => {
+          if (result.changed) live.publishPresentationOutline(boardId, input.action === 'rename' ? 'titles' : undefined);
+          if (result.covers) publishOutlineCovers(boardId, result.covers);
+          return result;
+        });
         return json(response, 200, { outline });
       }
       case 'presentation-sequence': {
@@ -3152,8 +3187,10 @@ export function createMonAppServer({
         if (!itemId && method === 'PATCH') {
           const input = presentationSequenceInput(await readJson(request, false, presentationSequenceBodyLimit));
           requirePrincipalSession(request, principal);
-          const { sequence, changed } = store.presentationSequences.set(boardId, user.id, input, principal);
-          if (changed) live.broadcast(boardId, { type: 'presentation-sequence-changed' });
+          const { sequence } = await boardRequests.write(boardId, 'presentationSequence', member, [input, principal], result => {
+            if (result.changed) live.broadcast(boardId, { type: 'presentation-sequence-changed' });
+            return result;
+          });
           return json(response, 200, { sequence });
         }
         break;
@@ -3168,8 +3205,10 @@ export function createMonAppServer({
         if (method === 'GET') return json(response, 200, store.timelineMilestones.read(boardId, user.id, principal));
         const raw = await readJson(request, false, timelineMilestoneBodyLimit);
         requirePrincipalSession(request, principal);
-        const { state, changed } = store.timelineMilestones.update(boardId, user.id, timelineMilestonesInput(raw), principal);
-        if (changed) live.broadcast(boardId, { type: 'timeline-milestones-changed', version: state.version });
+        const { state } = await boardRequests.write(boardId, 'timelineMilestones', member, [timelineMilestonesInput(raw), principal], result => {
+          if (result.changed) live.broadcast(boardId, { type: 'timeline-milestones-changed', version: result.state.version });
+          return result;
+        });
         return json(response, 200, state);
       }
       case 'presenter-notes': {
@@ -3182,7 +3221,7 @@ export function createMonAppServer({
         if (method === 'GET') return json(response, 200, { note: store.presenterNotes.read(boardId, user.id, frameId, principal) });
         const note = presenterNoteInput(await readJson(request, false, 16 * 1024));
         requirePrincipalSession(request, principal);
-        return json(response, 200, { note: store.presenterNotes.set(boardId, user.id, frameId, note, principal) });
+        return json(response, 200, { note: await boardRequests.write(boardId, 'presenterNote', member, [frameId, note, principal]) });
       }
       case 'frame-stages': {
         if (!itemId || !['GET', 'PUT', 'POST'].includes(method)) break;
@@ -3195,10 +3234,12 @@ export function createMonAppServer({
         const raw = await readJson(request, false, method === 'PUT' ? frameStageBodyLimit : 1024);
         requirePrincipalSession(request, principal);
         if (method === 'PUT') {
-          return json(response, 200, store.frameStages.save(boardId, user.id, frameId, frameStageSaveInput(raw), principal));
+          return json(response, 200, await boardRequests.write(boardId, 'saveFrameStage', member, [frameId, frameStageSaveInput(raw), principal]));
         }
-        const { receipt, commits } = store.frameStages.reveal(boardId, user.id, frameId, frameStageRevealInput(raw), principal);
-        live.publishContributionOperations(boardId, commits);
+        const { receipt } = await boardRequests.write(boardId, 'revealFrameStage', member, [frameId, frameStageRevealInput(raw), principal], result => {
+          live.publishContributionOperations(boardId, result.commits);
+          return result;
+        });
         return json(response, 200, { receipt });
       }
       case 'room-chat': {

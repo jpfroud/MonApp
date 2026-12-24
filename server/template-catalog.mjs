@@ -9,10 +9,16 @@ import { nameText, requiredText } from './validation.mjs';
 /** Un fichier par modèle : une archive de tableau à laquelle s’ajoutent `description` et `category`. Voir server/templates/README.md. */
 export const templateFolder = new URL('./templates/', import.meta.url);
 
+const keywordLimit = 200;
+
 export function readTemplateFile(slug, text) {
-  const { name, description, category, scene } = JSON.parse(text);
+  const { name, description, category, also = [], keywords = '', scene } = JSON.parse(text);
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)) throw new Error('Le nom du fichier s’écrit en minuscules, chiffres et tirets.');
   if (!templateCategories.some(({ id }) => id === category)) throw new Error('La catégorie est inconnue.');
+  if (!Array.isArray(also) || new Set([category, ...also]).size !== also.length + 1 || !also.every(key => templateCategories.some(({ id }) => id === key))) {
+    throw new Error('Une autre catégorie est inconnue ou répétée.');
+  }
+  if (typeof keywords !== 'string' || keywords.length > keywordLimit) throw new Error(`Les mots voisins tiennent en ${keywordLimit} caractères.`);
   const { objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags, textBackgrounds, background } = scene;
   // Le reste de l’archive (révision, statut, ordre de présentation) n’appartient pas au modèle.
   const parts = Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags, textBackgrounds })
@@ -23,23 +29,27 @@ export function readTemplateFile(slug, text) {
   return {
     id: `canevif.${slug}`, name: nameText(name, 'Le nom du modèle', templateLimits.name),
     description: requiredText(description, 'La description du modèle', templateLimits.description), category,
+    ...(also.length && { also }), ...(keywords && { keywords }),
     objects: stored.objects.length, bytes: Buffer.byteLength(payload), w, h, payload,
     ...(background !== undefined && { background: boardBackgroundInput(background) }),
   };
 }
 
-/** Le même dessin avec ses textes dans une autre langue. `words` : `name`, `description` et `texts`, du français vers cette langue ; les cases d’un tableau s’y trouvent une à une. */
-export function translateTemplate(text, { name, description, texts }) {
+/** Le même dessin avec ses textes dans une autre langue : `name`, `description`, `keywords` et `texts`, du français vers cette langue ; les cases d’un tableau et les étiquettes s’y trouvent une à une. */
+export function translateTemplate(text, { name, description, keywords, texts }) {
   const template = JSON.parse(text);
   // Ces parties portent des textes ou des positions dans le texte, que cette fonction ne sait pas encore traduire.
-  for (const part of ['textFormats', 'stickyTags', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
+  for (const part of ['textFormats', 'tableFields']) if (template.scene[part]?.length) throw new Error(`Un modèle traduit ne peut pas encore contenir « ${part} ».`);
   const said = value => {
     if (value && !Object.hasOwn(texts, value)) throw new Error(`Le texte « ${value} » n’est pas traduit.`);
     return value && texts[value];
   };
-  const objects = template.scene.objects.map(object => typeof object.text !== 'string' ? object
-    : { ...object, text: object.type === 'table' ? serializeTableText(parseTableText(object.text).map(row => row.map(said))) : said(object.text) });
-  return JSON.stringify({ ...template, name, description, scene: { ...template.scene, objects } });
+  const objects = template.scene.objects.map(object => ({ ...object,
+    ...(typeof object.text === 'string' && { text: object.type === 'table' ? serializeTableText(parseTableText(object.text).map(row => row.map(said))) : said(object.text) }),
+    ...(object.tags && { tags: object.tags.map(said) }) }));
+  const { stickyTags } = template.scene;
+  return JSON.stringify({ ...template, name, description, keywords, scene: { ...template.scene, objects,
+    ...(stickyTags && { stickyTags: stickyTags.map(tag => ({ ...tag, label: said(tag.label) })) }) } });
 }
 
 /** Le modèle dans chaque langue qui a son dossier : `server/templates/<langue>/<modèle>.json`. */
@@ -55,7 +65,11 @@ export function readTemplateCatalog(folder = templateFolder) {
   return readdirSync(folder).filter(file => file.endsWith('.json')).sort().map(file => {
     try {
       const text = readFileSync(new URL(file, folder), 'utf8');
-      return { ...readTemplateFile(file.slice(0, -5), text), translations: readTranslations(folder, file, text) };
+      const template = readTemplateFile(file.slice(0, -5), text);
+      const translations = readTranslations(folder, file, text);
+      // Un modèle se cherche avec les mots de chaque langue, quelle que soit celle de la page.
+      const keywords = Object.values({ french: template, ...translations }).flatMap(entry => [entry.name, entry.keywords ?? '']).join(' ').trim();
+      return { ...template, keywords, translations: Object.fromEntries(Object.entries(translations).map(([language, entry]) => [language, { ...entry, keywords }])) };
     }
     catch (error) { throw new Error(`Modèle ${file} : ${error.message}`, { cause: error }); }
   });

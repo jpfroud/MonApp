@@ -109,6 +109,18 @@ test('un accès retiré ou une session fermée pendant la lecture : le contenu n
   assert.equal((await f.call(f.owner, `/api/boards/${id}`)).objects.length, 1);
 });
 
+test('un droit d’éditer retiré pendant la lecture des suppressions : elles ne partent pas', { timeout: 60_000 }, async t => {
+  const f = await library(t);
+  const id = await f.board('Corbeille');
+  const thaw = await f.freeze('board_operations');
+  const deleted = f.ask(f.editor, `/api/boards/${id}/history?kind=deleted`);
+  await f.held(1);
+  await query(f.base, "UPDATE board_members SET role = 'viewer' WHERE board_id = $1 AND user_id = $2", [id, f.editor.id]);
+  await thaw();
+  assert.equal((await deleted).status, 403);
+  assert.equal((await f.ask(f.editor, `/api/boards/${id}/history`)).status, 200);
+});
+
 test('un tableau quitté pendant la recherche n’y paraît plus', { timeout: 60_000 }, async t => {
   const f = await library(t);
   const [kept, left] = [await f.board('Girafe un'), await f.board('Girafe deux')];

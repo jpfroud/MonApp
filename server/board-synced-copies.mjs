@@ -485,6 +485,8 @@ export function createBoardSyncedCopies(db) {
   const count = db.prepare(`SELECT count(*) AS count ${activeTargets} WHERE copy.board_id = ?`);
   const hasActive = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? LIMIT 1`);
   const match = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  // Une copie liée vit souvent dans un autre tableau : s’il n’y en a aucune, l’écriture n’a pas à les attendre tous.
+  const copied = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ? LIMIT 1');
   const activeOrigin = db.prepare(`SELECT 1 ${activeTargets}
     WHERE copy.source_board_id = ? AND copy.source_object_id = ? AND copy.source_generation = ? LIMIT 1`);
   const insert = db.prepare(`INSERT INTO board_synced_copies
@@ -545,7 +547,7 @@ export function createBoardSyncedCopies(db) {
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },
     isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
-    isActiveOrigin(boardId, id, generation) { return activeOrigin.get(boardId, id, generation) !== undefined; },
+    isActiveOrigin(boardId, id, generation) { return copied.get(boardId, id, generation) !== undefined && activeOrigin.get(boardId, id, generation) !== undefined; },
     add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId = null, personalOwnerId = null, actorId, digest }) {
       if (!db.isTransaction) throw new Error('Une copie liée exige une transaction SQLite.');
       insert.run(boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId, personalOwnerId, actorId, digest);

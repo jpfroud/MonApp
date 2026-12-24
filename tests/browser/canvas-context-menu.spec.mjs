@@ -2073,3 +2073,34 @@ test('the native clipboard pastes a copied sticky and a PNG at the contextual po
   expect(Math.abs(image.x + image.w / 2 - imagePoint.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(image.y + image.h / 2 - imagePoint.y)).toBeLessThanOrEqual(1);
 });
+
+test('un sous-menu fermé sous une souris immobile n’en ouvre pas un autre', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Souris Immobile');
+  const id = await makeBoard(page, 'Menus étroits', [{ id: randomUUID(), type: 'rect', x: 0, y: 0, w: 160, h: 120, text: 'Forme' }]);
+  const { canvas, view } = await openBoard(page, id);
+  await rightAt(canvas, view(), { x: 20, y: 20 });
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  await page.clock.install();
+  // Le sous-menu couvre le menu faute de place : la souris repose sur l’entrée qu’il cache.
+  const resting = action(menu, 'Verrouiller'), opened = action(menu, 'Organiser');
+  await resting.hover();
+  await page.clock.runFor(1_000);
+  await expect(page.getByRole('menu', { name: 'Verrouiller', exact: true })).toBeVisible();
+  await opened.press('ArrowRight');
+  await expect(page.getByRole('menu', { name: 'Organiser', exact: true })).toBeVisible();
+  const box = await resting.boundingBox(), over = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(over.x + 1, over.y);
+  await expect.poll(() => resting.evaluate(entry => entry.matches(':hover'))).toBe(false);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => resting.evaluate(entry => entry.matches(':hover'))).toBe(true);
+  await page.clock.runFor(1_000);
+  await expect(page.getByRole('menu')).toHaveCount(1);
+  await expect(opened).toBeFocused();
+
+  // Un vrai mouvement l’ouvre toujours.
+  await page.mouse.move(over.x + 3, over.y);
+  await page.clock.runFor(1_000);
+  await expect(page.getByRole('menu', { name: 'Verrouiller', exact: true })).toBeVisible();
+});
