@@ -12,7 +12,7 @@ export default function VotingSteps({ access, current, changes, show }: { access
   useEffect(() => {
     const controller = new AbortController();
     requestVoting<{ sessions: VotingSummary[] }>({ ...access, path: `${access.path}/history` }, controller.signal)
-      .then(({ sessions: found }) => setSessions(found.filter(session => session.voteCount || session.id === current).reverse()), () => {});
+      .then(({ sessions: found }) => setSessions(found.filter(session => session.voteCount || session.voteCount === undefined || session.id === current).reverse()), () => {});
     return () => controller.abort();
     // La liste se lit à l’ouverture, puis après un échec : un vote a pu être supprimé entre-temps.
   }, [access, attempt, changes]);

@@ -138,6 +138,7 @@ import { canBePrivate, privateFrom, privateNoteFrom, privateTools } from './faci
 import { scatteredPlace } from './facilitation/scattered-place';
 import { opensEmpty, usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
+import { voteMenuActions } from './facilitation/vote-menu';
 import VotingSetup, { type VotingDraft } from './facilitation/VotingSetup';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import FacilitatorV3ReleasePanel from './FacilitatorV3ReleasePanel';
@@ -4869,7 +4870,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }, []);
   const facilitateButton = useRef<HTMLButtonElement>(null);
-  const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
+  const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'vote' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
   const [placingNote, setPlacingNote] = useState<{ id: string; type: BoardObject['type']; scope: string | undefined; revision: number; confirmed: BoardObject | undefined } | null>(null);
   const [linkWarning, setLinkWarning] = useState<{ warning: LinkWarning; focus: HTMLElement | null }>();
   const [linkCardTitleId, setLinkCardTitleId] = useState<string>();
@@ -5445,6 +5446,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
   const showVotes = ({ id, name, voters, entries }: Pick<VotingSessionResults, 'id' | 'name' | 'voters' | 'entries'>) =>
     setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });
+  async function showLatestVotes() {
+    const last = voting.state?.last;
+    if (!last) return;
+    try { showVotes((await requestVoting<{ session: VotingSessionResults }>({ ...votingAccess, path: `${votingAccess.path}/${last.id}` }, AbortSignal.timeout(8_000))).session); }
+    catch (failure) { setNotice(errorText(failure)); }
+  }
   useEffect(() => {
     votingChanged.current = () => {
       voting.changed();
@@ -21154,6 +21161,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ];
   }
 
+  /** « Vote » de qui n’anime pas : les résultats et les totaux, rien qui lance ou termine. */
+  const voteActions = (): BoardContextAction[] => voteMenuActions({ finished: Boolean(voting.state?.last), open: Boolean(voting.round), shown: Boolean(shownVotes),
+    openResults: () => setVotingResults({}), show: () => void showLatestVotes(), hide: () => { setShownVotes(undefined); voting.dismissEnded(); } });
+  const readsVotes = !facilitating && voting.available;
+
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
     ...(canEdit ? [{ label: t('Guide de démarrage'), icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
     { label: t('Documentation (nouvel onglet)'), icon: <BookOpen size={16}/>, run: () => openHelp() },
@@ -21172,6 +21184,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function overflowActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
       ...(facilitating ? [{ label: t('Animer'), icon: <Star size={16}/>, submenu: facilitateActions(trigger) }] : []),
+      ...(readsVotes ? [{ label: t('Vote'), icon: <Vote size={16}/>, submenu: voteActions() }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ label: t('Plan de présentation'), icon: <ListOrdered size={16}/>, run: () => openPresentationOutline(trigger) }] : []),
       ...(!sharedMode && !navigationFrame ? [{ label: t('Présenter'), icon: <PresentationIcon size={16}/>, run: () => void startPresentation() }] : []),
       { label: t('Commentaires'), icon: <MessageCircle size={16}/>, run: () => setPanel('comments') },
@@ -21440,6 +21453,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               onClick={toggleBarMenu('facilitate')}/>
             <span className="board-bar__divider"/>
           </>}
+          {readsVotes && <BarButton label={t('Vote')} icon={<Vote size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'vote'} onClick={toggleBarMenu('vote')}/>}
           {canRejoinPresentation && <BarButton label={t('Rejoindre la présentation')} text={t('Rejoindre')} icon={<Radio size={18} aria-hidden="true"/>}
             onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}/>}
           <BarButton ref={presentationOutlineNavTrigger} label={t('Plan de présentation')} icon={<ListOrdered size={20} aria-hidden="true"/>} active={desktopOutlineOpen}
@@ -21489,8 +21503,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 {facilitation.tool === 'unlock' && v3ReleaseList && <FacilitatorV3ReleasePanel key={`v3-${sync.draftScope}`} transport={v3ReleaseList}/>}</>}
         </FacilitationWindow>}
         {barMenu && <BoardContextMenu anchor={barMenu.anchor} align={barMenu.id === 'facilitate' ? 'start' : 'end'} close={closeBarMenu}
-          label={{ facilitate: t('Animer'), help: t('Aide'), account: t('Mon compte'), overflow: t('Plus de commandes') }[barMenu.id]}
-          actions={{ facilitate: facilitateActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
+          label={{ facilitate: t('Animer'), vote: t('Vote'), help: t('Aide'), account: t('Mon compte'), overflow: t('Plus de commandes') }[barMenu.id]}
+          actions={{ facilitate: facilitateActions, vote: voteActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
       </div>
     </header>
     <main className="work-area" aria-label={presenting ? t('Présentation de {name}', { name: board.name }) : t('Tableau {name}', { name: board.name })}>

@@ -30,9 +30,9 @@ Cause de B et C : l’installation Windows du guide est en HTTP. Les liens visit
 
 ### B · Inviter sans compte, sous Windows
 
-- `canevif.ps1`, dans le ZIP, installe et met à jour par la même commande, revient avec `-Retour`. Canevif s’ouvre en HTTPS sur `https://localhost:8443`, liens visiteurs ouverts. Le serveur HTTPS est l’image officielle de Caddy, figée par empreinte et contrôlée couche par couche.
+- `canevif.ps1`, dans le ZIP, installe et met à jour par la même commande, revient avec `-Retour`. Canevif s’ouvre en HTTPS sur `https://localhost:8443`, liens visiteurs ouverts. Le serveur HTTPS était Caddy ; le [lot 76](76-https-integre.md) l’a retiré avant toute publication : Canevif sert le HTTPS lui-même.
 - Le script vérifie les fichiers, copie la base, garde `canevif-donnees` et les réglages ajoutés à la main. Une étape qui échoue, `Ctrl+C` ou une coupure du PC : l’installation d’avant revient, tout de suite ou à la commande suivante.
-- `-Reseau` ouvre aux PC du réseau, `-Inscription fermee` empêche d’y créer un compte, `-PreparerHttps` prépare un PC sans Docker Hub, `-IaAdresse`, `-IaModele`, `-IaCle` et `-SansIa` règlent l’IA. Le guide dit ce que l’ouverture au réseau expose.
+- `-Reseau` ouvre aux PC du réseau, `-Inscription fermee` empêche d’y créer un compte, `-IaAdresse`, `-IaModele`, `-IaCle` et `-SansIa` règlent l’IA. Le guide dit ce que l’ouverture au réseau expose.
 - La fenêtre Partager dit que HTTPS manque, au lieu de « Fermé sur cette installation ».
 
 ### C · L’administration générale
@@ -42,7 +42,7 @@ Cause de B et C : l’installation Windows du guide est en HTTP. Les liens visit
 
 ### Passage à PostgreSQL
 
-`compose.https.yaml` donne la même chose avec Compose, par-dessus `compose.postgres.yaml` ; `https-postgres.sh` le prouve. À l’étape B2 du lot 44, `canevif.ps1` devra lancer Compose au lieu de `docker run`. Restent valables : le port, le volume des certificats, `Caddyfile`, les questions posées et les règles de reprise. Sur PostgreSQL, l’administration générale s’installe par `server/postgres/manage.mjs migrate --contract application-administration` (commande complète dans l’essai).
+`compose.https.yaml` donne la même chose avec Compose, par-dessus `compose.postgres.yaml` ; `https-postgres.sh` le prouve. À l’étape B2 du lot 44, `canevif.ps1` devra lancer Compose au lieu de `docker run`. Restent valables : le port, les questions posées et les règles de reprise. Sur PostgreSQL, l’administration générale s’installe par `server/postgres/manage.mjs migrate --contract application-administration` (commande complète dans l’essai).
 
 **Limites.** **Windows réel, Docker Desktop, son pare-feu et un deuxième PC n’ont pas été essayés** : PowerShell 7 sous Linux seulement, syntaxe contrôlée pour Windows PowerShell 5.1. Le navigateur avertit que le certificat est inconnu. Canevif voit tout le réseau sous une seule adresse, donc les limites de connexion sont communes. L’adresse change une fois, de `http://localhost:4173` à `https://localhost:8443` : les liens déjà donnés sont à renvoyer. L’essai PostgreSQL du guide n’installe pas l’administration générale.
 
@@ -59,7 +59,6 @@ Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après un
 
 **Restent à accepter par le propriétaire :**
 
-- **Caddy 2.11.9 a des failles connues de gravité haute** (Trivy, 24 décembre 2026) : OpenSSL et BusyBox de son système, bibliothèques Go. D’après leurs intitulés, ce sont surtout des dénis de service, et Caddy ne se sert ni d’OpenSSL ni de BusyBox. Aucune image officielle plus récente ce jour-là. Changer l’empreinte dans `canevif.ps1` et `compose.https.yaml` dès qu’il en paraît une : ni Dependabot ni la fabrication du ZIP ne la surveillent.
 - Une adresse de compte n’est pas vérifiée : désigner la personne qui administre avant d’ouvrir au réseau.
 - Les copies de la base ont les droits du dossier où elles sont.
 
@@ -77,6 +76,5 @@ Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après un
 - **Par navigateur, pas par compte.** L’aide publique de Mural ne dit ni où la dernière vue est gardée, ni ce que devient une vue de départ au retour (recherches du 24 décembre 2026 dans support.mural.co et learning.mural.co). Autre option : une table au serveur, donc un changement de schéma. Retour en arrière : retirer `readLastView` de `src/App.tsx` et de `src/visitor/use-visitor-visit.ts`.
 - **Une session expirée garde les vues**, seule une déconnexion demandée les efface : la personne reprend où elle était après s’être reconnectée. Elles ne contiennent que des identifiants de tableaux et des coordonnées.
 - **Le motif « HTTPS manque » est dit au propriétaire du tableau**, pas seulement à qui administre : l’adresse du navigateur le montre déjà. Autre option : une phrase vague pour les autres.
-- **Un serveur HTTPS à part, avec un certificat fabriqué sur le PC.** Autres options : HTTPS dans Canevif lui-même, ou un certificat public, qui demande un nom de domaine. Le script n’ajoute aucune autorité au magasin de Windows.
-- **Caddy n’est pas dans le ZIP** : 25 Mo de plus, et une image à suivre pour ses failles. `-PreparerHttps` couvre le PC sans Internet.
+- **Un certificat fabriqué sur le PC.** Le serveur à part, choisi d’abord, a été remplacé par le lot 76. Autre option : un certificat public, qui demande un nom de domaine. Le script n’ajoute aucune autorité au magasin de Windows.
 - **L’inscription reste ouverte par défaut**, comme avant : la fermer d’office empêcherait de créer le premier compte.

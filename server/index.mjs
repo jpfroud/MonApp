@@ -15,6 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { httpsConfig, prepareHttps } from './https.mjs';
 import { createAssistant } from './ai/assistant.mjs';
 import { features as aiFeatures } from './ai/features.mjs';
 import { answerBoardAi } from './ai/board-ai-http.mjs';
@@ -364,7 +365,7 @@ export function createMonAppServer({
   dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset, onDatabaseTaken,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset, onDatabaseTaken, https,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -1077,6 +1078,16 @@ export function createMonAppServer({
           return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input, live.voters)));
         }
         return failNotFound();
+      }
+      const visitedVote = /^\/api\/visitors\/voting\/([^/]+)$/u.exec(path)?.[1];
+      if ((visitedVote || path === '/api/visitors/presentation') && visitorContributionEnabled) {
+        if (method !== 'GET' || url.search) return failNotFound();
+        const visit = [visitorSessionHash(request), visitorLinkPin(request), visitorScopePin(request)];
+        limitVisitors(visitedVote ? 'voting' : 'read', ingress.clientAddress(request));
+        const voteId = visitedVote && visitedVote !== 'history' && votingSessionId(segment(visitedVote));
+        // Un grand plan se relit en entier : ces lectures attendent leur tour, comme celles du tableau.
+        return await visitorReadTurn(() => json(response, 200, !visitedVote ? store.visitorPresentation.read(...visit)
+          : voteId ? store.voting.visitorResults(visit, voteId) : store.voting.visitorHistory(visit)), () => response.destroyed);
       }
       if (path === '/api/visitors/comments' && visitorContributionEnabled) {
         const linkId = visitorLinkPin(request);
@@ -3716,7 +3727,7 @@ export function createMonAppServer({
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !draining && !closing && store.isDatabaseReady();
-  const server = createServer((request, response) => {
+  const server = (https ? https.createServer : createServer)((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -3886,7 +3897,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite');
   if (rolling) requireSqliteFile(dbPath, 'MONAPP_ROLLING');
   const rollingAsset = rolling ? await publishRollingAssets(defaultStaticDir, dbPath) : undefined;
-  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset,
+  const tls = httpsConfig(process.env, dbPath);
+  const https = tls ? await prepareHttps(tls) : undefined;
+  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset, https,
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
@@ -3895,7 +3908,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
-  const listening = () => console.log(`MonApp · http://${host}:${server.address().port}`);
+  const listening = () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`);
   const coordinator = rolling ? await startRolling(app, { dbPath, host, port }).catch(async error => {
     await close();
     throw error;
@@ -3913,7 +3926,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } finally {
       const closed = close();
       // Once drained, only connections without a complete request are left. Node does not count them as idle.
-      if (drained) server.closeAllConnections();
+      if (drained) (https ?? server).closeAllConnections();
       await closed;
       clearTimeout(forced);
     }

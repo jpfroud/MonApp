@@ -36,11 +36,12 @@ Livré le 24 décembre 2026.
 | [Essais du serveur](../../../tests/product/cropped-icons.test.mjs) : un refus par cas (lecteur, verrou, atelier sans images, icône, partie, couleur ou émoji mensongers, travail d’une autre personne) | passent |
 | [Parcours](../../../tests/browser/cropped-icons.spec.mjs) sous Chromium, Firefox et WebKit : netteté à 400 % en densité 1 et 2, couleur, annulations, exports PNG, SVG et PDF, 390 px, membre en lecture | passent |
 | Recadrage et couleur sur un vrai PostgreSQL (24 essais) | passent |
+| [Parcours groupé](../../../tests/browser/cropped-icons-everywhere.spec.mjs), icône recadrée et recolorée : miniature, recherche, présentation, version, bibliothèque, modèle, PowerPoint en image | net partout sur trois moteurs : 2 points de transition au plus par bord, contre 4 à 13 pour l’image étirée |
 | Photo recadrée deux fois, écart moyen sur 255 avec l’original | 1 400 px : 1,51 puis 1,47 ; 2 880 px : 1,23 puis 1,49 |
 | Base ouverte par `c2e490e9`, puis de nouveau par cette version | mêmes objets, recadrages affichés, « Image entière » marche |
-| Suite produit complète, après les corrections de la relecture | 3 626 passent, 67 sautés, aucun échec |
+| Suite produit complète, après les corrections de la relecture | 3 626 passent, 68 sautés, aucun échec |
 
-**Relecture indépendante, sécurité comprise** (lecture seule) : aucun bloquant, un point important, sept mineurs. Corrigés : l’annulation d’un recadrage pouvait défaire une image réécrite à l’identique par une autre personne ; image cachée dans un émoji ; coût des icônes recadrées au serveur et dans la page ; mémoire des émojis ; reprise après une réponse perdue ; modèle de menaces. Reste le retour de version, ci-dessous.
+**Relecture indépendante, sécurité comprise** (lecture seule) : aucun bloquant, un point important, sept mineurs. Corrigés : l’annulation d’un recadrage pouvait défaire une image réécrite à l’identique par une autre personne ; image cachée dans un émoji ; coût des icônes recadrées au serveur et dans la page ; mémoire des émojis ; reprise après une réponse perdue ; modèle de menaces. Le retour de version a été essayé ensuite : l’icône entière s’y perdait après un changement de couleur ; le serveur garde maintenant l’original, à la nouvelle couleur.
 
 ## Décisions prises en autonomie
 
@@ -54,6 +55,7 @@ Livré le 24 décembre 2026.
 
 ## Limites
 
-1. Non rejoués pour une icône **recadrée** : présentation, miniature, copie liée, bibliothèque, modèle, versions, recherche d’objets et PowerPoint en image. Ils passent par les mêmes fonctions de dessin que l’icône entière. Écran de 1 440 px non regardé.
+1. Une copie liée n’accepte aucune image, recadrée ou non : inchangé.
 2. Dans un tableau intégré à un autre site, l’icône reste une image, comme l’icône entière.
-3. Retour à une version précédente : l’icône recadrée puis recolorée y reste une image, sans doute sans son icône entière. Y annuler une « Image entière » faite ici sur une copie peut donner un cadrage faux. Non essayé.
+3. Retour à une version précédente, essayé avec le serveur de `c2e490e9` : l’icône recadrée puis recolorée y retrouve son icône entière, dans sa couleur. Une icône collée déjà recadrée, qui n’a pas d’original enregistré, y reste une image. Un cas reste faux : « Image entière » validée ici sur une telle copie, puis annulée sous l’ancienne version depuis une page restée ouverte, rend le cadre mais y laisse l’icône entière. « Rétablir » la remet en ordre. Le corriger demanderait de changer l’ancienne version.
+4. Écran de 1 440 px non regardé.
