@@ -1,0 +1,26 @@
+{
+ "name": "Empathy map",
+ "description": "Put yourself in someone’s place: what they say, think, do and feel.",
+ "keywords": "empathy user says thinks does feels interview listening needs",
+ "texts": {
+  "Carte d’empathie": "Empathy map",
+  "Une seule personne à la fois. Partez d’un entretien ou d’une observation, et gardez ses mots.": "One person at a time. Start from an interview or an observation, and keep their own words.",
+  "Ce qu’elle dit": "What they say",
+  "Une phrase entendue, telle quelle": "A sentence you heard, word for word",
+  "Ce qu’elle pense": "What they think",
+  "Ce qu’elle n’ose pas dire": "What they don’t dare say",
+  "Ce qu’elle fait": "What they do",
+  "Un geste, un détour, une astuce": "A gesture, a detour, a trick",
+  "Ce qu’elle ressent": "How they feel",
+  "Une émotion, et ce qui la cause": "An emotion, and what causes it",
+  "Ce qui lui complique la vie": "What makes life harder",
+  "Un obstacle, une crainte": "An obstacle, a worry",
+  "Ce dont elle a besoin": "What they need",
+  "Ce qui l’aiderait vraiment": "What would really help",
+  "La personne": "The person",
+  "Prénom": "First name",
+  "Âge, métier, situation": "Age, job, situation",
+  "Ce qui l’amène": "Why they come to us",
+  "La démarche, le moment, le lieu": "The request, the moment, the place"
+ }
+}

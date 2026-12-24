@@ -51,8 +51,11 @@ test('publier, trouver, poser, annuler, modifier, puis retirer un modèle', asyn
   await expect(search(page)).toBeFocused();
   await expect(card(page, 'Rituel du lundi').locator('img')).toBeVisible();
   // Une catégorie vide ne se montre pas.
-  await expect(shelves(page).getByRole('button')).toHaveText(['Tous les modèles', 'Mes modèles', 'Canevif', 'Réunions', 'Idées et ateliers', 'Organisation et suivi']);
-  await search(page).fill('minutes dix');
+  await expect(shelves(page).getByRole('button')).toHaveText(['Tous les modèles', 'Mes modèles', 'Canevif', 'Stratégie', 'Organisation et suivi', 'Recherche et design', 'Idées et ateliers', 'Priorités',
+    'Résolution de problèmes', 'Réunions', 'Bilans', 'Cohésion d’équipe', 'Formation', 'Agile', 'Design thinking', 'Gestion de projet', 'Services aux usagers']);
+  await expect(shelves(page).getByRole('list', { name: 'Cas d’usage', exact: true }).getByRole('button')).toHaveCount(10);
+  await expect(shelves(page).getByRole('list', { name: 'Façons de travailler', exact: true }).getByRole('button')).toHaveCount(4);
+  await search(page).fill('lancer dix');
   await expect(templates(page).locator('[data-template]')).toHaveCount(1);
   await page.keyboard.press('ArrowDown');
   await expect(card(page, 'Rituel du lundi').locator('[data-template]')).toBeFocused();
@@ -95,8 +98,13 @@ test('depuis l’accueil, un modèle devient un nouveau tableau', async ({ page 
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await expect(templates(page).getByRole('region').first().getByRole('heading')).toHaveText('Favoris');
   await expect.poll(async () => (await api(page, '/api/templates')).favorites).toEqual(['canevif.bilan-equipe']);
+  // Un modèle se range dans plusieurs catégories ; une catégorie se lit depuis son début.
+  await templates(page).locator('.templates__results').evaluate(element => element.scrollTo(0, 900));
   await button(shelves(page), 'Réunions').click();
-  await expect(templates(page).locator('[data-template]')).toHaveCount(1);
+  await expect.poll(() => templates(page).locator('.templates__results').evaluate(element => element.scrollTop)).toBe(0);
+  await expect(templates(page).getByRole('region', { name: 'Réussir une réunion', exact: true }).locator('.template-card strong'))
+    .toHaveText(['Brise-glace : météo et questions', 'Commencer, arrêter, continuer', 'Ordre du jour et compte rendu', 'Point quotidien', 'Remue-méninges', 'Semaine de l’équipe']);
+  await expect(card(page, 'Bilan d’équipe')).toHaveCount(1);
   await card(page, 'Bilan d’équipe').locator('[data-template]').click();
   const creating = dialogNamed(page, 'Nouveau tableau');
   await expect(creating).toContainText('Modèle : Bilan d’équipe');
@@ -200,7 +208,7 @@ test('à 390 px, les rayons défilent et le choix reste entier', async ({ page }
   const id = await boardWith(page, 'Atelier', []);
   await open(page, id);
   await choosePaletteCommand(page, 'Modèles');
-  await expect(templates(page).locator('[data-template]')).toHaveCount(3);
+  await expect(templates(page).locator('[data-template]')).toHaveCount(28);
   const box = await templates(page).boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);

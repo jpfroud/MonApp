@@ -1,0 +1,20 @@
+{
+ "name": "Kanban board",
+ "description": "Work in progress for everyone to see: each task moves from column to column.",
+ "keywords": "tasks tracking to do doing done flow planner columns",
+ "texts": {
+  "Le travail de l’équipe": "The team’s work",
+  "À faire": "To do",
+  "En cours": "In progress",
+  "À vérifier": "To check",
+  "Fait": "Done",
+  "Une tâche par post-it, avec un verbe": "One task per note, starting with a verb",
+  "La plus urgente en haut": "Most urgent at the top",
+  "Ajoutez le prénom de qui s’en charge": "Add the name of who is on it",
+  "Trois tâches au plus à la fois": "No more than three tasks at once",
+  "Relu par une autre personne": "Checked by someone else",
+  "Terminé : plus rien à faire dessus": "Done: nothing left to do",
+  "Tableau Kanban": "Kanban board",
+  "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.": "Drag a task to the next column as it moves forward: it lines up there and takes its tag. Finish before you start."
+ }
+}
