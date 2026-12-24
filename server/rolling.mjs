@@ -117,9 +117,10 @@ export async function startRolling(app, { dbPath, host, port }) {
   }
 
   async function give(socket, target) {
-    mode = 'waiting';
     let packet;
     try {
+      await app.part();
+      mode = 'waiting';
       await app.drain();
       if (socket.destroyed) throw refused();
       packet = app.exportPending();

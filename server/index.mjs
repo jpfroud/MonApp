@@ -3642,6 +3642,7 @@ export function createMonAppServer({
   }
 
   let draining = false;
+  let parting = false;
   const revealTurns = new Map();
   /** Une part de révélation à la fois par tableau : demandées ensemble, elles se suivraient sans laisser passer le reste du travail. */
   async function revealTurn(boardId, work) {
@@ -3665,6 +3666,7 @@ export function createMonAppServer({
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
+    if (parting) response.setHeader('Connection', 'close');
     // A partial header may have arrived before admission was paused.
     if (draining) {
       response.setHeader('Connection', 'close');
@@ -3721,6 +3723,16 @@ export function createMonAppServer({
       socket.destroy();
     }
   });
+
+  /**
+   * Avant une passation : encore servies, les demandes ferment chacune leur connexion. Un relais en a ainsi rendu l’essentiel avant que
+   * `drain` ferme celles qui restent au repos ; il n’en réemploie plus guère une à l’instant où elle se ferme, ce qui donnait un 502.
+   */
+  async function part(grace = 250) {
+    parting = true;
+    for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
+    await new Promise(resolve => setTimeout(resolve, grace));
+  }
 
   async function drain() {
     draining = true;
@@ -3789,12 +3801,13 @@ export function createMonAppServer({
   }
   function resume() {
     draining = false;
+    parting = false;
     maintenance = true;
     scheduledDiscovery ??= startDiscovery();
     quizPublisher?.warm();
   }
 
-  return { server, close, ready, drain, resume, desksReady: desks.ready,
+  return { server, close, ready, part, drain, resume, desksReady: desks.ready,
     ...(rollingAsset && {
       exportPending: oidc.exportPending, importPending: oidc.importPending,
       handoverProof: oidc.handoverProof,

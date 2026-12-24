@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { Agent, get } from 'node:http';
 import { connect } from 'node:net';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createMonAppServer } from '../../server/index.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function open(port, text) {
@@ -30,6 +32,29 @@ test('an idle connection outlives the OpenShift router, and neither it nor a Web
   const closed = Promise.all([once(idle, 'close'), once(live.socket, 'close')]);
   await server.close();
   await closed;
+});
+
+test('before a handover, answers still succeed but give their connection back', { timeout: 10_000 }, async t => {
+  const db = await temporaryDatabase();
+  const app = createMonAppServer({ dbPath: db.path });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(async () => { agent.destroy(); await app.close(); await db.close(); });
+  const ask = async () => {
+    const asked = get({ agent, port: app.server.address().port, path: '/api/health' });
+    const [answer] = await once(asked, 'response');
+    await once(answer.resume(), 'end');
+    return [answer.statusCode, answer.headers.connection, asked.reusedSocket];
+  };
+  assert.deepEqual(await ask(), [200, 'keep-alive', false]);
+  const parted = app.part();
+  assert.deepEqual(await ask(), [200, 'close', true], 'the idle connection serves once more, then ends');
+  await parted;
+  await app.drain();
+  assert.deepEqual((await ask()).slice(0, 2), [503, 'close']);
+  app.resume();
+  assert.deepEqual((await ask()).slice(0, 2), [200, 'keep-alive'], 'a cancelled handover keeps connections again');
 });
 
 test('SIGTERM ends the process cleanly while silent and half-sent connections stay open',
