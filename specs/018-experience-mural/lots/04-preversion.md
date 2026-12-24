@@ -8,9 +8,23 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
-## Cinquième préversion : en préparation
+## Cinquième préversion : `7d206f30`, 24 décembre 2026
 
-Commit à choisir une fois les lots 63 et 66 rendus. `PREVERSION_COMMIT`, le guide et la page de la quatrième ne changent pas d’ici là. La suite est dans [guide](../../../docs/operations/guide-preversion-suivante.md), [page](../../../docs/operations/page-preversion-suivante.md) et [contrôles](../../../docs/operations/controles-preversion-suivante.md) « suivante ». Au gel : remplacer `@COURT@`, `@COMMIT@` et les deux repères « À REMPLIR », puis copier ces fichiers sur ceux que lit le bouton.
+**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7fd81eda`.
+
+**Où est l’image.** [Passe 51501490196](https://github.com/jpfroud/MonApp/actions/runs/51501490196), artefact 17734022668, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:cfabf24fff62b414426a684d312b197f3774683c5d33d16a1c7c82c8ff9bb677`, la même dans le journal de la passe et dans le fichier.
+
+### Contrôles de `7d206f30`
+
+- *Passe complète* `51501400060`, lancée à la main sur ce commit : Chromium 2 537 réussis, 0 échec, 3 non joués ; Firefox 2 502, 0 et 38 ; WebKit 2 503, 1 et 36. Serveur : 3 385, 1 et 67. Rouges, sans défaut du produit :
+  - `sticky-quick-actions:819`, WebKit, déjà rouge sur `92925bed` : délai de deux minutes dépassé. Seul, 19 s ; six à la fois, de 1,2 à 2 minutes ; mêmes durées avec `c90b1c3f`, dont le code de page est identique. Le délai n’a pas été allongé. À découper si le rouge revient ;
+  - `private-heavy-reveal:138` : le droit retiré arrivait parfois après la fin. Corrigé dans `bb1e5caa`, essai seul ; 18 passages sur 18, six à la fois ;
+  - détection de secrets : `846f5af3` seulement. Aucune exception. `CI Success` est rouge pour ces trois raisons.
+- *Image* : `image.sh` réussi, 0 critique, 1 haute (EXC-02), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Retours* : 70 essais sur 70. `retour-lots` et `retour-general` ne visent pas `7fd81eda`, qui connaît déjà ces fonctions.
+- *Bascules* `deux-images.mjs`, 5 versions sur 5, schéma inchangé. *Mesurée* dans les deux sens, `7fd81eda` et `63cd2828` : 0 refus, coupures de moins de 0,3 s, arrêt propre.
+- *Commandes du guide* : 10 sur 10, au départ des cinq versions, avec `oc` et `skopeo` imités.
+- *T22 reste ouvert* : la passe du commit figé est rouge.
 
 ### Relecture de sécurité, `7fd81eda` à `ebb6c20d`
 
@@ -59,9 +73,9 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 - `facilitator-v3-release:29`, WebKit, déjà vu sur `5ad53724` : l’essai voulait que le bouton « Verrouiller pour l’animation » manque après un retrait. Le verrou étendu le propose, à raison ; l’essai ne passait que s’il regardait pendant la vérification du verrou. Il vérifie maintenant la nouvelle protection, et que l’ancien contrat ne reçoit rien.
 - Détection de secrets : fausse alerte connue (`846f5af3`) et elle seule, contrôle rejoué ici avec le même outil.
 
-### Retours essayés avant le gel
+### Retours essayés avant le gel, tous rejoués sur l’image figée
 
-Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
+Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page.
 
 - **Consignes d’étape mises en forme** (lot 66), image d’essai `4761e5c4`, `retour-consignes.mjs`, vers les cinq versions : le texte et les listes se lisent. La mise en forme revient si le plan n’a pas été touché ; ajouter une seule étape là-bas l’efface de toutes les consignes. Le texte reste.
 - **Manche pleine laissée ouverte** (lot 63, lignes `~private:`), image d’essai `c90b1c3f`, `retour-manche-pleine.mjs`, vers `7fd81eda` et `63cd2828`, 28 images de 0,5 Mo et deux auteurs. Sous l’ancienne version, aucun contenu dans la liaison, la lecture, l’historique, la copie, une version ni l’export. Au retour, le post-it écrit là-bas est relu et les images intactes reviennent. Écrire dans le post-it vide qui remplace une image la perd : inscrit au guide.
@@ -156,7 +170,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `7d206f30`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_COMMIT` (`.github/workflows/preversion.yml`) et pousser. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -187,12 +201,12 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
 
    Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828` et `7fd81eda` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda` et `7d206f30` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
 6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
 7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, jusqu’au 24 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
