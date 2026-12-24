@@ -69,7 +69,7 @@ export function createCardDependencies(db, readBoardObject) {
   const incident = db.prepare(`SELECT 1 ${outgoing} AND ${fromCard} = ?
     UNION ALL SELECT 1 ${incoming} AND ${toCard} = ? LIMIT 1`);
   const count = db.prepare(`SELECT COUNT(*) AS count ${outgoing}`);
-  const wouldCycle = db.prepare(`WITH RECURSIVE reachable(card_id) AS (
+  const wouldCycle = db.prepare(`WITH /* board ?1 */ RECURSIVE reachable(card_id) AS (
       SELECT ?
       UNION
       SELECT ${toCard} FROM reachable CROSS JOIN board_objects INDEXED BY ${pairIndex}

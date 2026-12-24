@@ -2308,7 +2308,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (row.created_revision !== remove.createdRevision || original?.kind !== 'create'
           || signature(original.object) !== signature(object) || boardRichText.read(boardId, id, row.created_revision)
           || externalObjectLinks.get({ targets, boardId, excluded: targets, structures: 1 }) || clusterComment.get(boardId, targets)
-          || linkedStep.get(boardId, id, row.created_revision) || visitorComments.has(boardId, id, row.created_revision)) {
+          || isLinkedStep(boardId, id, row.created_revision) || visitorComments.has(boardId, id, row.created_revision)) {
           throw gridAreaChanged();
         }
       }
@@ -2745,7 +2745,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     facilitatorLocks.requireMutable(boardId, objectId);
     const format = boardRichText.read(boardId, objectId, generation);
     if (!isVisitorRemovableNote(object) || managedByGrid(boardId, object) || hasRichTextLinks(format) || clusterObjectsReferenced(boardId, [objectId])
-      || linkedStep.get(boardId, objectId, generation) || visitorComments.has(boardId, objectId, generation)) {
+      || isLinkedStep(boardId, objectId, generation) || visitorComments.has(boardId, objectId, generation)) {
       throw visitorNoteRemovalUnavailable();
     }
     const noteState = visitorNoteState(object, format);
@@ -3742,7 +3742,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  const gridCutProtectedMetadata = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(@targets))
+  const gridCutProtectedMetadata = db.prepare(`WITH /* board @boardId */ targets AS (SELECT value AS id FROM json_each(@targets))
     SELECT 1 WHERE EXISTS (
       SELECT 1 FROM targets JOIN board_document_suggestions proposal ON proposal.board_id = @boardId AND proposal.object_id = targets.id
     ) OR EXISTS (
@@ -3761,6 +3761,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
     WHERE c.source_board_id = ? AND c.source_object_id = ? AND c.source_generation = ? LIMIT 1`);
+  /** Sans copie, le geste reste dans son tableau : lire la cible d’une copie fait attendre tous les autres. */
+  const isLinkedStep = (boardId, objectId, generation) => Boolean(copiedStep.get(boardId, objectId, generation) && linkedStep.get(boardId, objectId, generation));
 
   function connectorStepObject(boardId, id, changed = connectorStepConflict) {
     const row = id && statement.objectById.get(boardId, id);
@@ -3802,7 +3804,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const removed = JSON.stringify([previous.stepId, previous.upstreamId]);
       if (externalObjectLinks.get({ targets: removed, boardId, excluded: JSON.stringify([previous.connectorId, previous.upstreamId]), structures: 0 })
         || clusterComment.get(boardId, removed)
-        || linkedStep.get(boardId, previous.stepId, step.generation) || linkedStep.get(boardId, previous.upstreamId, upstream.generation)) {
+        || isLinkedStep(boardId, previous.stepId, step.generation) || isLinkedStep(boardId, previous.upstreamId, upstream.generation)) {
         throw connectorStepConflict();
       }
       operations = [
@@ -5054,7 +5056,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const ids = JSON.stringify([object.id]);
     const view = tableSharedViews.state(board, object.id, generation, fields);
     if (view.tag !== null || externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
-      || clusterComment.get(board.id, ids) || linkedStep.get(board.id, object.id, generation)
+      || clusterComment.get(board.id, ids) || isLinkedStep(board.id, object.id, generation)
       || visitorComments.has(board.id, object.id, generation)) throw tableCopyConflict();
     requireReversibleRemoval(board.id, [object], [{ objectId: object.id, generation }], ids, tableCopyConflict);
   }
@@ -5448,7 +5450,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
     hasComments: visitorComments.has,
     isReferenced: (boardId, ids) => [clusterComment, clusterLocalSyncedCopies].some(kept => kept.get(boardId, JSON.stringify(ids))),
-    isLinkedStep: (boardId, objectId, generation) => Boolean(copiedStep.get(boardId, objectId, generation) && linkedStep.get(boardId, objectId, generation)),
+    isLinkedStep,
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
     areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
@@ -5987,7 +5989,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw localRemoval ? richCopyRecoveryUnavailable() : gridCutNonportableObject();
       }
       if (object.type === 'table') checkTableRemoval(board, object, current.created_revision, tables.get(objectId), { expected, gridCut, localRemoval });
-      if (localRemoval && (object.type === 'frame' || linkedStep.get(board.id, objectId, current.created_revision)
+      if (localRemoval && (object.type === 'frame' || isLinkedStep(board.id, objectId, current.created_revision)
         || visitorComments.has(board.id, objectId, current.created_revision))) throw richCopyRecoveryUnavailable();
       if (localRemoval && object.frameParentId != null) frameHierarchy.assign(board.id, object, object.frameParentId);
       if (object.type === 'card') {
@@ -6029,7 +6031,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (gridCut) requireReversibleRemoval(board.id, expected.objects, targets, ids);
       if (externalObjectLinks.get({ targets: ids, boardId: board.id, excluded: ids, structures: 1 })
         || clusterComment.get(board.id, ids)
-        || targets.some(({ objectId, generation }) => linkedStep.get(board.id, objectId, generation)
+        || targets.some(({ objectId, generation }) => isLinkedStep(board.id, objectId, generation)
           || visitorComments.has(board.id, objectId, generation))) throw richCopyReferenced();
     }
   }
@@ -6276,7 +6278,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requirePastedType(object);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet du collage est verrouillé.');
       if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
-      if (linkedStep.get(boardId, objectId, row.created_revision) || visitorComments.has(boardId, objectId, row.created_revision)
+      if (isLinkedStep(boardId, objectId, row.created_revision) || visitorComments.has(boardId, objectId, row.created_revision)
         || object.type === 'table' && (boardRichCells.read(boardId, objectId, row.created_revision)
           || tableFields.read(boardId, objectId, row.created_revision, object.text).fields)) throw pasteFormChanged();
     }
@@ -6722,7 +6724,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
         || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
         || outlinedObject.get(boardId, ids)
-        || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
+        || targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation)
           || visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
     voted: (boardId, objectIds) => voting.concerns(boardId, objectIds),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, watchLeaving } from 'node:sqlite';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
 import { createStore } from '../../server/store.mjs';
@@ -170,6 +170,10 @@ test('cut refuses unsupported clients, external dependencies and a lock without 
 });
 
 test('a full cut recovers 199 notes and its frame before the deadline and expires as one unit', { timeout: 15000 }, async t => {
+  // Une seule requête hors du tableau ferait attendre tous les autres, et multiplie les allers-retours par mille.
+  const left = [];
+  watchLeaving(sql => left.push(sql));
+  t.after(() => watchLeaving());
   let time = Date.now();
   const source = fullGrid();
   const f = await fixture(t, { source, now: () => time });
@@ -189,6 +193,7 @@ test('a full cut recovers 199 notes and its frame before the deadline and expire
   time += 30 * 60 * 1000;
   await rejected(reconnected, create(scope, source, deletionReceipts(secondCut)), 'grid_cut_recovery_expired');
   assert.deepEqual((await f.archive()).objects, []);
+  assert.deepEqual(left, []);
 });
 
 test('a mixed cut retains nonportable layouts and only the original editing scope can restore the cut', { timeout: 15000 }, async t => {

@@ -39,6 +39,9 @@ function openLine() {
 /** tests/product/database-calls.mjs compte ici les vrais allers-retours : ceux dont le serveur attend la réponse. */
 let observer;
 export const watchCalls = watch => { observer = watch; };
+/** Reçoit chaque requête qui oblige un geste à quitter son tableau : il se rejoue alors sous le verrou commun, une requête à la fois. */
+let leaving;
+export const watchLeaving = watch => { leaving = watch; };
 function call(operation, input, statement) {
   const { port, flag } = line;
   if (observer && ['run', 'script'].includes(operation)) observer(input.steps?.map(({ sql, text }) => ({ sql: sql ?? text })) ?? [{ sql: input.text }]);
@@ -234,6 +237,7 @@ export class DatabaseSync extends PostgresDatabase {
     throw Object.assign(translated({ code: '40001', message: 'Conflit simulé' }, statement), { rank: -1 }); // Un refus qui ne vient pas de COMMIT : seul celui-là se rejoue.
   }
   _tell(operation, input) { tell(operation, input); }
+  _escaped(sql) { leaving?.(sql); }
   /**
    * Un essai ouvre souvent sa propre connexion, qui n’attend rien. Après un refus, le serveur envoie son ROLLBACK sans en attendre la réponse :
    * sur une machine chargée, le verrou se rend quelques millisecondes plus tard. Un verrou vraiment tenu se refuse toujours, un peu après.

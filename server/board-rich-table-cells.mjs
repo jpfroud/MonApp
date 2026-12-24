@@ -127,7 +127,7 @@ export function createBoardRichTableCells(db) {
   const has = db.prepare(`SELECT 1 FROM board_rich_table_cells r JOIN board_objects o
     ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
     WHERE r.board_id = ? AND o.deleted = 0 LIMIT 1`);
-  const competingWrite = db.prepare(`SELECT revision FROM board_operations
+  const competingWrite = db.prepare(`SELECT /* board ?0 */ revision FROM board_operations
     WHERE board_id = ? AND ${journalObjectId} = ? AND revision <= ? AND ${journalDataWrite}
       AND (${journalCellKey} IS NULL OR ${journalCellKey} = ?) ORDER BY revision DESC LIMIT 1`);
   const save = db.prepare(`INSERT INTO board_rich_table_cells (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)

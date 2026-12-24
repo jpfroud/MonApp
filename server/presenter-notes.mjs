@@ -75,11 +75,11 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
     (SELECT COUNT(*) FROM board_presenter_note_cuts WHERE expires_at > :cutoff) AS installation_slots`);
   const save = db.prepare(`INSERT INTO board_presenter_notes (board_id, user_id, frame_id, version, text) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(board_id, user_id, frame_id) DO UPDATE SET version = excluded.version, text = excluded.text`);
-  const captureCut = db.prepare(`INSERT INTO board_presenter_note_cuts
+  const captureCut = db.prepare(`INSERT /* board :boardId */ INTO board_presenter_note_cuts
     (board_id, frame_id, delete_revision, user_id, expires_at, version, text)
     SELECT board_id, frame_id, :deleteRevision, user_id, :expiresAt, version, text
     FROM board_presenter_notes WHERE board_id = :boardId AND frame_id = :frameId`);
-  const restoreCut = db.prepare(`INSERT INTO board_presenter_notes (board_id, user_id, frame_id, version, text)
+  const restoreCut = db.prepare(`INSERT /* board :boardId */ INTO board_presenter_notes (board_id, user_id, frame_id, version, text)
     SELECT board_id, user_id, frame_id, version, text FROM board_presenter_note_cuts
     WHERE board_id = :boardId AND frame_id = :frameId AND delete_revision = :deleteRevision AND expires_at > :cutoff`);
   const removeCut = db.prepare(`DELETE FROM board_presenter_note_cuts
