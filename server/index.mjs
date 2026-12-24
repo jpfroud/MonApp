@@ -15,6 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { httpsConfig, prepareHttps } from './https.mjs';
 import { createAssistant } from './ai/assistant.mjs';
 import { features as aiFeatures } from './ai/features.mjs';
 import { answerBoardAi } from './ai/board-ai-http.mjs';
@@ -358,7 +359,7 @@ export function createMonAppServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -3719,7 +3720,7 @@ export function createMonAppServer({
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !draining && !closing && store.isDatabaseReady();
-  const server = createServer((request, response) => {
+  const server = (https ? https.createServer : createServer)((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -3851,7 +3852,10 @@ export function createMonAppServer({
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
-  const app = createMonAppServer({ groupCallRuntime,
+  const dbPath = configuredDatabase();
+  const tls = httpsConfig(process.env, dbPath);
+  const https = tls ? await prepareHttps(tls) : undefined;
+  const app = createMonAppServer({ groupCallRuntime, dbPath, https,
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
@@ -3860,7 +3864,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
-  server.listen(port, host, () => console.log(`MonApp · http://${host}:${server.address().port}`));
+  server.listen(port, host, () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
   let stopping;
   async function stop() {
     const forced = setTimeout(() => process.exit(1), 28000).unref();
@@ -3871,7 +3875,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } finally {
       const closed = close();
       // Once drained, only connections without a complete request are left. Node does not count them as idle.
-      if (drained) server.closeAllConnections();
+      if (drained) (https ?? server).closeAllConnections();
       await closed;
       clearTimeout(forced);
     }

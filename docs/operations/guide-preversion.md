@@ -260,7 +260,7 @@ Ce que ce mode ne couvre pas :
 
 ## Essayer sur un PC Windows, avec Docker
 
-Il faut Docker Desktop, démarré, avec les conteneurs Linux, une fenêtre PowerShell et Internet la première fois (sinon, voir [plus bas](#sur-un-pc-sans-internet)). Canevif s’ouvre sur <https://localhost:8443>, depuis ce PC seulement, avec les liens visiteurs et l’administration générale.
+Il faut Docker Desktop, démarré, avec les conteneurs Linux, et une fenêtre PowerShell. Tout est dans le ZIP : le PC peut rester sans Internet. Canevif s’ouvre sur <https://localhost:8443>, depuis ce PC seulement, avec les liens visiteurs et l’administration générale.
 
 **Installer ou mettre à jour : les mêmes lignes.** Se placer dans le dossier du ZIP téléchargé.
 
@@ -274,6 +274,7 @@ Le script vérifie les fichiers, copie vos données dans ce dossier, garde le vo
 
 - **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
 - **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte si besoin, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Sans réponse, personne n’est désigné. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
+- **Vous aviez déjà installé le HTTPS avec le serveur Caddy ?** L’adresse et votre connexion ne changent pas, mais le navigateur avertit une fois de plus. Canevif sert maintenant le HTTPS lui-même. L’ancien serveur est arrêté et gardé pour le retour, avec son volume `canevif-https` : il ne contient aucun tableau, seulement ses certificats et leurs clés. **Ne pas rester sur l’ancienne version après un retour** : ce serveur a une faille connue, et un programme de ce PC peut s’en servir pour le ralentir fortement.
 - **Vous veniez de `http://localhost:4173` ?** L’adresse change : se reconnecter, et renvoyer les liens déjà donnés.
 - **Une copie de vos comptes et de vos tableaux reste dans le dossier à chaque mise à jour, retour ou changement de réglage.** Éviter un dossier synchronisé, OneDrive par exemple, et supprimer les copies anciennes.
 
@@ -301,7 +302,7 @@ Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu
 
 - **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Un compte ne voit que ses tableaux et ceux qu’on partage avec lui. Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
 - **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
-- **Quelqu’un du réseau peut ralentir fortement ce PC, même sans compte**, par une faille connue du serveur HTTPS, sans version corrigée au 24 décembre 2026. Elle ne donne accès à aucune donnée. Refermer après l’atelier.
+- **Quelqu’un du réseau peut ralentir Canevif**, même sans compte, en ouvrant beaucoup de connexions. Refermer après l’atelier.
 - **Canevif voit tout le monde sous une seule adresse** : beaucoup de mots de passe faux peuvent faire patienter tout le monde.
 - **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
 - N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.
@@ -315,16 +316,6 @@ Refermer Canevif aux autres PC :
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau localhost
 ```
-
-### Sur un PC sans Internet
-
-Le ZIP contient Canevif, mais pas le serveur HTTPS, Caddy, que Docker télécharge (environ 25 Mo). Sur un PC relié à Internet, avec Docker et le même dossier :
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -PreparerHttps
-```
-
-Copier ensuite tout le dossier, avec `canevif-https-linux-amd64.tar`, sur l’autre PC et y lancer `canevif.ps1`. Le script refuse un serveur HTTPS différent de celui qu’il attend.
 
 ### Avec une IA compatible OpenAI
 
@@ -367,10 +358,10 @@ Canevif garde ses données dans un fichier SQLite, et **c’est ce qu’il faut 
 
 L’essai ci-dessous part d’une **base vide**, à côté de la vôtre, qu’il ne touche pas. Il faut Internet : Docker télécharge PostgreSQL 16, environ 170 Mo. Rester dans le dossier de `canevif.ps1`.
 
-**1. Arrêter le Canevif habituel, puis démarrer l’autre** à la même adresse, en HTTPS et avec les liens visiteurs. Passer la première ligne si aucun Canevif ne tourne. Il faut Docker Compose 2.24 ou plus récent : `docker compose version` le dit.
+**1. Arrêter le Canevif habituel, puis démarrer l’autre** à la même adresse, en HTTPS et avec les liens visiteurs. Passer la première ligne si aucun Canevif ne tourne. Il faut Docker Compose 2.24.4 ou plus récent : `docker compose version` le dit.
 
 ```powershell
-docker stop --time 40 canevif-https canevif
+docker stop --time 40 canevif
 ```
 
 ```powershell
@@ -385,7 +376,7 @@ Ouvrir <https://localhost:8443> et créer un compte d’essai : les vôtres n’
 
 ```powershell
 docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml -f compose.https.yaml stop
-docker start canevif canevif-https
+docker start canevif
 ```
 
 **Reprendre une base SQLite est possible, à sens unique** : une base passée à PostgreSQL ne revient pas à SQLite. Essayé avec une petite base inventée, jamais avec de vraies données. **Ne pas le faire sur vos tableaux pour un simple essai.** Une fois sur PostgreSQL, on ne peut pas non plus revenir à une version d’avant de Canevif, qui ne connaît que SQLite.

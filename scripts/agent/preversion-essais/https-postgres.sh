@@ -15,7 +15,8 @@ call() { curl --silent --insecure --noproxy '*' --max-time 20 --cookie "$work/po
 expect() { [ "$2" = "$3" ] || { echo "ÉCHEC : $1 — attendu « $3 », obtenu « $2 »"; exit 1; }; echo "ok : $1"; }
 
 compose up --detach --no-build --wait --wait-timeout 180 2> "$work/demarrage" || { cat "$work/demarrage"; exit 1; }
-expect 'Canevif lui-même n’est pas exposé' "$(docker port "$(compose ps -q monapp)")" ''
+expect 'ouvert à ce PC seulement' "$(docker port "$(compose ps -q monapp)")" "4173/tcp -> 127.0.0.1:$CANEVIF_PORT"
+expect 'la clé du certificat est privée' "$(compose exec -T monapp node -p "(require('node:fs').statSync('/var/lib/monapp/https.pem').mode&0o777).toString(8)")" 600
 expect 'un compte se crée en HTTPS' "$(call -o /dev/null -w '%{http_code}' "$site/api/auth/register" -d "$person")" 201
 compose stop monapp > /dev/null 2>&1
 compose run --rm --no-deps -T schema node server/postgres/manage.mjs migrate --contract application-administration

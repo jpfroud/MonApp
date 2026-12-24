@@ -46,3 +46,9 @@ Soit quatre vagues pour huit lots. `live.mjs` (2 967 lignes) est le vrai goulot 
 - **RPO et RTO** restent des hypothèses de l’ADR.
 - **Une étape de schéma ajoute d’abord, retire à la livraison suivante.** Sinon deux versions ne peuvent pas servir ensemble.
 - **Un tableau ne dépasse jamais un pod.** Ajouter des pods aide à servir plus de tableaux, pas un tableau plus grand.
+
+## Accord sur les contrats facultatifs
+
+Les neuf contrats facultatifs **restent hors du socle** : leur seule présence allume leur fonction. Accord de la session de pilotage le 24 décembre 2026, qui remplace l’hypothèse de départ, les fondre dans `0001-socle`. Pour cette étape : tous les pods lisent la même base, donc les mêmes contrats ; en poser un demande encore d’arrêter Canevif, et un pod déjà lancé ne le verrait pas. [Étape B2](44-b2-retrait-sqlite.md)
+
+B2 retire aussi `server/rolling-assets.mjs`, que plus rien n’appelle sans le mode roulant. D7 le reprend dans l’historique, au commit `7b269535`, s’il sert encore sans volume partagé.

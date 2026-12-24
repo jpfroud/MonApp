@@ -58,7 +58,7 @@ if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/r
 cp --parents openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 if [ -f scripts/windows/canevif.ps1 ]; then
-  cp --parents compose.https.yaml scripts/windows/Caddyfile "$package"
+  cp compose.https.yaml "$package"
   sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g" scripts/windows/canevif.ps1 > "$package/canevif.ps1"
 fi
 cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"

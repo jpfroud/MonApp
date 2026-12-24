@@ -27,7 +27,7 @@
 | Sujet | Fichiers |
 |---|---|
 | Une seule base : `MONAPP_DB` devient obligatoire, le fichier par défaut disparaît | `server/database.mjs`, `server/index.mjs`, `Dockerfile`, `compose.yaml` (reçoit PostgreSQL), `compose.postgres.yaml` (retiré), `scripts/dev.mjs`, `scripts/agent/serve.sh` |
-| Mode roulant sur un volume, remplacé par D | `server/rolling.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md` ; garder `server/rolling-assets.mjs`, utile à D |
+| Mode roulant sur un volume, remplacé par D | `server/rolling.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `server/rolling-assets.mjs` (D le reprend dans l’historique au besoin) |
 | Reprise depuis SQLite, sans objet depuis A-023 | `server/postgres/import.mjs`, `tests/postgres/service/import.test.mjs`, et la partie reprise de `docs/operations/postgresql.md` |
 | Sauvegarde et outils qui copient le fichier | `scripts/backup.mjs`, `migrate-*.mjs`, `prepare-facilitator-lock-return.mjs`, `managed-release-preflight.mjs`, `container-storage.mjs` |
 | SSO d’une organisation | `scripts/prepare-organization-sso.mjs` : à réécrire pour PostgreSQL, sinon l’activation du SSO disparaît |
@@ -74,23 +74,30 @@ Les 19 écarts de `tests/postgres/ecarts.mjs`, un par un avec leur motif, plus c
 | Contrats posés après coup sur un fichier par un script, désormais posés par `manage.mjs migrate --contract` | `facilitator-lock-v3-migration`, `facilitator-lock-v3-bridge`, `visitor-history-v13-transition`, `workspace-administration-transition`, `sticky-reaction-counter-transition`, `sticky-reaction-compensation-transition`, et la migration de `account-color-palette` |
 | Reprise depuis SQLite, sans objet depuis A-023 | `tests/postgres/service/import.test.mjs` |
 
-`rolling-assets` reste : l’étape D en a besoin.
+`rolling-assets` et `rolling-oidc` partent aussi ; le retour SSO à usage unique et son expiration restent éprouvés par `oidc` et `oidc-automatic`.
 
 ## Décisions prises en autonomie
 
 - **La préparation du SSO écrit dans la base en service arrêté**, au lieu de produire une copie candidate. Une copie de base PostgreSQL demanderait des droits que le service n’a pas. En échange : à blanc par défaut, sauvegarde demandée d’abord. Retour : restaurer la sauvegarde.
 - **Les sauvegardes vont dans un volume, puis se copient sur le poste.** Un dossier du poste monté directement poserait des questions de droits sous Linux.
 - **La restauration garde l’ancienne base** sous un autre nom. Elle prend de la place jusqu’à ce que l’exploitant la supprime.
-- **Les neuf contrats restent facultatifs, hors du socle.** Leur seule présence active leur fonction : les fondre dans le socle allumerait la V2 des réactions, l’historique V13 et le verrou V3, que rien n’autorise. Chacun s’installe par `manage.mjs migrate --contract <nom>`, qui remplace les scripts `migrate-*.mjs`.
+- **Les neuf contrats restent facultatifs, hors du socle.** Leur seule présence active leur fonction : les fondre dans le socle allumerait la V2 des réactions, l’historique V13 et le verrou V3, que rien n’autorise. Accord de la session de pilotage le 24 décembre, avec une exigence : l’administration générale s’active par une commande. Chacun s’installe par `manage.mjs migrate --contract <nom>`, qui remplace les scripts `migrate-*.mjs`.
 
 ## Refaire le retrait
 
-Le retrait se prépare dans une branche locale, `b2-retrait-local`, qui n’est pas poussée avant la huitième préversion figée. Si elle se perd, la refaire dans cet ordre, un commit par étape :
+Le retrait est écrit dans une branche locale, `b2-retrait-local`, non poussée avant la huitième préversion figée. Si elle se perd, la refaire dans cet ordre.
 
-1. **Une seule porte.** `openDatabase` n’ouvre que PostgreSQL et `MONAPP_DB` devient obligatoire. Partent `requireSqliteFile`, `copyDatabase` et les chemins de fichier de `store.mjs`, `board-desks.mjs`, `manage-accounts.mjs`, `visitor-link-key.mjs` et des fils annexes. La base jetable en mémoire qui sert de témoin au schéma reste. Le pont d’essai détourne `postgres/connection.mjs` et `postgres/location.mjs` pour accepter un chemin ; le produit ne reçoit aucune porte pour les essais.
-2. **Mode roulant.** Partent `server/rolling.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `MONAPP_ROLLING` et l’option `rolling` du stockage. Restent `server/rolling-assets.mjs` et la vérification des contrats au démarrage.
-3. **Outils.** Partent `backup.mjs`, les quatre `migrate-*.mjs`, `prepare-facilitator-lock-return.mjs`, `managed-release-preflight.mjs`, `check-classification-rollback.mjs`, `server/postgres/import.mjs` et le chemin SQLite de `prepare-organization-sso.mjs`. Suivent `Dockerfile`, `build-record.mjs`, `product.yml`, `container.yml` et `check-container.mjs`.
-4. **Compose et OpenShift.** `compose.yaml` reçoit PostgreSQL, `compose.postgres.yaml` disparaît, le modèle OpenShift porte PostgreSQL d’office. Le service `monapp`, son port 4173 et son volume gardent leur nom, pour la surcharge HTTPS du lot 72. Le volume `canevif-donnees` ne s’efface jamais.
-5. **Développement, bancs et navigateurs.** `dev.mjs`, `serve.sh`, `load*.mjs`, `playwright.config.mjs` et `browser-suite.sh` prennent un PostgreSQL local jetable (`tests/postgres/start.sh`).
-6. **Essais.** Retirer un par un ceux du tableau plus haut, après relecture ; garder ceux qui éprouvent un droit.
-7. **CI et documents.** Suite PostgreSQL dans « CI Success », `scripts/postgres-schema.mjs` en étapes ajoutées ; runbook, capacité, ADR-0002, ADR-0007, guides.
+1. **Une seule porte.** `openDatabase` n’ouvre que PostgreSQL, `MONAPP_DB` devient obligatoire. Partent `requireSqliteFile`, `copyDatabase` et les chemins de fichier de `store.mjs`, `board-desks.mjs`, `manage-accounts.mjs`, `visitor-link-key.mjs`. Le témoin en mémoire reste. Le pont d’essai détourne `postgres/connection.mjs` et `postgres/location.mjs` (`served-path.mjs`) ; il compare des adresses complètes, car Playwright les résout avant lui.
+2. **Mode roulant.** Partent `server/rolling.mjs`, `rolling-assets.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `MONAPP_ROLLING` et leurs essais.
+3. **Outils.** Partent `backup.mjs`, les `migrate-*.mjs`, `prepare-facilitator-lock-return.mjs`, `managed-release-preflight.mjs`, `check-classification-rollback.mjs`, `postgres/import.mjs`, `postgres/copy.mjs` et le chemin SQLite de `prepare-organization-sso.mjs`. `check-container.mjs` prend la base de Compose, trois comptes système, une coupure brutale et les empreintes de l’image.
+4. **Compose et OpenShift.** `compose.yaml` porte PostgreSQL, `compose.postgres.yaml` disparaît. Le modèle OpenShift met dans `MONAPP_DB` une valeur qui fait refuser le démarrage : `render-postgres.mjs` devient le dernier rendu, obligatoire.
+5. **Développement et navigateurs.** `tests/postgres/with.sh COMMANDE…` donne un PostgreSQL jetable à n’importe quelle commande (`browser-suite.sh`, `test:e2e`, `test:load`). `scripts/dev-database.sh` garde une base de développement pour `pnpm dev`.
+6. **Essais.** Les contrats se posent par `tests/support/contracts.mjs`, une base se copie par `tests/support/copies.mjs`. Garder tout essai qui éprouve un droit ; `visitor-link-role` relit d’anciennes versions, donc `fetch-depth: 0` en CI. `CANEVIF_ROUND_TRIPS=replay` refuse lui-même chaque transaction groupée une fois, avec `rank: -1`.
+7. **CI.** Suite PostgreSQL en six parties dans `unit-integration`, donc dans « CI Success » ; `postgres.yml` disparaît ; le paquet se lance sur une base neuve.
+8. **Schéma.** `scripts/postgres-schema.mjs` part de `declareSchema`, exporté par `store.mjs`, qui initialise aussi la recherche : sans cela, `0001-socle` perd une ligne.
+
+**Défaut trouvé, présent dans le code poussé.** Avec PostgreSQL, un contrat V13, V3 ou de réactions et le classement du quiz éteint, le service refuse de démarrer. Le témoin contient toujours les tables du classement : `store.mjs` doit les attendre dès qu’elles existent. L’essai `tests/postgres/service/contracts.test.mjs` démarre chaque contrat, classement allumé et éteint. Rien à craindre avec SQLite.
+
+**Après la huitième seulement :** `canevif.ps1`, `script-windows.mjs`, `guide-windows.mjs`, `guide.sh`, `image.sh`, `banc.mjs` et les retours de `preversion-essais/`, car ils servent encore à la huitième. Le lot 72 relit `canevif.ps1` ; `-Retour` vers une version SQLite ne rend pas les données d’aujourd’hui et doit le dire avant d’agir.
+
+**Preuves de la branche locale, 24 décembre.** Suite du produit : 3 584 essais, 3 520 réussis, 57 ignorés faute d’une ancienne version fournie à la main, 7 échecs : cinq écarts nommés, une cadence connue (`one-person-load`), un délai dépassé sous charge qui passe trois fois sur trois seul. Aucun essai de droits ne passe qu’avec SQLite. Image : `check-container.mjs`, `check-compose-postgres.sh` (22 contrôles) et HTTPS avec visiteurs et administration générale réussis.
