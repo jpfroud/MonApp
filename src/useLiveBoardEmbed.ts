@@ -56,7 +56,7 @@ export function useLiveBoardEmbed(id: string | undefined, token: string, attempt
           return;
         }
         const label = response.headers.get('etag');
-        const duration = Number(response.headers.get('x-monapp-view-lease-ms'));
+        const duration = Number(response.headers.get('x-canevif-view-lease-ms'));
         if ((!response.ok && response.status !== 304) || !label || !etagFormat.test(label) ||
           !Number.isSafeInteger(duration) || duration <= 0 || duration > maximumLease) throw new Error(t('Bail de publication invalide.'));
         const unchanged = response.status === 304;

@@ -37,7 +37,7 @@ test('an owner closes a type of file, and an open board closes it to its guest a
       await registerByApi(page, name);
       const { user } = await (await page.request.get('/api/auth/me')).json();
       const send = async (method, path, data, headers) => {
-        const answer = await page.request.fetch(path, { method, data, headers: { 'X-MonApp-Account': user.id, ...headers } });
+        const answer = await page.request.fetch(path, { method, data, headers: { 'X-Canevif-Account': user.id, ...headers } });
         expect(answer.ok(), `${method} ${path} ${answer.status()}`).toBe(true);
         return answer.json();
       };
@@ -56,7 +56,7 @@ test('an owner closes a type of file, and an open board closes it to its guest a
     const { draftScope } = await owner.send('GET', `/api/boards/${board.id}`);
     for (const [name, content] of [['plan.pdf', '%PDF-1.4\n%%EOF\n'], ['notes.txt', 'Des notes.']]) {
       await owner.send('PUT', `/api/boards/${board.id}/attachments/${randomUUID()}`, Buffer.from(content),
-        { 'X-MonApp-Draft-Scope': draftScope, 'X-MonApp-File-Name': name, 'Content-Type': 'application/octet-stream' });
+        { 'X-Canevif-Draft-Scope': draftScope, 'X-Canevif-File-Name': name, 'Content-Type': 'application/octet-stream' });
     }
 
     await guest.page.goto(`/?board=${board.id}`);

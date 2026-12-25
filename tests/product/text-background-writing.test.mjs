@@ -23,7 +23,7 @@ async function fixture(t) {
   const [owner, editor, viewer] = await Promise.all(['Autrice du titre', 'Membre éditeur', 'Membre lecteur']
     .map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path, {
-    cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method, body,
+    cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method, body,
   });
   const paragraph = { id: randomUUID(), type: 'text', x: -40, y: 30, w: 240, h: 90, text: 'Atelier interne', fill: '#f5e1bb' };
   const locked = { ...paragraph, id: randomUUID(), x: 220, text: 'Intitulé verrouillé', locked: true };

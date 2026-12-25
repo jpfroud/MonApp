@@ -30,7 +30,7 @@ async function fixture(t) {
 
   function admit(admission) {
     const { token } = store.visitorLinks.redeem(admission.token, null);
-    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
     return { sessionHash, linkId: admission.link.id };
   }
 

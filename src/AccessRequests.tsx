@@ -38,7 +38,7 @@ function useLifetime() {
 async function accessRequest(path: string, accountId: string, signal: AbortSignal, method: 'POST' | 'PATCH' | 'GET', body?: object) {
   return fetch(path, {
     method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
-    headers: { 'X-MonApp-Account': accountId, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Canevif-Account': accountId, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
 }

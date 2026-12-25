@@ -15,7 +15,7 @@
 
 ## Comment
 
-- **Port interne** `MONAPP_POD_PORT` (4174), à l’adresse du pod seulement. TLS 1.2 avec une clé tirée de `MONAPP_KEYS` (D2) : elle authentifie les deux pods, chiffre et empêche le rejeu. L’autre clé d’une rotation est acceptée aussi, pour en changer sans arrêt.
+- **Port interne** `CANEVIF_POD_PORT` (4174), à l’adresse du pod seulement. TLS 1.2 avec une clé tirée de `CANEVIF_KEYS` (D2) : elle authentifie les deux pods, chiffre et empêche le rejeu. L’autre clé d’une rotation est acceptée aussi, pour en changer sans arrêt.
 - **Demandes HTTP** : connexions gardées entre pods. **Liaison en direct** : une connexion par page, octets portés tels quels.
 - **Surveillance** : le pod qui relaie sonde l’autre chaque seconde. Après 2 s de silence, PostgreSQL dit à qui est le tableau. Après 35 s, le chemin est tenu pour coupé.
 - **Restent sur place** : l’aperçu et le favori d’un tableau, et tout ce qui n’est pas sous l’adresse d’un tableau.

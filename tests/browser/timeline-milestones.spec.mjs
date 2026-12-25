@@ -41,7 +41,7 @@ test('milestones share a dated rail and survive an explicit collaborative merge'
     const account = (await (await owner.request.get('/api/auth/me')).json()).user.id;
     const before = await (await owner.request.get(boardPath)).json();
     const read = async () => {
-      const response = await owner.request.get(milestonesPath, { headers: { 'X-MonApp-Account': account } });
+      const response = await owner.request.get(milestonesPath, { headers: { 'X-Canevif-Account': account } });
       expect(response.status()).toBe(200);
       return response.json();
     };
@@ -73,7 +73,7 @@ test('milestones share a dated rail and survive an explicit collaborative merge'
     const state = await read();
     expect(state.version).toBe(2);
     const same = state.milestones.find(milestone => milestone.title === firstTitle);
-    const remote = await owner.request.put(milestonesPath, { headers: { 'X-MonApp-Account': account }, data: {
+    const remote = await owner.request.put(milestonesPath, { headers: { 'X-Canevif-Account': account }, data: {
       expectedVersion: state.version, draftScope: before.draftScope,
       milestones: state.milestones.map(milestone => milestone.id === same.id ? { ...milestone, date: laterDate, color: 'blue' } : milestone),
     } });

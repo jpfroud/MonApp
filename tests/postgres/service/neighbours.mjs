@@ -20,7 +20,7 @@ if (process.send) {
   const undo = [];
   try {
     const base = await serviceBase({ after: work => undo.unshift(work) });
-    const server = fork(import.meta.filename, [base.address()], { env: { ...process.env, MONAPP_POSTGRES_OWNER: base.owner } });
+    const server = fork(import.meta.filename, [base.address()], { env: { ...process.env, CANEVIF_POSTGRES_OWNER: base.owner } });
     undo.unshift(async () => { server.kill(); await once(server, 'exit'); });
     const [url] = await once(server, 'message');
     const password = randomBytes(18).toString('base64url');
@@ -31,7 +31,7 @@ if (process.send) {
     };
     const register = name => enter('/api/auth/register', { name, email: `${randomUUID()}@example.test`, password });
     const call = async (person, path, method, body) => {
-      const { status, data } = await request(url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+      const { status, data } = await request(url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
       if (status >= 300 && status !== 429) throw new Error(`${path} : ${status} ${data?.code}`);
       return { status, data };
     };

@@ -22,7 +22,7 @@ const undo = [];
 const scope = { after: work => undo.unshift(work) };
 async function play(base, link, more) {
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/load.mjs', '--clients', '120', '--objects', '5000', '--seconds', '35', '--typists', '30', '--movers', '30',
-    '--database', base.address(link), ...more], { cwd: root, stdio: 'inherit', env: { ...process.env, MONAPP_POSTGRES_OWNER: base.owner, ...keys && { MONAPP_KEYS: keys } } });
+    '--database', base.address(link), ...more], { cwd: root, stdio: 'inherit', env: { ...process.env, CANEVIF_POSTGRES_OWNER: base.owner, ...keys && { CANEVIF_KEYS: keys } } });
   return (await once(child, 'exit'))[0];
 }
 try {

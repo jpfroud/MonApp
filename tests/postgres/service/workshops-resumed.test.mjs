@@ -181,7 +181,7 @@ async function finish(base, { rooms, servers }) {
   await Promise.all(Object.values(rooms).flat().map(page => page.stop()));
   // La dernière personne partie, il ne reste rien.
   await until(async () => (await query(base.name, 'SELECT count(*)::int AS count FROM live_workshops'))[0].count === 0, 10_000);
-  for (const { child } of servers) assert.doesNotMatch(child.said, /MonApp live workshop/u);
+  for (const { child } of servers) assert.doesNotMatch(child.said, /Canevif live workshop/u);
 }
 
 describe('ateliers repris', () => {

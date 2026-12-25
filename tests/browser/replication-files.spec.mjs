@@ -11,7 +11,7 @@ const publicationTitle = 'Confirmer la publication';
 const fileName = 'Compte rendu — atelier.txt';
 const fileBytes = Buffer.from('Synthèse de l’atelier de recette.\n', 'utf8');
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);

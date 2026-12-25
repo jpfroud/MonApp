@@ -31,7 +31,7 @@ test('closed activity history is paged and readable without exposing other ballo
     return response.data;
   }
   async function activities(path, actor, { body, pin = actor.id } = {}) {
-    const headers = { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }) };
+    const headers = { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }) };
     if (body) headers['Content-Type'] = 'application/json';
     const response = await fetch(`${app.url}${path}`, {
       method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(5_000),

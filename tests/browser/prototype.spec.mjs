@@ -555,9 +555,9 @@ test('a delayed raster cannot reactivate a deleted checkbox recreated within one
       });
     });
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
-    peer = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
+    peer = connectBoard(baseURL, board.id, `canevif_session=${session.value}`);
     await peer.open;
     const { draftScope } = await peer.next(message => message.type === 'snapshot');
     async function write(body) {
@@ -669,9 +669,9 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   expect(sent).toHaveLength(0);
 
   const origin = new URL(page.url()).origin;
-  const session = (await page.context().cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(origin)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
-  const peer = connectBoard(origin, board.id, `monapp_session=${session.value}`);
+  const peer = connectBoard(origin, board.id, `canevif_session=${session.value}`);
   try {
     await peer.open;
     const { draftScope } = await peer.next(message => message.type === 'snapshot');

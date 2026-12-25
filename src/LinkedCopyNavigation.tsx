@@ -76,7 +76,7 @@ export default function LinkedCopyNavigation({ boardId, objectId, accountId, ope
     setFeedback(undefined);
     try {
       const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/synced-copies/${encodeURIComponent(objectId)}${query}`, {
-        cache: 'no-store', credentials: 'same-origin', headers: { 'X-MonApp-Account': accountId }, signal,
+        cache: 'no-store', credentials: 'same-origin', headers: { 'X-Canevif-Account': accountId }, signal,
       });
       signal.throwIfAborted();
       if (!available() || active.current !== controller) return;

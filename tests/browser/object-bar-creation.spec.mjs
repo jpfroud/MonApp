@@ -49,7 +49,7 @@ test('a new text or sticky opens with its own bar, without a glimpse of the form
     window.formerBars = 0;
     new MutationObserver(changes => {
       for (const { addedNodes } of changes) for (const node of addedNodes) {
-        if (node instanceof Element && (node.matches('.monapp-canvas__rich-toolbar') || node.querySelector('.monapp-canvas__rich-toolbar'))) window.formerBars += 1;
+        if (node instanceof Element && (node.matches('.canevif-canvas__rich-toolbar') || node.querySelector('.canevif-canvas__rich-toolbar'))) window.formerBars += 1;
       }
     }).observe(document.body, { childList: true, subtree: true });
   });
@@ -80,7 +80,7 @@ test('closing the text editor neither blanks the object nor shifts its bar', asy
     // À chaque image, jusqu’à une demi-seconde après la fermeture : la place de la barre, son bouton de lien et l’encre du texte.
     const frames = page.evaluate(({ left, top }) => new Promise(resolve => {
       const seen = new Set();
-      const canvas = [...document.querySelectorAll('.monapp-canvas canvas')].find(item => item.getBoundingClientRect().width > 300);
+      const canvas = [...document.querySelectorAll('.canevif-canvas canvas')].find(item => item.getBoundingClientRect().width > 300);
       const box = canvas.getBoundingClientRect();
       const scale = canvas.width / box.width;
       const inked = () => {
@@ -92,7 +92,7 @@ test('closing the text editor neither blanks the object nor shifts its bar', asy
       let closed;
       const step = now => {
         const editing = Boolean(document.querySelector('[data-testid="canvas-text-editor"]'));
-        const bar = document.querySelector('.monapp-canvas__selection-toolbar')?.getBoundingClientRect();
+        const bar = document.querySelector('.canevif-canvas__selection-toolbar')?.getBoundingClientRect();
         seen.add(JSON.stringify({ x: Math.round(bar?.x), w: Math.round(bar?.width), link: Boolean(document.querySelector('[aria-label="Lien du texte"]')), text: editing || inked() }));
         if (!editing) closed ??= now;
         if (closed !== undefined && now - closed > 500) resolve([...seen].map(item => JSON.parse(item)));
@@ -249,7 +249,7 @@ async function twoSelectedNotes(page) {
   const notes = [-170, 10].map(x => ({ id: randomUUID(), type: 'sticky', text: 'Consigne', x, y: -80, w: 160, h: 160 }));
   const { at } = await openBoard(page, notes);
   const board = `/api/boards/${new URL(page.url()).searchParams.get('board')}`;
-  const account = async request => ({ 'X-MonApp-Account': (await (await request.get('/api/auth/me')).json()).user.id });
+  const account = async request => ({ 'X-Canevif-Account': (await (await request.get('/api/auth/me')).json()).user.id });
   const headers = await account(page.request);
   await page.mouse.click(...at(0, 200));
   await page.keyboard.press('Control+a');
@@ -329,7 +329,7 @@ test('a zone title keeps the font of the canvas while it is edited', async ({ pa
   const painted = await width();
   expect(painted).toBeGreaterThan(120);
   await page.mouse.dblclick(...at(-240, -130));
-  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
   await page.keyboard.press('End');
   expect(Math.abs(await width() - painted)).toBeLessThanOrEqual(2);
 });

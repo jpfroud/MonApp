@@ -74,7 +74,7 @@ export async function requestWorkshop(path: string, accountId: string, signal: A
     cache: 'no-store',
     credentials: 'same-origin',
     signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
-    headers: { 'X-MonApp-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Canevif-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
     ...(action && { method: 'POST', body: JSON.stringify(action) }),
   });
   const data: unknown = await response.json().catch(() => null);

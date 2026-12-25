@@ -51,7 +51,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     if (busy) return;
     const read = new AbortController();
     const signal = AbortSignal.any([read.signal, AbortSignal.timeout(8_000)]);
-    void request<State>(`${path}?revision=${observedRevision}${named ? '&names=1' : ''}`, 'GET', undefined, signal, { 'X-MonApp-Account': accountId }).then(next => {
+    void request<State>(`${path}?revision=${observedRevision}${named ? '&names=1' : ''}`, 'GET', undefined, signal, { 'X-Canevif-Account': accountId }).then(next => {
       if (!read.signal.aborted) setState(next);
     }, failure => {
       if (read.signal.aborted) return;
@@ -70,10 +70,10 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
       if (toggleCurrent) {
-        await request(path, 'PATCH', { kind, observedRevision }, signal, { 'X-MonApp-Account': accountId });
+        await request(path, 'PATCH', { kind, observedRevision }, signal, { 'X-Canevif-Account': accountId });
       } else {
         const next = await request<State>(path, 'PUT', { kind, present, createdRevision: state.createdRevision }, signal,
-          { 'X-MonApp-Account': accountId });
+          { 'X-Canevif-Account': accountId });
         if (!controller.signal.aborted) setState(next);
       }
     } catch (failure) {
@@ -131,8 +131,8 @@ export function StickyReactionPicker({ anchor, close, ...props }: Props & {
   closeRef.current = close;
   useLayoutEffect(() => {
     const panel = root.current!;
-    const toolbar = anchor.closest('.monapp-canvas__selection-toolbar');
-    const canvas = toolbar?.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('.monapp-canvas__surface');
+    const toolbar = anchor.closest('.canevif-canvas__selection-toolbar');
+    const canvas = toolbar?.closest('.canevif-canvas')?.querySelector<HTMLCanvasElement>('.canevif-canvas__surface');
     function place() {
       if (!anchor.isConnected || (toolbar && !toolbar.hasAttribute('data-positioned')) || !anchor.getClientRects().length) {
         closeRef.current(true);

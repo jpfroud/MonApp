@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 mkdir -p /cles/{sauvegardes,base,schema,service}
-CANEVIF_NOM_BASE="monapp-postgres.$CANEVIF_PROJET.svc" bash /outils/cles.sh
+CANEVIF_NOM_BASE="canevif-postgres.$CANEVIF_PROJET.svc" bash /outils/cles.sh
 for name in backup-password current; do openssl rand -hex 32 | tr -d '\n' > "/cles/$name"; done
 
 account=/var/run/secrets/kubernetes.io/serviceaccount
@@ -25,7 +25,7 @@ poser() {
 }
 poser canevif-base Opaque owner-password=/cles/base/accounts/owner-password service-password=/cles/base/accounts/service-password backup-password=/cles/backup-password
 # Sur OpenShift, le cluster donne ce certificat et le renouvelle.
-[ "${CANEVIF_CERTIFICAT:-}" = cluster ] || poser monapp-postgres-tls kubernetes.io/tls tls.crt=/cles/base/tls/tls.crt tls.key=/cles/base/tls/tls.key ca.crt=/cles/service/ca.crt
+[ "${CANEVIF_CERTIFICAT:-}" = cluster ] || poser canevif-postgres-tls kubernetes.io/tls tls.crt=/cles/base/tls/tls.crt tls.key=/cles/base/tls/tls.key ca.crt=/cles/service/ca.crt
 # Docker Desktop à plusieurs pods : ils servent tous le même certificat, que le navigateur ne connaît pas.
 if [ -n "${CANEVIF_HTTPS_NOM:-}" ]; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 365 -subj "/CN=$CANEVIF_HTTPS_NOM" -addext "subjectAltName=DNS:$CANEVIF_HTTPS_NOM" \

@@ -5,15 +5,15 @@ kind: Kustomization
 resources: [../../base, route.yaml, autorite.yaml]
 components: [../../components/adresse]
 configMapGenerator:
-  - { name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://canevif.example.test', MONAPP_VISITOR_LINKS=1, MONAPP_VISITOR_CONTRIBUTION=1] }
+  - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://canevif.example.test', CANEVIF_VISITOR_LINKS=1, CANEVIF_VISITOR_CONTRIBUTION=1] }
 patches:
   # Le projet choisit les identités : en écrire une ferait refuser le pod.
-  - target: { kind: Deployment, name: monapp }
+  - target: { kind: Deployment, name: canevif }
     patch: |
       - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
       - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
       - { op: remove, path: /spec/template/spec/securityContext/fsGroup }
-  - target: { kind: StatefulSet, name: monapp-postgres }
+  - target: { kind: StatefulSet, name: canevif-postgres }
     patch: |
       - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
       - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
@@ -23,7 +23,7 @@ patches:
       - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
       - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
       - { op: remove, path: /spec/template/spec/securityContext/fsGroup }
-  - target: { kind: CronJob, name: monapp-postgres-sauvegarde }
+  - target: { kind: CronJob, name: canevif-postgres-sauvegarde }
     patch: |
       - { op: remove, path: /spec/jobTemplate/spec/template/spec/securityContext/runAsUser }
       - { op: remove, path: /spec/jobTemplate/spec/template/spec/securityContext/runAsGroup }
@@ -32,7 +32,7 @@ patches:
   - patch: |
       apiVersion: v1
       kind: Service
-      metadata: { name: monapp-postgres, annotations: { service.beta.openshift.io/serving-cert-secret-name: monapp-postgres-tls } }
+      metadata: { name: canevif-postgres, annotations: { service.beta.openshift.io/serving-cert-secret-name: canevif-postgres-tls } }
   - patch: |
       apiVersion: batch/v1
       kind: Job
@@ -41,10 +41,10 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
-      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: monapp-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }
+      metadata: { name: canevif }
+      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: canevif-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }
   - patch: |
       apiVersion: batch/v1
       kind: CronJob
-      metadata: { name: monapp-postgres-sauvegarde }
-      spec: { jobTemplate: { spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: monapp-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } } } }
+      metadata: { name: canevif-postgres-sauvegarde }
+      spec: { jobTemplate: { spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: canevif-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } } } }

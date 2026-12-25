@@ -16,7 +16,7 @@ async function workspace(t, { installed = true } = {}) {
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'viewer', 'guest', 'outsider']) people[name] = await account(app.url, name);
-  const call = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-MonApp-Account': person.id }), ...headers } });
+  const call = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-Canevif-Account': person.id }), ...headers } });
   const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${code(answer)}`); return answer.data; };
   async function space(owner, name) {
     const { organization } = await ok(owner, '/api/organizations', 'POST', { name });
@@ -63,7 +63,7 @@ test('whoever administers a space arranges its colours, and a stale or invalid l
     assert.equal((await f.call(person, f.palette)).status, status);
     assert.equal((await f.call(person, f.palette, 'PUT', next([]))).status, status);
   }
-  assert.equal(code(await f.call(f.owner, f.palette, 'PUT', next([]), { 'X-MonApp-Account': f.admin.id })), '403 membership_account_changed');
+  assert.equal(code(await f.call(f.owner, f.palette, 'PUT', next([]), { 'X-Canevif-Account': f.admin.id })), '403 membership_account_changed');
   assert.deepEqual((await f.ok(f.owner, f.palette)).palette, { colors: ['#aabbcc', '#112233'], revision: 2 });
 
   const db = new DatabaseSync(f.database.path, { readOnly: true });
@@ -96,7 +96,7 @@ test('a board gives the colours of its own space to those who write in it, and t
   assert.equal((await f.call(f.member, `${f.colors}/${other.id}`)).status, 404);
   assert.equal((await f.call(f.member, f.colors, 'PUT', { colors: [], revision: 1 })).status, 404);
   assert.equal((await f.call(f.guest, f.colors, 'PUT', { colors: [], revision: 1 })).status, 403);
-  assert.equal(code(await f.call(f.member, f.colors, 'GET', undefined, { 'X-MonApp-Account': f.owner.id })), '403 board_account_changed');
+  assert.equal(code(await f.call(f.member, f.colors, 'GET', undefined, { 'X-Canevif-Account': f.owner.id })), '403 board_account_changed');
 
   const { board } = await f.ok(f.owner, '/api/boards', 'POST', { name: 'Personnel' });
   assert.equal((await f.ok(f.owner, `/api/boards/${board.id}`)).board.spaceColors, undefined);

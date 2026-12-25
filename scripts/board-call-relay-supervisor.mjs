@@ -6,14 +6,14 @@ import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const socketPath = '/run/monapp-call-control/relay.sock';
+const socketPath = '/run/canevif-call-control/relay.sock';
 const maxBudgetMs = 5_000;
 const terminateGraceMs = 400;
 const forceLeadMs = 50;
 const maxBodyBytes = 256;
 const defaultLeaseDurationMs = 3_000;
 const configPath = '/run/livekit.yaml';
-const projectionPath = '/run/secrets/monapp-call-group';
+const projectionPath = '/run/secrets/canevif-call-group';
 const tempRoot = '/tmp';
 const tmpfsType = 0x01021994;
 const instanceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -282,9 +282,9 @@ async function run() {
   if (!directory.isDirectory() || directory.uid !== process.geteuid() || directory.gid !== process.getegid()
       || (directory.mode & 0o7777) !== 0o750) throw new Error('Invalid private socket directory');
   process.umask(0o027);
-  const mode = process.env.MONAPP_RELAY_RECOVERY ?? '0';
+  const mode = process.env.CANEVIF_RELAY_RECOVERY ?? '0';
   if (mode !== '0' && mode !== '1') throw new Error('Invalid relay recovery mode');
-  const standby = process.env.MONAPP_RELAY_STANDBY_ON_STALE_VOLUME ?? '0';
+  const standby = process.env.CANEVIF_RELAY_STANDBY_ON_STALE_VOLUME ?? '0';
   if (standby !== '0' && (standby !== '1' || mode !== '1')) throw new Error('Invalid relay standby mode');
   let recoveryFiles;
   if (mode === '1') {

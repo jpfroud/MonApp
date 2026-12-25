@@ -83,7 +83,7 @@ class ActivityHistoryError extends Error {
 
 async function requestHistory(url: string, accountId: string, signal: AbortSignal, selection: string | null) {
   const response = await fetch(url, {
-    headers: { 'X-MonApp-Account': accountId }, cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+    headers: { 'X-Canevif-Account': accountId }, cache: 'no-store', credentials: 'same-origin', redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
   });
   if (accessLost(response.status)) throw new ActivityHistoryError(response.status, unavailable);

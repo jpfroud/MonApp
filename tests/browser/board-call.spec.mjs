@@ -9,7 +9,7 @@ const sameOriginCapture = 'camera=(self), microphone=(self), display-capture=(se
 const callSelector = { name: 'Appel du tableau', exact: true };
 
 function startCallServer(dbPath, relay = {}) {
-  const settings = { MONAPP_BOARD_CALLS: '1', ...relay };
+  const settings = { CANEVIF_BOARD_CALLS: '1', ...relay };
   const previous = Object.keys(settings).map(key => [key, process.env[key]]);
   Object.assign(process.env, settings);
   try { return startServer(dbPath, { secureCookies: false }); }
@@ -293,15 +293,15 @@ test.describe('real browser media with synthetic sources', () => {
     let browser;
     try {
       browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
-      const relayUrl = process.env.MONAPP_TEST_CALL_TURN_URL;
-      const relaySecret = process.env.MONAPP_TEST_CALL_TURN_SECRET;
+      const relayUrl = process.env.CANEVIF_TEST_CALL_TURN_URL;
+      const relaySecret = process.env.CANEVIF_TEST_CALL_TURN_SECRET;
       if (relayUrl || relaySecret) {
         if (!/^turn:127[.]0[.]0[.]1:\d{1,5}\?transport=tcp$/u.test(relayUrl ?? '') || !relaySecret) {
           throw new Error('Le relais de recette doit utiliser un service TURN isolé en boucle locale.');
         }
       }
       fixture = await startCallServer(database.path, relayUrl ? {
-        MONAPP_CALL_TURN_URLS: relayUrl, MONAPP_CALL_TURN_SECRET: relaySecret,
+        CANEVIF_CALL_TURN_URLS: relayUrl, CANEVIF_CALL_TURN_SECRET: relaySecret,
       } : {});
       async function pageFor(name, instrumented) {
         const context = await browser.newContext({ baseURL: fixture.url });
@@ -548,8 +548,8 @@ test('a configured application passes participant-specific TURN settings to real
     turn.listen(0, '127.0.0.1');
     await ready;
     const url = 'turn:127.0.0.1:' + turn.address().port + '?transport=tcp';
-    fixture = await startCallServer(database.path, { MONAPP_CALL_TURN_URLS: url,
-      MONAPP_CALL_TURN_SECRET: 'synthetic-turn-browser-secret-for-this-test' });
+    fixture = await startCallServer(database.path, { CANEVIF_CALL_TURN_URLS: url,
+      CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-browser-secret-for-this-test' });
     async function member(name) {
       const context = await browser.newContext({ baseURL: fixture.url });
       contexts.push(context);

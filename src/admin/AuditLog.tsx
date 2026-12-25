@@ -66,7 +66,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
     if (cursor) params.set('cursor', cursor);
     setBusy(true);
     setError('');
-    void request<AuditPage>(`${path}/audit?${params}`, controller.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(result => {
+    void request<AuditPage>(`${path}/audit?${params}`, controller.signal, 'GET', undefined, { 'X-Canevif-Account': accountId }).then(result => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.events)) throw new Error(t('Le journal est indisponible.'));
       setPage(result);
@@ -96,7 +96,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
     try {
       const response = await fetch(`${path}/audit/export?${params}`, {
         mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-        headers: { 'X-MonApp-Account': accountId },
+        headers: { 'X-Canevif-Account': accountId },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
       });
       if (!response.ok) {

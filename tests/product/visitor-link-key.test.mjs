@@ -96,7 +96,7 @@ test('two processes share one key, and a refused folder still issues links', asy
 test('shared keys come from a mounted folder, are refused clearly, and never show in a message', async t => {
   const folder = await mkdtemp(join(await realpath(tmpdir()), 'canevif-cles-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const env = { MONAPP_KEYS: folder };
+  const env = { CANEVIF_KEYS: folder };
   const put = (name, value) => value === undefined ? rm(join(folder, name), { force: true }) : writeFile(join(folder, name), value);
   const newKey = () => randomBytes(32).toString('hex');
   const refused = (expected, ...hidden) => assert.throws(() => processSecret(env), error => {
@@ -109,8 +109,8 @@ test('shared keys come from a mounted folder, are refused clearly, and never sho
   assert.equal(processSecret({}).shared, undefined);
   assert.notDeepEqual(processSecret({}).current, processSecret({}).current);
   assert.throws(() => processSecret({}, { required: true }), { code: 'shared_keys_invalid' });
-  assert.throws(() => processSecret({ MONAPP_KEYS: 'cles' }), /chemin absolu/u);
-  assert.throws(() => processSecret({ MONAPP_KEYS: '' }), /chemin absolu/u);
+  assert.throws(() => processSecret({ CANEVIF_KEYS: 'cles' }), /chemin absolu/u);
+  assert.throws(() => processSecret({ CANEVIF_KEYS: '' }), /chemin absolu/u);
 
   refused(/« current » manque/u);
   const [current, next] = [newKey(), newKey()];

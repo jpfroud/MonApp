@@ -12,7 +12,7 @@ const options = { timeout: 90_000 };
 describe('pods, serveur complet', { concurrency: 2 }, () => {
   test('un pod sans clé commune ne démarre pas, et le dit', options, async t => {
     const base = await serviceBase(t);
-    await assert.rejects(serve(t, base.address(), 'pod-a', { MONAPP_KEYS: undefined }), /MONAPP_KEYS : plusieurs pods partagent des clés/u);
+    await assert.rejects(serve(t, base.address(), 'pod-a', { CANEVIF_KEYS: undefined }), /CANEVIF_KEYS : plusieurs pods partagent des clés/u);
   });
 
   test('un tableau ouvert sur un pod se sert aussi par l’autre, sans rien dire à qui n’y a pas droit ; il passe à l’autre une fois fermé', options, async t => {

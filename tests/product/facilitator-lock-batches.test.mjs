@@ -30,7 +30,7 @@ async function fixture(t, extra = []) {
   });
   assert.equal(imported.status, 201, imported.data.code);
   const boardId = imported.data.board.id;
-  const call = (path, method, body, actor = owner, headers = { 'X-MonApp-Account': actor.id }) =>
+  const call = (path, method, body, actor = owner, headers = { 'X-Canevif-Account': actor.id }) =>
     request(app.url, '/api/boards/' + boardId + path, { cookie: actor.cookie, method, body, headers });
   const scene = async () => (await call('')).data;
   const state = async target => (await call('/object-lock/' + target.id)).data;
@@ -129,7 +129,7 @@ test('facilitator batch reads, changes and replays require the pinned current ow
     assert.equal((await send({ ...body, draftScope: peer.snapshot.draftScope }, editor)).status, 403);
     assert.equal((await send(body, reader)).status, 403);
     assert.equal((await send(body, f.owner, {})).data.code, 'facilitator_lock_account_changed');
-    assert.equal((await send(body, f.owner, { 'X-MonApp-Account': editor.id })).status, 403);
+    assert.equal((await send(body, f.owner, { 'X-Canevif-Account': editor.id })).status, 403);
     assert.equal((await send({ ...body, draftScope: randomUUID() })).data.code, 'write_scope_changed');
   }
   f.live.send({ type: 'shared-presentation-start', draftScope });
@@ -256,7 +256,7 @@ test('an undone visitor edit invalidates the preview and a failed second claim r
   const command = confirm(stale, send(stale).preview.version);
   const link = store.visitorLinks.create(board.id, owner.id, 3_600_000, null, 'contribute');
   const { token } = store.visitorLinks.redeem(link.token, null);
-  const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+  const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
   const linkId = link.link.id;
   const [{ scope }] = store.visitorLinks.liveStates([{ sessionHash, linkId }]);
   const visitorWrite = input => store.visitorLinks.writeNote(sessionHash, linkId, visitorNoteOperation(input), scope);

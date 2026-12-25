@@ -45,7 +45,7 @@ test('an owner names an administrator, who runs the space, then hands the space 
     };
     const [owner, admin, member] = [await visit('Camille Martin'), await visit('Malo Lefèvre'), await visit('Lina Petit')];
     const { user: { id: ownerId } } = await (await owner.page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': ownerId };
+    const headers = { 'X-Canevif-Account': ownerId };
     const { organization } = await (await owner.page.request.post('/api/organizations', { data: { name: 'Studio Horizon' } })).json();
     for (const { page } of [admin, member]) {
       const { token } = await (await owner.page.request.post(`/api/organizations/${organization.id}/invites`, { headers, data: {} })).json();

@@ -21,7 +21,7 @@ test('a frozen workshop timer survives restart and can resume only once', { time
   const { id } = created.data.board;
   const path = `/api/boards/${id}/workshop`;
   const api = (actor, target, body) => request(app.url, target, {
-    cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method: body ? 'POST' : 'GET', body,
+    cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method: body ? 'POST' : 'GET', body,
   });
   assert.equal((await api(owner, `/api/boards/${id}/share`, { email: reader.email, role: 'viewer' })).status, 200);
   const command = (actor, body) => api(actor, path + '?timerPause=1', body);
@@ -144,7 +144,7 @@ test('time is added by the wanted amount, paused or not, up to two hours', { tim
   const [owner, reader] = await Promise.all([account(app.url, 'Alix'), account(app.url, 'Camille')]);
   const { id } = (await request(app.url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Temps ajouté' } })).data.board;
   assert.equal((await request(app.url, `/api/boards/${id}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reader.email, role: 'editor' } })).status, 200);
-  const command = (actor, body) => request(app.url, `/api/boards/${id}/workshop?timerPause=1`, { cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method: 'POST', body });
+  const command = (actor, body) => request(app.url, `/api/boards/${id}/workshop?timerPause=1`, { cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method: 'POST', body });
   const { data } = await command(owner, { action: 'timer-start', durationSeconds: 60 });
   assert.equal(data.timerExtensionSupported, true);
   const running = { action: 'timer-extend', expectedEndsAt: data.timer.endsAt, expectedTimerToken: data.timer.timerToken };

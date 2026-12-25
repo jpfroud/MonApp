@@ -134,7 +134,7 @@ function AudienceControls({ boardId, accountId, activeActivityId, organization }
     if (method === 'POST' || method === 'DELETE') setIssued(null);
     try {
       const result = await audienceRequest<{ audience: unknown; code?: unknown }>(path, {
-        method, body, headers: { 'X-MonApp-Account': accountId }, signal: controller.signal, fallback: audienceFailure,
+        method, body, headers: { 'X-Canevif-Account': accountId }, signal: controller.signal, fallback: audienceFailure,
       });
       if (controller.signal.aborted) return;
       const invitation = summary(result.audience);

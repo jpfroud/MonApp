@@ -15,7 +15,7 @@ export function mayFacilitate(role: Role, facilitator: boolean) {
 export async function designateFacilitator(boardId: string, accountId: string, userId: string, facilitator: boolean): Promise<Member[]> {
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/facilitators/${encodeURIComponent(userId)}`, {
     method: 'PUT', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8_000),
-    headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId }, body: JSON.stringify({ facilitator }),
+    headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': accountId }, body: JSON.stringify({ facilitator }),
   });
   const data: { members: Member[] } | null = await response.json().catch(() => null);
   if (!response.ok || !data) throw new Error(getApiError(data, t('Le rôle n’a pas pu être modifié. Réessayez.')));

@@ -58,7 +58,7 @@ async function session(t, objects) {
   const state = { app: await startServer(database.path), database };
   t.after(async () => { await state.app?.close(); await database.close(); });
   const owner = await account(state.app.url, 'Inès');
-  const call = (path, method = 'GET', body) => request(state.app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (path, method = 'GET', body) => request(state.app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const imported = await call('/api/boards/import', 'POST', { name: 'Lié', objects });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const { id } = imported.data.board;

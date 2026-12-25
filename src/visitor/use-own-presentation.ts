@@ -36,7 +36,7 @@ export function useOwnPresentation({ linkId, scope, scene, covered, stopped, say
     const controller = asked.current = new AbortController();
     try {
       const response = await fetch('/api/visitors/presentation', { cache: 'no-store', credentials: 'same-origin',
-        headers: { 'X-MonApp-Visit': linkId, 'X-MonApp-Visit-Scope': scope }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) });
+        headers: { 'X-Canevif-Visit': linkId, 'X-Canevif-Visit-Scope': scope }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) });
       const data: unknown = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
       if (!response.ok || !data) return say(getApiError(data, t('La présentation est momentanément indisponible.')));

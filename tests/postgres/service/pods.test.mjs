@@ -293,7 +293,7 @@ test('vingt pods entrent ensemble quand la limite le permet ; seize sans réglag
   const states = await Promise.all(pods.map(item => item.run('state')));
   assert.deepEqual(states.map(({ seat }) => seat).toSorted((a, b) => a - b), Array.from({ length: 20 }, (_, index) => index + 1));
   assert.equal(states.filter(({ tends }) => tends).length, 1);
-  await assert.rejects(pod(t, base.address(), 'pod-de-trop', { POD_MOST: '20' }), /20 pods servent déjà cette base.*MONAPP_PODS_MAX/u);
+  await assert.rejects(pod(t, base.address(), 'pod-de-trop', { POD_MOST: '20' }), /20 pods servent déjà cette base.*CANEVIF_PODS_MAX/u);
   await assert.rejects(pod(t, base.address(), 'pod-sans-reglage'), /16 pods servent déjà cette base/u);
   // Le dernier écrit et se compte à sa place, au-delà de ce que le schéma admettait avant.
   const last = pods[states.findIndex(({ seat }) => seat === 20)];
@@ -557,11 +557,11 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
 });
 
 test('sans réglage un seul pod sert ; avec, chaque pod dit son nom, son adresse et son port', () => {
-  const full = { NODE_ENV: 'production', MONAPP_POD_PORT: '4174', MONAPP_POD_NAME: 'canevif-0', MONAPP_POD_IP: '10.0.0.7' };
-  for (const alone of [{}, { MONAPP_POD_PORT: '' }, { ...full, MONAPP_POD_PORT: undefined }]) assert.equal(podSettings(alone), undefined);
+  const full = { NODE_ENV: 'production', CANEVIF_POD_PORT: '4174', CANEVIF_POD_NAME: 'canevif-0', CANEVIF_POD_IP: '10.0.0.7' };
+  for (const alone of [{}, { CANEVIF_POD_PORT: '' }, { ...full, CANEVIF_POD_PORT: undefined }]) assert.equal(podSettings(alone), undefined);
   assert.deepEqual(podSettings(full), { most: 16, name: 'canevif-0', address: '10.0.0.7', port: 4174 });
-  assert.equal(podSettings({ ...full, MONAPP_PODS_MAX: '64' }).most, 64);
-  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }, { MONAPP_POD_IP: '0.0.0.0' }, { MONAPP_POD_IP: '::' }, { MONAPP_PODS_MAX: '65' }, { MONAPP_PODS_MAX: '1' }, { MONAPP_PODS_MAX: 'dix' }]) {
+  assert.equal(podSettings({ ...full, CANEVIF_PODS_MAX: '64' }).most, 64);
+  for (const change of [{ CANEVIF_POD_PORT: '80' }, { CANEVIF_POD_PORT: '4173' }, { CANEVIF_POD_PORT: 'x' }, { CANEVIF_POD_NAME: '' }, { CANEVIF_POD_NAME: 'A b' }, { CANEVIF_POD_IP: 'canevif' }, { CANEVIF_POD_IP: '0.0.0.0' }, { CANEVIF_POD_IP: '::' }, { CANEVIF_PODS_MAX: '65' }, { CANEVIF_PODS_MAX: '1' }, { CANEVIF_PODS_MAX: 'dix' }]) {
     assert.throws(() => podSettings({ ...full, ...change }), { code: 'pods_refused' }, JSON.stringify(change));
   }
 });

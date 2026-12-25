@@ -4,7 +4,7 @@
 # <contrôles.md> : les contrôles réellement passés sur ce commit ; il termine le guide. Sans lui, le script s'arrête après l'image.
 # PREVERSION_IMAGE désigne une image déjà construite pour ce commit, par exemple celle que garde .github/workflows/preversion.yml :
 # le paquet contient alors exactement celle qui a été contrôlée.
-# Docker doit tourner. MONAPP_NODE_IMAGE remplace l'image de construction, par exemple pour y ajouter le certificat d'un proxy :
+# Docker doit tourner. CANEVIF_NODE_IMAGE remplace l'image de construction, par exemple pour y ajouter le certificat d'un proxy :
 # elle doit prolonger celle du Dockerfile, car son programme Node est livré. TRIVY_IMAGE et TRIVY_CACHE désignent un scanner et
 # sa base déjà téléchargés. PREVERSION_GUIDE remplace le guide du commit, quand il a été écrit après lui.
 set -euo pipefail
@@ -19,20 +19,20 @@ mkdir "$source" "$package"
 git -C "$repo" archive --format=tar "$commit" | tar -x -C "$source"
 
 layers() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1"; }
-if [ -n "${MONAPP_NODE_IMAGE:-}" ]; then
+if [ -n "${CANEVIF_NODE_IMAGE:-}" ]; then
   # Le Dockerfile d’un commit d’avant le lot 80 nomme autrement cette variable.
   node_arg=$(sed -n 's/^ARG \([A-Z]*_NODE_IMAGE\)=.*/\1/p' "$source/Dockerfile")
   pinned=$(sed -n "s/^ARG $node_arg=//p" "$source/Dockerfile")
   docker image inspect "$pinned" > /dev/null 2>&1 || docker pull --quiet "$pinned" > /dev/null
   expected=$(layers "$pinned")
-  [ "$(layers "$MONAPP_NODE_IMAGE" | head -n "$(wc -l <<< "$expected")")" = "$expected" ] \
-    || { echo "MONAPP_NODE_IMAGE ne prolonge pas $pinned."; exit 1; }
+  [ "$(layers "$CANEVIF_NODE_IMAGE" | head -n "$(wc -l <<< "$expected")")" = "$expected" ] \
+    || { echo "CANEVIF_NODE_IMAGE ne prolonge pas $pinned."; exit 1; }
 fi
 [ -z "${PREVERSION_IMAGE:-}" ] || docker load --input "$PREVERSION_IMAGE" > /dev/null
 if [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" != "$commit" ]; then
   [ -z "${PREVERSION_IMAGE:-}" ] || { echo "$PREVERSION_IMAGE ne contient pas l'image de $commit."; exit 1; }
   docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false --progress=plain --network host \
-    ${MONAPP_NODE_IMAGE:+--build-arg "$node_arg"="$MONAPP_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
+    ${CANEVIF_NODE_IMAGE:+--build-arg "$node_arg"="$CANEVIF_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
     --label "org.opencontainers.image.revision=$commit" --target production --tag "$image" "$source" > "$out/construction.log" 2>&1 \
     || { tail -15 "$out/construction.log"; exit 1; }
 fi

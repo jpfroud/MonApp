@@ -70,7 +70,7 @@ function another(short, broken) {
   const before = /\$image = '(canevif:recette-\w+)'/u.exec(readFileSync(join(current, 'canevif.ps1'), 'utf8'))[1];
   mkdirSync(join(work, `${short}-image`));
   writeFileSync(join(work, `${short}-image/index.mjs`), "console.error('version abîmée'); process.exit(1);\n");
-  writeFileSync(join(work, `${short}-image/Dockerfile`), `FROM ${before}\nLABEL org.opencontainers.image.revision=${commit}\n${broken ? 'COPY index.mjs /opt/monapp/server/index.mjs\n' : ''}`);
+  writeFileSync(join(work, `${short}-image/Dockerfile`), `FROM ${before}\nLABEL org.opencontainers.image.revision=${commit}\n${broken ? 'COPY index.mjs /opt/canevif/server/index.mjs\n' : ''}`);
   docker('build', '-q', '-t', `canevif:recette-${short}`, join(work, `${short}-image`));
   const script = readFileSync(join(folder, 'canevif.ps1'), 'utf8').replaceAll(before.split('-').at(-1), short).replace(/\$commit = '[0-9a-f]{40}'/u, `$commit = '${commit}'`);
   writeFileSync(join(folder, 'canevif.ps1'), script);
@@ -83,9 +83,9 @@ const cookies = answered => answered.cookies.map(line => line.split(';')[0]).joi
 /** Une version d’avant la onzième attend l’en-tête à l’ancien nom, et la nouvelle le refuse. */
 let olderIsFormer;
 function accountHeader() {
-  if (!older || served() !== image(older)) return 'X-MonApp-Account';
+  if (!older || served() !== image(older)) return 'X-Canevif-Account';
   olderIsFormer ??= docker('image', 'inspect', '--format', '{{.Config.WorkingDir}}', image(older)) === `/opt/${sealedName}`;
-  return olderIsFormer ? `X-${sealedName}-Account` : 'X-MonApp-Account';
+  return olderIsFormer ? `X-${sealedName}-Account` : 'X-Canevif-Account';
 }
 async function person(name) {
   const account = { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
@@ -103,7 +103,7 @@ const finds = async ({ who, board, text }) => { if (!await ready()) return false
 async function works(text) { if (!await ready()) throw new Error('Canevif ne répond pas'); const who = await person('Camille Martin'); return { who, text, board: await makeBoard(who, text) }; }
 const administers = async who => (await call(secure, 'GET', '/api/auth/me', { headers: who.headers })).body?.applicationAdministrator === true;
 const served = () => docker('ps', '--filter', 'publish=8443', '--format', '{{.Image}}');
-const app = 'canevif-app-monapp-1';
+const app = 'canevif-app-canevif-1';
 const port = () => docker('port', app);
 const settings = () => docker('inspect', '--format', '{{json .Config.Env}}{{json .Mounts}}{{json .HostConfig.ExtraHosts}}', app);
 /** Sans fichier d’état, rien n’a encore changé : seule l’ancienne version peut servir. */
@@ -161,11 +161,11 @@ try {
     check('IA incomplète : refusée avant de toucher à quoi que ce soit', partial.status === 1 && !partial.text.includes('Arrêt de la version'), partial.text);
     writeFileSync(join(current, 'clé $IA.txt'), randomUUID());
     const clever = play(current, ['-IaAdresse', 'http://host.docker.internal:11434/v1', '-IaModele', 'modele-$essai "7b"', '-IaCle', 'clé $IA.txt']);
-    const wanted = ['MONAPP_AI_MODEL=modele-$essai \\"7b\\"', '/run/secrets/canevif-ai-key', 'host.docker.internal', 'MONAPP_PASSWORD_REGISTRATION=0'];
+    const wanted = ['CANEVIF_AI_MODEL=modele-$essai \\"7b\\"', '/run/secrets/canevif-ai-key', 'host.docker.internal', 'CANEVIF_PASSWORD_REGISTRATION=0'];
     check('IA branchée, dollar et guillemet compris, inscription toujours fermée', clever.status === 0 && wanted.every(part => settings().includes(part)), `${clever.text}\n${settings()}`);
     check('IA et inscription gardées', play(current, []).status === 0 && wanted.every(part => settings().includes(part)), settings());
     const plain = play(current, ['-SansIa', '-Inscription', 'ouverte']);
-    check('IA retirée, inscription rouverte', plain.status === 0 && !settings().includes('MONAPP_AI_') && !settings().includes('canevif-ai-key') && settings().includes('MONAPP_PASSWORD_REGISTRATION=1'), `${plain.text}\n${settings()}`);
+    check('IA retirée, inscription rouverte', plain.status === 0 && !settings().includes('CANEVIF_AI_') && !settings().includes('canevif-ai-key') && settings().includes('CANEVIF_PASSWORD_REGISTRATION=1'), `${plain.text}\n${settings()}`);
     const closed = play(current, ['-Reseau', 'localhost']);
     check('refermé', closed.status === 0 && port() === '4173/tcp -> 127.0.0.1:8443' && await finds(first), closed.text);
     const none = play(current, ['-Retour']);

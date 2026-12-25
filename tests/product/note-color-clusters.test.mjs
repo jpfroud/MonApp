@@ -62,7 +62,7 @@ async function fixture(t) {
   async function cluster(user, body, { action = '', pin = user?.id } = {}) {
     const response = await fetch(`${app.url}${path}/note-color-clusters${action ? `/${action}` : ''}`, {
       method: 'POST', signal: AbortSignal.timeout(5_000), body: JSON.stringify(body),
-      headers: { Origin: app.url, 'Content-Type': 'application/json', ...(user && { Cookie: user.cookie }), ...(pin && { 'X-MonApp-Account': pin }) },
+      headers: { Origin: app.url, 'Content-Type': 'application/json', ...(user && { Cookie: user.cookie }), ...(pin && { 'X-Canevif-Account': pin }) },
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
     return { status: response.status, data: await response.json() };

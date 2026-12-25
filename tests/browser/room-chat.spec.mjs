@@ -11,7 +11,7 @@ async function accountHeader(view) {
   const response = await view.request.get('/api/auth/me');
   expect(response.status()).toBe(200);
   const { user } = await response.json();
-  return { 'X-MonApp-Account': user.id };
+  return { 'X-Canevif-Account': user.id };
 }
 
 async function openBoard(view, id) {

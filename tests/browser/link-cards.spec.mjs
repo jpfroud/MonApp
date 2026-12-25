@@ -354,7 +354,7 @@ test('a text link to an invitation hides its address and warns before opening', 
   await reader.getByRole('button', { name: 'Liens du texte', exact: true }).click();
   await expect(reader.locator('body')).not.toContainText('JETON');
   const pages = context.pages().length;
-  await reader.locator('.monapp-text-links a').click();
+  await reader.locator('.canevif-text-links a').click();
   await expect(warningOf(reader)).toBeVisible();
   expect(context.pages()).toHaveLength(pages);
 });

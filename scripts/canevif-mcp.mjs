@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { Socket } from 'node:net';
 import { Worker } from 'node:worker_threads';
-import { boardReaderConfig, BoardToolError, createBoardReader, mcpCallLimit } from './monapp-mcp-reader.mjs';
+import { boardReaderConfig, BoardToolError, createBoardReader, mcpCallLimit } from './canevif-mcp-reader.mjs';
 import { stopOnFormerSettings } from '../server/former-name.mjs';
 import { isRecord } from '../server/validation.mjs';
 
@@ -40,7 +40,7 @@ function outputStream() {
 }
 
 async function run(input, config) {
-  const watchdog = new Worker(new URL('./monapp-mcp-output-watchdog.mjs', import.meta.url), { env: {} });
+  const watchdog = new Worker(new URL('./canevif-mcp-output-watchdog.mjs', import.meta.url), { env: {} });
   await once(watchdog, 'online');
   watchdog.unref();
   const output = outputStream();
@@ -100,7 +100,7 @@ async function run(input, config) {
         const data = await reader.read(name, args, controller.signal);
         result = { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
       } catch (failure) {
-        result = toolError(failure instanceof BoardToolError ? failure.message : 'La lecture MonApp a échoué ou a expiré.');
+        result = toolError(failure instanceof BoardToolError ? failure.message : 'La lecture Canevif a échoué ou a expiré.');
       }
       if (!controller.signal.aborted) await send({ id, result });
     })().finally(() => pending.delete(id));
@@ -134,7 +134,7 @@ async function run(input, config) {
         return;
       }
       phase = 'starting';
-      await send({ id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'monapp-board-reader', version: '1.0.0' } } });
+      await send({ id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'canevif-board-reader', version: '1.0.0' } } });
       return;
     }
     if (phase !== 'ready') { await error(id, -32002, 'Initialisez la connexion MCP.'); return; }
@@ -177,6 +177,6 @@ stopOnFormerSettings();
 try {
   await run(process.stdin, boardReaderConfig(process.env));
 } catch {
-  process.stderr.write('Passerelle MCP MonApp arrêtée. Vérifiez la configuration ou le flux stdio.\n');
+  process.stderr.write('Passerelle MCP Canevif arrêtée. Vérifiez la configuration ou le flux stdio.\n');
   process.exitCode = 1;
 }

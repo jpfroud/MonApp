@@ -46,7 +46,7 @@ test('text color search counts visible rich ranges once, inherited ink and confi
     const transparentModern = item('text', 'Encre invisible moderne', 1200, { textColor: 'rgb(255 0 0 / 0%)' });
     const textFormats = [rich(mixed, [{ start: 0, end: 5, color: '#ff0000' }, { start: 11, end: 16, color: '#ff0000' }]),
       rich(full, [{ start: 0, end: full.text.length, color: '#ff0000' }])];
-    const imported = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' }, data: {
+    const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' }, data: {
       format: 'canevif-board', version: 2, name: 'Recherche des encres', scene: { objects: [mixed, full, paragraph, plain, hidden, blank, line, transparent, transparentModern], textFormats },
     } });
     expect(imported.status(), await imported.text()).toBe(201);
@@ -67,7 +67,7 @@ test('text color search counts visible rich ranges once, inherited ink and confi
     await expect(color(outline, '#ff0000')).toHaveAccessibleName('#ff0000, 0 objet');
     await color(outline, '#0000ff').click();
     await expect(rows.first()).toContainText(paragraph.text);
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await live.open;
     const { draftScope, revision } = await live.next(frame => frame.type === 'snapshot');
@@ -87,7 +87,7 @@ test('linked rich ink and inherited paragraph ink follow their current permissio
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Anne Encre liée'), registerByApi(reader, 'Lecture Encre liée')]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const original = item('sticky', 'Source en couleur', 0);
     const sourceResponse = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Source', scene: { objects: [original], textFormats: [rich(original, [
@@ -137,7 +137,7 @@ test('color catalogue remains bounded and the exact color can be selected beyond
   const textFormats = notes.map((note, index) => rich(note, Array.from({ length: 100 }, (_, i) => ({
     start: i, end: i + 1, color: colorAt(index * 100 + i),
   }))));
-  const imported = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: {
+  const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: {
     format: 'canevif-board', version: 2, name: 'Catalogue', scene: { objects: notes, textFormats },
   } });
   expect(imported.status()).toBe(201);
@@ -165,8 +165,8 @@ test('plain replacement skips rich labels and searches actual table cells', asyn
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const plain = item('sticky', 'A remplacer', -240, { textColor: '#ff0000' });
   const styled = item('sticky', 'A remplacer', 0);
-  const grid = item('table', 'monapp-table/1\n[["Valeur"],["Autre"]]', 240);
-  const imported = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: {
+  const grid = item('table', 'canevif/table\n[["Valeur"],["Autre"]]', 240);
+  const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: {
     format: 'canevif-board', version: 2, name: 'Remplacement', scene: { objects: [plain, styled, grid], textFormats: [rich(styled, [
       { start: 0, end: styled.text.length, color: '#ff0000' },
     ])] },
@@ -175,7 +175,7 @@ test('plain replacement skips rich labels and searches actual table cells', asyn
   const { board } = await imported.json();
   const outline = await openSearch(page, board.id);
   const query = outline.getByRole('searchbox', { name: 'Rechercher un objet' });
-  await query.fill('monapp-table/1');
+  await query.fill('canevif/table');
   await expect(outline.locator('.outline-list li')).toHaveCount(0);
   await query.fill('A remplacer');
   await color(outline, '#ff0000').click();

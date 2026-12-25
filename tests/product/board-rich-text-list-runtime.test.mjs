@@ -127,7 +127,7 @@ test('pinned list editors preserve three levels, continuation and canonical text
   assert.equal(older.snapshot.objects.find(object => object.id === free.id).text, text);
   assert.equal(older.snapshot.objects.find(object => object.id === sticky.id).x, 42);
 
-  const headers = { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Native-Archive-Version': '2' };
+  const headers = { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Native-Archive-Version': '2' };
   const archive = await f.call(`${route(board.id)}/native-archive`, 'GET', undefined, headers);
   assert.equal(archive.status, 200);
   const { archiveVersion, ...scene } = archive.data;

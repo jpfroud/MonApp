@@ -8,7 +8,7 @@ Exécuter le témoin sur un volume SQLite synthétique depuis la racine du dép�
 New-Item -ItemType Directory -Force .local | Out-Null
 git archive --format=zip --output=.local/stylo-visiteur-9bc7138.zip 9bc7138 server package.json
 Expand-Archive -LiteralPath .local/stylo-visiteur-9bc7138.zip -DestinationPath .local/stylo-visiteur-9bc7138 -Force
-$env:MONAPP_VISITOR_PEN_PREVIOUS_SERVER = (Resolve-Path .local/stylo-visiteur-9bc7138/server/index.mjs).Path
+$env:CANEVIF_VISITOR_PEN_PREVIOUS_SERVER = (Resolve-Path .local/stylo-visiteur-9bc7138/server/index.mjs).Path
 node --test --test-name-pattern 'guest pen' tests/product/visitor-links.test.mjs
 ```
 

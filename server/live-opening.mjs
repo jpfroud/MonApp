@@ -91,7 +91,7 @@ export function createSessionReads(desks, most = 100) {
       return [taken.map(({ hash }) => hash)];
     }, (error, sessions) => {
       for (const [index, { done }] of taken.entries()) {
-        try { done(error, sessions?.[index]); } catch (thrown) { console.error('MonApp live upgrade:', thrown.code ?? thrown.name); }
+        try { done(error, sessions?.[index]); } catch (thrown) { console.error('Canevif live upgrade:', thrown.code ?? thrown.name); }
       }
     }, 'loose');
   }

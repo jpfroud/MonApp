@@ -7,7 +7,7 @@ import { chooseBarCommand, freeAreaCenter, grantByApi, outlineActionsTrigger, pr
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 // La barre du haut garde le sien, désactivé pendant une présentation commune.
 const outlineButton = view => view.getByRole('button', { name: 'Plan de présentation', exact: true, disabled: false });
-const previousAssets = process.env.MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST;
+const previousAssets = process.env.CANEVIF_PARAGRAPH_FOCUS_PREVIOUS_DIST;
 
 async function useHistoricalClient(page, baseURL, kind) {
   if (kind === 'text' && previousAssets) {
@@ -108,8 +108,8 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
       expect(hosting.snapshot.presentationOutlineFrameFocus).toBe(true);
       expect(reading.snapshot.presentationOutlineFrameFocus).toBe(true);
     }
-    const headers = { 'X-MonApp-Account': hosting.account, ...(kind !== 'sticky' && { 'X-MonApp-Outline-Paragraphs': '1' }),
-      ...(kind === 'frame' && { 'X-MonApp-Outline-Frames': '1' }) };
+    const headers = { 'X-Canevif-Account': hosting.account, ...(kind !== 'sticky' && { 'X-Canevif-Outline-Paragraphs': '1' }),
+      ...(kind === 'frame' && { 'X-Canevif-Outline-Frames': '1' }) };
     const outlinePath = path + '/presentation-outline';
     const outlineResponse = await owner.request.get(outlinePath, { headers });
     expect(outlineResponse.status()).toBe(200);
@@ -166,7 +166,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     expect(observing.view).toEqual(beforeInvitation);
     if (kind === 'sticky') {
       const { id, generation } = pinned.steps[0];
-      const renamed = await owner.request.patch(outlinePath, { headers: { ...headers, 'X-MonApp-Outline-Titles': '1' }, data: {
+      const renamed = await owner.request.patch(outlinePath, { headers: { ...headers, 'X-Canevif-Outline-Titles': '1' }, data: {
         action: 'rename', objectId: id, generation, text: 'Décision pendant la présentation', expectedTitleVersion: null,
         expectedVersion: pinned.version, observedRevision: before.revision, draftScope: hosting.snapshot.draftScope,
       } });
@@ -243,7 +243,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
         return { revision, objects };
       };
       const before = await scene();
-      const headers = { 'X-MonApp-Account': hosting.account, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+      const headers = { 'X-Canevif-Account': hosting.account, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
       const planPath = path + '/presentation-outline';
       const planResponse = await owner.request.get(planPath, { headers });
       expect(planResponse.ok()).toBe(true);

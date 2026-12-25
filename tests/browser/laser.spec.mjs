@@ -81,7 +81,7 @@ test('the presenter points on the shared canvas and the reader sees only tempora
     const y = stage.y + localY;
     diagnostic.stages.sender = stage;
     diagnostic.probe = { x: localX, y: localY, strokeFrom: stage.x + localX - 90, strokeTo: stage.x + localX + 90, strokeY: y };
-    const overlays = receiver.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
+    const overlays = receiver.locator('canvas.canevif-canvas__surface[aria-hidden="true"]');
     const painted = async () => {
       const atMs = elapsed();
       const sample = await overlays.evaluate((canvas, { x, y, captureStage }) => {

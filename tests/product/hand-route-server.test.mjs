@@ -17,7 +17,7 @@ async function fixture(t, objects) {
   const sockets = [];
   t.after(async () => { await Promise.all(sockets.map(live => live.close())); await app.close(); await database.close(); });
   const [owner, editor, reader] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Tracés', objects });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const { id } = imported.data.board, path = `/api/boards/${id}`;
@@ -115,8 +115,8 @@ test('la copie liée d’une zone garde le tracé façonné ; une page plus anci
   const made = await f.call(f.owner, copies, 'POST', { id: randomUUID(), sourceBoardId: f.path.split('/').at(-1), sourceObjectId: zone.id, draftScope, x: 0, y: 0 });
   assert.equal(made.status, 201, JSON.stringify(made.data));
   const read = async (version, lineRoute = 'elbow') => {
-    const { data } = await request(f.url, copies, { cookie: f.owner.cookie, headers: { 'X-MonApp-Account': f.owner.id,
-      'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': version } });
+    const { data } = await request(f.url, copies, { cookie: f.owner.cookie, headers: { 'X-Canevif-Account': f.owner.id,
+      'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': version } });
     return data.materials[0].content.framePreview.objects.find(object => object.type === 'connector' && object.lineRoute === lineRoute);
   };
   // Courbure, bouts et tirets : la même règle, une version plus tard.

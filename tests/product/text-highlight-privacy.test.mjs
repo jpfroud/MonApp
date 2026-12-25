@@ -70,8 +70,8 @@ test('une copie liée montre le surlignage à qui lit l’original, jamais aprè
   const { draftScope } = await server.scene(owner, target);
   const linked = await server.call(copies, { ...owner, method: 'POST', body: { id: randomUUID(), sourceBoardId: f.boardId, sourceObjectId: note.id, draftScope, x: 0, y: 0 } });
   assert.equal(linked.status, 201, JSON.stringify(linked.data));
-  const read = (highlights, tag) => server.call(copies, { ...reader, headers: { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': '9', 'X-MonApp-Synced-Text-Formats': '1',
-    ...(highlights && { 'X-MonApp-Text-Highlights': '1' }), ...(tag && { 'If-None-Match': tag }) } });
+  const read = (highlights, tag) => server.call(copies, { ...reader, headers: { 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': '9', 'X-Canevif-Synced-Text-Formats': '1',
+    ...(highlights && { 'X-Canevif-Text-Highlights': '1' }), ...(tag && { 'If-None-Match': tag }) } });
   const full = await read(true);
   assert.match(JSON.stringify(full.data), new RegExp(yellow, 'u'));
   assert.equal((await read(true, full.headers.etag)).status, 304);

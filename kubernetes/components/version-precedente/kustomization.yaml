@@ -6,7 +6,7 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
+      metadata: { name: canevif }
       spec:
         template:
           spec:
@@ -19,8 +19,8 @@ patches:
                 resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
                 volumeMounts: [{ name: version-precedente, mountPath: /run/canevif-avant }]
             containers:
-              - name: monapp
-                env: [{ name: MONAPP_PREVIOUS_STATIC, value: /run/canevif-avant }]
+              - name: canevif
+                env: [{ name: CANEVIF_PREVIOUS_STATIC, value: /run/canevif-avant }]
                 volumeMounts: [{ name: version-precedente, mountPath: /run/canevif-avant, readOnly: true }]
             volumes:
               - { name: version-precedente, emptyDir: { sizeLimit: 128Mi } }

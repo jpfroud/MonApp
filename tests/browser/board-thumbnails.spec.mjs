@@ -61,7 +61,7 @@ test('a loaded board shows its zones, images, links and strokes, then its change
   await expect.poll(() => seen(tile(page, 'Atelier chargé'))).toEqual({ zone: 'zone', note: 'note', image: 'image', lien: 'lien', tracé: 'tracé', fond: 'fond' });
 
   // Une autre personne remplace l’image ; au retour sur l’onglet, la tuile suit.
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
   try {
     await writer.open;

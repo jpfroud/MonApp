@@ -5,20 +5,20 @@ patches:
   - patch: |
       apiVersion: batch/v1
       kind: CronJob
-      metadata: { name: monapp-postgres-sauvegarde }
+      metadata: { name: canevif-postgres-sauvegarde }
       $patch: delete
   - patch: |
       apiVersion: v1
       kind: PersistentVolumeClaim
-      metadata: { name: monapp-postgres-sauvegarde }
+      metadata: { name: canevif-postgres-sauvegarde }
       $patch: delete
   - patch: |
       apiVersion: networking.k8s.io/v1
       kind: NetworkPolicy
-      metadata: { name: monapp-postgres-sauvegarde }
+      metadata: { name: canevif-postgres-sauvegarde }
       $patch: delete
   - patch: |
       apiVersion: v1
       kind: ConfigMap
-      metadata: { name: monapp-postgres-sauvegarde }
+      metadata: { name: canevif-postgres-sauvegarde }
       $patch: delete

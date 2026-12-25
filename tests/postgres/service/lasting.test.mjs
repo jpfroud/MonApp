@@ -4,19 +4,19 @@ import { randomUUID } from 'node:crypto';
 import { get } from 'node:http';
 import { test } from 'node:test';
 import WebSocket from 'ws';
-import { createMonAppServer } from '../../../server/index.mjs';
+import { createCanevifServer } from '../../../server/index.mjs';
 import { query, serviceBase, until } from './support.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('à un seul pod, une personne retirée ou déconnectée ne reçoit pas la suite d’un envoi', { timeout: 90_000 }, async t => {
   const base = await serviceBase(t);
-  const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false });
   t.after(() => app.close());
   await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
   const url = `http://127.0.0.1:${app.server.address().port}`;
   async function call(path, { method = 'GET', person, body } = {}) {
-    const answer = await fetch(url + path, { method, headers: { Origin: url, ...person && { Cookie: person.cookie, 'X-MonApp-Account': person.id }, ...body && { 'Content-Type': 'application/json' } }, body: body && JSON.stringify(body) });
+    const answer = await fetch(url + path, { method, headers: { Origin: url, ...person && { Cookie: person.cookie, 'X-Canevif-Account': person.id }, ...body && { 'Content-Type': 'application/json' } }, body: body && JSON.stringify(body) });
     return { status: answer.status, data: await answer.json().catch(() => undefined), cookie: answer.headers.get('set-cookie')?.split(';')[0] };
   }
   async function account(name) {

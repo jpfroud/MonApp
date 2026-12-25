@@ -11,7 +11,7 @@ fi
 [ -r "/sauvegardes/$name" ] || { echo "Le compte de PostgreSQL ne peut pas lire $name : docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/$name" >&2; exit 2; }
 sql() { psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -At postgres "$@"; }
 present() { [ "$(sql -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'canevif' AND backend_type = 'client backend'")" != 0 ]; }
-if present; then echo 'Canevif sert encore cette base. L’arrêter d’abord : docker compose stop monapp' >&2; exit 1; fi
+if present; then echo 'Canevif sert encore cette base. L’arrêter d’abord : docker compose stop canevif' >&2; exit 1; fi
 fresh=canevif_neuve
 former=canevif_avant_$(date -u +%Y%m%d_%H%M%S)
 trap 'sql -c "DROP DATABASE IF EXISTS $fresh" || true' EXIT

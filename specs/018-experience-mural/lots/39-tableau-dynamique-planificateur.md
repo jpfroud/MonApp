@@ -39,7 +39,7 @@
 
 **Résultat**, 23 décembre 2026. Les points 1 à 5 sont livrés, avec les drapeaux `planners` et `tableViews`. Le schéma SQLite n’a pas changé.
 
-**Contrôles**, sur l’état fusionné : suite produit complète, 2 929 essais réussis, aucun échec, 66 ignorés. Parcours `planner` et `table-view` : 8 sur 8 sous Chromium, Firefox et WebKit, et 8 sur 8 sous Chromium avec `SLOW=250`. Treize autres fichiers de parcours sous Chromium : 127 essais, aucun échec. Retour vers `21e63d8` et `e45dd7c` : les deux essais de transition passent, mais ils ne tournent pas dans la CI (`MONAPP_PLANNER_PREVIOUS`, `MONAPP_TABLE_VIEW_PREVIOUS`). Écrans regardés à 1440 et 390 px.
+**Contrôles**, sur l’état fusionné : suite produit complète, 2 929 essais réussis, aucun échec, 66 ignorés. Parcours `planner` et `table-view` : 8 sur 8 sous Chromium, Firefox et WebKit, et 8 sur 8 sous Chromium avec `SLOW=250`. Treize autres fichiers de parcours sous Chromium : 127 essais, aucun échec. Retour vers `21e63d8` et `e45dd7c` : les deux essais de transition passent, mais ils ne tournent pas dans la CI (`CANEVIF_PLANNER_PREVIOUS`, `CANEVIF_TABLE_VIEW_PREVIOUS`). Écrans regardés à 1440 et 390 px.
 
 **Relecture** `enterprise-reviewer` : rien de bloquant, sept constats importants. Six sont corrigés avec leur essai ; le septième, l’ancienne page qui efface figeage et masquage, est gardé comme limite. Les corrections n’ont pas été relues.
 

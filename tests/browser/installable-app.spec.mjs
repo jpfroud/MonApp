@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 
 const fingerprinted = /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/u;
-const legacyStaticCache = 'monapp-static-v1';
-const staticCache = 'monapp-static-v2';
+const legacyStaticCache = 'canevif-static-v1';
+const staticCache = 'canevif-static-v2';
 const unrelatedCache = 'canevif-unrelated-cache-fixture';
 
 test('the production shell links a standalone manifest and serves real install icons', async ({ request, baseURL }) => {

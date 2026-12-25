@@ -19,7 +19,7 @@ export function AccountColorPaletteProvider({ accountId, request, active = true,
 }) {
   const transport = useMemo<Transport>(() => {
     const path = '/account/color-palette';
-    const headers = { 'X-MonApp-Account': accountId, 'Cache-Control': 'no-cache' };
+    const headers = { 'X-Canevif-Account': accountId, 'Cache-Control': 'no-cache' };
     return {
       read: signal => request(path, 'GET', undefined, AbortSignal.any([signal, AbortSignal.timeout(6000)]), headers),
       write: (palette, signal) => request(path, 'PUT', palette, AbortSignal.any([signal, AbortSignal.timeout(6000)]), headers),

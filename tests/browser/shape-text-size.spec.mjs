@@ -19,7 +19,7 @@ test('une forme montre tout le texte saisi, et annuler une taille choisie lui re
   const larger = page.getByRole('button', { name: 'Augmenter la taille du texte', exact: true });
 
   await page.mouse.dblclick(...at(-120));
-  const editor = page.locator('.monapp-canvas__editor');
+  const editor = page.locator('.canevif-canvas__editor');
   await expect(editor).toBeFocused();
   await page.keyboard.type(long);
   // Le champ suit la taille qui montre tout : rien n’y défile.

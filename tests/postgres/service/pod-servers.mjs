@@ -22,19 +22,19 @@ export function keyFolder(current, accepted) {
 }
 /** Les mêmes clés pour tous les pods d’un essai, tirées au sort. */
 const keys = keyFolder(randomBytes(32).toString('hex'));
-const key = createProcessKeys(processSecret({ MONAPP_KEYS: keys }))('pod-relay');
+const key = createProcessKeys(processSecret({ CANEVIF_KEYS: keys }))('pod-relay');
 const keyName = createHash('sha256').update('canevif:relais:v1\0').update(key).digest('hex').slice(0, 16);
 
 /** `code` : le dossier d’une autre version de Canevif. */
 export async function serve(t, address, name, { limits, code = root, ...env } = {}) {
   const door = name && ++doors;
   const child = spawn(process.execPath, [limits ? 'tests/postgres/service/pod-server.mjs' : 'server/index.mjs'], { cwd: code, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_BOARD_DESKS: '2',
-      ...name && { MONAPP_POD_PORT: String(door), MONAPP_KEYS: keys, MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });
+    env: { ...process.env, CANEVIF_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', CANEVIF_BOARD_DESKS: '2',
+      ...name && { CANEVIF_POD_PORT: String(door), CANEVIF_KEYS: keys, CANEVIF_POD_NAME: name, CANEVIF_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { child.said += text; });
-  const url = await until(() => { if (child.exitCode !== null) throw new Error(child.said); return /MonApp · (http:\S+)/u.exec(child.said)?.[1]; }, 30_000);
+  const url = await until(() => { if (child.exitCode !== null) throw new Error(child.said); return /Canevif · (http:\S+)/u.exec(child.said)?.[1]; }, 30_000);
   return { child, name, url, door, key, keyName };
 }
 export const status = (server, board, cookie) => new Promise((resolve, reject) => {

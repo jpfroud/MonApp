@@ -13,7 +13,7 @@ const internalLevel = level('internal', 'Usage interne', 'teal');
 const restrictedLevel = level('restricted', 'Accès restreint', 'red');
 const describeLevel = ({ id, name }) => ({ id, name });
 const catalog = { labels: [publicLevel, internalLevel, restrictedLevel], defaultId: internalLevel.id };
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const spaceEndpoint = id => `/api/spaces/${id}/classification-default`;
 

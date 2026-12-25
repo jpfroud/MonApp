@@ -12,7 +12,7 @@ export const lastViewLimit = 100;
 const writeDelay = 250;
 const farthest = 1e9;
 
-export const accountViews = (accountId: string): LastViewPlace => ({ storage: 'local', key: `monapp:last-views:${accountId}` });
+export const accountViews = (accountId: string): LastViewPlace => ({ storage: 'local', key: `canevif:last-views:${accountId}` });
 /** Un visiteur n’a pas de compte : ses vues vivent avec son onglet, comme son nom. */
 export const visitorViews: LastViewPlace = { storage: 'session', key: 'canevif-visiteur-vues' };
 

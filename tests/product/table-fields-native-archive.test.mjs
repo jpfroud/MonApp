@@ -26,7 +26,7 @@ test('native JSON preserves active table layouts, uses replication rights, and i
   async function call(path, { actor = owner, pin = actor.id, method = 'GET', body, status = 200, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, Origin: app.url, 'X-MonApp-Account': pin,
+      headers: { Cookie: actor.cookie, Origin: app.url, 'X-Canevif-Account': pin,
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });

@@ -156,7 +156,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test('a row added to a lane of a table lands in that lane', async ({ page }) => {
     const at = (address, y) => ({ x: address * 256 + 1, y });
     const { id } = await open(page, [{ ...box, type: 'table', w: 960, h: 168, points: [at(9500, 5), at(9511, 17), at(9512, 4), at(9513, 2)],
-      text: `monapp-table/1\n${JSON.stringify([['Task', 'Status', 'Who', 'Seen'], ['Plan', 'To do', '', ''], ['Ship', 'Done', '', '']])}` }]);
+      text: `canevif/table\n${JSON.stringify([['Task', 'Status', 'Who', 'Seen'], ['Plan', 'To do', '', ''], ['Ship', 'Done', '', '']])}` }]);
     await page.getByRole('tab', { name: 'Columns', exact: true }).click();
     await page.getByTestId('table-lanes').getByRole('button', { name: 'Add a row to “Done”', exact: true }).click();
     const rows = async () => JSON.parse((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].text.split('\n')[1]);

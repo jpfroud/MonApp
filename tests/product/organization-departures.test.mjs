@@ -9,7 +9,7 @@ async function fixture(t) {
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, reader, outsider] = await Promise.all(['Nour', 'Camille', 'Luc', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, Origin: app.url, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, Origin: app.url, ...headers } });
   async function ok(user, path, method, body, status = 200) {
     const response = await call(user, path, method, body);
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(response.data)}`);
@@ -45,7 +45,7 @@ test('only the workspace owner renames a room', { timeout: 20_000 }, async t => 
   assert.equal((await rename(editor, 'Pris')).status, 403);
   assert.equal((await rename(outsider, 'Pris')).status, 404);
   assert.equal((await rename(owner, '   ')).status, 400);
-  assert.equal((await rename(owner, 'Pris', { 'X-MonApp-Account': editor.id })).status, 403);
+  assert.equal((await rename(owner, 'Pris', { 'X-Canevif-Account': editor.id })).status, 403);
   const { data } = await rename(owner, '  Design produit ');
   assert.deepEqual(data.space, { id: design.id, organizationId: org.id, name: 'Design produit', role: null });
   assert.deepEqual(await rooms(editor), ['Design produit']);
@@ -208,7 +208,7 @@ test('an archived board opens read-only, for its owner alone and while it can be
   const { archive } = await ok(editor, path);
   assert.deepEqual([archive.name, archive.space, archive.objects.map(({ text }) => text)], ['Plan', { id: design.id, name: design.name }, ['Gardé']]);
   for (const user of [owner, reader, outsider]) assert.equal((await call(user, path)).status, 404);
-  assert.equal((await call(editor, path, 'GET', undefined, { 'X-MonApp-Account': reader.id })).status, 403);
+  assert.equal((await call(editor, path, 'GET', undefined, { 'X-Canevif-Account': reader.id })).status, 403);
   assert.equal(await status(editor, board), 404, 'l’adresse ordinaire reste fermée');
   assert.equal((await call(editor, `/api/boards/${board.id}`, 'PATCH', { name: 'Changé' })).status, 404);
   sql('UPDATE board_archive_dates SET archived_at = ? WHERE board_id = ? RETURNING board_id', Date.now() - 91 * 86_400_000, board.id);

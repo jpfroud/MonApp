@@ -59,7 +59,7 @@ test('the owner can issue a one-hour bearer for a script and revoke it without e
     await showBoardOptionsGroup(reader, 'Accès et collaboration');
     await expect(button(reader, title)).toHaveCount(0);
     const forbidden = await reader.request.get(grantsPath, {
-      headers: { 'X-MonApp-Account': (await (await reader.request.get('/api/auth/me')).json()).user.id },
+      headers: { 'X-Canevif-Account': (await (await reader.request.get('/api/auth/me')).json()).user.id },
     });
     expect(forbidden.status()).toBe(403);
     const withoutBearer = await page.request.get(itemsPath);
@@ -76,12 +76,12 @@ test('the owner can issue a one-hour bearer for a script and revoke it without e
     ]);
     expect(created.status()).toBe(201);
     expect(created.request().postDataJSON()).toEqual({ label: grantLabel, lifetime: '1h' });
-    expect((await created.request().allHeaders())['x-monapp-account']).toBe(user.id);
+    expect((await created.request().allHeaders())['x-canevif-account']).toBe(user.id);
     const output = dialog.getByRole('textbox', { name: 'Jeton de lecture', exact: true });
     await expect(output).toBeVisible();
     await expect(output).toBeFocused();
     const secret = await output.inputValue();
-    expect(/^monapp_read_[A-Za-z0-9_-]{43}$/u.test(secret)).toBe(true);
+    expect(/^canevif_read_[A-Za-z0-9_-]{43}$/u.test(secret)).toBe(true);
     const { grant, token: issued } = await created.json();
     expect(secret === issued).toBe(true);
     expect(grant.label).toBe(grantLabel);
@@ -124,7 +124,7 @@ test('the owner can issue a one-hour bearer for a script and revoke it without e
     await expect(dialog.getByText('Aucun jeton actif.', { exact: true })).toBeVisible();
     const denied = await readScript(itemsPath, secret);
     expect(denied.status).toBe(401);
-    expect(denied.headers.get('www-authenticate')).toBe('Bearer realm="MonApp"');
+    expect(denied.headers.get('www-authenticate')).toBe('Bearer realm="Canevif"');
     const denial = await denied.text();
     expect(denial.includes(secret) || denial.includes(grantLabel) || denial.includes(note.text)).toBe(false);
     expect(JSON.parse(denial)).toMatchObject({ code: 'read_grant_invalid' });

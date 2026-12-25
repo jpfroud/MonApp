@@ -32,7 +32,7 @@ async function fixture(t, names) {
   async function call(actor, path, { method = 'GET', body, pin = actor.id } = {}) {
     const response = await fetch(`${app.url}${path}`, {
       method, signal: AbortSignal.timeout(6_000), body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { Origin: app.url, Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Origin: app.url, Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -43,7 +43,7 @@ async function fixture(t, names) {
     const bytes = JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const req = httpRequest(`${app.url}${endpoint}`, { method: 'POST', signal: AbortSignal.timeout(6_000),
-        headers: { Origin: app.url, Cookie: actor.cookie, 'X-MonApp-Account': actor.id, 'Content-Type': 'application/json',
+        headers: { Origin: app.url, Cookie: actor.cookie, 'X-Canevif-Account': actor.id, 'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(bytes) },
       }, response => {
         // The status headers are sent after commit. Discard the receipt body before consuming it.

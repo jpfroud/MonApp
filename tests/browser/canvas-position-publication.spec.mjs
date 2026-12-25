@@ -64,7 +64,7 @@ test('remote position batches keep the canvas and outline consistent through mix
     expect((await page.request.put(`${boardPath}/start-view`, { data: view })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -204,7 +204,7 @@ test('rejected optimistic delete and undo restore canonical outline order before
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const beforeMove = await sceneDigest(canvas);
 
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
   try {

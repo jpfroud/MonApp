@@ -28,7 +28,7 @@ test('an explicit rich text retry after losing confirmation reuses its receipt a
   const { user } = await identity.json();
   async function archive() {
     const response = await page.request.get(`${path}/native-archive`, { headers: {
-      'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2',
+      'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2',
     } });
     expect(response.ok()).toBe(true);
     return response.json();

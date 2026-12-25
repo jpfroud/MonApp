@@ -15,12 +15,12 @@ test('during a private round, no new picture, drawing or file reaches the others
   const sockets = [];
   t.after(async () => { await Promise.all(sockets.map(live => live.close())); await app.close(); await database.close(); });
   const [owner, author, viewer] = await Promise.all(['Nour', 'Zélie', 'Camille'].map(name => account(app.url, name)));
-  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id } });
   const shared = image({ imageAlt: 'Logo commun' });
   const removed = image({ imageAlt: 'Affiche', x: 200 });
   const pen = { id: randomUUID(), type: 'pen', x: 0, y: 200, w: 100, h: 50, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 20 }] };
   const plain = { id: randomUUID(), type: 'rect', x: 300, y: 0, w: 80, h: 80 };
-  const table = { id: randomUUID(), type: 'table', x: 800, y: 0, w: 300, h: 150, text: 'monapp-table/1\n[["Tâche","Qui"]]' };
+  const table = { id: randomUUID(), type: 'table', x: 800, y: 0, w: 300, h: 150, text: 'canevif/table\n[["Tâche","Qui"]]' };
   const frame = { id: randomUUID(), type: 'frame', x: 500, y: 0, w: 200, h: 200, text: 'Zone' };
   const { board } = (await send(owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: [shared, removed, pen, plain, frame, table] })).data;
   const path = `/api/boards/${board.id}`;
@@ -41,8 +41,8 @@ test('during a private round, no new picture, drawing or file reaches the others
   };
   const upload = async () => {
     const bytes = Buffer.concat([Buffer.from('1a45dfa387428284', 'hex'), Buffer.from('webm')]);
-    return fetch(`${app.url}${path}/attachments/${randomUUID()}`, { method: 'PUT', body: bytes, headers: { cookie: author.cookie, origin: app.url, 'X-MonApp-Account': author.id,
-      'X-MonApp-Draft-Scope': mine.draftScope, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent('reorganisation.webm') } });
+    return fetch(`${app.url}${path}/attachments/${randomUUID()}`, { method: 'PUT', body: bytes, headers: { cookie: author.cookie, origin: app.url, 'X-Canevif-Account': author.id,
+      'X-Canevif-Draft-Scope': mine.draftScope, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent('reorganisation.webm') } });
   };
   // Hors manche, tout passe : les refus qui suivent viennent bien du mode privé.
   assert.equal((await write({ kind: 'delete', objectId: removed.id })).type, 'op');
@@ -68,7 +68,7 @@ test('during a private round, no new picture, drawing or file reaches the others
   for (const type of ['frame', 'rect', 'table']) await refused({ kind: 'create', object: { id: randomUUID(), type, x: 0, y: 0, w: 80, h: 80, url: picture } }, `image cachée dans ${type}`);
   await refused({ kind: 'create', object: { ...plain, url: picture } }, 'image cachée sous une forme retirée');
   await refused({ kind: 'update', objectId: frame.id, patch: { url: picture } }, 'image cachée dans une zone');
-  await refused({ kind: 'create', object: { ...table, id: randomUUID(), text: 'monapp-table/1\n[["Budget caché"]]' } }, 'tableau rempli');
+  await refused({ kind: 'create', object: { ...table, id: randomUUID(), text: 'canevif/table\n[["Budget caché"]]' } }, 'tableau rempli');
   await refused({ kind: 'create', object: { ...table, id: randomUUID(), text: '' } }, 'tableau vide');
   await refused({ kind: 'create', object: { ...table, id: randomUUID() } }, 'copie d’un tableau commun');
   await refused({ kind: 'update', objectId: shared.id, patch: { url: other } }, 'image remplacée');

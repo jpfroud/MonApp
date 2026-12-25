@@ -192,7 +192,7 @@ test('a hidden step stays hidden once its area has entered a grid', async t => {
   const f = await mixedBoard(t);
   const { editorLive: editor } = f;
   await editor.operate({ kind: 'create', object: { id: 'libre', type: 'frame', text: 'Libre', x: 3000, y: 0, w: 300, h: 240 } });
-  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const headers = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
   const plan = `${f.path}/presentation-outline`;
   const { revision, draftScope } = await f.read(f.owner);
   const empty = (await f.call(f.owner, plan, 'GET', undefined, headers)).data.outline;
@@ -263,7 +263,7 @@ test('planners, other grids and strangers stay out of a grid', async t => {
 
 test('a mixed grid goes through an archive and a copy; an object over the notes makes it a free area', async t => {
   const f = await mixedBoard(t);
-  const archive = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3' });
+  const archive = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '3' });
   assert.equal(archive.status, 200, JSON.stringify(archive.data));
   const { objects } = await f.read(f.owner);
   assert.deepEqual(nativeGridAreasFromObjects(objects), [{ objectId: 'grille', noteIds: ids(4) }]);

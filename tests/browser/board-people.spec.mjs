@@ -64,7 +64,7 @@ test('removing or lowering says what the general access would give back, and clo
   const context = await browser.newContext();
   const guest = await context.newPage();
   const email = await registerByApi(guest, 'Luc Petit');
-  const pin = async view => ({ 'X-MonApp-Account': (await (await view.request.get('/api/auth/me')).json()).user.id });
+  const pin = async view => ({ 'X-Canevif-Account': (await (await view.request.get('/api/auth/me')).json()).user.id });
   const send = async (view, method, path, data) => {
     const answer = await view.request[method](path, { data, headers: await pin(view) });
     expect(answer.ok(), path).toBe(true);

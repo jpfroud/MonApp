@@ -79,7 +79,7 @@ for (const drawn of [false, true]) {
     const after = await read();
     const table = [...after].filter(([, { frame }]) => !frame).map(([label, { x, y, home }]) => ({ objet: label, suit: x - start.get(label).x === 500 && y - start.get(label).y === 700, zone: home }));
     await info.attach('résultats', { body: JSON.stringify(table, null, 1), contentType: 'application/json' });
-    if (process.env.MONAPP_AREA_TABLE) console.log(table.map(row => `${row.objet} | ${row.suit} | ${row.zone}`).join('\n'));
+    if (process.env.CANEVIF_AREA_TABLE) console.log(table.map(row => `${row.objet} | ${row.suit} | ${row.zone}`).join('\n'));
     const { other, ...own } = homes(name);
     expect(table).toEqual(table.map(({ objet }) => ({ objet, suit: !stays.includes(objet), zone: objet in own ? own[objet] : other })));
     await board.undo();

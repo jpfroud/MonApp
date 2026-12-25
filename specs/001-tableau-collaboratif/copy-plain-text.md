@@ -24,6 +24,6 @@ Sous Node.js 24.22.3, le typage et le build Vite ont réussi. Les 21 tests produ
 
 Le collage réel dans un champ d’un autre onglet a été vérifié sur Chromium. Les autres contrôles de la nouvelle commande interceptent l’écriture avec des données synthétiques. Le rendu dans Word et dans les différents tableurs reste à vérifier en recette. Ces essais ciblés ne couvrent pas la CI complète ni la revue indépendante.
 
-Si plusieurs objets produisent un texte dont la première ligne vaut exactement `MonApp/1`, la copie ajoute aussi une apostrophe au début. Le collage ne peut alors pas interpréter les lignes suivantes comme des objets natifs. La copie d’une note unique et les autres lignes restent inchangées.
+Si plusieurs objets produisent un texte dont la première ligne vaut exactement `Canevif/1`, la copie ajoute aussi une apostrophe au début. Le collage ne peut alors pas interpréter les lignes suivantes comme des objets natifs. La copie d’une note unique et les autres lignes restent inchangées.
 
 Les formes natives suivent le même ordre de lecture, avec le libellé seul. Les données de forme, les liens, les marques et la rotation ne constituent pas du texte copié. Une sélection mixte de formes, textes et post-it autorisés peut être copiée en une seule action. Une forme vide conserve sa ligne quand un autre objet contient du texte. Les autres familles restent régies par leur commande de copie existante.

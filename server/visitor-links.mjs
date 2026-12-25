@@ -96,8 +96,8 @@ export const visitorSchema = `
 ` + visitorNoteHistorySchema + visitorCommentSchema;
 
 export function visitorLinkOrigin(env, secureCookies) {
-  if (env.MONAPP_VISITOR_LINKS !== '1') return null;
-  const value = env.MONAPP_PUBLIC_ORIGIN;
+  if (env.CANEVIF_VISITOR_LINKS !== '1') return null;
+  const value = env.CANEVIF_PUBLIC_ORIGIN;
   let url;
   try { url = new URL(value); } catch {}
   if (!secureCookies || url?.protocol !== 'https:' || (value !== url.origin && value !== `${url.origin}/`)) {
@@ -162,14 +162,14 @@ export function visitorBoardVersion(url) {
 }
 
 export function visitorLinkPin(request) {
-  const pins = request.headersDistinct['x-monapp-visit'];
+  const pins = request.headersDistinct['x-canevif-visit'];
   if (!pins) return null;
   if (pins.length !== 1 || !linkIdPattern.test(pins[0])) throw accessUnavailable();
   return pins[0];
 }
 
 export function visitorScopePin(request) {
-  const pins = request.headersDistinct['x-monapp-visit-scope'];
+  const pins = request.headersDistinct['x-canevif-visit-scope'];
   return pins?.length === 1 && versionPattern.test(pins[0]) ? pins[0] : null;
 }
 
@@ -179,83 +179,83 @@ function visitorCapability(request, name) {
 }
 
 export function visitorLinkCapacityCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-link-capacity');
+  return visitorCapability(request, 'x-canevif-visitor-link-capacity');
 }
 
 export function visitorEditsCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-edits');
+  return visitorCapability(request, 'x-canevif-visitor-edits');
 }
 
 export function visitorWideProjectionCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-wide-projection');
+  return visitorCapability(request, 'x-canevif-visitor-wide-projection');
 }
 
 export function visitorFreeTextCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-free-text');
+  return visitorCapability(request, 'x-canevif-visitor-free-text');
 }
 
 export function visitorStickyTagsCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-tags');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-tags');
 }
 
 export function visitorStickyShapeCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-shape');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-shape');
 }
 
 export function visitorStickyShapeHistoryCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-shape-history');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-shape-history');
 }
 
 export function visitorStickyStrokeWidthCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-stroke-width');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-stroke-width');
 }
 
 export function visitorStickyStrokeWidthHistoryCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-stroke-width-history');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-stroke-width-history');
 }
 
 export function visitorStickyStrokeCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-stroke');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-stroke');
 }
 
 export function visitorStickyStrokeHistoryCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-stroke-history');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-stroke-history');
 }
 
 export function visitorStickyTagsHistoryCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-sticky-tags-history');
+  return visitorCapability(request, 'x-canevif-visitor-sticky-tags-history');
 }
 
 export function visitorFreeTextStyleCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-free-text-style');
+  return visitorCapability(request, 'x-canevif-visitor-free-text-style');
 }
 
 export function visitorBasicShapesCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-basic-shapes');
+  return visitorCapability(request, 'x-canevif-visitor-basic-shapes');
 }
 
 export function visitorShapeColorsCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-shape-colors');
+  return visitorCapability(request, 'x-canevif-visitor-shape-colors');
 }
 
 export function visitorConnectorsCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-connectors');
+  return visitorCapability(request, 'x-canevif-visitor-connectors');
 }
 
 export function visitorConnectorStylesCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-connector-styles');
+  return visitorCapability(request, 'x-canevif-visitor-connector-styles');
 }
 
 export function visitorNoteRemovalCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-note-removal');
+  return visitorCapability(request, 'x-canevif-visitor-note-removal');
 }
 
 export function visitorPenCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-pen');
+  return visitorCapability(request, 'x-canevif-visitor-pen');
 }
 
 export function visitorRoundNotesCapability(request) {
-  return visitorCapability(request, 'x-monapp-visitor-round-notes');
+  return visitorCapability(request, 'x-canevif-visitor-round-notes');
 }
 
 const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);

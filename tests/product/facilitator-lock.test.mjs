@@ -27,7 +27,7 @@ async function fixture(t) {
   });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id;
-  const call = (user, suffix = '', method = 'GET', body, headers = { 'X-MonApp-Account': user.id }) =>
+  const call = (user, suffix = '', method = 'GET', body, headers = { 'X-Canevif-Account': user.id }) =>
     request(app.url, `/api/boards/${boardId}${suffix}`, { cookie: user.cookie, method, body, headers });
   assert.equal((await call(owner, '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   assert.equal((await call(owner, '/share', 'POST', { email: reader.email, role: 'viewer' })).status, 200);
@@ -54,7 +54,7 @@ async function fixture(t) {
     operationId: randomUUID(), draftScope, expectedGeneration: state.generation, expectedToken: state.token, mode,
   });
   const editorRead = (suffix = lock, headers = {}) => call(editor, suffix, 'GET', undefined, {
-    'X-MonApp-Account': editor.id, 'X-MonApp-Draft-Scope': editorLive.scope, ...headers,
+    'X-Canevif-Account': editor.id, 'X-Canevif-Draft-Scope': editorLive.scope, ...headers,
   });
   return { get app() { return app; }, owner, editor, reader, outsider, note, sibling, rectangle, text, ellipse, ownerLive, editorLive, call, lock,
     connect, write, objectState, change, editorRead, async restart() { await stop(); app = await startServer(database.path); } };
@@ -214,7 +214,7 @@ test('ordinary sticky lock batches apply minimally with a durable receipt and pr
   const lock = input(original.revision, [item(f.note, true), item(f.sibling, true)]);
   assert.equal((await apply(lock, f.reader)).status, 403);
   assert.equal((await apply(lock, f.outsider)).status, 404);
-  assert.equal((await apply(lock, f.editor, { 'X-MonApp-Account': f.owner.id })).data.code, 'facilitator_lock_account_changed');
+  assert.equal((await apply(lock, f.editor, { 'X-Canevif-Account': f.owner.id })).data.code, 'facilitator_lock_account_changed');
   assert.equal((await apply({ ...lock, draftScope: randomUUID() })).data.code, 'write_scope_changed');
   assert.equal((await apply({ ...lock, observedRevision: original.revision + 1 })).data.code, 'sticky_lock_changed');
   assert.equal((await apply({ ...lock, items: [lock.items[0], lock.items[0]] })).status, 400);
@@ -312,7 +312,7 @@ test('unlock all confirms only the previewed ordinary notes and reverses the dur
   let snapshot = await current();
   const path = '/object-lock?all=1';
   const preview = (user = f.editor, scope = actor.scope) => f.call(user, path, 'GET', undefined,
-    { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope });
+    { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': scope });
   const apply = body => f.call(f.editor, path, 'POST', body);
   const command = (version) => ({ action: 'apply', draftScope: actor.scope, requestId: randomUUID(), expectedVersion: version });
   const history = (action, previousId) => ({ action, draftScope: actor.scope, requestId: randomUUID(), previousId });
@@ -320,7 +320,7 @@ test('unlock all confirms only the previewed ordinary notes and reverses the dur
   assert.equal((await preview(f.outsider)).status, 404);
   assert.equal((await preview(f.editor, randomUUID())).data.code, 'write_scope_changed');
   assert.equal((await f.call(f.editor, path, 'GET', undefined,
-    { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Draft-Scope': actor.scope })).data.code, 'facilitator_lock_account_changed');
+    { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Draft-Scope': actor.scope })).data.code, 'facilitator_lock_account_changed');
   const start = await preview();
   assert.equal(start.status, 200);
   assert.deepEqual(start.data.preview, { count: 2, protectedCount: 1, skippedCount: 1, limit: 32, version: start.data.preview.version });
@@ -384,7 +384,7 @@ test('unlock all applies no part of a preview when more than 32 ordinary locks b
     object: { ...f.note, id: randomUUID(), locked: true } });
   for (let index = 0; index < 32; index++) assert.equal((await addLocked()).type, 'op');
   const path = '/object-lock?all=1';
-  const preview = () => f.call(f.owner, path, 'GET', undefined, { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Draft-Scope': f.ownerLive.scope });
+  const preview = () => f.call(f.owner, path, 'GET', undefined, { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Draft-Scope': f.ownerLive.scope });
   const eligible = (await preview()).data.preview;
   assert.equal(eligible.count, 32);
   assert.ok(eligible.version);
@@ -407,15 +407,15 @@ test('only the owner can read the complete state or change the facilitator lock;
   assert.ok(initial.generation < 0, 'an imported note has a negative generation');
   const place = f.change(initial, 'facilitator');
   assert.equal((await f.call(f.owner, f.lock, 'GET', undefined, {})).data.code, 'facilitator_lock_account_changed');
-  assert.equal((await f.call(f.owner, f.lock, 'PUT', place, { 'X-MonApp-Account': f.editor.id })).data.code, 'facilitator_lock_account_changed');
-  assert.equal((await f.call(f.owner, f.lock, 'PUT', place, { 'X-MonApp-Account': [f.owner.id, f.owner.id] })).data.code, 'facilitator_lock_account_changed');
+  assert.equal((await f.call(f.owner, f.lock, 'PUT', place, { 'X-Canevif-Account': f.editor.id })).data.code, 'facilitator_lock_account_changed');
+  assert.equal((await f.call(f.owner, f.lock, 'PUT', place, { 'X-Canevif-Account': [f.owner.id, f.owner.id] })).data.code, 'facilitator_lock_account_changed');
   assert.deepEqual((await f.editorRead()).data, { ordinaryUnlockAllowed: false });
   assert.equal((await f.call(f.editor, f.lock)).data.code, 'write_scope_changed');
-  assert.equal((await f.editorRead(f.lock, { 'X-MonApp-Draft-Scope': randomUUID() })).data.code, 'write_scope_changed');
-  assert.equal((await f.editorRead(f.lock, { 'X-MonApp-Draft-Scope': [f.editorLive.scope, f.editorLive.scope] })).data.code, 'write_scope_changed');
-  assert.equal((await f.editorRead(f.lock, { 'X-MonApp-Account': f.owner.id })).data.code, 'facilitator_lock_account_changed');
+  assert.equal((await f.editorRead(f.lock, { 'X-Canevif-Draft-Scope': randomUUID() })).data.code, 'write_scope_changed');
+  assert.equal((await f.editorRead(f.lock, { 'X-Canevif-Draft-Scope': [f.editorLive.scope, f.editorLive.scope] })).data.code, 'write_scope_changed');
+  assert.equal((await f.editorRead(f.lock, { 'X-Canevif-Account': f.owner.id })).data.code, 'facilitator_lock_account_changed');
   assert.equal((await f.call(f.reader, f.lock, 'GET', undefined, {
-    'X-MonApp-Account': f.reader.id, 'X-MonApp-Draft-Scope': f.editorLive.scope,
+    'X-Canevif-Account': f.reader.id, 'X-Canevif-Draft-Scope': f.editorLive.scope,
   })).status, 403);
   for (const actor of [f.editor, f.reader]) assert.equal((await f.call(actor, f.lock, 'PUT', place)).status, 403);
   assert.equal((await f.call(f.outsider, f.lock)).status, 404);

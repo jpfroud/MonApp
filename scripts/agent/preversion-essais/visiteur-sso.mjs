@@ -14,11 +14,11 @@ import { createOidcTestProvider } from '../../../tests/support/oidc-provider.mjs
 import { database, docker, freePort, healthy, note, remove, secureFront } from './banc.mjs';
 
 const [image, out] = process.argv.slice(2);
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 if (!image || !out || !certificates) throw new Error('Usage : visiteur-sso.mjs <image> <dossier>, après tls-certs.sh');
 mkdirSync(out, { recursive: true });
 const tag = `canevif-sso-${randomUUID().slice(0, 8)}`;
-const data = '/var/lib/monapp';
+const data = '/var/lib/canevif';
 const people = { proprietaire: 'Nour Essai', membre: 'Luc Essai' };
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -41,8 +41,8 @@ chmodSync(mounted, 0o755);
 writeFileSync(join(mounted, 'client'), clientSecret, { mode: 0o644 });
 copyFileSync(join(certificates, 'ca.pem'), join(mounted, 'ca.pem'));
 chmodSync(join(mounted, 'ca.pem'), 0o644);
-const settings = { HOST: '127.0.0.1', PORT: port, MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId,
-  MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/essai/client', MONAPP_OIDC_AUTO_LOGIN: '1', NODE_EXTRA_CA_CERTS: '/run/essai/ca.pem', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' };
+const settings = { HOST: '127.0.0.1', PORT: port, CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId,
+  CANEVIF_OIDC_CLIENT_SECRET_FILE: '/run/essai/client', CANEVIF_OIDC_AUTO_LOGIN: '1', NODE_EXTRA_CA_CERTS: '/run/essai/ca.pem', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1' };
 const store = database(tag, image);
 const common = extra => ['--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true', '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777',
   '--mount', `type=volume,source=${tag},target=${data}`, '--mount', `type=bind,source=${mounted},target=/run/essai,readonly`, ...store.options,
@@ -89,7 +89,7 @@ try {
   };
   const owner = await signIn('proprietaire');
   const send = async (method, path, body) => {
-    const response = await owner.page.request.fetch(`/api${path}`, { method, data: body, headers: { Origin: origin, 'X-MonApp-Account': owner.user.id } });
+    const response = await owner.page.request.fetch(`/api${path}`, { method, data: body, headers: { Origin: origin, 'X-Canevif-Account': owner.user.id } });
     if (!response.ok()) throw new Error(`${method} ${path} : ${response.status()} ${await response.text()}`);
     return response.json();
   };
@@ -107,7 +107,7 @@ try {
   store.migrate(image, '--contract', 'organization-sso');
   note('connexion obligatoire', docker('run', '--rm', ...common({}), image, 'node', 'scripts/prepare-organization-sso.mjs',
     '--organization', organization.id, '--owner', owner.user.id, '--max-auth-age-seconds', '3600', '--expected-version', '0', '--apply'));
-  const required = { MONAPP_ORGANIZATION_SSO_RUNTIME: '1' };
+  const required = { CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' };
   await serve(required);
   await verify(owner.page);
 

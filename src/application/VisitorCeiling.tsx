@@ -65,8 +65,8 @@ export default function VisitorCeiling({ installation, accountId, written }: { i
     <SettingsBlock title={t('Ce qu’il faut pour donner un lien')}>
       <ol className="application-conditions">
         <Condition met={visitors.linksEnabled} title={t('1. L’installation accepte les visiteurs')}>{visitors.linksEnabled
-          ? visitors.contributionEnabled ? t('En lecture et en modification.') : t('En lecture seulement. Pour la modification, la personne qui exploite Canevif ajoute MONAPP_VISITOR_CONTRIBUTION=1 sur le serveur.')
-          : t('La personne qui exploite Canevif l’ouvre sur le serveur, avec MONAPP_VISITOR_LINKS=1. Rien ne s’ouvre d’ici avant ce geste.')}</Condition>
+          ? visitors.contributionEnabled ? t('En lecture et en modification.') : t('En lecture seulement. Pour la modification, la personne qui exploite Canevif ajoute CANEVIF_VISITOR_CONTRIBUTION=1 sur le serveur.')
+          : t('La personne qui exploite Canevif l’ouvre sur le serveur, avec CANEVIF_VISITOR_LINKS=1. Rien ne s’ouvre d’ici avant ce geste.')}</Condition>
         <Condition met={settings.visitorMode !== 'closed'} title={t('2. La règle commune les permet')}>{settings.visitorMode === 'closed' ? t('Vous pouvez l’ouvrir juste au-dessus.')
           : t('{mode}, {duration} au plus.', { mode: visitorModes[settings.visitorMode], duration: visitorDurationName(settings.visitorMaxHours) })}</Condition>
         <Condition met={visitors.openSpaces > 0} title={t('3. L’espace les autorise')}>{visitors.spaces === 0 ? t('Il n’y a pas encore d’espace.')

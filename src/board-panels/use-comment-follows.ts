@@ -27,7 +27,7 @@ export function useCommentFollows({ path, accountId, revision, enabled, request 
     const controller = new AbortController();
     const started = writes.current;
     const current = () => !controller.signal.aborted && started === writes.current;
-    request<Follows>(path, 'GET', undefined, controller.signal, { 'X-MonApp-Account': accountId }).then(result => {
+    request<Follows>(path, 'GET', undefined, controller.signal, { 'X-Canevif-Account': accountId }).then(result => {
       if (!current()) return;
       setFollows(result);
       setError('');
@@ -45,7 +45,7 @@ export function useCommentFollows({ path, accountId, revision, enabled, request 
     setUpdating(true);
     setError('');
     try {
-      setFollows(await request<Follows>(`${path}/${encodeURIComponent(id)}`, isFollowed(id) ? 'DELETE' : 'PUT', undefined, undefined, { 'X-MonApp-Account': accountId }));
+      setFollows(await request<Follows>(`${path}/${encodeURIComponent(id)}`, isFollowed(id) ? 'DELETE' : 'PUT', undefined, undefined, { 'X-Canevif-Account': accountId }));
     } catch (failure) { setError(failure instanceof Error ? failure.message : t('Le suivi n’a pas pu être modifié.')); }
     finally { setUpdating(false); }
   }

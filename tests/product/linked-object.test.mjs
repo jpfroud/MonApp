@@ -11,7 +11,7 @@ test('la suite d’un objet garde son aspect et rien de ce qu’on y a mis', () 
   assert.deepEqual(copy, { type: 'sticky', x: -84, y: -84, w: 168, h: 168, color: '#b2efe1', text: '' });
   const image = blankCopy({ id: 'i', type: 'image', x: 0, y: 0, w: 20, h: 20, url: 'data:image/png;base64,AA==', imageAlt: 'Vue' });
   assert.deepEqual([image.url, image.imageAlt], ['data:image/png;base64,AA==', 'Vue']);
-  assert.equal(blankCopy({ id: 't', type: 'table', x: 0, y: 0, w: 20, h: 20, text: 'monapp-table/1\n[["Nom","Statut"],["A","B"]]' }).text, 'monapp-table/1\n[["",""],["",""]]');
+  assert.equal(blankCopy({ id: 't', type: 'table', x: 0, y: 0, w: 20, h: 20, text: 'canevif/table\n[["Nom","Statut"],["A","B"]]' }).text, 'canevif/table\n[["",""],["",""]]');
 });
 
 test('elle se pose du côté demandé, compte la rotation et sort de la grille', () => {

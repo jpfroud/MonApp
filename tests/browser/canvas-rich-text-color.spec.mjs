@@ -103,7 +103,7 @@ for (const mode of ['passage', 'libellé']) {
       const { user } = await (await page.request.get('/api/auth/me')).json();
       const ink = '#345678';
       expect((await page.request.put('/api/account/color-palette', {
-        headers: { 'X-MonApp-Account': user.id }, data: { colors: [ink], revision: 0 },
+        headers: { 'X-Canevif-Account': user.id }, data: { colors: [ink], revision: 0 },
       })).ok()).toBe(true);
       const label = 'Lire le guide';
       const note = { id: randomUUID(), type: 'rect', text: label, x: -145, y: -70, w: 290, h: 140, fill: '#fff3a5' };
@@ -175,7 +175,7 @@ for (const mode of ['passage', 'libellé']) {
       if (partial) expect(await stored()).not.toHaveProperty('textColor');
       else await expect.poll(async () => (await stored()).textColor).toBe('#aabbcc');
       await expect.poll(() => readPaintedInk(reader, '#aabbcc')).toBe((partial ? 'guide' : label).replace(/\s/gu, ''));
-      const paletteResponse = await page.request.get('/api/account/color-palette', { headers: { 'X-MonApp-Account': user.id } });
+      const paletteResponse = await page.request.get('/api/account/color-palette', { headers: { 'X-Canevif-Account': user.id } });
       expect((await paletteResponse.json()).colors).toEqual([ink, '#aabbcc']);
     } finally { await readerContext.close(); }
   });
@@ -227,7 +227,7 @@ test.describe('a shallow touch viewport', () => {
       const { user } = await (await page.request.get('/api/auth/me')).json();
       const colors = Array.from({ length: 24 }, (_, i) => '#' + (0x123400 + i).toString(16));
       expect((await page.request.put('/api/account/color-palette', {
-        headers: { 'X-MonApp-Account': user.id }, data: { colors, revision: 0 },
+        headers: { 'X-Canevif-Account': user.id }, data: { colors, revision: 0 },
       })).ok()).toBe(true);
       const note = { id: randomUUID(), type: 'rect', text: 'Lire le guide', x: -90, y: -50, w: 180, h: 100 };
       const created = await page.request.post('/api/boards/import', { data: { name: 'Palette sur petit écran', objects: [note] } });
@@ -349,7 +349,7 @@ for (const mode of ['passage', 'libellé']) {
       const reader = await readerContext.newPage();
       const email = await registerByApi(reader, 'Lecture des encres');
       const { user } = await (await page.request.get('/api/auth/me')).json();
-      const headers = { 'X-MonApp-Account': user.id };
+      const headers = { 'X-Canevif-Account': user.id };
       expect((await page.request.put('/api/account/color-palette', { headers, data: { colors: ['#345678'], revision: 0 } })).ok()).toBe(true);
       const label = 'Lire le guide';
       const note = { id: randomUUID(), type: 'sticky', text: label, x: -110, y: -70, w: 220, h: 140, fill: '#fff3a5' };

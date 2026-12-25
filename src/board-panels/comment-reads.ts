@@ -11,7 +11,7 @@ type Reads = {
   unread: string[];
 };
 
-const storageKey = (accountId: string, boardId: string) => `monapp:comment-reads:${accountId}:${boardId}`;
+const storageKey = (accountId: string, boardId: string) => `canevif:comment-reads:${accountId}:${boardId}`;
 const later = (a: string, b: string) => a > b ? a : b;
 const lastDate = (comments: readonly Comment[]) => comments.reduce((last, { createdAt }) => later(last, createdAt), '');
 

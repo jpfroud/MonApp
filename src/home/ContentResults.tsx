@@ -27,7 +27,7 @@ export default function ContentResults({ accountId, query, request, open }: {
     const controller = new AbortController();
     setReading({ query });
     void request<{ results: SearchResult[] }>('/search', 'POST', { query }, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
-      { 'X-MonApp-Account': accountId }).then(({ results }) => {
+      { 'X-Canevif-Account': accountId }).then(({ results }) => {
       if (!controller.signal.aborted) setReading({ query, results });
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) setReading({ query, error: failure instanceof Error && failure.name !== 'TimeoutError'

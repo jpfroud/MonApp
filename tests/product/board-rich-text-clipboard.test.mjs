@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copyClipboardScene, matchesClipboardScene, readClipboardScene, readSelection, writeClipboardScene, writeSelection } from '../../src/clipboard.ts';
 
-const mime = 'application/x-monapp-selection';
+const mime = 'application/x-canevif-selection';
 const first = { id: 'z-auto', type: 'sticky', x: 30, y: 40, w: 150, h: 90, text: 'été\nsuite', frameParentId: 'frame' };
 const second = { id: 'a-manuel', type: 'sticky', x: 250, y: 50, w: 100, h: 80, text: 'Second', fontSize: 24 };
 const frame = { id: 'frame', type: 'frame', x: 0, y: 0, w: 420, h: 300 };
@@ -20,7 +20,7 @@ function clipboard(initial = []) {
 }
 
 function encode(payload) {
-  return `MonApp/1\n${JSON.stringify(payload)}`;
+  return `Canevif/1\n${JSON.stringify(payload)}`;
 }
 
 test('a same-tab paste accepts the native CRLF header but rejects empty or conflicting clipboard variants', () => {
@@ -43,10 +43,10 @@ test('a selection with a sketch uses V2 even without styled text and remaps only
   writeClipboardScene(data, { objects, textFormats: [] });
   const encoded = data.getData('text/plain');
   assert.equal(data.getData(mime), encoded);
-  assert.deepEqual(JSON.parse(encoded.slice('MonApp/1\n'.length)), { version: 2, objects, textFormats: [] });
+  assert.deepEqual(JSON.parse(encoded.slice('Canevif/1\n'.length)), { version: 2, objects, textFormats: [] });
   assert.throws(() => readSelection(data, ''), /invalide/u);
 
-  const decoded = readClipboardScene(clipboard(), encoded.replace('MonApp/1\n', 'MonApp/1\r\n'));
+  const decoded = readClipboardScene(clipboard(), encoded.replace('Canevif/1\n', 'Canevif/1\r\n'));
   assert.deepEqual(decoded, { objects, textFormats: [] });
   assert.deepEqual(readClipboardScene(clipboard(), encode(objects)), decoded);
   const pasted = copyClipboardScene(decoded, { x: 800, y: 120 });
@@ -82,10 +82,10 @@ test('V2 carries both distinct note formats through native and CRLF text clipboa
   writeClipboardScene(data, scene);
   const text = data.getData('text/plain');
   assert.equal(text, data.getData(mime));
-  assert.ok(text.startsWith('MonApp/1\n'));
-  assert.deepEqual(JSON.parse(text.slice('MonApp/1\n'.length)), { version: 2, ...scene });
+  assert.ok(text.startsWith('Canevif/1\n'));
+  assert.deepEqual(JSON.parse(text.slice('Canevif/1\n'.length)), { version: 2, ...scene });
   assert.deepEqual(readClipboardScene(data, ''), scene);
-  const windowsText = text.replace('MonApp/1\n', 'MonApp/1\r\n');
+  const windowsText = text.replace('Canevif/1\n', 'Canevif/1\r\n');
   assert.deepEqual(readClipboardScene(clipboard(), windowsText), scene);
   assert.throws(() => readSelection(clipboard(), windowsText), /invalide/u);
 
@@ -114,8 +114,8 @@ test('malformed, incomplete or oversized rich selections fail as a whole', () =>
     { ...v2, textFormats: [{ ...textFormats[0], format: firstFormat }] },
     { ...v2, objects: Array.from({ length: 201 }, (_, index) => ({ ...second, id: `note-${index}` })) },
   ]) assert.throws(() => readClipboardScene(clipboard(), encode(payload)), Error);
-  assert.throws(() => readClipboardScene(clipboard(), 'MonApp/1\n' + ' '.repeat(8 * 1024 * 1024)), /volumineux/u);
-  assert.throws(() => readClipboardScene(clipboard([[mime, 'MonApp/1\n{']]), encode([first, second, frame])), /illisible/u);
+  assert.throws(() => readClipboardScene(clipboard(), 'Canevif/1\n' + ' '.repeat(8 * 1024 * 1024)), /volumineux/u);
+  assert.throws(() => readClipboardScene(clipboard([[mime, 'Canevif/1\n{']]), encode([first, second, frame])), /illisible/u);
 
   const invalidFormat = structuredClone(firstFormat);
   invalidFormat.label.runs[0].link = 'https://person@example.test/fiche';
@@ -142,7 +142,7 @@ test('shape-rich V2 and mixed V3 selections preserve their whole sidecar only fo
     assert.throws(() => writeClipboardScene(data, candidate), { code: 'invalid_request' });
     assert.equal(data.getData('text/plain'), 'Contenu à conserver');
     writeClipboardScene(data, candidate, modern);
-    assert.deepEqual(JSON.parse(data.getData(mime).slice('MonApp/1\n'.length)), { version, ...candidate });
+    assert.deepEqual(JSON.parse(data.getData(mime).slice('Canevif/1\n'.length)), { version, ...candidate });
     assert.throws(() => readClipboardScene(data, ''), { code: 'invalid_request' });
     const parsed = readClipboardScene(data, '', modern);
     assert.deepEqual(parsed, candidate);

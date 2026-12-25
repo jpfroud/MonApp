@@ -43,15 +43,15 @@ async function seed(page, name) {
   const { board } = await json(page.request.post('/api/boards/import', { data: { name, objects: [marker] } }), 201);
   const path = `/api/boards/${board.id}`;
   const before = await json(page.request.get(path));
-  const accountHeaders = { 'X-MonApp-Account': user.id };
-  const writeHeaders = { ...accountHeaders, 'X-MonApp-Draft-Scope': before.draftScope };
+  const accountHeaders = { 'X-Canevif-Account': user.id };
+  const writeHeaders = { ...accountHeaders, 'X-Canevif-Draft-Scope': before.draftScope };
   const attachmentId = randomUUID();
   const filePath = `${path}/attachments/${attachmentId}`;
   const extractPath = `${path}/scene-placements`;
   const bytes = pdfBytes();
   const { file } = await json(page.request.put(filePath, { data: bytes, headers: {
     ...writeHeaders, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
-    'X-MonApp-File-Name': encodeURIComponent(fileName),
+    'X-Canevif-File-Name': encodeURIComponent(fileName),
   } }), 201);
   const tag = `"${file.version}"`;
   expect(file).toMatchObject({ id: attachmentId, name: fileName, mediaType: 'application/pdf', byteLength: bytes.length });
@@ -88,7 +88,7 @@ async function openPlacement(page, files, fixture) {
   ]);
   expect(downloaded.status()).toBe(200);
   expect((await downloaded.allHeaders()).etag).toBe(fixture.tag);
-  expect((await downloaded.request().allHeaders())['x-monapp-account']).toBe(fixture.accountHeaders['X-MonApp-Account']);
+  expect((await downloaded.request().allHeaders())['x-canevif-account']).toBe(fixture.accountHeaders['X-Canevif-Account']);
   const panel = placement(page);
   await expect(panel.getByRole('heading', { name: panelTitle, exact: true })).toBeVisible();
   await expect(panel.getByLabel('Pages à placer', { exact: true })).toBeVisible();
@@ -152,9 +152,9 @@ test('chosen pages from a board attachment are placed atomically and survive rem
     ]);
     expect(written.status()).toBe(201);
     const sent = written.request();
-    expect((await sent.allHeaders())['x-monapp-account']).toBe(accountHeaders['X-MonApp-Account']);
+    expect((await sent.allHeaders())['x-canevif-account']).toBe(accountHeaders['X-Canevif-Account']);
     const command = sent.postDataJSON();
-    expect(command).toMatchObject({ action: 'place', id: expect.stringMatching(/^[a-f0-9-]{36}$/u), draftScope: writeHeaders['X-MonApp-Draft-Scope'] });
+    expect(command).toMatchObject({ action: 'place', id: expect.stringMatching(/^[a-f0-9-]{36}$/u), draftScope: writeHeaders['X-Canevif-Draft-Scope'] });
     const objectIds = command.scene.objects.map(item => item.id);
     expect(new Set(objectIds).size).toBe(4);
     const lastRevision = before.revision + 4;

@@ -191,12 +191,12 @@ test('a right click adds any single object to the plan, which names it, shows it
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Lou Animation');
   const shape = { id: randomUUID(), type: 'rect', text: 'Boîte à idées', x: -300, y: -60, w: 240, h: 120, color: '#cfeee0' };
-  const grid = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 60, y: -80, w: 320, h: 160, color: '#ffffff' };
+  const grid = { id: randomUUID(), type: 'table', text: `canevif/table\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 60, y: -80, w: 320, h: 160, color: '#ffffff' };
   const board = await plannedBoard(page, [shape, grid], []);
   await openAtStartView(page, board.id);
   const canvas = page.getByTestId('board-canvas').first();
   const box = await canvas.boundingBox();
-  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-MonApp-Outline-Objects': '1' } })).json()).outline.steps;
+  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-Canevif-Outline-Objects': '1' } })).json()).outline.steps;
   for (const [index, object] of [shape, grid].entries()) {
     await canvas.click({ button: 'right', position: { x: box.width / 2 + object.x + 30, y: box.height / 2 + object.y + object.h - 12 } });
     const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -256,7 +256,7 @@ test('a sketch joins the plan as one step, framed and selected with all its stro
   await openAtStartView(page, board.id);
   const canvas = page.getByTestId('board-canvas').first();
   const box = await canvas.boundingBox();
-  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-MonApp-Outline-Objects': '1' } })).json()).outline.steps;
+  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-Canevif-Outline-Objects': '1' } })).json()).outline.steps;
   await canvas.click({ button: 'right', position: { x: box.width / 2 - 120, y: box.height / 2 - 80 } });
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Plan de présentation');
   await expect.poll(outline).toHaveLength(1);

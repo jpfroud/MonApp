@@ -133,7 +133,7 @@ test('une fenêtre ou le mode privé ferment la carte sans perdre la modificatio
     await revision(card(other)).fill('Une seule idée');
     expect(await unloadHeld(other)).toBe(true);
     const { user } = await (await other.request.get('/api/auth/me')).json();
-    expect((await other.request.delete(`${path}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    expect((await other.request.delete(`${path}/membership`, { headers: { 'X-Canevif-Account': user.id } })).ok()).toBe(true);
     await expect(other.getByText('Vous n’avez plus accès à ce tableau.', { exact: true })).toBeVisible();
     expect(await unloadHeld(other)).toBe(false);
   } finally { await context.close(); }

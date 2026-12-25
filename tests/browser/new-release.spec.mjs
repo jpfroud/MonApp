@@ -39,7 +39,7 @@ test('une page à jour ne dit rien, et une page dépassée l’apprend au second
   const reads = await updated(page);
   const box = await page.getByTestId('board-canvas').boundingBox();
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
-  const field = page.locator('.monapp-canvas__editor');
+  const field = page.locator('.canevif-canvas__editor');
   await expect(field).toBeFocused();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(' en cours');

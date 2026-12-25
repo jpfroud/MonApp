@@ -7,8 +7,8 @@ import { noteClusterInput } from '../../server/note-clusters.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const capabilities = ['parentAreas', 'presentationOutline', 'presentationOutlineParagraphs', 'presentationOutlineFrames', 'parentAreaOutline'];
-const outlineHeaders = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1',
-  'X-MonApp-Outline-Instructions': '1', 'X-MonApp-Outline-Titles': '1' };
+const outlineHeaders = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1',
+  'X-Canevif-Outline-Instructions': '1', 'X-Canevif-Outline-Titles': '1' };
 const objects = ['sticky', 'text', 'frame', 'hidden', 'outside'].map((id, index) => ({
   id, type: index < 3 ? id : 'sticky', text: id, x: index * 190, y: 120, w: 140, h: 90,
 }));
@@ -32,7 +32,7 @@ async function fixture(t) {
   });
   const [owner, editor, reader] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, headers) => request(app.url, path,
-    { method, body, cookie: user.cookie, headers: { 'X-MonApp-Account': user.id, ...headers } });
+    { method, body, cookie: user.cookie, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const { board } = await status(call(owner, '/api/boards/import', 'POST', { name: 'Présentation', objects }), 201);
   const path = `/api/boards/${board.id}`;
   for (const [user, role] of [[editor, 'editor'], [reader, 'viewer']]) {
@@ -141,7 +141,7 @@ test('one commit preserves mixed pins and hidden metadata, replays once and requ
   assert.equal(packets[0].operations.length, 4);
   assert.deepEqual(packets[1], { type: 'presentation-outline-changed' });
   assert.deepEqual((await read()).steps, [original.steps[0], original.steps[1], original.steps[4], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' }]);
-  const tree = await read({ ...outlineHeaders, 'X-MonApp-Outline-Nesting': '1' });
+  const tree = await read({ ...outlineHeaders, 'X-Canevif-Outline-Nesting': '1' });
   assert.deepEqual(tree.steps, [original.steps[0], original.steps[1], original.steps[4], { id: input.requestId, generation: receipt.firstRevision, kind: 'frame' },
     { ...original.steps[3], parentId: input.requestId }]);
   assert.deepEqual((await read({})).steps.map(step => step.id), ['outside', 'sticky']);
@@ -376,7 +376,7 @@ test('a whole group, a card, a grid and a drawing enter the plan together, and a
   assert.equal(f.client.snapshot.parentAreaObjects, true);
   assert.equal((await f.open(f.editor, [])).snapshot.parentAreaObjects, undefined);
   const groupId = randomUUID();
-  const added = [{ id: 'card', type: 'card', text: 'Budget' }, { id: 'grid', type: 'table', text: 'monapp-table/1\n[["Idée","Coût"]]' },
+  const added = [{ id: 'card', type: 'card', text: 'Budget' }, { id: 'grid', type: 'table', text: 'canevif/table\n[["Idée","Coût"]]' },
     { id: 'drawing', type: 'pen', points: [{ x: 380, y: 320 }, { x: 520, y: 410 }] },
   ].map((object, index) => ({ ...object, x: index * 190, y: 320, w: 140, h: 90, ...(index < 2 && { groupId }) }));
   for (const object of added) await f.write({ kind: 'create', object });

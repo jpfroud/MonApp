@@ -15,7 +15,7 @@ const { previewTable, tableSizes } = await import('../../src/table-size.ts');
 const { writeTableStyle } = await import('../../src/table-style.ts');
 
 const measure = (_font, text) => text.length * 8;
-const grid = (rows, columns) => `monapp-table/1\n${JSON.stringify(Array.from({ length: rows }, () => Array.from({ length: columns }, () => '')))}`;
+const grid = (rows, columns) => `canevif/table\n${JSON.stringify(Array.from({ length: rows }, () => Array.from({ length: columns }, () => '')))}`;
 /** Trois lignes de 100, trois colonnes de 200. */
 const table = (fields = {}) => ({ id: 't', type: 'table', x: 0, y: 0, w: 600, h: 300, text: grid(3, 3), ...fields });
 const note = (id, x, y, w = 80, h = 80, fields = {}) => ({ id, type: 'sticky', x, y, w, h, text: id, ...fields });

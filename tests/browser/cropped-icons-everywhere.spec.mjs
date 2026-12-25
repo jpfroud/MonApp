@@ -61,7 +61,7 @@ test('une icône recadrée et recolorée reste nette et bleue partout où le tab
   await registerByApi(page, 'Anne Partout');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const send = async (path, data) => {
-    const response = await page.request.post(path, { data, headers: { 'X-MonApp-Account': user.id } });
+    const response = await page.request.post(path, { data, headers: { 'X-Canevif-Account': user.id } });
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };

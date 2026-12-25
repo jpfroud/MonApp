@@ -20,7 +20,7 @@ trap finish EXIT
 trap 'exit 130' INT TERM
 bridge="--import=file://$PWD/tests/postgres/register.mjs?$folder --disable-warning=ExperimentalWarning"
 printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c '
-  # Les essais du service entrent par MONAPP_DB, sans le pont.
+  # Les essais du service entrent par CANEVIF_DB, sans le pont.
   case "$1" in tests/postgres/service/*) ;; *) export NODE_OPTIONS="$3" ;; esac
   name="$2/$(basename "$1" .test.mjs)"
   measure=

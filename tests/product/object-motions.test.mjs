@@ -6,7 +6,7 @@ import { motionIdLimit, motionPlaceLimit } from '../../server/motion-limits.mjs'
 import { sticky, visitorServer } from '../support/visitor-guests.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+const negotiated = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
 const object = (type, fields = {}) => ({ id: randomUUID(), type, text: '', x: 20, y: 30, w: 200, h: 140, ...fields });
 const origin = ({ x, y, w, h }) => [x, y, w, h, 0];
 const started = (key, objects, x, y) => ({ type: 'object-motion', key, ids: objects.map(({ id }) => id), from: origin(objects[0]), kind: 'at', values: [x, y] });
@@ -29,7 +29,7 @@ async function fixture(t, objects) {
   });
   const [owner, editor, second, reader] = await Promise.all(['Lou', 'Jo', 'Sam', 'Ari'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...negotiated } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...negotiated } });
   const { board: { id } } = await ok(call(owner, '/api/boards/import', 'POST', { name: 'Gestes', objects }));
   const path = `/api/boards/${id}`;
   const grant = (actor, role) => ok(call(owner, `${path}/share`, 'POST', { email: actor.email, role }));

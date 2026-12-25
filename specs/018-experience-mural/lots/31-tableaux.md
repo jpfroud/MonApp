@@ -56,7 +56,7 @@ Essais existants adaptés au nouveau comportement : le premier clic choisit le t
 Joué en plus :
 - Exports PNG, SVG, PDF, PowerPoint et miniature : tailles de chaque rang relevées à la couleur de part et d’autre de chaque trait, encre et souligné d’une cellule vus dans les images (`tests/browser/table-cell-formats.spec.mjs`).
 - Tableau tourné : le cas n’existe pas. Le serveur refuse une rotation active hors rectangles et ellipses ; un angle resté d’un ancien fichier ne change ni l’écran ni les exports. Le calcul du cadre tourné reste couvert par un essai produit.
-- Aller et retour réel avec `21e63d8`, sur une base jetable et dans un vrai navigateur : un tableau mis en forme et un tableau typé créés ici, ouverts et modifiés par la préversion, puis rouverts ici. Tailles, mises en forme et colonnes intactes. La préversion montre des rangs égaux et le texte ordinaire. Reçus de copie : `MONAPP_TABLE_COPY_PREVIOUS_STORE` avec le code de `21e63d8`, réussi.
+- Aller et retour réel avec `21e63d8`, sur une base jetable et dans un vrai navigateur : un tableau mis en forme et un tableau typé créés ici, ouverts et modifiés par la préversion, puis rouverts ici. Tailles, mises en forme et colonnes intactes. La préversion montre des rangs égaux et le texte ordinaire. Reçus de copie : `CANEVIF_TABLE_COPY_PREVIOUS_STORE` avec le code de `21e63d8`, réussi.
 
 Essais adaptés : la copie d’un tableau est attendue à droite (`table-copies`, `table-independent-duplicate`, produit et navigateur) ; deux cartes ajoutées agrandissent le tableau typé (`table-kanban`).
 

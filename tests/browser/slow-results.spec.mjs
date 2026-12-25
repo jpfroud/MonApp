@@ -6,13 +6,13 @@ import { chooseContextCommand, copyText, createBoardByApi, openBoardSearch, regi
 const unapplied = page => page.getByText('Commande non appliquée', { exact: false });
 const note = (text, x, y, more) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 120, h: 120, ...more });
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
-const account = async page => ({ 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id });
+const account = async page => ({ 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id });
 
 async function attach(page, boardId, name, bytes) {
   const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
   const sent = await page.request.put(`/api/boards/${boardId}/attachments/${randomUUID()}`, { data: bytes, headers: {
-    ...await account(page), 'X-MonApp-Draft-Scope': draftScope, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
-    'X-MonApp-File-Name': name,
+    ...await account(page), 'X-Canevif-Draft-Scope': draftScope, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
+    'X-Canevif-File-Name': name,
   } });
   expect(sent.status()).toBe(201);
 }
@@ -132,10 +132,10 @@ test('un post-it écrit dans une zone qu’une autre personne vient de supprimer
     receipts.hold();
     await writeAs(guest, id, { kind: 'delete', objectId: area.id });
     await page.mouse.dblclick(...at(0, 280));
-    await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+    await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
     await page.keyboard.type('Idée neuve');
     await page.mouse.click(...at(420, 100));
-    await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+    await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
     // La suppression de la zone, le refus de la création, celui du texte.
     await expect.poll(() => receipts.waiting('error')).toBe(2);
     receipts.resume();
@@ -422,11 +422,11 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
       await writeAs(guest, id, { kind: 'update', objectId: apart.id, patch: { text: 'De Bruno', fill: '#fecaca' }, expectedText: 'À part' });
       if (!offline) await expect.poll(() => receipts.waiting('op')).toBe(1);
       await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
-      await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+      await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
       await page.keyboard.press('Control+a');
       await page.keyboard.type('De moi');
       await page.mouse.click(...at(0, 300));
-      await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+      await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
       if (!offline) await expect.poll(() => receipts.waiting('error')).toBe(1);
       await pick(apart);
       await expect(page.locator('.object-bar')).toBeVisible();

@@ -26,7 +26,7 @@ export function useAssignmentPreference({ accountId, request }: Props) {
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
       const result = await request<Preferences>('/notifications/preferences', method, body, signal, {
-        'X-MonApp-Account': accountId,
+        'X-Canevif-Account': accountId,
       });
       if (controller.signal.aborted) return;
       if (typeof result?.cardAssignments !== 'boolean') throw new Error('Invalid activity preferences'); // hors traduction : jamais montré

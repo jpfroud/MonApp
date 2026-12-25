@@ -1,4 +1,4 @@
-const cachePrefix = 'monapp-static-';
+const cachePrefix = 'canevif-static-';
 const cacheName = `${cachePrefix}v2`;
 const offlinePage = '/offline.html';
 const maxAssets = 96;

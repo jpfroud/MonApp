@@ -12,7 +12,7 @@ async function fixture(t) {
   });
   const [owner, viewer] = await Promise.all(['Lou', 'Sami'].map(name => account(app.url, name)));
   const call = async (path, status, method = 'GET', body) => {
-    const answer = await request(app.url, path, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body });
+    const answer = await request(app.url, path, { cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method, body });
     assert.equal(answer.status, status, JSON.stringify(answer.data));
     return answer.data;
   };

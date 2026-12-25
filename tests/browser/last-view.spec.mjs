@@ -185,7 +185,7 @@ test('leaving the account erases its last views from the browser', async ({ page
   await page.goto(`/?board=${board.id}`);
   await live(page);
   await pan(page, 200, 100);
-  const kept = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp:last-views:')).length);
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('canevif:last-views:')).length);
   await expect.poll(kept).toBe(1);
   // Le même tableau reste ouvert, et bouge encore, dans un autre onglet : il ne doit rien réécrire.
   const other = await page.context().newPage();
@@ -222,7 +222,7 @@ test('a board opened in another tab writes no view after the account is left, ev
   await other.mouse.wheel(0, 120);
   await other.waitForTimeout(600);
   await other.close();
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp:last-views:')))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('canevif:last-views:')))).toEqual([]);
 });
 
 for (const [size, context] of [['1440', { viewport: { width: 1440, height: 900 } }], ['390', phoneContext]]) {

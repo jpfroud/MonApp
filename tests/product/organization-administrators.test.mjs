@@ -20,7 +20,7 @@ async function workspace(t, { installed = true } = {}) {
   const people = {};
   for (const name of ['owner', 'admin', 'second', 'member', 'outsider']) people[name] = await account(app.url, name);
   const call = (person, path, method = 'GET', body, headers) => request(app.url, path, {
-    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-MonApp-Account': person.id }) });
+    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-Canevif-Account': person.id }) });
   const ok = async (...args) => { const { status, data } = await call(...args); assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${data?.code}`); return data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -58,7 +58,7 @@ test('only someone who administers names another administrator, and never touche
   assert.equal(code(await f.name(f.outsider)), '404 organization_member_not_found');
   const pinless = { role: 'administrator', expectedRole: 'member' };
   assert.equal(code(await f.call(f.owner, `${f.path}/administrators/${f.admin.id}`, 'PUT', pinless, {})), '403 membership_account_changed');
-  assert.equal(code(await f.call(f.owner, `${f.path}/administrators/${f.admin.id}`, 'PUT', pinless, { 'X-MonApp-Account': f.admin.id })), '403 membership_account_changed');
+  assert.equal(code(await f.call(f.owner, `${f.path}/administrators/${f.admin.id}`, 'PUT', pinless, { 'X-Canevif-Account': f.admin.id })), '403 membership_account_changed');
   assert.equal((await f.role(f.owner, f.admin, 'owner', 'member')).status, 400);
 
   assert.equal((await f.name(f.admin)).status, 200);

@@ -106,7 +106,7 @@ test('un objet tourné, une forme et une note suivent le même geste ; verrouill
   }
   await page.mouse.click(...at(-280, 172));
   // La barre de l’objet montre qu’il est choisi : sinon, ne rien ouvrir ne prouverait rien.
-  await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeVisible();
+  await expect(page.locator('.canevif-canvas__selection-toolbar')).toBeVisible();
   await page.mouse.click(...at(-280, 172));
   await expect(editor(page)).toHaveCount(0);
 

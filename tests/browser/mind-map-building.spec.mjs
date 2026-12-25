@@ -330,7 +330,7 @@ test('the bar of a chosen node never covers another node', async ({ page }) => {
     await page.mouse.click(...await spot(text));
     await expect(button(page, 'Ajouter un nœud enfant')).toBeVisible();
     await expect.poll(async () => {
-      const bar = await page.locator('.monapp-canvas__selection-toolbar').boundingBox();
+      const bar = await page.locator('.canevif-canvas__selection-toolbar').boundingBox();
       const covered = [];
       for (const other of all) {
         const [x, y] = await at(other.x, other.y);

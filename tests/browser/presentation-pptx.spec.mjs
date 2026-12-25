@@ -134,7 +134,7 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     await grantByApi(page, board.id, email, 'viewer');
     const path = `/api/boards/${board.id}`;
     const notePath = `${path}/presenter-notes/${second.id}`;
-    const ownerHeaders = { 'X-MonApp-Account': board.ownerId };
+    const ownerHeaders = { 'X-Canevif-Account': board.ownerId };
     const before = await page.request.get(notePath, { headers: ownerHeaders });
     expect(before.status()).toBe(200);
     const { note } = await before.json();
@@ -144,7 +144,7 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     expect(saved.status()).toBe(200);
     expect((await saved.json()).note.text).toBe(privateNote);
     const { user } = await (await reader.request.get('/api/auth/me')).json();
-    const readerNote = await reader.request.get(notePath, { headers: { 'X-MonApp-Account': user.id } });
+    const readerNote = await reader.request.get(notePath, { headers: { 'X-Canevif-Account': user.id } });
     expect(readerNote.status()).toBe(200);
     expect((await readerNote.json()).note.text).toBeNull();
 

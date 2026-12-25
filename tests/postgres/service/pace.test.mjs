@@ -12,7 +12,7 @@ for (const [title, seconds, busy] of [['writes that outlast their second', 0.6, 
   const app = await startServer(base.address());
   t.after(() => app.close());
   const user = await account(app.url, 'Inès');
-  const { data: { board: { id } } } = await request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: 'Charge' }, headers: { 'X-MonApp-Account': user.id } });
+  const { data: { board: { id } } } = await request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: 'Charge' }, headers: { 'X-Canevif-Account': user.id } });
   const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
   const notes = columns.flatMap((column, rank) => Array.from({ length: 150 }, (_, index) => ({ id: `p${rank}-${index}`, type: 'sticky', text: '', x: column.x + 5, y: column.y + 60 + index, w: 40, h: 40, fill: '#bde9e1', frameParentId: column.id })));
   for (const column of columns) column.gridArea.noteIds = notes.filter(({ frameParentId }) => frameParentId === column.id).map(({ id: note }) => note);

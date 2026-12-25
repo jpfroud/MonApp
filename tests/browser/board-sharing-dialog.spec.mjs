@@ -157,7 +157,7 @@ test('a right changed elsewhere is refused and reported without overwriting it',
     const boardId = await createBoardByApi(page, 'Atelier concurrent');
     const path = `/api/boards/${boardId}/share`;
     expect((await page.request.post(path, { data: { email, role: 'editor' } })).status()).toBe(200);
-    const headers = { 'X-MonApp-Account': await accountOf(page) };
+    const headers = { 'X-Canevif-Account': await accountOf(page) };
     const dialog = await openSharing(page, boardId);
     const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
     await sharingView(dialog, 'people');
@@ -296,7 +296,7 @@ test('from the library, a right changed elsewhere is read again, then the keyboa
     const boardId = await createBoardByApi(page, 'Atelier rangé');
     const path = `/api/boards/${boardId}/share`;
     expect((await page.request.post(path, { data: { email, role: 'editor' } })).status()).toBe(200);
-    const headers = { 'X-MonApp-Account': await accountOf(page) };
+    const headers = { 'X-Canevif-Account': await accountOf(page) };
     const roleOf = async () => (await (await page.request.get(`/api/boards/${boardId}?metadata=1`)).json()).members.find(item => item.userId === memberId).role;
     await page.goto('/');
     await button(page, 'Actions de « Atelier rangé »').click();

@@ -58,7 +58,7 @@ async function fixture(t, launch = startServer) {
   });
   const [owner, editor, reader] = await Promise.all(['Lou Présentation', 'Sam Relève', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body,
-    headers: { 'X-MonApp-Account': owner.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } });
+    headers: { 'X-Canevif-Account': owner.id, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } });
   const [start, reveal, omitted] = ['Ouverture', 'Révélation', 'Annexe'].map((text, index) => ({
     id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
   }));
@@ -188,14 +188,14 @@ test('frame under veil requires the current host, a compatible audience and the 
   assert.equal(host.states.every(state => state.step <= 2 && !state.veiled), true);
 });
 
-const predecessor = process.env.MONAPP_FRAME_VEIL_PREVIOUS_SERVER;
+const predecessor = process.env.CANEVIF_FRAME_VEIL_PREVIOUS_SERVER;
 
 test('the previous server leaves the frame-under-veil capability absent and still supports the ordinary veil', {
-  skip: predecessor ? false : 'Set MONAPP_FRAME_VEIL_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: predecessor ? false : 'Set CANEVIF_FRAME_VEIL_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
-  const { createMonAppServer } = await import(pathToFileURL(predecessor).href);
+  const { createCanevifServer } = await import(pathToFileURL(predecessor).href);
   const f = await fixture(t, async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+    const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };

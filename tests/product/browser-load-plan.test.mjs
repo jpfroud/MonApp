@@ -23,7 +23,7 @@ function declaredProbes(count, pages) {
 }
 
 async function withJson(t, name, data) {
-  const directory = await mkdtemp(join(tmpdir(), 'monapp-browser-plan-'));
+  const directory = await mkdtemp(join(tmpdir(), 'canevif-browser-plan-'));
   const file = join(directory, name);
   t.after(async () => {
     await unlink(file);

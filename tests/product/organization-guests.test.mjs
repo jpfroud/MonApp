@@ -19,7 +19,7 @@ async function workspace(t, { installed = true } = {}) {
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'guest', 'outsider']) people[name] = await account(app.url, name);
-  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person?.cookie, method, body, headers: person && { 'X-MonApp-Account': person.id } });
+  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person?.cookie, method, body, headers: person && { 'X-Canevif-Account': person.id } });
   const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${code(answer)}`); return answer.data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -146,7 +146,7 @@ test('every board address is sorted: open to guests, or refused', async () => {
 
 test('what a guest opened to others under an earlier release is closed again', async t => {
   const origin = 'https://127.0.0.1:8443';
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1' };
+  const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1' };
   const before = Object.keys(settings).map(name => [name, process.env[name]]);
   const database = await temporaryDatabase();
   let app;
@@ -169,13 +169,13 @@ test('what a guest opened to others under an earlier release is closed again', a
   const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[1]} : ${code(answer)}`); return answer.data; };
   const [owner, person, other] = await Promise.all(['Nour', 'Luc', 'Zoé'].map(async (name, index) => {
     const answer = await call({}, '/api/auth/register', 'POST', { name, email: `personne${index}@example.test`, password: 'mot-de-passe-de-recette' });
-    return { Cookie: answer.cookies[0].split(';')[0], 'X-MonApp-Account': answer.data.user.id };
+    return { Cookie: answer.cookies[0].split(';')[0], 'X-Canevif-Account': answer.data.user.id };
   }));
   const { organization } = await ok(owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
   for (const account of [person, other]) await ok(account, '/api/organization-invites/redeem', 'POST', { token: (await ok(owner, `${path}/invites`, 'POST', {})).token });
   const { space } = await ok(owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
-  await ok(owner, `/api/spaces/${space.id}/members/${person['X-MonApp-Account']}`, 'PUT', { role: 'editor', expectedRole: null });
+  await ok(owner, `/api/spaces/${space.id}/members/${person['X-Canevif-Account']}`, 'PUT', { role: 'editor', expectedRole: null });
   const { state } = await ok(owner, `${path}/classification`, 'PUT', { expectedVersion: 0, catalog: { defaultId: 'ouvert', labels: [{ id: 'ouvert', name: 'Ouvert', description: '', color: 'teal', guidelineUrl: null }] } });
   await ok(owner, `${path}/classification/publish`, 'POST', { expectedVersion: state.version });
   await ok(owner, `${path}/visitor-link-policy`, 'PUT', { mode: 'read', expectedVersion: 0, allowedLabelIds: ['ouvert'] });
@@ -192,12 +192,12 @@ test('what a guest opened to others under an earlier release is closed again', a
 
   const db = new DatabaseSync(database.path);
   t.after(() => db.close());
-  db.prepare('INSERT INTO organization_guests VALUES (?, ?, ?, 1)').run(organization.id, person['X-MonApp-Account'], owner['X-MonApp-Account']);
+  db.prepare('INSERT INTO organization_guests VALUES (?, ?, ?, 1)').run(organization.id, person['X-Canevif-Account'], owner['X-Canevif-Account']);
   assert.equal((await visit()).status, 404);
   assert.equal(code(await call(other, '/api/invites/redeem', 'POST', { token: invite.token })), '404 invite_unavailable');
   assert.equal(bearer.status, 200);
   assert.equal(code(await read()), '401 read_grant_invalid');
-  assert.equal(code(await call(person, `${at}/access-requests/${other['X-MonApp-Account']}`, 'PATCH', { approve: true })), '403 guest_forbidden');
+  assert.equal(code(await call(person, `${at}/access-requests/${other['X-Canevif-Account']}`, 'PATCH', { approve: true })), '403 guest_forbidden');
 });
 
 test('an administrator turned into a guest cannot come back as a member through their own invitation', async t => {

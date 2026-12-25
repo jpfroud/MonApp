@@ -42,7 +42,7 @@ function fixtureObjects() {
 test('workshop copies keep the labels of formatted shapes in both new frames', async ({ page }) => {
   await registerByApi(page, 'Nora Atelier enrichi');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' };
   const fixture = fixtureObjects();
   const format = { version: 1, label: { basis: fixture.to.text, runs: [{ start: 0, end: 8, family: 'serif', bold: true }] } };
   const imported = await page.request.post('/api/boards/import', { headers, data: {
@@ -66,7 +66,7 @@ test('workshop copies keep the labels of formatted shapes in both new frames', a
   expect(wire.commits[0].operations).toHaveLength(10);
 
   const archive = await page.request.get(`/api/boards/${board.id}/native-archive`, { headers: {
-    ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+    ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
   } });
   expect(archive.status()).toBe(200);
   const { objects, textFormats } = await archive.json();
@@ -254,7 +254,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
 async function storedCopyDrafts(page, boardId, marker) {
   return page.evaluate(async ({ boardId, marker }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

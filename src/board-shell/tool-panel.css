@@ -133,4 +133,4 @@
 }
 
 /* Un outil armé : l’objet attend sous le pointeur. */
-.canvas-area:has(> .board-lens[data-armed]) .monapp-canvas canvas { cursor: crosshair !important; }
+.canvas-area:has(> .board-lens[data-armed]) .canevif-canvas canvas { cursor: crosshair !important; }

@@ -13,7 +13,7 @@ async function readJson(view, path, options) {
 
 async function memberHeaders(view) {
   const { user } = await readJson(view, '/api/auth/me');
-  return { headers: { 'X-MonApp-Account': user.id } };
+  return { headers: { 'X-Canevif-Account': user.id } };
 }
 
 async function share(preview) {

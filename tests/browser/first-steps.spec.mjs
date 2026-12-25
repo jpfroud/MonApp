@@ -23,7 +23,7 @@ async function open(page, board) {
 }
 
 const records = page => page.evaluate(() => [localStorage, sessionStorage].map(store =>
-  Object.keys(store).filter(key => key.startsWith('monapp:first-steps:')).map(key => store.getItem(key))));
+  Object.keys(store).filter(key => key.startsWith('canevif:first-steps:')).map(key => store.getItem(key))));
 
 /** Le guide n’est ni ouvert ni caché. Avec `decided`, la décision de ne pas l’ouvrir est attendue ; sinon, rien n’est décidé du tout. */
 async function expectNoGuide(page, { decided = true } = {}) {
@@ -127,7 +127,7 @@ test('a selected note leaves the bubble in place, and its first letter hides it'
   await page.mouse.click(420, 640);
   await page.getByTestId('board-canvas').click({ position: { x: 760, y: 420 } });
   // Le champ qui attend la première lettre a le curseur : la bulle reste, rien n’est encore écrit.
-  await expect(page.locator('.monapp-canvas__editor[data-typing-field]')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor[data-typing-field]')).toBeFocused();
   await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
   await page.keyboard.type('s à trier');
   await expect(page.getByTestId('canvas-text-editor')).toHaveValue('Idées à trier');
@@ -183,7 +183,7 @@ test('after « Suivant » the keyboard is back on the board: Space and a drag mo
   const map = button(page, 'Vue d’ensemble');
   await map.click();
   await expect.poll(async () => {
-    const [bubble, overview] = await Promise.all([guide(page).boundingBox(), page.locator('.monapp-minimap').boundingBox()]);
+    const [bubble, overview] = await Promise.all([guide(page).boundingBox(), page.locator('.canevif-minimap').boundingBox()]);
     return bubble.y + bubble.height <= overview.y;
   }).toBe(true);
   await page.getByTestId('board-canvas').focus();
@@ -531,7 +531,7 @@ test('a browser driven by a program, such as the other journeys, never sees the 
 });
 
 test('a visitor who may contribute never meets the guide', async ({ browser }) => {
-  const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+  const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const db = await temporaryDatabase();
@@ -548,7 +548,7 @@ test('a visitor who may contribute never meets the guide', async ({ browser }) =
     const owner = await context.newPage();
     await registerByApi(owner, 'Camille Martin');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+    const headers = { 'X-Canevif-Account': user.id, Origin: origin };
     const imported = await owner.request.post('/api/boards/import', { headers, data: { name: 'Atelier produit',
       objects: [{ id: randomUUID(), type: 'sticky', text: 'Départ', x: -320, y: -80, w: 160, h: 160, color: '#f5c8d3' }] } });
     expect(imported.status()).toBe(201);

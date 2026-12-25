@@ -37,7 +37,7 @@ async function together(browser, run, { objects = [note('', -80, -80)], context 
 
 /** Un curseur est-il dessiné à cet endroit du tableau, à la vue de départ ? Sans curseur à montrer, la couche n’existe pas. */
 const cursorAt = (page, x, y) => page.evaluate(point => {
-  const layer = document.querySelector('canvas.monapp-canvas__surface[aria-hidden="true"]');
+  const layer = document.querySelector('canvas.canevif-canvas__surface[aria-hidden="true"]');
   if (!layer?.width) return false;
   const { clientWidth, clientHeight } = layer.parentElement;
   const ratio = layer.width / layer.clientWidth;

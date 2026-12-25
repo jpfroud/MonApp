@@ -6,7 +6,7 @@ const canvasOf = page => page.getByTestId('board-canvas');
 async function sceneOf(page, id) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const response = await page.request.get(`/api/boards/${id}/native-archive`, { headers: {
-    'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+    'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } });
   expect(response.status()).toBe(200);
   return response.json();
 }
@@ -172,7 +172,7 @@ test('une invitation collée dans un texte ouvert y perd son jeton, seule, dans 
   const secret = new URL('/?invite=jeton-secret', page.url()).href;
   await page.keyboard.press('n');
   await canvasOf(page).click({ position: { x: 640, y: 380 } });
-  const editor = page.locator('.monapp-canvas textarea');
+  const editor = page.locator('.canevif-canvas textarea');
   await expect(editor).toBeFocused();
   for (const text of [secret, `Rejoignez-nous : ${secret}.`, `[entrer](${secret})`]) {
     await editor.fill('');

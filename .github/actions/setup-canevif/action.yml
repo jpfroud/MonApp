@@ -1,4 +1,4 @@
-name: Installer MonApp
+name: Installer Canevif
 description: Préparer le runtime et installer les dépendances verrouillées
 runs:
   using: composite

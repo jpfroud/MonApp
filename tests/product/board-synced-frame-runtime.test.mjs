@@ -29,10 +29,10 @@ function callHttp(url, actor, path, { method = 'GET', body, mode, frames, rich, 
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(url + path, { method, signal: AbortSignal.timeout(6_000), headers: {
-      Cookie: actor.cookie, 'X-MonApp-Account': pin, ...(method !== 'GET' && { Origin: url }),
-      ...(mode !== undefined && { 'X-MonApp-Projection': mode }),
-      ...(frames !== undefined && { 'X-MonApp-Frame-Projection': frames }), ...(tag && { 'If-None-Match': tag }),
-      ...(rich !== undefined && { 'X-MonApp-Synced-Text-Formats': rich }),
+      Cookie: actor.cookie, 'X-Canevif-Account': pin, ...(method !== 'GET' && { Origin: url }),
+      ...(mode !== undefined && { 'X-Canevif-Projection': mode }),
+      ...(frames !== undefined && { 'X-Canevif-Frame-Projection': frames }), ...(tag && { 'If-None-Match': tag }),
+      ...(rich !== undefined && { 'X-Canevif-Synced-Text-Formats': rich }),
       ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
     } }, response => {
       const chunks = [];
@@ -72,7 +72,7 @@ async function fixture(t) {
     assert.equal(response.headers['cache-control'], 'no-store');
     if (code) assert.equal(response.data?.code, code);
     return { data: response.data, tag: response.headers.etag, bytes: response.bytes,
-      rich: response.headers['x-monapp-synced-text-formats'],
+      rich: response.headers['x-canevif-synced-text-formats'],
       vary: response.headers.vary?.toLowerCase().split(',').map(value => value.trim()) };
   }
 
@@ -138,7 +138,7 @@ async function unchanged(f, actor, board, tag) {
   assert.equal(match.tag, tag);
   assert.equal(match.bytes, 0);
   assert.equal(match.data, undefined);
-  assert.deepEqual(match.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats', 'x-monapp-text-highlights']);
+  assert.deepEqual(match.vary, ['x-canevif-projection', 'x-canevif-frame-projection', 'x-canevif-synced-text-formats', 'x-canevif-text-highlights']);
 }
 
 test('frame previews are negotiated, local and conditional over the currently visible explicit branch', { timeout: 24_000 }, async t => {
@@ -183,8 +183,8 @@ test('frame previews are negotiated, local and conditional over the currently vi
   assert.deepEqual(ordinary.data, oldCompact);
   assert.deepEqual(admitted.data, full([nested, first, second, partial]));
   assert.deepEqual(denied.data, { copies: unknown, materials: [] });
-  assert.deepEqual(legacy.vary, ['x-monapp-projection']);
-  assert.deepEqual(admitted.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats', 'x-monapp-text-highlights']);
+  assert.deepEqual(legacy.vary, ['x-canevif-projection']);
+  assert.deepEqual(admitted.vary, ['x-canevif-projection', 'x-canevif-frame-projection', 'x-canevif-synced-text-formats', 'x-canevif-text-highlights']);
   for (const result of [legacy, ordinary, admitted, denied]) assert.match(result.tag, validator);
   assert.equal(new Set([legacy.tag, ordinary.tag, admitted.tag, denied.tag]).size, 4);
   await unchanged(f, reader, target, admitted.tag);
@@ -313,7 +313,7 @@ test('negotiated scalar and frame copies project visible styles and lists under 
   const negotiated = { mode: 'compact', frames: '3', rich: '1' };
   const initial = await read(reader, negotiated);
   assert.equal(initial.rich, '1');
-  assert.ok(initial.vary.includes('x-monapp-synced-text-formats'));
+  assert.ok(initial.vary.includes('x-canevif-synced-text-formats'));
   assert.deepEqual(initial.data.copies, [{ id: copyShape, material: 0 }, { id: copyFrame, material: 1 }]);
   assert.equal(initial.data.materials[0].textFormat, undefined);
   const scalarHistory = await read(reader, { mode: 'compact' });

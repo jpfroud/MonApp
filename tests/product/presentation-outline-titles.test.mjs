@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
-const titles = { 'X-MonApp-Outline-Titles': '1' };
-const instructions = { 'X-MonApp-Outline-Instructions': '1' };
-const previous = process.env.MONAPP_OUTLINE_TITLES_PREVIOUS_SERVER;
+const titles = { 'X-Canevif-Outline-Titles': '1' };
+const instructions = { 'X-Canevif-Outline-Instructions': '1' };
+const previous = process.env.CANEVIF_OUTLINE_TITLES_PREVIOUS_SERVER;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 async function result(promise, status, code) {
@@ -25,7 +25,7 @@ async function fixture(t) {
   const [owner, editor, viewer, outsider] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture', 'Robin Extérieur']
     .map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, {
-    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers },
   });
   const notes = ['Ouvrir', 'Conclure'].map((text, index) => ({
     id: randomUUID(), type: 'sticky', text, x: index * 190, y: 30, w: 158, h: 110,
@@ -65,9 +65,9 @@ async function fixture(t) {
 }
 
 async function serverFrom(path) {
-  const { createMonAppServer } = await import(pathToFileURL(path).href);
+  const { createCanevifServer } = await import(pathToFileURL(path).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -113,7 +113,7 @@ test('negotiated titles use an independent authoring version and leave outline r
 });
 
 test('the previous binary reorders titles and instructions without reviving removed metadata', {
-  skip: previous ? false : 'Set MONAPP_OUTLINE_TITLES_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: previous ? false : 'Set CANEVIF_OUTLINE_TITLES_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const [first, second] = f.outline.steps;

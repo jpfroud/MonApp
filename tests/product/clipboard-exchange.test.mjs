@@ -40,8 +40,8 @@ test('another application reads text, and Canevif finds its objects in each repr
 });
 
 test('invalid colors are ignored, and a paste only adds the colored tags the board does not know', () => {
-  assert.deepEqual(clipboardTags(transfer([['application/x-monapp-tags', '[{"label":"A","color":"url(x)"}]']])), []);
-  assert.deepEqual(clipboardTags(transfer([['application/x-monapp-tags', '{']])), []);
+  assert.deepEqual(clipboardTags(transfer([['application/x-canevif-tags', '[{"label":"A","color":"url(x)"}]']])), []);
+  assert.deepEqual(clipboardTags(transfer([['application/x-canevif-tags', '{']])), []);
   const five = ['A', 'B', 'C', 'D', 'E'].map(label => ({ label, color: '#112233' }));
   const notes = [{ ...note, tags: ['A', 'B', 'C', 'D', 'E', 'Nue'] }, { ...note, id: 'note-2', tags: ['A'] }];
   const changes = pastedTagChanges([{ label: 'B', color: '#ffffff' }], [...five, { label: 'Nue' }, { label: 'Absente', color: '#112233' }], notes);

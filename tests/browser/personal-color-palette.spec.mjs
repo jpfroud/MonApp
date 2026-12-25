@@ -40,7 +40,7 @@ async function snapshot(page, id) { return (await (await page.request.get(`/api/
 async function mockPalette(page, expectedAccount, palettes, seen, available = true, beforeWrite) {
   await page.route('**/api/account/color-palette', async route => {
     const request = route.request();
-    expect(request.headers()['x-monapp-account']).toBe(expectedAccount);
+    expect(request.headers()['x-canevif-account']).toBe(expectedAccount);
     const previous = palettes.get(expectedAccount) ?? { colors: [], revision: 0 };
     seen.push({ account: expectedAccount, method: request.method() });
     if (!(typeof available === 'function' ? available() : available)) return route.fulfill({ status: 404, json: { code: 'not_found' } });
@@ -221,7 +221,7 @@ test('a late read from the previous account cannot populate a new account palett
   let previousReadStarted = false;
   let secondAccount;
   await page.route('**/api/account/color-palette', async route => {
-    const owner = route.request().headers()['x-monapp-account'];
+    const owner = route.request().headers()['x-canevif-account'];
     if (owner === firstAccount) {
       previousReadStarted = true;
       await delayed;

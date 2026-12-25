@@ -28,7 +28,7 @@ async function fixture(t) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Robin'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, pin = actor?.id, headers = {}) => request(app.url, path,
-    { cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-MonApp-Account': pin }), ...headers } });
+    { cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-Canevif-Account': pin }), ...headers } });
   const importBoard = async objects => (await status(call(owner, '/api/boards/import', 'POST',
     { name: 'Plan de présentation', objects }), 201)).board.id;
   /** Modifier le plan demande le rôle d’animateur : un éditeur le reçoit ici, sauf demande contraire. */
@@ -59,7 +59,7 @@ async function fixture(t) {
     async restart() { await stop(); app = await startServer(database.path, options); } };
 }
 
-const frames = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+const frames = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
 
 function command(outline, { draftScope, revision }, source, action = 'add') {
   return { action, objectId: source.id, observedRevision: revision, expectedVersion: outline.version, draftScope };
@@ -316,8 +316,8 @@ test('private workshops suppress the outline and classification reserves changes
     ['revealed', 'hidden'].map(change => [`board.outline_step.${change}`, f.owner.id, note.id]));
 });
 
-const flat = { ...frames, 'X-MonApp-Outline-Titles': '1', 'X-MonApp-Outline-Instructions': '1' };
-const nested = { ...flat, 'X-MonApp-Outline-Nesting': '1' };
+const flat = { ...frames, 'X-Canevif-Outline-Titles': '1', 'X-Canevif-Outline-Instructions': '1' };
+const nested = { ...flat, 'X-Canevif-Outline-Nesting': '1' };
 const ids = outline => outline.steps.map(step => step.id);
 
 async function nestedFixture(t) {
@@ -369,8 +369,8 @@ test('a note can be pinned from an area, but not from a grid area that owns its 
 
 test('nesting requires HTTP negotiation and only projects two generations of eligible pinned areas', async t => {
   const f = await nestedFixture(t);
-  for (const headers of [{ 'X-MonApp-Outline-Nesting': '1' }, { ...flat, 'X-MonApp-Outline-Nesting': '0' },
-    { ...flat, 'X-MonApp-Outline-Nesting': '1, 1' }]) {
+  for (const headers of [{ 'X-Canevif-Outline-Nesting': '1' }, { ...flat, 'X-Canevif-Outline-Nesting': '0' },
+    { ...flat, 'X-Canevif-Outline-Nesting': '1, 1' }]) {
     await status(f.get(headers), 400);
     await status(f.instruction(f.pins.steps[0], headers), 400);
   }
@@ -488,9 +488,9 @@ test('a restored nested area must be detached and pinned again under its new gen
 
 test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {
   const f = await fixture(t);
-  const objects = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const objects = { ...frames, 'X-Canevif-Outline-Objects': '1' };
   const [shape, disc, card, table, pen, code, note, line, flat, grouped] = [object('rect', 'Boîte'), object('ellipse', ''), object('card', 'Budget'),
-    object('table', `monapp-table/1\n${JSON.stringify([['Idée', 'Coût']])}`), object('pen', '', { points: [{ x: 20, y: 30 }, { x: 90, y: 80 }] }), object('code', 'const oui = 1;'),
+    object('table', `canevif/table\n${JSON.stringify([['Idée', 'Coût']])}`), object('pen', '', { points: [{ x: 20, y: 30 }, { x: 90, y: 80 }] }), object('code', 'const oui = 1;'),
     object('sticky', 'Note'), object('line', ''), object('rect', 'Trait plat', { h: 0 }), object('rect', 'En groupe', { groupId: randomUUID() })];
   const id = await f.importBoard([shape, disc, card, table, pen, code, note, line, flat, grouped]);
   await f.share(id, f.editor, 'editor');
@@ -503,7 +503,7 @@ test('one shape, card, grid or drawing makes a step for pages that know it, and 
   let outline = await list(objects);
   assert.equal(outline.objectsSupported, true);
   assert.equal((await list(frames)).objectsSupported, undefined);
-  for (const headers of [{ 'X-MonApp-Outline-Objects': '1' }, { ...frames, 'X-MonApp-Outline-Objects': '0' }]) {
+  for (const headers of [{ 'X-Canevif-Outline-Objects': '1' }, { ...frames, 'X-Canevif-Outline-Objects': '0' }]) {
     await status(f.call(f.editor, outlinePath(id), 'GET', undefined, f.editor.id, headers), 400);
   }
   await status(add(outline, shape, frames), 400);
@@ -529,7 +529,7 @@ test('one shape, card, grid or drawing makes a step for pages that know it, and 
 
 test('a converted note keeps its step, cover included, for pages that know every type', async t => {
   const f = await fixture(t);
-  const objects = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const objects = { ...frames, 'X-Canevif-Outline-Objects': '1' };
   const note = object('sticky', 'Idée');
   const id = await f.importBoard([note]);
   const list = async headers => (await status(f.call(f.owner, outlinePath(id), 'GET', undefined, f.owner.id, headers), 200)).outline;
@@ -571,7 +571,7 @@ test('malformed frame chains never promote a descendant or expose an invalid par
 
 test('a sketch makes one step that cannot be hidden, and an already hidden stroke stays there to be revealed', async t => {
   const f = await fixture(t);
-  const headers = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const headers = { ...frames, 'X-Canevif-Outline-Objects': '1' };
   const stroke = (groupId, x) => object('pen', '', { x, groupId, points: [{ x: 0, y: 0 }, { x: 70, y: 50 }] });
   const [sketch, mixed] = [randomUUID(), randomUUID()];
   const [first, second, note, beside] = [{ ...stroke(sketch, 0), h: 0, points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] }, stroke(sketch, 90), object('sticky', 'Mêlée', { groupId: mixed }), stroke(mixed, 400)];
@@ -616,7 +616,7 @@ test('a sketch makes one step that cannot be hidden, and an already hidden strok
 
 test('erasing the stroke that holds a sketch in the plan hands its step, title and instruction to another', async t => {
   const f = await fixture(t);
-  const headers = { ...frames, 'X-MonApp-Outline-Objects': '1', 'X-MonApp-Outline-Instructions': '1', 'X-MonApp-Outline-Titles': '1' };
+  const headers = { ...frames, 'X-Canevif-Outline-Objects': '1', 'X-Canevif-Outline-Instructions': '1', 'X-Canevif-Outline-Titles': '1' };
   const groupId = randomUUID();
   const [note, ...strokes] = [object('sticky', 'Avant'), ...[0, 90, 180].map(x => object('pen', '', { x, groupId, points: [{ x: 0, y: 0 }, { x: 70, y: 50 }] }))];
   const id = await f.importBoard([note, ...strokes]);

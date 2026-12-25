@@ -25,7 +25,7 @@ function within(promise, label, milliseconds = 15_000) {
 }
 
 async function isolatedServer(dbPath) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^MONAPP_/iu.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^CANEVIF_/iu.test(key)));
   const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath }, env });
   const exited = once(worker, 'exit').then(([code]) => code);
   void exited.catch(() => {});
@@ -111,7 +111,7 @@ try {
     const started = performance.now();
     const response = await fetch(service.url + endpoint, {
       method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(15_000),
-      headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...(body && { 'Content-Type': 'application/json' }) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await response.json();

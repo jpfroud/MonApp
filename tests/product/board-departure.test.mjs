@@ -25,7 +25,7 @@ test('each member leaves alone, the owner stays, and a stranger learns nothing',
   }
   assert.equal((await f.call(null, '/membership', 'DELETE')).status, 401);
   // La page porte le compte pour lequel elle a demandé confirmation.
-  assert.equal((await leave(f, f.editor, { 'X-MonApp-Account': f.viewer.id })).data.code, 'membership_account_changed');
+  assert.equal((await leave(f, f.editor, { 'X-Canevif-Account': f.viewer.id })).data.code, 'membership_account_changed');
   assert.equal((await request(f.url, `${f.path}/membership`, { cookie: f.editor.cookie, method: 'DELETE' })).data.code, 'membership_account_changed');
 
   for (const [person, role] of [[f.viewer, 'viewer'], [f.commenter, 'commenter'], [f.editor, 'editor']]) {

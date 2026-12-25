@@ -42,7 +42,7 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    request<{ note: PresenterNote }>(path, 'GET', undefined, controller.signal, { 'X-MonApp-Account': userId }).then(({ note: current }) => {
+    request<{ note: PresenterNote }>(path, 'GET', undefined, controller.signal, { 'X-Canevif-Account': userId }).then(({ note: current }) => {
       if (controller.signal.aborted) return;
       const savedText = current.text ?? '';
       const draft = drafts.get(frameId);
@@ -94,7 +94,7 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
     try {
       const result = await request<{ note: PresenterNote }>(path, 'PUT', {
         text: text.trim() ? text : null, expectedVersion: note.version, frameRevision: note.frameRevision,
-      }, controller.signal, { 'X-MonApp-Account': userId });
+      }, controller.signal, { 'X-Canevif-Account': userId });
       if (controller.signal.aborted) return;
       setNote(result.note);
       setText(result.note.text ?? '');

@@ -35,11 +35,11 @@ function policyArguments({ organizationId, ownerId, maxAuthAgeSeconds, expectedV
 function configuredProfile(env) {
   try {
     createPublicIngress(env);
-    const oidc = oidcOptions(env, env.MONAPP_SECURE_COOKIES === '1');
+    const oidc = oidcOptions(env, env.CANEVIF_SECURE_COOKIES === '1');
     const profile = oidc && { issuer: oidc.issuer, fingerprint: organizationSsoProfileFingerprint({
       publicOrigin: oidc.publicOrigin.origin, issuer: oidc.issuer, clientId: oidc.clientId,
     }) };
-    organizationSsoRuntimeEnabled({ ...env, MONAPP_ORGANIZATION_SSO_RUNTIME: '1' }, profile);
+    organizationSsoRuntimeEnabled({ ...env, CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' }, profile);
     return profile;
   } catch {
     throw denied('organization_sso_runtime_config_invalid');
@@ -132,7 +132,7 @@ const operatorErrors = new Set([
   'policy_outcome_unknown', 'postgres_in_use', 'postgres_account_too_powerful', 'postgres_location_invalid', 'postgres_schema_incompatible', 'postgres_schema_incomplete',
 ]);
 
-/** `--database` désigne la base ; sans lui, MONAPP_DB. */
+/** `--database` désigne la base ; sans lui, CANEVIF_DB. */
 function commandArguments(args, env) {
   try {
     const { values } = parseArgs({ args, options: { ...Object.fromEntries(Object.keys(names).map(key => [key, { type: 'string', multiple: true }])), apply: { type: 'boolean' } } });

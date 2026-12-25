@@ -18,7 +18,7 @@ test('layer step checks the editor, negotiated scope, stable order, locks, concu
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Lise', 'Jean'].map(name => account(app.url, name)));
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+    cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id },
   });
   const objects = Array.from('DCBA', (id, index) => ({ id, type: 'rect', x: 120 * index, y: 30, w: 70, h: 60 }));
   const imported = await call('/api/boards/import', 'POST', { name: 'Ordre des objets', objects });

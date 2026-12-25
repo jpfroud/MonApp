@@ -27,7 +27,7 @@ async function fixture(t) {
   const board = `/api/boards/${id}`;
   const path = `${board}/appearance/canvas-bounds`;
   const call = (actor, endpoint, method = 'GET', body, headers = {}) => request(app.url, endpoint, { cookie: actor?.cookie, method, body,
-    headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+    headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers },
   });
   for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
@@ -59,7 +59,7 @@ test('only the owner can bound an existing canvas, and opted-in members see the 
   });
   assert.equal((await f.get(f.outsider)).status, 404);
   assert.equal((await f.get(null)).status, 401);
-  assert.equal((await f.call(f.owner, f.path, 'GET', undefined, { 'X-MonApp-Account': f.viewer.id })).status, 403);
+  assert.equal((await f.call(f.owner, f.path, 'GET', undefined, { 'X-Canevif-Account': f.viewer.id })).status, 403);
   assert.equal((await f.save(f.editor, 0, bounded.bounds, editor.snapshot.draftScope)).status, 403);
   assert.equal((await f.save(f.viewer, 0, bounded.bounds, owner.snapshot.draftScope)).status, 403);
   assert.equal((await f.save(f.owner, 0, { width: 60_001, height: 480 }, owner.snapshot.draftScope)).status, 400);
@@ -134,17 +134,17 @@ test('le serveur juge la place d’un objet d’après le centre du cadre', asyn
   assert.deepEqual([centeredOnCanvas(null, note), fitsOnCanvas(undefined, note)], [true, true]);
 });
 
-const previous = process.env.MONAPP_CANVAS_BOUNDS_PREVIOUS;
+const previous = process.env.CANEVIF_CANVAS_BOUNDS_PREVIOUS;
 
 test('the previous binary edits the background on the same board without discarding its dimensions', {
-  skip: previous ? false : 'Set MONAPP_CANVAS_BOUNDS_PREVIOUS to server/index.mjs from the exact predecessor.',
+  skip: previous ? false : 'Set CANEVIF_CANVAS_BOUNDS_PREVIOUS to server/index.mjs from the exact predecessor.',
 }, async t => {
   const f = await fixture(t);
   const { snapshot } = await f.open(f.owner);
   assert.deepEqual((await f.save(f.owner, 0, bounded.bounds, snapshot.draftScope)).data.canvasBounds, bounded);
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
   await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };

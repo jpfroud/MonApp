@@ -31,7 +31,7 @@ async function launch(t) {
     return data.board.id;
   };
   const ask = (actor, path, method = 'GET', body, headers = {}) =>
-    request(app.url, path, { cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers } });
+    request(app.url, path, { cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers } });
   async function open(boardId, actor = owner, query = everything) {
     const live = connectBoard(app.url, boardId, actor.cookie, [['account', actor.id], ...query]);
     sockets.push(live);
@@ -41,8 +41,8 @@ async function launch(t) {
   return { url: app.url, database, owner, create, ask, open, board: await create(),
     share: async (boardId, actor, role) => assert.equal((await ask(owner, `/api/boards/${boardId}/share`, 'POST', { email: actor.email, role })).status, 200),
     archive: async (boardId, actor = owner) => (await ask(actor, `/api/boards/${boardId}/native-archive`, 'GET', undefined, {
-      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1',
-      'X-MonApp-Native-Archive-Cell-Formats': '1' })).data };
+      'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1',
+      'X-Canevif-Native-Archive-Cell-Formats': '1' })).data };
 }
 const placing = (f, boardId, body, actor = f.owner, headers) => f.ask(actor, `/api/boards/${boardId}/scene-placements`, 'POST', body, headers);
 const name = entry => entry.id ?? entry.objectId ?? entry.label;
@@ -62,7 +62,7 @@ test('un contenu complet arrive en une fois, se retire en une fois et se repose 
   // L’archive d’un tableau ne garde pas les fonds de texte ; un essai à part les suit.
   const { textBackgrounds, ...source } = fullContent();
   const { status, data } = await f.ask(f.owner, '/api/boards/import', 'POST', { format: 'canevif-board', version: 3, name: 'Source', scene: source },
-    { 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+    { 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Cell-Formats': '1' });
   assert.equal(status, 201, JSON.stringify(data));
   const reference = await f.archive(data.board.id);
   assert.equal(reference.objects.length, source.objects.length);
@@ -396,7 +396,7 @@ test('des contenus légers posés l’un après l’autre n’empêchent jamais 
 /** Une demande dont le corps se fait attendre. `continue` dit que le serveur a lu l’en-tête, et vérifié ce qu’il vérifie avant le corps. */
 async function upload(f, actor, path, method, body) {
   const bytes = Buffer.from(JSON.stringify(body));
-  const sent = httpRequest(f.url + path, { method, agent: false, headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
+  const sent = httpRequest(f.url + path, { method, agent: false, headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id,
     'Content-Type': 'application/json', 'Content-Length': bytes.length, Expect: '100-continue' } });
   const answer = once(sent, 'response').then(async ([response]) => ({ status: response.statusCode, data: JSON.parse(Buffer.concat(await response.toArray()).toString()) }));
   sent.flushHeaders();
@@ -615,7 +615,7 @@ test('poser et retirer demandent le droit de modifier ce tableau', async t => {
   const body = { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Refusé')] } };
   for (const [actor, status, code] of [[commenter, 403, 'forbidden'], [viewer, 403, 'forbidden'], [stranger, 404, 'board_not_found'], [null, 401, 'unauthorized'],
     [editor, 403, 'write_scope_changed']]) denied(await placing(f, f.board, body, actor), status, code);
-  denied(await placing(f, f.board, body, f.owner, { 'X-MonApp-Account': editor.id }), 403, 'scene_placement_account_changed');
+  denied(await placing(f, f.board, body, f.owner, { 'X-Canevif-Account': editor.id }), 403, 'scene_placement_account_changed');
   denied(await placing(f, f.board, { ...body, draftScope: randomUUID() }), 403, 'write_scope_changed');
   // L’annulation d’une autre personne ne désigne rien.
   const other = await f.open(f.board, editor);

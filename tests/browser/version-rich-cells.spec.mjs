@@ -17,7 +17,7 @@ test.use({ serviceWorkers: 'block' });
 test('a private version shows and compares confirmed cell styles, then restores them in a separate board', async ({ baseURL, page }) => {
   await registerByApi(page, 'Noa Historique');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const pins = { 'X-MonApp-Account': user.id };
+  const pins = { 'X-Canevif-Account': user.id };
   const fields = ['text', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
   const rowLayout = { ids: [randomUUID()], edges: [] };
   const label = { basis: cellName, runs: [{ start: 0, end: cellName.length, color: '#321675' }] };
@@ -25,7 +25,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
     text: serializeTableText([['Sujet', 'Points'], [cellName, '12']]) };
   const frame = { id: randomUUID(), type: 'frame', text: 'Zone de contrôle', x: 0, y: 0, w: 480, h: 350 };
   const seeded = await page.request.post('/api/boards/import', {
-    headers: { ...pins, 'X-MonApp-Native-Archive-Cell-Formats': '1' },
+    headers: { ...pins, 'X-Canevif-Native-Archive-Cell-Formats': '1' },
     data: { format: 'canevif-board', version: 2, name: 'Cellules historiques', scene: {
       objects: [frame, table], textFormats: [], tableFields: [{ objectId: table.id, fields }],
       tableRowLayouts: [{ objectId: table.id, rowLayout }],
@@ -61,7 +61,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   const { version } = await saved.json();
   const versionPath = `${boardPath}/versions/${version.id}`;
 
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(Boolean(cookie)).toBe(true);
   const peer = connectBoard(baseURL, board.id, `${cookie.name}=${cookie.value}`,
     [['account', user.id], ['richText', '1'], ['richTextCells', '1']]);
@@ -69,7 +69,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
     await peer.open;
     const { draftScope, revision } = await peer.next(item => item.type === 'snapshot');
     const layout = await page.request.get(`${boardPath}/table-fields/${table.id}`, {
-      headers: { ...pins, 'X-MonApp-Table-Relations': '1' },
+      headers: { ...pins, 'X-Canevif-Table-Relations': '1' },
     });
     expect(layout.status()).toBe(200);
     const op = { id: randomUUID(), objectId: table.id, observedRevision: revision, expectedTableFields: await layout.json(),
@@ -84,7 +84,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   const response = page.waitForResponse(item => new URL(item.url()).pathname === versionPath && item.request().method() === 'GET');
   await openVersionDetails(page, versionName);
   const privateResponse = await response;
-  expect(privateResponse.request().headers()['x-monapp-version-table-text-formats']).toBe('1');
+  expect(privateResponse.request().headers()['x-canevif-version-table-text-formats']).toBe('1');
   expect((await privateResponse.json()).tableTextFormats[0].format.cells[0].format).toEqual(label);
   const preview = page.getByRole('dialog', { name: versionName, exact: true });
   const outline = preview.getByRole('region', { name: 'Objets de la version', exact: true });
@@ -143,7 +143,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await page.goto(`/?board=${board.id}#replay=${replay.id}`);
   const shared = await replayResponse;
   expect(shared.status()).toBe(200);
-  expect(shared.request().headers()).not.toHaveProperty('x-monapp-version-table-text-formats');
+  expect(shared.request().headers()).not.toHaveProperty('x-canevif-version-table-text-formats');
   expect(await shared.json()).not.toHaveProperty('tableTextFormats');
   const playback = page.getByRole('dialog', { name: 'Parcours partagé', exact: true });
   await expect(playback.getByRole('region', { name: 'Canevas de la version', exact: true })).toBeVisible();

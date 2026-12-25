@@ -158,7 +158,7 @@ test('C bref passe au mode commentaire, C tenu trace toujours une liaison, et C 
   await canvas.press('c');
   await expectSelecting(page);
   await page.mouse.click(from.x, from.y);
-  await expect(page.locator('.monapp-canvas__selection-toolbar[data-positioned]')).toBeVisible();
+  await expect(page.locator('.canevif-canvas__selection-toolbar[data-positioned]')).toBeVisible();
   await page.keyboard.press('c');
   await expect(page.getByTestId('canvas-text-editor')).toHaveValue(`${note.text}c`);
   await expectSelecting(page);

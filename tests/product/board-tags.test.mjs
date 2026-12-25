@@ -9,16 +9,16 @@ import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previous = process.env.MONAPP_BOARD_TAGS_PREVIOUS;
+const previous = process.env.CANEVIF_BOARD_TAGS_PREVIOUS;
 const red = '#e5484d';
 const blue = '#3b82f6';
 const note = (text, fields = {}) => ({ id: randomUUID(), type: 'sticky', text, x: 0, y: 0, w: 160, h: 120, ...fields });
 const never = () => false;
 
 async function historicalFactory(modulePath) {
-  const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
+  const { createCanevifServer } = await import(pathToFileURL(modulePath).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -40,7 +40,7 @@ async function fixture(t, objects, { factory = startServer } = {}) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Ari Édition', 'Noa Lecture'].map(name => account(app.url, name)));
   const call = (path, method = 'GET', body, actor = owner) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const imported = await call('/api/boards/import', 'POST', { name: 'Étiquettes en couleur', objects });
   assert.equal(imported.status, 201, imported.data?.message);
   const boardId = imported.data.board.id;
@@ -393,7 +393,7 @@ test('copies, versions and archives keep the colours', async t => {
 });
 
 test('the previous version keeps the colours it does not know', {
-  timeout: 30_000, skip: previous ? false : 'Set MONAPP_BOARD_TAGS_PREVIOUS to the exact historical server/index.mjs',
+  timeout: 30_000, skip: previous ? false : 'Set CANEVIF_BOARD_TAGS_PREVIOUS to the exact historical server/index.mjs',
 }, async t => {
   const predecessor = await historicalFactory(previous);
   const a = note('A', { tags: ['Urgent'] });

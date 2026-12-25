@@ -47,7 +47,7 @@ for (const input of ['Espace', 'souris']) {
 
     // Lou déverrouille A. B reste verrouillé et C libre, le menu garde donc la même action.
     const remote = await request.post(locks, {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { selection: true, requestId: randomUUID(), draftScope, observedRevision: revision,
         items: [objects[0], objects[2]].map(object => ({ objectId: object.id, expectedLocked: object.locked, locked: false })) },
     });

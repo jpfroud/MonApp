@@ -128,8 +128,8 @@ test('lease renewal moves its deadline and an elapsed lease cannot be renewed', 
 test('the private HTTP channel rejects invalid requests and acknowledges only confirmed exit', async t => {
   const { child, signals, supervisor } = fixture();
   const server = createRelaySupervisorServer(supervisor);
-  const directory = await mkdtemp(join(tmpdir(), 'monapp-relay-'));
-  const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\monapp-relay-${randomUUID()}` : join(directory, 'relay.sock');
+  const directory = await mkdtemp(join(tmpdir(), 'canevif-relay-'));
+  const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\canevif-relay-${randomUUID()}` : join(directory, 'relay.sock');
   t.after(async () => {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

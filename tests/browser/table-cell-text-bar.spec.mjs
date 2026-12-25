@@ -13,7 +13,7 @@ const mark = (page, name) => bar(page).getByRole('button', { name, exact: true }
 async function start(page, { w = 480 } = {}) {
   await registerByApi(page, 'Anne Barre');
   const table = { id: randomUUID(), type: 'table', x: -w / 2, y: -84, w, h: 168, stroke: '#c9ccd8', strokeWidth: 1,
-    text: `monapp-table/1\n${JSON.stringify(lines)}`, points: [at(9500, 1)] };
+    text: `canevif/table\n${JSON.stringify(lines)}`, points: [at(9500, 1)] };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Barre de cellule', objects: [table] } });
   expect(imported.status()).toBe(201);
   const { board: { id } } = await imported.json();
@@ -108,7 +108,7 @@ test('sur un en-tête la barre passe dessous ; à 390 px elle reste entière, et
     await page.keyboard.type('exemple');
     // L’autre personne insère une ligne au-dessus : l’adresse en cours reste, et part dans la bonne cellule.
     const { text } = await table.read(), inserted = [lines[0], ['Traiteur', ''], ...lines.slice(1)];
-    await writeAs(guest, table.id, { kind: 'update', objectId: (await table.read()).id, expectedText: text, patch: { text: `monapp-table/1\n${JSON.stringify(inserted)}` } });
+    await writeAs(guest, table.id, { kind: 'update', objectId: (await table.read()).id, expectedText: text, patch: { text: `canevif/table\n${JSON.stringify(inserted)}` } });
     await expect(field(page)).toHaveAttribute('aria-label', 'Cellule B3');
     await page.keyboard.type('.fr');
     await page.keyboard.press('Enter');
@@ -186,7 +186,7 @@ test('après un refus, le lien demandé ne s’ajoute pas au texte de l’autre 
     await page.keyboard.type('Le mien');
     const { text, id } = await table.read();
     const theirs = [lines[0], ['Salle', 'Le sien'], lines[2]];
-    await writeAs(guest, table.id, { kind: 'update', objectId: id, expectedText: text, patch: { text: `monapp-table/1\n${JSON.stringify(theirs)}` } });
+    await writeAs(guest, table.id, { kind: 'update', objectId: id, expectedText: text, patch: { text: `canevif/table\n${JSON.stringify(theirs)}` } });
     await expect.poll(table.rows).toEqual(theirs);
     // Laisse la modification arriver sous la saisie.
     await page.waitForTimeout(500);

@@ -2,7 +2,7 @@
 
 ## Préparer le candidat
 
-Travailler sur une base et des comptes synthétiques. Installer les dépendances épinglées du tableau et utiliser Node 24. Fixer un port local distinct avec `MONAPP_TEST_PORT` lorsque plusieurs recettes tournent sur le même poste. Les commandes ci-dessous sont celles à lancer avec le candidat implémenté.
+Travailler sur une base et des comptes synthétiques. Installer les dépendances épinglées du tableau et utiliser Node 24. Fixer un port local distinct avec `CANEVIF_TEST_PORT` lorsque plusieurs recettes tournent sur le même poste. Les commandes ci-dessous sont celles à lancer avec le candidat implémenté.
 
 ```text
 node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs
@@ -10,7 +10,7 @@ pnpm build
 pnpm exec playwright test tests/browser/prototype.spec.mjs tests/browser/prototype-stability.spec.mjs tests/browser/wireframe-components.spec.mjs
 ```
 
-Activer `MONAPP_ALL_BROWSERS=1` dans le processus Playwright. Vérifier la présence de Chromium, Firefox et WebKit dans la liste des projets. Conserver les résultats du [parcours A01–A08](matrice-recette.md) avec le commit du build.
+Activer `CANEVIF_ALL_BROWSERS=1` dans le processus Playwright. Vérifier la présence de Chromium, Firefox et WebKit dans la liste des projets. Conserver les résultats du [parcours A01–A08](matrice-recette.md) avec le commit du build.
 
 ## Rejouer le parcours initial
 

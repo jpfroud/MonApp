@@ -3,7 +3,7 @@ import { ApiError, request, useRevalidation } from '../home/workspace-api';
 import { t } from '../i18n/text.ts';
 
 export const accountRequest = (accountId: string) => <T,>(path: string, signal = AbortSignal.timeout(8_000), method?: string, body?: unknown) =>
-  request<T>(path, signal, method, body, { 'X-MonApp-Account': accountId });
+  request<T>(path, signal, method, body, { 'X-Canevif-Account': accountId });
 
 /** Durées proposées pour un lien visiteur, dans un espace comme dans toute l’installation. */
 export const visitorDurations: [number, string][] = [[24, t('1 jour')], [168, t('7 jours')], [720, t('30 jours')], [2160, t('90 jours')], [8760, t('1 an')]];

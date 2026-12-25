@@ -3,7 +3,7 @@ import type { WheelDevice } from './wheel-device';
 export type CanvasWheelMode = 'auto' | WheelDevice;
 
 function wheelModeKey(userId: string): string {
-  return `monapp.canvas-wheel-mode.v1:${userId}`;
+  return `canevif.canvas-wheel-mode.v1:${userId}`;
 }
 
 export function readCanvasWheelMode(userId: string): CanvasWheelMode {
@@ -24,12 +24,12 @@ export function saveCanvasWheelMode(userId: string, mode: CanvasWheelMode): void
 }
 
 function dragPansKey(userId: string) {
-  return `monapp.canvas-drag-pans.v1:${userId}`;
+  return `canevif.canvas-drag-pans.v1:${userId}`;
 }
 
 /** `v2` : sous `v1`, toute la ligne du panneau éteignait ce réglage sans le dire. Chacun repart allumé. */
 function connectionPointsKey(userId: string) {
-  return `monapp.canvas-connection-points.v2:${userId}`;
+  return `canevif.canvas-connection-points.v2:${userId}`;
 }
 
 /** Points de connexion autour de l'objet sélectionné, présents tant qu'ils ne sont pas désactivés. */

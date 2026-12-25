@@ -261,7 +261,7 @@ test('la modification du départ et la lecture seule retirent la proposition san
     const editor = await peer.newPage();
     const email = await registerByApi(editor, 'Lou Recette');
     await grantByApi(page, id, email, 'editor');
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     live = connectBoard(baseURL, id, session.name + '=' + session.value);
     await live.open;
     const initial = await live.next(frame => frame.type === 'snapshot');
@@ -278,7 +278,7 @@ test('la modification du départ et la lecture seule retirent la proposition san
     await expect(menu).toBeVisible();
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const tools = (version, shapes) => page.request.patch('/api/boards/' + id + '/workshop/tools?shapeTools=1', {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: initial.draftScope, expectedVersion: version, active: true, images: true, drawing: true, shapes },
     });
     expect((await tools(0, false)).status()).toBe(200);
@@ -428,7 +428,7 @@ test('le rétablissement du verrou d’atelier suit la cible recréée de la lia
 
 test('la cible recréée ne masque pas un changement distant du verrou du paragraphe', async ({ page, context, baseURL }) => {
   const { path, read, redo, commands, paragraph, start } = await undoLockAndPair(page);
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   const peer = connectBoard(baseURL, path.split('/').at(-1), session.name + '=' + session.value);
   try {
     await peer.open;
@@ -453,7 +453,7 @@ async function resizeCanvas(page, id, expectedVersion, bounds) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const bound = await page.request.patch(path + '/appearance/canvas-bounds', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { expectedVersion, bounds, draftScope },
   });
   expect(bound.status()).toBe(200);

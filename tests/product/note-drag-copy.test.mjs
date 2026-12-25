@@ -11,7 +11,7 @@ test('drag copies preserve authorized notes and reject changed sources and misma
   const note = fields => ({ id: randomUUID(), type: 'sticky', text: 'Étudier le parcours', x: 30, y: 25, w: 160, h: 160, ...fields });
   const sources = [note({ fill: '#e3bdf4', shape: 'ellipse', stickySketch: [[[5, 25], [981, 943]]] }), note({ x: 260 })];
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+    cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id },
   });
   let live;
   let watching;
@@ -107,7 +107,7 @@ test('mixed drag copies negotiate shapes separately and respect workshop creatio
     { id: randomUUID(), type: 'text', text: 'Préciser', x: 240, y: 25, w: 160, h: 120 },
   ];
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+    cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id },
   });
   const imported = await call('/api/boards/import', 'POST', { name: 'Copies mixtes de recette', objects });
   assert.equal(imported.status, 201);

@@ -317,12 +317,12 @@ test('a reply written with the previous binary’s own insert joins its thread',
   assert.deepEqual(moved.data.replies.map(reply => [reply.id, reply.version, placeOf(reply)]), [[id, 1, at(8, 8)]]);
 });
 
-const previous = process.env.MONAPP_COMMENT_PLACES_PREVIOUS;
+const previous = process.env.CANEVIF_COMMENT_PLACES_PREVIOUS;
 
-const withPrevious = { skip: previous ? false : 'Set MONAPP_COMMENT_PLACES_PREVIOUS to server/index.mjs from the exact predecessor.', timeout: 20_000 };
+const withPrevious = { skip: previous ? false : 'Set CANEVIF_COMMENT_PLACES_PREVIOUS to server/index.mjs from the exact predecessor.', timeout: 20_000 };
 async function startPrevious(dbPath) {
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  const app = createMonAppServer({ dbPath, authRateLimit: false });
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
+  const app = createCanevifServer({ dbPath, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };

@@ -11,7 +11,7 @@ export async function plannedBoard(page, objects, steps) {
 /** Les mêmes commandes sur un tableau qui existe déjà. */
 export async function planBoard(page, id, steps) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
   const path = `/api/boards/${id}`;
   const { revision, draftScope } = await (await page.request.get(path)).json();
   const patch = async (address, data) => {

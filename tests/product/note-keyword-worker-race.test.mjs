@@ -47,7 +47,7 @@ test('HTTP rechecks the selected notes and current editing rights after lexical 
     { id: 'keyword-race-second', type: 'sticky', x: 145, y: 160, w: 165, h: 90, text: 'Synthèse CLIENT' },
   ];
   const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body,
-    headers: { Origin: app.url, 'X-MonApp-Account': actor.id } });
+    headers: { Origin: app.url, 'X-Canevif-Account': actor.id } });
   const { board } = result(await call(owner, '/api/boards/import', 'POST', { name: 'Concurrence de la recette', objects: notes }), 201);
   const path = `/api/boards/${board.id}`;
   const clusterPath = `${path}/note-keyword-clusters`;

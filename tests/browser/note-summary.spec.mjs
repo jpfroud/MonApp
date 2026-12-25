@@ -58,7 +58,7 @@ async function openSummary(page, command = false) {
 }
 
 async function boardWriter(page, baseURL, boardId) {
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   if (!cookie) throw new Error('Session de recette manquante.');
   const peer = connectBoard(baseURL, boardId, cookie.name + '=' + cookie.value);
   await peer.open;
@@ -149,7 +149,7 @@ test('a live classification change purges the editor preview and preserves the o
     const editor = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Ciel Classification'), registerByApi(editor, 'Lou Édition')]);
     const { user } = await json(await page.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Notes classifiées' } }), 201);
     const root = '/api/organizations/' + organization.id;
     const internal = { id: 'internal', name: 'Interne', description: '', color: 'blue', guidelineUrl: null };
@@ -203,7 +203,7 @@ test('an expired organization proof removes an open preview with the protected s
       }
       if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
         const { purpose, draftScope } = JSON.parse(init.body);
-        if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+        if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
           return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
             keyId: 'clock-test-summary-key', key, leaseMs: budget }));
         }

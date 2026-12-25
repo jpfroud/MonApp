@@ -32,7 +32,7 @@
 | Archivage en lot : un tableau ouvert ailleurs compte comme occupé | Retiré : les sous-groupes se lisent en base (D5), et encore une fois juste avant de rendre l’archive |
 | Indications hors d’un tableau | Reçues partout |
 | Appel entre personnes, terminé à la cession | Toujours terminé, et annoncé |
-| Appels de groupe : démarrage refusé | Gardé, seulement s’ils sont allumés (`MONAPP_BOARD_GROUP_CALLS=1`) |
+| Appels de groupe : démarrage refusé | Gardé, seulement s’ils sont allumés (`CANEVIF_BOARD_GROUP_CALLS=1`) |
 
 La fiche D4 disait que PostgreSQL refuse d’écrire dans un second tableau tenu ailleurs. C’est inexact : le bail contrôlé est celui du tableau nommé, et le verrou commun à tous les pods garde la base juste. Le risque était que les pages de l’autre pod n’apprennent rien.
 
@@ -75,7 +75,7 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 | Après la fusion de D3 et D5 : 7 de ces fichiers | Chromium 71 sur 71 ; Firefox 68 réussis et 3 ignorés ; WebKit 67 réussis, 3 ignorés, 1 échec |
 | Suite entière du produit, avec D1, D3 et D5 | 3 715 réussis, 58 ignorés, 5 échecs : les écarts SQLite attendus |
 
-Trois essais navigateur échouent par moments quand la machine est chargée : `visitor-outage:109`, `visitor-outage:215` et `languages-visitors:18`. Joué en même temps dans les mêmes conditions, le code d’avant D6 échoue aussi à ces trois endroits. `visitor-live` semblait échouer plus souvent avec le nouveau code quand les deux versions saturaient la machine ensemble (7 fois sur 10 contre 2). Places inversées, c’est 3 fois sur 8 pour chacune ; sous une charge fixe, 42 réussites sur 42 pour chacune. Mesurées sur un pod, l’entrée, la lecture et la diffusion prennent le même temps. L’écriture ne coûte un aller-retour de plus à la base (environ 1 ms) que pour une page qui n’annonce pas `X-MonApp-Visitor-Edits` ; la page actuelle faisait déjà ce contrôle. Aucun ralentissement trouvé.
+Trois essais navigateur échouent par moments quand la machine est chargée : `visitor-outage:109`, `visitor-outage:215` et `languages-visitors:18`. Joué en même temps dans les mêmes conditions, le code d’avant D6 échoue aussi à ces trois endroits. `visitor-live` semblait échouer plus souvent avec le nouveau code quand les deux versions saturaient la machine ensemble (7 fois sur 10 contre 2). Places inversées, c’est 3 fois sur 8 pour chacune ; sous une charge fixe, 42 réussites sur 42 pour chacune. Mesurées sur un pod, l’entrée, la lecture et la diffusion prennent le même temps. L’écriture ne coûte un aller-retour de plus à la base (environ 1 ms) que pour une page qui n’annonce pas `X-Canevif-Visitor-Edits` ; la page actuelle faisait déjà ce contrôle. Aucun ralentissement trouvé.
 
 Le raccord des archives et des modèles a eu sa propre relecture de sécurité. Elle a trouvé un défaut important : après une longue coupure, la ligne des sous-groupes pouvait s’effacer alors qu’ils avaient repris, et un autre pod rendait l’archive. La ligne se réécrit maintenant en entier dès la reprise, puis chaque minute, à l’heure de PostgreSQL. Deux essais le prouvent, et échouent sans la correction : reprise après 4 min 50, groupes commencés pendant la préparation de l’archive.
 

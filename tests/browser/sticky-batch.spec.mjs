@@ -175,7 +175,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
 function storedBatch(page, boardId, marker) {
   return page.evaluate(async ({ boardId, marker }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

@@ -119,7 +119,7 @@
 - [x] T111 Préparer plusieurs cadres de groupe à partir d’un cadre existant. Vérifier la copie du contenu, les liens entre objets, l’édition indépendante et l’annulation de la création groupée.
 - [x] T112 Afficher dans la bibliothèque une couverture choisie à partir d’une vue, d’un cadre ou d’une image locale. Vérifier le recadrage, la confidentialité, les écritures simultanées et la reprise.
 - [x] T113 Tracer la zone de couverture directement sur le canevas. Vérifier le cadrage, le clavier, le redimensionnement et le retour au brouillon après annulation.
-- [x] T114 Choisir une illustration de couverture originale dans la bibliothèque de MonApp. Vérifier l’aperçu, la saisie clavier, la publication et le rechargement du tableau.
+- [x] T114 Choisir une illustration de couverture originale dans la bibliothèque de Canevif. Vérifier l’aperçu, la saisie clavier, la publication et le rechargement du tableau.
 - [x] T115 Configurer et publier le catalogue de classification d’une organisation. Vérifier la reprise du brouillon par l’administrateur, le niveau par défaut des nouveaux tableaux, les changements concurrents, la copie dans l’organisation et la justification auditée lors d’une baisse de niveau.
 - [x] T116 Remplacer le défaut de classification de l’organisation pour les nouvelles créations dans un espace privé. Vérifier l’héritage, l’application à deux espaces, les droits et conflits du réglage, la préservation des niveaux existants et le journal des modifications.
 - [x] T117 Examiner l’impact d’un brouillon de classification avant sa publication. Vérifier les changements de niveaux, le nombre de tableaux concernés, les défauts d’espace, les retraits bloqués et le cloisonnement des statistiques.
@@ -197,7 +197,7 @@
 - [x] T189 Permettre à un membre de vérifier sa connexion auprès de son fournisseur OIDC lié. Vérifier le même compte, la fraîcheur de la preuve et la rotation de la seule session concernée.
 - [x] T190 Écarter les tuiles entièrement hors du canevas en vue d’ensemble. Vérifier l’égalité visuelle, la diminution des dessins et l’édition sous charge.
 - [x] T191 Donner au propriétaire un bilan de préparation SSO. Vérifier la preuve récente, les droits, les compteurs d’accès et leur isolation entre organisations.
-- [x] T192 Vérifier un paquet de retour avec un registre opérateur et la base MonApp en lecture seule. Tester le refus d’un paquet inconnu, altéré ou incompatible avec une politique active.
+- [x] T192 Vérifier un paquet de retour avec un registre opérateur et la base Canevif en lecture seule. Tester le refus d’un paquet inconnu, altéré ou incompatible avec une politique active.
 - [x] T193 Évaluer les textures de tuiles transférées en ImageBitmap sur des distributions figées. Comparer les pixels et le coût de rendu. Conserver la représentation actuelle au vu des mesures de cadence.
 - [x] T194 Insérer des écrans et des composants de maquette éditables. Vérifier le rattachement aux cadres, la publication atomique, l’annulation et la navigation du lecteur dans un prototype.
 - [x] T195 Lier la preuve SSO au profil OIDC, au compte et à la session, avec vérification après redémarrage et retour sur le paquet précédent.

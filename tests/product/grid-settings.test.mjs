@@ -26,22 +26,22 @@ test('grid preferences are isolated per account and durable settings contain onl
   assert.deepEqual(readGridPreferences('a'), { style: 'lines', snap: true, align: true });
   assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: true });
   assert.deepEqual(readGridPreferences('c'), defaults);
-  assert.deepEqual(JSON.parse(entries.get('monapp.grid-preferences.v2:a')), { style: 'lines', snap: true, align: true });
+  assert.deepEqual(JSON.parse(entries.get('canevif.grid-preferences.v2:a')), { style: 'lines', snap: true, align: true });
   saveGridPreferences('', { style: 'none', snap: true });
   assert.equal(entries.size, 2);
   assert.deepEqual(readGridPreferences(''), defaults);
 
   for (const raw of ['{', 'null', '[]', '{"style":"hidden","snap":true}', '{"style":"lines","snap":"true"}']) {
-    entries.set('monapp.grid-preferences.v2:a', raw);
+    entries.set('canevif.grid-preferences.v2:a', raw);
     assert.deepEqual(readGridPreferences('a'), defaults);
   }
   saveGridPreferences('a', { style: 'invalid', snap: true });
-  assert.deepEqual(JSON.parse(entries.get('monapp.grid-preferences.v2:a')), defaults);
+  assert.deepEqual(JSON.parse(entries.get('canevif.grid-preferences.v2:a')), defaults);
   assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: true });
 });
 
 test('guides come back for accounts whose earlier settings turned them off, and a later choice holds', t => {
-  const entries = new Map([['monapp.grid-preferences.v1:a', JSON.stringify({ style: 'lines', snap: true, align: false })]]);
+  const entries = new Map([['canevif.grid-preferences.v1:a', JSON.stringify({ style: 'lines', snap: true, align: false })]]);
   useWindow(t, { localStorage: { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value) } });
   assert.deepEqual(readGridPreferences('a'), { style: 'lines', snap: true, align: true });
   saveGridPreferences('a', { style: 'lines', snap: true, align: false });

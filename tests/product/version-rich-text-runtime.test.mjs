@@ -14,10 +14,10 @@ const privateLink = 'https://links.example.test/version-source';
 const saved = { version: 1, label: { basis: text,
   runs: [{ start: 0, end: 4, bold: true, link: privateLink }], list: [{ start: 5, kind: 'bullet', depth: 1 }] } };
 const later = { version: 1, label: { basis: text, runs: [{ start: 0, end: 4, italic: true }] } };
-const versionFormats = { 'X-MonApp-Version-Text-Formats': '1' };
-const versionShapes = { ...versionFormats, 'X-MonApp-Version-Shape-Labels': '1' };
-const nativeShapes = { 'X-MonApp-Native-Archive-Shape-Labels': '1' };
-const nativeFormats = { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' };
+const versionFormats = { 'X-Canevif-Version-Text-Formats': '1' };
+const versionShapes = { ...versionFormats, 'X-Canevif-Version-Shape-Labels': '1' };
+const nativeShapes = { 'X-Canevif-Native-Archive-Shape-Labels': '1' };
+const nativeFormats = { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' };
 
 for (const kind of ['named', 'automatic']) {
   test(`the ${kind} version freezes private rich text and restores an independently editable copy`, { timeout: 15_000 }, async t => {
@@ -33,7 +33,7 @@ for (const kind of ['named', 'automatic']) {
     const reader = await account(app.url, 'Alix Lecteur');
     async function call(path, { method = 'GET', body, status = 200, actor = owner, pin = true, headers = {} } = {}) {
       const response = await request(app.url, path, { method, body, cookie: actor.cookie,
-        headers: { ...(pin && { 'X-MonApp-Account': actor.id }), ...headers } });
+        headers: { ...(pin && { 'X-Canevif-Account': actor.id }), ...headers } });
       assert.equal(response.status, status, response.data?.code);
       return response.data;
     }

@@ -94,7 +94,7 @@ test('le propriétaire coupe l’IA de son espace depuis l’administration', as
     await block.getByRole('checkbox', { name: 'Permettre l’IA dans cet espace' }).uncheck();
     await button(block, 'Enregistrer').click();
     await expect(block.getByText('Réglage enregistré.')).toBeVisible();
-    const { policy } = await (await page.request.get(`/api/organizations/${organization.id}/ai-policy`, { headers: { 'X-MonApp-Account': user.id } })).json();
+    const { policy } = await (await page.request.get(`/api/organizations/${organization.id}/ai-policy`, { headers: { 'X-Canevif-Account': user.id } })).json();
     expect(policy.enabled).toBe(false);
     if (process.env.SHOTS) { await block.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/ia-espace.png` }); }
   });

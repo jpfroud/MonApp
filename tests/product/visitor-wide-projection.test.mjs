@@ -32,7 +32,7 @@ async function fixture(t, role = 'contribute') {
   const { draftScope } = store.snapshot(board.id, owner.id);
   const link = store.visitorLinks.create(board.id, owner.id, lifetime, null, role);
   const { token } = store.visitorLinks.redeem(link.token, null);
-  const guest = { sessionHash: visitorSessionHash({ headers: { cookie: `__Host-monapp_visitor=${token}` } }), linkId: link.link.id };
+  const guest = { sessionHash: visitorSessionHash({ headers: { cookie: `__Host-canevif_visitor=${token}` } }), linkId: link.link.id };
   return { database, store, owner, board, note, shape, line, rich, linked, zone, link,
     write: operation => store.applyOperation(board.id, owner.id, { id: randomUUID(), ...operation }, draftScope),
     full: () => store.visitorLinks.projectionSnapshot(guest.sessionHash, guest.linkId, caps),
@@ -152,11 +152,11 @@ test('the last tagged note takes its colour away, and a note given back can be c
 async function page(server, link, contributes) {
   const guest = await server.guest(link, { contributes });
   const live = await guest.live();
-  const read = (extra = {}) => accepted(server.call(visitorBoardPath, { cookie: guest.cookie, headers: { ...guest.headers, 'X-MonApp-Visitor-Wide-Projection': '1', ...extra } }));
+  const read = (extra = {}) => accepted(server.call(visitorBoardPath, { cookie: guest.cookie, headers: { ...guest.headers, 'X-Canevif-Visitor-Wide-Projection': '1', ...extra } }));
   let snapshot;
   let from = 0;
   const attest = async () => {
-    snapshot = await read({ 'X-MonApp-Visit-Projection-Channel': live.ready.projectionChannel });
+    snapshot = await read({ 'X-Canevif-Visit-Projection-Channel': live.ready.projectionChannel });
     from = live.frames.length;
     live.send({ type: 'projection-base', basis: snapshot.projectionBasis });
   };

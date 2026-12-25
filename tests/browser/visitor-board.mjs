@@ -10,7 +10,7 @@ import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
-export const visitorCertificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+export const visitorCertificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 export const visitorNotesPath = '/api/visitors/notes';
 
 /**
@@ -121,7 +121,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   const owner = await open();
   await registerByApi(owner, 'Lou Atelier');
   const { user } = await (await owner.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const headers = { 'X-Canevif-Account': user.id, Origin: origin };
   const imported = await owner.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 3, name,
     scene: { objects, textFormats, gridAreas } } });
   expect(imported.status(), await imported.text()).toBe(201);

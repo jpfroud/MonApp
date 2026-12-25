@@ -156,9 +156,9 @@ test('a narrow tactile branch keeps the color and style controls reachable', asy
   } finally { await context.close(); await app.close(); }
 });
 
-const previousDist = process.env.MONAPP_MIND_MAP_BRANCH_PREVIOUS_DIST;
+const previousDist = process.env.CANEVIF_MIND_MAP_BRANCH_PREVIOUS_DIST;
 test('the previous client can move and duplicate a map with a styled branch', async ({ browser }) => {
-  test.skip(!previousDist, 'Set MONAPP_MIND_MAP_BRANCH_PREVIOUS_DIST to the exact 8dcc2f9 client build.');
+  test.skip(!previousDist, 'Set CANEVIF_MIND_MAP_BRANCH_PREVIOUS_DIST to the exact 8dcc2f9 client build.');
   const app = await startServer(':memory:', { staticDir: previousDist, mindMapBranchStyles: true });
   const context = await browser.newContext({ baseURL: app.url, viewport: { width: 1280, height: 760 }, reducedMotion: 'reduce' });
   try {

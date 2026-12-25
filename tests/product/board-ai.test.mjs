@@ -22,7 +22,7 @@ test('sans réglage, aucune trace : ni drapeau, ni route', async t => {
 });
 
 test('le résumé lit les objets choisis, eux seuls, sans auteur ; le journal n’en garde que la taille', async t => {
-  const f = await fixture(t, { objects: ideas, env: { MONAPP_AI_THINKING: 'none' }, answer: () => 'Deux soucis.\n- Le prix <b>gêne</b> [1, 2]\n- Voir https://piege.example [3]' });
+  const f = await fixture(t, { objects: ideas, env: { CANEVIF_AI_THINKING: 'none' }, answer: () => 'Deux soucis.\n- Le prix <b>gêne</b> [1, 2]\n- Voir https://piege.example [3]' });
   assert.deepEqual((await f.ok(f.editor, f.at)).ai, { features: ['summary', 'themes', 'tone', 'title', 'correct', 'rewrite', 'shorten', 'translate', 'ideas', 'mindmap', 'diagram', 'grid', 'branch', 'report', 'question'] });
   const { result } = await f.ask(f.editor, 'summary', ['b', 'a', 'forme', 'vide', 'inconnu']);
   assert.deepEqual(result, { skipped: 2, passages: [
@@ -198,19 +198,19 @@ test('la vérification de l’administration générale dit ce qui manque, sans 
   manageAdministrators(f.database.path, { email: f.owner.email });
   const ask = async (env, method) => {
     const app = await startServer(f.database.path, { staticDir: null, aiOptions: { log() {}, env } });
-    try { return await request(app.url, '/api/application/ai', { cookie, method, ...(method && { body: {} }), headers: { 'X-MonApp-Account': f.owner.id } }); } finally { await app.close(); }
+    try { return await request(app.url, '/api/application/ai', { cookie, method, ...(method && { body: {} }), headers: { 'X-Canevif-Account': f.owner.id } }); } finally { await app.close(); }
   };
-  const env = { MONAPP_AI_BASE_URL: f.llm.url, MONAPP_AI_MODEL: 'petit-modele' };
+  const env = { CANEVIF_AI_BASE_URL: f.llm.url, CANEVIF_AI_MODEL: 'petit-modele' };
   assert.equal((await ask({})).status, 404);
   const { data: { ai } } = await ask(env);
   assert.deepEqual([ai.enabled, ai.models[0].model], [true, 'petit-modele']);
   const { data: { diagnosis } } = await ask(env, 'POST');
   assert.equal(diagnosis.state, 'ok');
   assert.ok(diagnosis.steps.every(({ state }) => state === 'ok'), JSON.stringify(diagnosis));
-  const { data: incomplete } = await ask({ MONAPP_AI_BASE_URL: 'http://llm.example.test/v1', MONAPP_AI_KEY_FILE: '/absent/cle' }, 'POST');
+  const { data: incomplete } = await ask({ CANEVIF_AI_BASE_URL: 'http://llm.example.test/v1', CANEVIF_AI_KEY_FILE: '/absent/cle' }, 'POST');
   assert.equal(incomplete.diagnosis.state, 'error');
-  assert.match(JSON.stringify(incomplete), /MONAPP_AI_MODEL manque.*HTTPS est exigé/u);
-  const unknown = await ask({ ...env, MONAPP_AI_MODEL: 'autre' }, 'POST');
+  assert.match(JSON.stringify(incomplete), /CANEVIF_AI_MODEL manque.*HTTPS est exigé/u);
+  const unknown = await ask({ ...env, CANEVIF_AI_MODEL: 'autre' }, 'POST');
   assert.equal(unknown.data.diagnosis.steps[1].state, 'warning');
 });
 
@@ -242,7 +242,7 @@ test('session fermée, mode privé, étape masquée ou IA coupée pendant l’at
 
 test('les personnes d’une colonne « Personne » ne partent pas, et une limite atteinte arrête avant toute lecture', async t => {
   const people = { x: (9510 + 1) * 256 + 1, y: 4 };
-  const f = await fixture(t, { env: { MONAPP_AI_PERSON_PER_HOUR: '1' }, objects: [{ id: 'suivi', type: 'table', text: serializeTableText([['Tâche', 'Responsable'], ['Livrer', 'Camille Martin']]), x: 0, y: 0, w: 400, h: 200, points: [people] }] });
+  const f = await fixture(t, { env: { CANEVIF_AI_PERSON_PER_HOUR: '1' }, objects: [{ id: 'suivi', type: 'table', text: serializeTableText([['Tâche', 'Responsable'], ['Livrer', 'Camille Martin']]), x: 0, y: 0, w: 400, h: 200, points: [people] }] });
   assert.equal((await f.ask(f.editor, 'summary', ['suivi'])).status, 200);
   const sent = JSON.stringify(f.llm.calls);
   assert.match(sent, /Responsable/u);
@@ -253,7 +253,7 @@ test('les personnes d’une colonne « Personne » ne partent pas, et une limite
 });
 
 test('l’exploitation réserve l’IA aux espaces', async t => {
-  const f = await fixture(t, { env: { MONAPP_AI_PERSONAL_BOARDS: '0' }, objects: ideas });
+  const f = await fixture(t, { env: { CANEVIF_AI_PERSONAL_BOARDS: '0' }, objects: ideas });
   assert.equal((await f.ok(f.owner, f.at)).ai, undefined);
   assert.equal(code(await f.ask(f.owner, 'summary', ['a'])), '403 ai_unavailable_here');
 });

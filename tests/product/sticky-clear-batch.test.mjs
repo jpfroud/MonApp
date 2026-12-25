@@ -19,7 +19,7 @@ async function fixture(t, objects) {
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, reader] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
   const call = (path, method, body) => request(app.url, path,
-    { method, body, cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } });
+    { method, body, cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id } });
   const imported = await call('/api/boards/import', 'POST', { name: 'Réutiliser les post-it', objects });
   assert.equal(imported.status, 201, imported.data?.message);
   const { id } = imported.data.board;

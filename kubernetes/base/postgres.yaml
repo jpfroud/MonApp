@@ -2,8 +2,8 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: monapp-postgres
-  labels: { app.kubernetes.io/name: monapp-postgres }
+  name: canevif-postgres
+  labels: { app.kubernetes.io/name: canevif-postgres }
 spec:
   accessModes: [ReadWriteOnce]
   volumeMode: Filesystem
@@ -12,43 +12,43 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: monapp-postgres
-  labels: { app.kubernetes.io/name: monapp-postgres }
+  name: canevif-postgres
+  labels: { app.kubernetes.io/name: canevif-postgres }
 spec:
   type: ClusterIP
-  selector: { app.kubernetes.io/name: monapp-postgres }
+  selector: { app.kubernetes.io/name: canevif-postgres }
   ports: [{ name: postgres, port: 5432, targetPort: postgres, protocol: TCP }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: monapp-postgres
-  labels: { app.kubernetes.io/name: monapp-postgres }
+  name: canevif-postgres
+  labels: { app.kubernetes.io/name: canevif-postgres }
 spec:
   podSelector:
-    matchLabels: { app.kubernetes.io/name: monapp-postgres }
+    matchLabels: { app.kubernetes.io/name: canevif-postgres }
   policyTypes: [Ingress, Egress]
   egress: []
   ingress:
     - from:
-        - podSelector: { matchLabels: { app.kubernetes.io/name: monapp } }
-        - podSelector: { matchLabels: { app.kubernetes.io/name: monapp-postgres-sauvegarde } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: canevif } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: canevif-postgres-sauvegarde } }
       ports: [{ protocol: TCP, port: 5432 }]
 ---
 # Un StatefulSet ne lance jamais deux pods à la fois : deux PostgreSQL sur un même volume l’abîmeraient.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: monapp-postgres
-  labels: { app.kubernetes.io/name: monapp-postgres }
+  name: canevif-postgres
+  labels: { app.kubernetes.io/name: canevif-postgres }
 spec:
   replicas: 1
-  serviceName: monapp-postgres
+  serviceName: canevif-postgres
   selector:
-    matchLabels: { app.kubernetes.io/name: monapp-postgres }
+    matchLabels: { app.kubernetes.io/name: canevif-postgres }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: monapp-postgres }
+      labels: { app.kubernetes.io/name: canevif-postgres }
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -104,7 +104,7 @@ spec:
             - { name: config, mountPath: /opt/app-root/src/postgresql-cfg, readOnly: true }
             - { name: start, mountPath: /opt/app-root/src/postgresql-start, readOnly: true }
       volumes:
-        - { name: data, persistentVolumeClaim: { claimName: monapp-postgres } }
+        - { name: data, persistentVolumeClaim: { claimName: canevif-postgres } }
         - { name: home, emptyDir: { sizeLimit: 64Mi } }
         - { name: run, emptyDir: { sizeLimit: 64Mi } }
         - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
@@ -115,6 +115,6 @@ spec:
             optional: false
             defaultMode: 0440
             items: [{ key: owner-password, path: owner-password }, { key: service-password, path: service-password }, { key: backup-password, path: backup-password }]
-        - { name: tls, secret: { secretName: monapp-postgres-tls, optional: false, defaultMode: 0440, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }] } }
-        - { name: config, configMap: { name: monapp-postgres, defaultMode: 0444, items: [{ key: canevif.conf, path: canevif.conf }, { key: canevif.hba, path: canevif.hba }] } }
-        - { name: start, configMap: { name: monapp-postgres, defaultMode: 0444, items: [{ key: comptes.sh, path: canevif.sh }] } }
+        - { name: tls, secret: { secretName: canevif-postgres-tls, optional: false, defaultMode: 0440, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }] } }
+        - { name: config, configMap: { name: canevif-postgres, defaultMode: 0444, items: [{ key: canevif.conf, path: canevif.conf }, { key: canevif.hba, path: canevif.hba }] } }
+        - { name: start, configMap: { name: canevif-postgres, defaultMode: 0444, items: [{ key: comptes.sh, path: canevif.sh }] } }

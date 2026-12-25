@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previous = process.env.MONAPP_TEXT_BACKGROUND_PREVIOUS;
+const previous = process.env.CANEVIF_TEXT_BACKGROUND_PREVIOUS;
 
 test('member snapshot advertises only the text backgrounds of live object incarnations', async t => {
   const database = await temporaryDatabase();
@@ -20,7 +20,7 @@ test('member snapshot advertises only the text backgrounds of live object incarn
   const owner = await account(app.url, 'Anne');
   const viewer = await account(app.url, 'Benoît');
   const call = (path, method = 'GET', body, actor = owner) => request(app.url, path, {
-    cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method, body,
+    cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method, body,
   });
   const frame = { id: 'public-frame', type: 'frame', x: 25, y: 30, w: 400, h: 240 };
   const paragraph = { id: 'paragraph', type: 'text', x: 45, y: 50, w: 160, h: 70,
@@ -71,7 +71,7 @@ test('member snapshot advertises only the text backgrounds of live object incarn
 });
 
 test('a scene field for a text background breaks the previous version’s strict frame projection', {
-  skip: previous ? false : 'Set MONAPP_TEXT_BACKGROUND_PREVIOUS to server/index.mjs of e22d832.',
+  skip: previous ? false : 'Set CANEVIF_TEXT_BACKGROUND_PREVIOUS to server/index.mjs of e22d832.',
 }, async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path, { staticDir: null });
@@ -82,7 +82,7 @@ test('a scene field for a text background breaks the previous version’s strict
   });
   const owner = await account(app.url, 'Anne');
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body,
+    cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method, body,
   });
   const frame = { id: 'public-frame', type: 'frame', x: 25, y: 30, w: 400, h: 240 };
   const paragraph = { id: 'paragraph', type: 'text', x: 45, y: 50, w: 160, h: 70,
@@ -94,7 +94,7 @@ test('a scene field for a text background breaks the previous version’s strict
   await app.close();
   app = undefined;
 
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
   const { projectVersionEmbedFrame } = await import(pathToFileURL(join(dirname(previous), 'version-embed-scene.mjs')).href);
   assert.deepEqual(projectVersionEmbedFrame([frame, paragraph], frame.id), [frame, paragraph]);
 
@@ -106,7 +106,7 @@ test('a scene field for a text background breaks the previous version’s strict
     assert.equal(changed.changes, 1);
   } finally { db.close(); }
 
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   app = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };
@@ -126,7 +126,7 @@ test('a scene field for a text background breaks the previous version’s strict
 });
 
 test('a separate background survives the previous binary without changing the embedded frame', {
-  skip: previous ? false : 'Set MONAPP_TEXT_BACKGROUND_PREVIOUS to server/index.mjs of e22d832.',
+  skip: previous ? false : 'Set CANEVIF_TEXT_BACKGROUND_PREVIOUS to server/index.mjs of e22d832.',
 }, async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path, { staticDir: null });
@@ -137,7 +137,7 @@ test('a separate background survives the previous binary without changing the em
   });
   const owner = await account(app.url, 'Anne');
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body,
+    cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method, body,
   });
   const frame = { id: 'public-frame', type: 'frame', x: 25, y: 30, w: 400, h: 240 };
   const paragraph = { id: 'paragraph', type: 'text', x: 45, y: 50, w: 160, h: 70,
@@ -169,9 +169,9 @@ test('a separate background survives the previous binary without changing the em
   assert.deepEqual(current.textBackgrounds, [frameBackground, { objectId: standalone.id, color: '#bde9e1' }]);
   await stop();
 
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
   const { projectVersionEmbedFrame } = await import(pathToFileURL(join(dirname(previous), 'version-embed-scene.mjs')).href);
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   app = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };

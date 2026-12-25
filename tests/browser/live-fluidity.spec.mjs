@@ -197,9 +197,9 @@ test('quarante curseurs à la fois se dessinent sans ralentir la page', async ({
       const tab = await person.newPage();
       emails.push(await registerByApi(tab, `Personne ${index}`));
       await grantByApi(page, f.id, emails.at(-1), 'viewer');
-      const { value } = (await person.cookies(baseURL)).find(({ name }) => name === 'monapp_session');
+      const { value } = (await person.cookies(baseURL)).find(({ name }) => name === 'canevif_session');
       await person.close();
-      crowd.push(connectBoard(baseURL, f.id, `monapp_session=${value}`, [['cursorPaths', '1']]));
+      crowd.push(connectBoard(baseURL, f.id, `canevif_session=${value}`, [['cursorPaths', '1']]));
       await crowd.at(-1).open;
     }
     await record(f.view);

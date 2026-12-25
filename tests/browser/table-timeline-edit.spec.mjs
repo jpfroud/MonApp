@@ -62,7 +62,7 @@ async function fixture(page, peer, role, { ordinary = false, spacedStart = false
     return { revision, objects };
   }
   async function readFields() {
-    const response = await peer.request.get(path + '/table-fields/' + object.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const response = await peer.request.get(path + '/table-fields/' + object.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
     expect(response.status()).toBe(200);
     return response.json();
   }
@@ -213,7 +213,7 @@ test('replacing a stable row identity without changing cell text requires a new 
     const calendar = form(page).getByRole('combobox', { name: 'Ligne à planifier', exact: true });
     await expect(calendar).toHaveValue('1');
 
-    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.boardId, cookie.name + '=' + cookie.value);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -401,7 +401,7 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
     await button(panel(page), 'Chronologie').click();
     await page.bringToFront();
 
-    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.boardId, cookie.name + '=' + cookie.value);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');

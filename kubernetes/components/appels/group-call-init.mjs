@@ -76,7 +76,7 @@ export async function waitForCallRelay({ relayRecovery = false } = {}) {
       const { pathToFileURL } = await import('node:url');
       const { createBoardCallSupervisorClient } = await import(pathToFileURL(resolve('server/board-call-supervisor-client.mjs')));
       const { createBoardCallRelayControl } = await import(pathToFileURL(resolve('server/board-call-relay-control.mjs')));
-      const credentialsPath = '/run/secrets/monapp-call-group';
+      const credentialsPath = '/run/secrets/canevif-call-group';
       async function secretFile(directory, name) {
         const handle = await open(directory + '/' + name, constants.O_RDONLY | constants.O_NONBLOCK);
         try {
@@ -122,7 +122,7 @@ export async function waitForCallRelay({ relayRecovery = false } = {}) {
         }
         await delay(50, undefined, { signal: deadline });
       }
-    } catch { /* MonApp makes its own admission decision during startup. */ }
+    } catch { /* Canevif makes its own admission decision during startup. */ }
     return false;
   }
   const expired = new Promise(resolve => deadline.addEventListener('abort', () => resolve(false), { once: true }));

@@ -49,7 +49,7 @@ test('dézoomer ou déplacer la vue pendant l’attente ne change pas le geste r
 
 test('une cellule ouverte pendant l’attente d’un geste garde sa saisie', async ({ page }) => {
   const table = { id: randomUUID(), type: 'table', x: -240, y: -300, w: 480, h: 180,
-    text: `monapp-table/1\n${JSON.stringify([['Nom', 'Statut'], ['Accueil', ''], ['Paiement', '']])}` };
+    text: `canevif/table\n${JSON.stringify([['Nom', 'Statut'], ['Accueil', ''], ['Paiement', '']])}` };
   const { at, drag, moved, noted, receipts, settle, step } = await openBoard(page, undefined, [table]);
   receipts.hold();
   await step('Shift+ArrowDown', [0, 10]);
@@ -209,11 +209,11 @@ test('le titre d’une zone saisi pendant l’attente survit à la couleur chois
     await canvas.press('Shift+ArrowRight');
     await expect.poll(async () => (await zone()).x).toBe(area.x + 10);
     await page.mouse.dblclick(...at(...title));
-    await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+    await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Décisions');
     await page.mouse.click(...at(420, 300));
-    await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+    await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
     await writeAs(guest, id, { kind: 'update', objectId: area.id, patch: { fill: '#fff3bf' } });
     await expect.poll(async () => (await zone()).fill).toBe('#fff3bf');
     expect((await zone()).text).toBe('Idées');

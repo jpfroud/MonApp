@@ -51,7 +51,7 @@ for (let first = 0; first < delivered.length; first += share) {
 async function useTemplate(page, slug, look) {
   await registerByApi(page, 'Anne Coquille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.post(`/api/templates/canevif.${slug}/boards`, { data: { name: 'Atelier' }, headers: { 'X-MonApp-Account': user.id } });
+  const response = await page.request.post(`/api/templates/canevif.${slug}/boards`, { data: { name: 'Atelier' }, headers: { 'X-Canevif-Account': user.id } });
   const { board: { id } } = await response.json();
   const view = { ...look, zoom: .5 };
   await openAtStartView(page, id, view);

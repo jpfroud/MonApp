@@ -12,7 +12,7 @@ const spaceName = 'Espace de la veille';
 const ruleName = 'Signal interne de recette';
 const phrase = 'Projet Équinoxe';
 const excerpt = 'Projet ÉQUINOXE avec un extrait synthétique de recette';
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
 async function json(response, status = 200) {
@@ -87,7 +87,7 @@ test('organization owners maintain private discovery rules and analyse contents 
     expect(forbiddenBody).not.toContain(ruleName);
     expect(forbiddenBody).not.toContain(phrase);
 
-    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;

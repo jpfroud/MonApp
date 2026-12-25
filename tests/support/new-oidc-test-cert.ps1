@@ -18,7 +18,7 @@ try {
   $sha256 = [Security.Cryptography.HashAlgorithmName]::SHA256
   $padding = [Security.Cryptography.RSASignaturePadding]::Pkcs1
   $now = [DateTimeOffset]::FromUnixTimeSeconds([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
-  $caRequest = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=MonApp Loopback Test CA', $caKey, $sha256, $padding)
+  $caRequest = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Canevif Loopback Test CA', $caKey, $sha256, $padding)
   $caRequest.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $true, 0, $true))
   $caUsage = [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign
   $caRequest.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new($caUsage, $true))

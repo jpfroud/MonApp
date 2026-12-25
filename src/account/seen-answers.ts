@@ -1,7 +1,7 @@
 import type { AccessNotices } from '../model';
 
 /** Réponses déjà vues dans la cloche, par compte et dans ce navigateur : le serveur ne garde pas cette lecture. */
-const key = (accountId: string) => `monapp:seen-access-answers:${accountId}`;
+const key = (accountId: string) => `canevif:seen-access-answers:${accountId}`;
 function seen(accountId: string): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key(accountId)) ?? '[]');

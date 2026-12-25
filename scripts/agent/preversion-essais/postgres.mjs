@@ -17,7 +17,7 @@ const sql = text => compose('exec', '-T', 'postgres', 'psql', '--no-psqlrc', '-A
 const ready = async () => { for (let tries = 0; tries < 120; tries += 1) { try { if ((await fetch(`${base}/api/ready`)).ok) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
 
 try {
-  docker('tag', image, `${project}-monapp`);
+  docker('tag', image, `${project}-canevif`);
   compose('up', '--detach', '--no-build', '--wait', '--wait-timeout', '120');
   check('PostgreSQL, base vide : prêt', await ready());
   note('moteur', sql('SHOW server_version'));
@@ -28,5 +28,5 @@ try {
   check('les tableaux sont dans PostgreSQL', Number(sql('SELECT count(*) FROM boards')) >= 2);
 } finally {
   try { compose('down', '--volumes', '--timeout', '10'); } catch { /* Déjà retiré. */ }
-  remove('rmi', `${project}-monapp`);
+  remove('rmi', `${project}-canevif`);
 }

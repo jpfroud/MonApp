@@ -26,7 +26,7 @@ const test = base.extend({
     const endpoint = path + '/presentation-outline';
     expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Paragraphs': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Paragraphs': '1' };
     const scene = async () => (await page.request.get(path)).json();
     const { draftScope, revision } = await scene();
     // L’ancien client ne négocie que les cadres et les paragraphes.
@@ -42,7 +42,7 @@ const test = base.extend({
     for (const object of [leaf, branch, root, note, sibling, end]) {
       outline = await patch(outline, { action: 'add', objectId: object.id, kind: object.type }, revision);
     }
-    const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
     const writer = connectBoard(baseURL, id, session.name + '=' + session.value, [['account', user.id]]);
     async function apply(input) {
       const op = { id: randomUUID(), ...input };

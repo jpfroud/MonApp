@@ -117,7 +117,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     if (!preview) return undefined;
     const file = preview.file;
     const route = `${boardPath}/attachment-transcripts/${encodeURIComponent(file.id)}`;
-    const account = { 'X-MonApp-Account': accountId };
+    const account = { 'X-Canevif-Account': accountId };
     const transferSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(8000)]);
     async function withCurrentAccess(signal: AbortSignal, options: RequestInit, message: string) {
       try {
@@ -134,7 +134,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       return ((await response.json()) as { transcript: PublishedTranscript | null }).transcript;
     }
     if (!writable || !draftScope) return { read };
-    const headers = { ...account, 'Content-Type': 'application/json', 'X-MonApp-Draft-Scope': draftScope, 'If-Match': `"${file.version}"` };
+    const headers = { ...account, 'Content-Type': 'application/json', 'X-Canevif-Draft-Scope': draftScope, 'If-Match': `"${file.version}"` };
     async function save(expectedVersion: string | null, cues: TranscriptCue[], signal: AbortSignal) {
       const response = await withCurrentAccess(signal, { method: 'PUT', headers, body: JSON.stringify({ expectedVersion, cues }) }, t('La publication a échoué.'));
       return ((await response.json()) as { transcript: PublishedTranscript }).transcript;
@@ -172,7 +172,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     try {
       const response = await attachmentRequest(path, {
         signal: AbortSignal.any([life, controller.signal, AbortSignal.timeout(8000)]),
-        headers: { 'X-MonApp-Account': accountId },
+        headers: { 'X-Canevif-Account': accountId },
       }, t('La liste des fichiers est indisponible.'));
       const result = await response.json() as AttachmentList;
       if (!current()) return;
@@ -275,8 +275,8 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     if (read) readingFile.current = controller;
     const current = () => !life.aborted && !controller.signal.aborted;
     const signal = AbortSignal.any([life, controller.signal, AbortSignal.timeout(25_000)]);
-    const headers: Record<string, string> = { 'X-MonApp-Account': accountId };
-    if (!read && draftScope) headers['X-MonApp-Draft-Scope'] = draftScope;
+    const headers: Record<string, string> = { 'X-Canevif-Account': accountId };
+    if (!read && draftScope) headers['X-Canevif-Draft-Scope'] = draftScope;
     setPending(operation.kind);
     setNotice('');
     setActionError('');
@@ -358,7 +358,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     try {
       const response = await attachmentRequest(`${path}/${encodeURIComponent(preview.file.id)}`, {
         method: 'POST', body: '{}', signal: AbortSignal.any([signal, AbortSignal.timeout(105_000)]),
-        headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId, 'X-MonApp-Draft-Scope': draftScope, 'If-Match': `"${preview.file.version}"` },
+        headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': accountId, 'X-Canevif-Draft-Scope': draftScope, 'If-Match': `"${preview.file.version}"` },
       }, t('La transcription a échoué.'));
       return await response.json() as AttachmentTranscript;
     } catch (failure) {

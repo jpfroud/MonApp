@@ -102,8 +102,8 @@ test('only an answer of PostgreSQL that left nothing is a certain refusal', () =
 });
 
 test('an address never carries the password, nor lowers the encryption without saying so', () => {
-  const given = postgresLocation('postgres://canevif@base.interne:5433/canevif?passwordFile=/run/secrets/base&ca=/run/ca.crt&files=/var/lib/monapp');
-  assert.deepEqual(given, { user: 'canevif', database: 'canevif', host: 'base.interne', port: 5433, passwordFile: '/run/secrets/base', ca: '/run/ca.crt', encrypted: true, files: '/var/lib/monapp' });
+  const given = postgresLocation('postgres://canevif@base.interne:5433/canevif?passwordFile=/run/secrets/base&ca=/run/ca.crt&files=/var/lib/canevif');
+  assert.deepEqual(given, { user: 'canevif', database: 'canevif', host: 'base.interne', port: 5433, passwordFile: '/run/secrets/base', ca: '/run/ca.crt', encrypted: true, files: '/var/lib/canevif' });
   assert.equal(postgresLocation('postgres://a@b/c').encrypted, true);
   assert.equal(postgresLocation('postgres://a@b/c?tls=off').encrypted, false);
   for (const address of ['postgres://a:secret@b/c', 'postgres://a@b/c?sslmode=disable', 'postgres://a@b/c?tls=non', 'postgres://a@b/c?tls=off&ca=/x', 'postgres://a@b/c?passwordFile=x', 'postgres://b/c', 'postgres://a@b/', 'postgres://a@b/c/d']) {

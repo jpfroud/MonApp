@@ -25,7 +25,7 @@ async function toggleFormat(page, name) {
 async function seedBoard(page, name, objects) {
   await registerByApi(page, 'Anne Libellés');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const imported = await page.request.post('/api/boards/import', { headers, data: { name, objects } });
   expect(imported.status()).toBe(201);
   const { board: { id } } = await imported.json();
@@ -36,8 +36,8 @@ async function seedBoard(page, name, objects) {
 
 async function archive(page, board) {
   const response = await page.request.get(`${board.path}/native-archive`, { headers: {
-    ...board.headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
-    'X-MonApp-Native-Archive-Shape-Labels': '1',
+    ...board.headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
+    'X-Canevif-Native-Archive-Shape-Labels': '1',
   } });
   expect(response.status()).toBe(200);
   return response.json();

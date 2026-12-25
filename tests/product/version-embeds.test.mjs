@@ -8,10 +8,10 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
-const origin = 'https://monapp-recette.example.test:8443';
+const origin = 'https://canevif-recette.example.test:8443';
 const host = new URL(origin).host;
 const parentOrigin = 'https://documents-recette.example.test:9443';
 const day = 86_400_000;
@@ -22,7 +22,7 @@ const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', text, x, y: 30, w: 420, h: 270 });
 
 function withEmbedEnvironment(settings, start) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
@@ -37,7 +37,7 @@ function call(base, path, { method = 'GET', actor, pin = actor?.id, token, body,
   requestOrigin = method === 'GET' || method === 'HEAD' ? null : origin, requestHost = host, headers = {} } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const fields = { Host: requestHost, ...(requestOrigin && { Origin: requestOrigin }), ...(actor && { Cookie: actor.cookie }),
-    ...(pin && { 'X-MonApp-Account': pin }), ...(token && { Authorization: `Bearer ${token}` }),
+    ...(pin && { 'X-Canevif-Account': pin }), ...(token && { Authorization: `Bearer ${token}` }),
     ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }), ...headers };
   return new Promise((resolve, reject) => {
     const outgoing = request(`${base}${path}`, { method, headers: fields, agent: false, timeout: 5_000 }, incoming => {
@@ -88,12 +88,12 @@ async function fixture(t, enabled = true, live = false) {
   });
   await mkdir(staticDir);
   await Promise.all([
-    writeFile(join(staticDir, 'index.html'), '<!doctype html><title>MonApp</title>', 'utf8'),
-    writeFile(join(staticDir, 'embed.html'), '<!doctype html><title>MonApp intégré</title>', 'utf8'),
+    writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Canevif</title>', 'utf8'),
+    writeFile(join(staticDir, 'embed.html'), '<!doctype html><title>Canevif intégré</title>', 'utf8'),
   ]);
   function start(active = enabled, liveActive = live) {
-    return withEmbedEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, ...(active && { MONAPP_VERSION_EMBEDS: '1' }),
-      ...(liveActive && { MONAPP_LIVE_BOARD_EMBEDS: '1' }) },
+    return withEmbedEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, ...(active && { CANEVIF_VERSION_EMBEDS: '1' }),
+      ...(liveActive && { CANEVIF_LIVE_BOARD_EMBEDS: '1' }) },
       () => startServer(database.path, { secureCookies: true, staticDir, versionOptions: { now: () => time } }));
   }
   app = await start();
@@ -159,10 +159,10 @@ async function fixture(t, enabled = true, live = false) {
 
 test('version embeds are opt-in and require a canonical HTTPS origin and secure cookies', { timeout: 12_000 }, async t => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_VERSION_EMBEDS: '1' }, true],
-    [{ MONAPP_VERSION_EMBEDS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_VERSION_EMBEDS: '1' }, true],
+    [{ CANEVIF_VERSION_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withEmbedEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
+    assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
       /requires secure cookies and a canonical HTTPS public origin/u);
   }
   const f = await fixture(t, false);
@@ -220,7 +220,7 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.send(managed), 401, 'unauthorized');
   await expectStatus(f.send(managed, { actor: f.owner, pin: null }), 403, 'version_embed_account_changed');
   await expectStatus(f.send(managed, { actor: f.owner, pin: reader.id }), 403, 'version_embed_account_changed');
-  await expectStatus(f.send(managed, { actor: f.owner, headers: { 'X-MonApp-Account': [f.owner.id, f.owner.id] } }), 403,
+  await expectStatus(f.send(managed, { actor: f.owner, headers: { 'X-Canevif-Account': [f.owner.id, f.owner.id] } }), 403,
     'version_embed_account_changed');
   for (const member of [editor, reader]) {
     await expectStatus(f.send(managed, { actor: member }), 403);
@@ -280,7 +280,7 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.send(location, { method: 'HEAD' }), 404);
 
   const page = await expectStatus(f.send(embedPath, { headers: { 'Sec-Fetch-Site': 'cross-site' } }), 200);
-  assert.match(page.raw, /MonApp intégré/u);
+  assert.match(page.raw, /Canevif intégré/u);
   assert.equal(page.headers['x-frame-options'], undefined);
   assert.equal(page.headers['set-cookie'], undefined);
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
@@ -527,11 +527,11 @@ const liveAttempt = () => {
 
 test('live board embeds have a separate opt-in and HTTPS admission', { timeout: 12_000 }, async t => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_LIVE_BOARD_EMBEDS: '1' }, true],
-    [{ MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_LIVE_BOARD_EMBEDS: '1' }, true],
+    [{ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withEmbedEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
-      /MONAPP_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin/u);
+    assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
+      /CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin/u);
   }
   const f = await fixture(t);
   const board = await f.importBoard([]);
@@ -597,7 +597,7 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   assert.equal(first.headers['cache-control'], 'private, no-store');
   assert.equal(first.headers['set-cookie'], undefined);
   assert.equal(first.headers['cross-origin-resource-policy'], 'same-origin');
-  assert.equal(first.headers['x-monapp-view-lease-ms'], '8000');
+  assert.equal(first.headers['x-canevif-view-lease-ms'], '8000');
   assert.match(first.headers.etag, /^"[0-9a-f]{64}"$/u);
   const validator = { 'If-None-Match': first.headers.etag };
   assert.deepEqual(first.data.objects, [root, { ...note, linkUrl: undefined }].map(object => Object.fromEntries(
@@ -610,7 +610,7 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.raw, '');
   assert.equal(unchanged.headers['cache-control'], 'private, no-store');
-  assert.equal(unchanged.headers['x-monapp-view-lease-ms'], '8000');
+  assert.equal(unchanged.headers['x-canevif-view-lease-ms'], '8000');
   assert.equal((await read({ method: 'HEAD' })).raw, '');
   await expectStatus(f.send(liveApi(id), { actor: f.owner, headers: validator }), 404, 'live_board_embed_unavailable');
   await expectStatus(read({ token: frozen.token, headers: validator }), 404, 'live_board_embed_unavailable');
@@ -652,8 +652,8 @@ test('a live publication never sends the content of a hidden step of the plan', 
 
   const { data: scene } = await expectStatus(f.send(board, { actor: f.owner }), 200);
   const outline = board + '/presentation-outline';
-  const { data: { outline: { version } } } = await expectStatus(f.send(outline, { actor: f.owner, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } }), 200);
-  const plan = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' },
+  const { data: { outline: { version } } } = await expectStatus(f.send(outline, { actor: f.owner, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } }), 200);
+  const plan = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' },
     body: { action: 'add', kind: 'frame', objectId: secret.id, observedRevision: scene.revision, expectedVersion: version, draftScope: scene.draftScope } }), 200);
   const { id: objectId, generation } = plan.data.outline.steps[0];
   const cover = async action => (await expectStatus(f.write(outline + '/covers', f.owner, { action, objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200)).data;
@@ -717,7 +717,7 @@ test('a hidden step too heavy to be published still keeps back what it carries',
     return data.objects.map(({ id }) => id);
   };
   const outline = board + '/presentation-outline';
-  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Objects': '1' };
+  const headers = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Objects': '1' };
   const { data: { revision, draftScope } } = await expectStatus(f.send(board, { actor: f.owner }), 200);
   assert.deepEqual((await read()).toSorted(), [open, note, caption, ...links].map(({ id }) => id).toSorted());
   for (const { id: objectId, type: kind } of [area, picture]) {
@@ -741,7 +741,7 @@ test('live publications retire on expiry, archive or ownership change and cannot
   await publish(expired);
   const { headers: { etag } } = await read(expired);
   f.advance(day - 1);
-  assert.equal((await read(expired, { 'If-None-Match': etag })).headers['x-monapp-view-lease-ms'], '1');
+  assert.equal((await read(expired, { 'If-None-Match': etag })).headers['x-canevif-view-lease-ms'], '1');
   f.advance(1);
   await expectStatus(read(expired, { 'If-None-Match': etag }), 404, 'live_board_embed_unavailable');
 

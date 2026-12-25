@@ -33,7 +33,7 @@ Le script n’agit que sur le contexte `docker-desktop` dont l’adresse est ce 
 - **« Reset Kubernetes Cluster »**, ou passer de kubeadm à kind, peut effacer les données. Aucune commande d’ici ne les efface.
 - **kubeadm ou kind** : en kubeadm, le cluster voit les images de Docker. En kind, chaque nœud a les siennes ; si l’image manque, le script l’y copie. En cas de refus, il conseille kubeadm.
 - **Autres postes du réseau** : le script essaie le port sur l’adresse du PC et avertit s’il y répond. Sur un réseau partagé, le fermer alors dans le pare-feu Windows : n’importe qui pourrait s’y créer un compte.
-- **Restaurer une archive** : pas encore de commande Windows. Les archives sont dans le volume `monapp-postgres-sauvegarde` ; les [commandes OpenShift](../docs/operations/postgresql.md#sauvegarder-et-restaurer) valent avec `kubectl`, depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
+- **Restaurer une archive** : pas encore de commande Windows. Les archives sont dans le volume `canevif-postgres-sauvegarde` ; les [commandes OpenShift](../docs/operations/postgresql.md#sauvegarder-et-restaurer) valent avec `kubectl`, depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
 - **Port fermé** : si Docker Desktop n’ouvre pas le port, le script donne la commande `kubectl port-forward` à lancer.
 
 ## OpenShift
@@ -45,14 +45,14 @@ Copier `exemple/` à côté, par exemple `kubernetes/chez-nous/`, et remplir l�
 ```bash
 oc apply -k kubernetes/chez-nous --dry-run=server
 oc apply -k kubernetes/chez-nous
-oc -n canevif rollout status deployment/monapp --timeout=10m
+oc -n canevif rollout status deployment/canevif --timeout=10m
 ```
 
 - **Mots de passe.** Le Job `canevif-cles` les tire au sort dans le cluster et crée le Secret `canevif-base`. Il ne remplace jamais un Secret présent. Son compte peut créer un Secret, pas en lire un. Si le projet n’autorise pas à créer un Role, [les créer soi-même](../docs/operations/postgresql.md#openshift) et ajouter la pièce `cles-fournies`.
-- **Adresse.** Elle s’écrit une fois, dans `MONAPP_PUBLIC_ORIGIN`, sans port. La Route, l’Ingress et les sondes la suivent grâce à `components/adresse`, à garder en dernier.
+- **Adresse.** Elle s’écrit une fois, dans `CANEVIF_PUBLIC_ORIGIN`, sans port. La Route, l’Ingress et les sondes la suivent grâce à `components/adresse`, à garder en dernier.
 - **Réglages.** Tous vont dans `configMapGenerator`. En changer un redémarre Canevif, et lui seul. Leur liste : [runbook](../docs/operations/runbook.md).
-- **Adresse des clients.** Mettre dans `MONAPP_TRUSTED_PROXY_IPS` les adresses exactes des routeurs vues par le pod. Vide, toute l’organisation compte pour une seule adresse dans les limites d’essais. Vérifier depuis deux postes avant la production.
-- **Liens visiteurs.** Ouverts par cette surcouche. `MONAPP_VISITOR_LINKS=0` et `MONAPP_VISITOR_CONTRIBUTION=0` les coupent ; le second seul les limite à la lecture.
+- **Adresse des clients.** Mettre dans `CANEVIF_TRUSTED_PROXY_IPS` les adresses exactes des routeurs vues par le pod. Vide, toute l’organisation compte pour une seule adresse dans les limites d’essais. Vérifier depuis deux postes avant la production.
+- **Liens visiteurs.** Ouverts par cette surcouche. `CANEVIF_VISITOR_LINKS=0` et `CANEVIF_VISITOR_CONTRIBUTION=0` les coupent ; le second seul les limite à la lecture.
 
 Les pods passent sans identité écrite, pour l’accès `restricted-v2`. Contrôlé contre les types de l’API et le type Route d’OpenShift, **jamais sur un vrai cluster**.
 
@@ -63,10 +63,10 @@ Les noms, les étiquettes et les volumes n’ont pas changé : la nouvelle versi
 Regarder d’abord où sont les données :
 
 ```bash
-oc -n canevif get statefulset/monapp-postgres --ignore-not-found
+oc -n canevif get statefulset/canevif-postgres --ignore-not-found
 ```
 
-**Aucune réponse** : elles sont dans SQLite. C’est le cas de la septième préversion, et de la huitième installée d’après son guide. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `monapp-data`, et l’ancien manifeste le rouvrirait.
+**Aucune réponse** : elles sont dans SQLite. C’est le cas de la septième préversion, et de la huitième installée d’après son guide. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `canevif-data`, et l’ancien manifeste le rouvrirait.
 
 **Une réponse** : la huitième a été installée avec PostgreSQL, son option. Elle se met à jour sur place :
 
@@ -83,9 +83,9 @@ Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne
 
 ## Un autre Kubernetes
 
-`kubectl apply -k` sur une copie d’`exemple/` qui part de `../base`. Sans adresse publique, Canevif s’ouvre par `kubectl port-forward service/monapp 4173:4173`, à `http://localhost:4173`, sans liens visiteurs. Avec une adresse, ajouter `ingress`, le Secret TLS `canevif-tls` et les deux réglages des liens. [Ce que l’Ingress doit garantir](../docs/operations/plusieurs-pods.md#ce-que-lingress-doit-faire).
+`kubectl apply -k` sur une copie d’`exemple/` qui part de `../base`. Sans adresse publique, Canevif s’ouvre par `kubectl port-forward service/canevif 4173:4173`, à `http://localhost:4173`, sans liens visiteurs. Avec une adresse, ajouter `ingress`, le Secret TLS `canevif-tls` et les deux réglages des liens. [Ce que l’Ingress doit garantir](../docs/operations/plusieurs-pods.md#ce-que-lingress-doit-faire).
 
-**Les règles réseau ne valent que si le réseau du cluster les applique** : le vérifier. Le Job fabrique aussi le certificat de la base, valable dix ans. Pour le vôtre, créer d’avance le Secret `monapp-postgres-tls` avec `tls.crt`, `tls.key` et `ca.crt`, au nom `monapp-postgres.<espace>.svc`.
+**Les règles réseau ne valent que si le réseau du cluster les applique** : le vérifier. Le Job fabrique aussi le certificat de la base, valable dix ans. Pour le vôtre, créer d’avance le Secret `canevif-postgres-tls` avec `tls.crt`, `tls.key` et `ca.crt`, au nom `canevif-postgres.<espace>.svc`.
 
 ## Options
 
@@ -93,16 +93,16 @@ Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne
 
 | Pièce | Effet | À fournir |
 |---|---|---|
-| `ia` | [IA compatible OpenAI](../docs/operations/ia-installation.md) | Secret `canevif-ai`, clé `api-key` ; `MONAPP_AI_BASE_URL`, `MONAPP_AI_MODEL` |
+| `ia` | [IA compatible OpenAI](../docs/operations/ia-installation.md) | Secret `canevif-ai`, clé `api-key` ; `CANEVIF_AI_BASE_URL`, `CANEVIF_AI_MODEL` |
 | `ia-autorite` | Autorité propre au serveur de modèles | ConfigMap `autorite-ia`, clé `ca.crt` |
 | `ia-modeles` | Plusieurs modèles, à la place de `ia` | ConfigMap `modeles-ia`, clé `models.json` ; clés dans `canevif-ai` |
-| `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `MONAPP_OIDC_ISSUER`, `MONAPP_OIDC_CLIENT_ID` |
+| `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `CANEVIF_OIDC_ISSUER`, `CANEVIF_OIDC_CLIENT_ID` |
 | `sortie-fermee` | Canevif ne sort plus que vers sa base et les noms du cluster | Une règle de plus pour l’IA et le fournisseur d’identité |
-| `base-fournie` | PostgreSQL de l’organisation, aucun ici. Avec plusieurs pods, donner aussi au Job `monapp-schema` l’adresse de cette base, et à sa règle réseau le droit de la joindre | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
+| `base-fournie` | PostgreSQL de l’organisation, aucun ici. Avec plusieurs pods, donner aussi au Job `canevif-schema` l’adresse de cette base, et à sa règle réseau le droit de la joindre | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
 | `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift) |
 | `sans-sauvegarde` | Pas de sauvegarde de nuit | Une autre sauvegarde |
 | `ingress` | Adresse publique sans Route | Secret `canevif-tls`, et la classe du contrôleur si ce n’est pas `nginx` |
-| `adresse` | Recopie l’adresse publique partout | `MONAPP_PUBLIC_ORIGIN` |
+| `adresse` | Recopie l’adresse publique partout | `CANEVIF_PUBLIC_ORIGIN` |
 | `appels` | Appels de groupe, relais dans le pod, un seul pod | Secrets `canevif-appels` et `canevif-relais`, image `canevif-relais` |
 | `appels-reprise` | Les mêmes, le relais fabriquant ses identifiants | Secret `canevif-relais`, image `canevif-relais` |
 | `plusieurs-pods`, `version-precedente` | Service à plusieurs pods, mise à jour sans coupure | [Plusieurs pods](../docs/operations/plusieurs-pods.md) |
@@ -111,7 +111,7 @@ Ouvrir une sortie de plus, avec `sortie-fermee` :
 
 ```yaml
 patches:
-  - target: { kind: NetworkPolicy, name: monapp-egress }
+  - target: { kind: NetworkPolicy, name: canevif-egress }
     patch: |
       - op: add
         path: /spec/egress/-

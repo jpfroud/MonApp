@@ -257,7 +257,7 @@ test('the keyboard stops at the edge of a bounded canvas', async ({ page }) => {
   const board = await boardWith(page, objects);
   const { draftScope } = await (await page.request.get(`/api/boards/${board}`)).json();
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  expect((await page.request.patch(`/api/boards/${board}/appearance/canvas-bounds`, { headers: { 'X-MonApp-Account': user.id },
+  expect((await page.request.patch(`/api/boards/${board}/appearance/canvas-bounds`, { headers: { 'X-Canevif-Account': user.id },
     data: { draftScope, expectedVersion: 0, bounds: { width: 640, height: 640 } } })).status()).toBe(200);
   const canvas = await openBoard(page, board);
   await canvas.press('Control+a');

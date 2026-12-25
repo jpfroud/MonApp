@@ -73,7 +73,7 @@ test('unknown constructions are refused instead of guessed', () => {
 });
 
 test('the whole schema of a new installation translates, full-text search apart', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'monapp-dialect-'));
+  const folder = await mkdtemp(join(tmpdir(), 'canevif-dialect-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const path = join(folder, 'base.sqlite');
   createStore(path).close();

@@ -1,4 +1,4 @@
-.canvas-area[data-projection-veiled='true'] > .monapp-canvas {
+.canvas-area[data-projection-veiled='true'] > .canevif-canvas {
   visibility: hidden;
   pointer-events: none;
 }

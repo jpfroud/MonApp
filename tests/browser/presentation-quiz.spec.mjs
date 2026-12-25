@@ -269,7 +269,7 @@ test('a timed round keeps its opening identity and stops keyboard answers withou
     await expect(waitingEnrollment).toBeFocused();
     await expect(readerQuiz.getByText(/Bonne réponse ·/u)).toHaveCount(0);
     const { user } = await (await reader.request.get('/api/auth/me')).json();
-    const stillOpen = await reader.request.get(`/api/boards/${board.id}/activities`, { headers: { 'X-MonApp-Account': user.id } });
+    const stillOpen = await reader.request.get(`/api/boards/${board.id}/activities`, { headers: { 'X-Canevif-Account': user.id } });
     expect((await stillOpen.json()).activity).toMatchObject({ active: true, results: null, myResponse: { value: 1 } });
     const workshop = await mobile.newPage();
     await workshop.goto(`/?atelier=${board.id}`);
@@ -382,7 +382,7 @@ test('a timed speed round announces its scoring in both panels and publishes a m
     ]);
     expect(published.status()).toBe(200);
     const { user } = await (await reader.request.get('/api/auth/me')).json();
-    const result = await reader.request.get(published.url(), { headers: { 'X-MonApp-Account': user.id } });
+    const result = await reader.request.get(published.url(), { headers: { 'X-Canevif-Account': user.id } });
     expect(result.status()).toBe(200);
     const { entries, mine } = (await result.json()).frame.results;
     expect(entries).toEqual([mine]);

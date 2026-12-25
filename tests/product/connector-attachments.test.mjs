@@ -28,7 +28,7 @@ async function fixture(t) {
   });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Nora', 'Yaël'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, pin = user.id) => request(app.url, path, {
-    cookie: user.cookie, method, body, headers: pin === null ? {} : { 'X-MonApp-Account': pin },
+    cookie: user.cookie, method, body, headers: pin === null ? {} : { 'X-Canevif-Account': pin },
   });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Raccord de recette', objects: [from, to, ...targets, connector] });
   assert.equal(imported.status, 201, imported.data?.message);

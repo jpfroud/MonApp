@@ -168,8 +168,8 @@ test('native label archives require the shape capability and preserve portable r
   const node = object('rect', 'Étiquette');
   const format = labelFormat(node.text, { defaults: { family: 'mono' }, runs: [{ start: 0, end: 4, bold: true }] });
   const textFormats = [{ objectId: node.id, format }];
-  const accountPin = { 'X-MonApp-Account': f.owner.id };
-  const shapeLabels = { 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+  const accountPin = { 'X-Canevif-Account': f.owner.id };
+  const shapeLabels = { 'X-Canevif-Native-Archive-Shape-Labels': '1' };
   const input = {
     format: 'canevif-board', version: 2, name: 'Rect enrichi', importId: randomUUID(),
     scene: { objects: [node], textFormats },
@@ -186,7 +186,7 @@ test('native label archives require the shape capability and preserve portable r
   assert.equal(legacyV1.status, 200);
   assert.equal(Object.hasOwn(legacyV1.data, 'textFormats'), false);
   for (const version of ['2', '3']) {
-    const headers = { ...accountPin, 'X-MonApp-Native-Archive-Version': version };
+    const headers = { ...accountPin, 'X-Canevif-Native-Archive-Version': version };
     const old = await f.call(f.owner, archive, 'GET', undefined, headers);
     assert.equal(old.status, 409);
     assert.equal(old.data.code, 'native_archive_shape_labels_required');
@@ -207,23 +207,23 @@ test('native label archives require the shape capability and preserve portable r
   assert.equal(saved.status, 201, saved.data.message);
   const versionPath = `${versions}/${saved.data.version.id}`;
   const preview = await f.call(f.owner, versionPath, 'GET', undefined, {
-    ...accountPin, 'X-MonApp-Version-Text-Formats': '1',
+    ...accountPin, 'X-Canevif-Version-Text-Formats': '1',
   });
   assert.equal(preview.status, 200);
   assert.deepEqual(preview.data.textFormats, []);
   assert.equal(preview.data.shapeLabels, undefined);
-  const shapePreview = { 'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1' };
+  const shapePreview = { 'X-Canevif-Version-Text-Formats': '1', 'X-Canevif-Version-Shape-Labels': '1' };
   const modernPreview = await f.call(f.owner, versionPath, 'GET', undefined, { ...accountPin, ...shapePreview });
   assert.equal(modernPreview.status, 200);
   assert.equal(modernPreview.data.shapeLabels, true);
   assert.deepEqual(modernPreview.data.textFormats, textFormats);
   assert.equal((await f.call(f.owner, versionPath, 'GET', undefined, shapePreview)).status, 403);
   assert.equal((await f.call(f.owner, versionPath, 'GET', undefined, {
-    ...accountPin, 'X-MonApp-Version-Shape-Labels': '1',
+    ...accountPin, 'X-Canevif-Version-Shape-Labels': '1',
   })).status, 400);
   await f.share(board, f.viewer, 'viewer');
   assert.equal((await f.call(f.viewer, versionPath, 'GET', undefined, {
-    'X-MonApp-Account': f.viewer.id, ...shapePreview,
+    'X-Canevif-Account': f.viewer.id, ...shapePreview,
   })).status, 403);
   const copy = await f.call(f.owner, versionPath, 'POST', {});
   assert.equal(copy.status, 201);

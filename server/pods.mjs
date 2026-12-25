@@ -7,7 +7,7 @@
  *   demande les mêmes verrous, donc attend la fin de ce que l’ancien pod écrivait encore ;
  * — ce pod compte son échéance depuis l’envoi de sa demande, avec une horloge qui ne se règle pas : il cesse donc avant que PostgreSQL ne l’oublie.
  *
- * Sans MONAPP_POD_PORT, rien de ceci n’existe : `openPods` n’est pas appelé et un seul processus sert, comme avant.
+ * Sans CANEVIF_POD_PORT, rien de ceci n’existe : `openPods` n’est pas appelé et un seul processus sert, comme avant.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isIP } from 'node:net';
@@ -32,26 +32,26 @@ const testedPods = 16;
 const podName = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u;
 
 /**
- * Réglages d’un pod parmi d’autres, ou undefined : un seul sert, et c’est le cas tant que personne ne donne MONAPP_POD_PORT. Plusieurs demandent aussi des clés
- * communes (MONAPP_KEYS, vérifiées entre pods avant de servir) et le schéma à jour ; les appels de groupe restent refusés (index.mjs).
+ * Réglages d’un pod parmi d’autres, ou undefined : un seul sert, et c’est le cas tant que personne ne donne CANEVIF_POD_PORT. Plusieurs demandent aussi des clés
+ * communes (CANEVIF_KEYS, vérifiées entre pods avant de servir) et le schéma à jour ; les appels de groupe restent refusés (index.mjs).
  */
 export function podSettings(env) {
-  if (env.MONAPP_POD_PORT === undefined || env.MONAPP_POD_PORT === '') return undefined;
+  if (env.CANEVIF_POD_PORT === undefined || env.CANEVIF_POD_PORT === '') return undefined;
   const wrong = message => Object.assign(new Error(message), { code: 'pods_refused' });
-  const port = /^\d{4,5}$/u.test(env.MONAPP_POD_PORT) ? Number(env.MONAPP_POD_PORT) : 0;
-  if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('MONAPP_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
-  if (!podName.test(env.MONAPP_POD_NAME ?? '')) throw wrong('MONAPP_POD_NAME doit donner le nom du pod.');
-  if (!isIP(env.MONAPP_POD_IP ?? '') || /^[0:.]+$/u.test(env.MONAPP_POD_IP)) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
-  const most = env.MONAPP_PODS_MAX || String(testedPods);
-  if (!/^\d{1,2}$/u.test(most) || Number(most) < 2 || Number(most) > 64) throw wrong('MONAPP_PODS_MAX attend un nombre de 2 à 64 ; 16 sans réglage.');
-  return { most: Number(most), name: env.MONAPP_POD_NAME, address: env.MONAPP_POD_IP, port };
+  const port = /^\d{4,5}$/u.test(env.CANEVIF_POD_PORT) ? Number(env.CANEVIF_POD_PORT) : 0;
+  if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('CANEVIF_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
+  if (!podName.test(env.CANEVIF_POD_NAME ?? '')) throw wrong('CANEVIF_POD_NAME doit donner le nom du pod.');
+  if (!isIP(env.CANEVIF_POD_IP ?? '') || /^[0:.]+$/u.test(env.CANEVIF_POD_IP)) throw wrong('CANEVIF_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
+  const most = env.CANEVIF_PODS_MAX || String(testedPods);
+  if (!/^\d{1,2}$/u.test(most) || Number(most) < 2 || Number(most) > 64) throw wrong('CANEVIF_PODS_MAX attend un nombre de 2 à 64 ; 16 sans réglage.');
+  return { most: Number(most), name: env.CANEVIF_POD_NAME, address: env.CANEVIF_POD_IP, port };
 }
 
 /**
  * Fait entrer ce pod, et ne revient qu’une fois reconnu ; sinon lève une erreur (`pods_full`, `pod_name_taken`, `postgres_unreachable`…).
  * `onFailed(error)` : le fil du bail s’est arrêté, ce processus ne peut plus servir.
  */
-export function openPods(database, { name, address, port, most = testedPods }, { onFailed = () => {}, silence = longestSilence, report = error => console.error('MonApp pods:', error.code ?? error.name) } = {}) {
+export function openPods(database, { name, address, port, most = testedPods }, { onFailed = () => {}, silence = longestSilence, report = error => console.error('Canevif pods:', error.code ?? error.name) } = {}) {
   const { port1: line, port2 } = new MessageChannel();
   const state = new BigInt64Array(new SharedArrayBuffer(32)); // Échéance du bail en millisecondes, messages envoyés, dernier signe de vie du fil principal, numéro du pod.
   const beat = () => Atomics.store(state, 2, process.hrtime.bigint() / 1_000_000n);

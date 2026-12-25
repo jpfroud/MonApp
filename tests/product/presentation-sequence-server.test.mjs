@@ -32,7 +32,7 @@ async function fixture(t, names = []) {
     expectedVersion: current.version, draftScope, frames,
   });
   const facilitate = async (id, user, facilitator) => assert.equal((await request(app.url, `${boardPath(id)}/facilitators/${user.id}`, {
-    cookie: owner.cookie, method: 'PUT', body: { facilitator }, headers: { 'X-MonApp-Account': owner.id } })).status, 200);
+    cookie: owner.cookie, method: 'PUT', body: { facilitator }, headers: { 'X-Canevif-Account': owner.id } })).status, 200);
   return { owner, members, call, make, list, grant, facilitate, open, snapshot, read, patch,
     async restart() { await app.close(); app = await startServer(database.path); },
   };

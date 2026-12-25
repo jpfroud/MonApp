@@ -9,7 +9,7 @@ import { call as ask, member, ok as answered, person } from './pod-visits.mjs';
 import { query, serviceBase } from './support.mjs';
 
 const options = { timeout: 120_000 };
-const settings = { MONAPP_PUBLIC_ORIGIN: 'https://canevif.test', MONAPP_SECURE_COOKIES: '1', MONAPP_VISITOR_LINKS: '1' };
+const settings = { CANEVIF_PUBLIC_ORIGIN: 'https://canevif.test', CANEVIF_SECURE_COOKIES: '1', CANEVIF_VISITOR_LINKS: '1' };
 const call = (server, who, path, method = 'GET', body, headers) => ask(server, path, { ...who.access, method, body, headers: { ...who.access.headers, ...headers } });
 const ok = async (...args) => (await answered(call(...args), 200)).data;
 const made = async (...args) => (await answered(call(...args), 201)).data;
@@ -182,7 +182,7 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
     const other = (await made(b, owner, '/api/boards', 'POST', { name: 'Autre' })).board.id;
     const page = await member(a, board, owner.cookie);
     assert.equal(await holder(base, board), 'pod-a');
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const archive = server => call(server, owner, '/api/boards/native-archive-batch', 'POST', { boardIds: [board, other] }, headers);
     const publish = server => call(server, owner, '/api/templates', 'POST', { requestId: randomUUID(), boardId: board, name: 'Modèle', description: '', category: 'planning' }, headers);
     for (const server of [a, b]) assert.equal((await archive(server)).status, 200);
@@ -215,7 +215,7 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
     const frames = [0, 1].map(at => ({ id: randomUUID(), type: 'frame', x: at * 500, y: 0, w: 400, h: 300, text: `Cadre ${at}` }));
     const board = (await made(a, owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: frames })).board.id;
     const other = (await made(b, owner, '/api/boards', 'POST', { name: 'Autre' })).board.id;
-    const archive = () => call(b, owner, '/api/boards/native-archive-batch', 'POST', { boardIds: [board, other] }, { 'X-MonApp-Account': owner.id });
+    const archive = () => call(b, owner, '/api/boards/native-archive-batch', 'POST', { boardIds: [board, other] }, { 'X-Canevif-Account': owner.id });
     const tab = randomUUID();
     const page = await member(a, board, owner.cookie, tab);
     page.send({ type: 'breakout-start', draftScope: page.scope, rooms: frames.map(({ id }, at) => ({ frameId: id, name: `Groupe ${at}` })), assignments: [], lockNavigation: false });
@@ -233,7 +233,7 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
   });
 
   test('un appel entre deux personnes passe d’un pod à l’autre, s’arrête avec son pod et reprend sur l’autre', options, async t => {
-    const { base, servers: [a, b], people: [owner, mila] } = await pods(t, { MONAPP_BOARD_CALLS: '1' });
+    const { base, servers: [a, b], people: [owner, mila] } = await pods(t, { CANEVIF_BOARD_CALLS: '1' });
     const board = (await made(a, owner, '/api/boards', 'POST', { name: 'Appel' })).board.id;
     const { token } = await made(a, owner, `/api/boards/${board}/invite`, 'POST', { role: 'editor' });
     await ok(a, mila, '/api/invites/redeem', 'POST', { token });
@@ -260,7 +260,7 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
 
   test('les appels de groupe empêchent plusieurs pods de démarrer seulement quand ils sont allumés', options, async t => {
     const base = await serviceBase(t);
-    const start = value => serve(t, base.address(), 'pod-a', { ...settings, MONAPP_BOARD_CALLS: '1', MONAPP_BOARD_GROUP_CALLS: value });
+    const start = value => serve(t, base.address(), 'pod-a', { ...settings, CANEVIF_BOARD_CALLS: '1', CANEVIF_BOARD_GROUP_CALLS: value });
     await assert.rejects(start('1'), /pods_refused|appels de groupe/u);
     assert.ok((await start('0')).url);
   });

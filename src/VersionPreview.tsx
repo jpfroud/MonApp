@@ -79,7 +79,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
     setError('');
     if (action !== 'list') setNotice('');
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     try {
       switch (action) {
         case 'list': {
@@ -255,7 +255,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const controller = new AbortController();
     const endpoint = replayId === undefined ? `versions/${encodeURIComponent(versionId ?? '')}` : `replays/${encodeURIComponent(replayId)}`;
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
-    const headers = { 'X-MonApp-Account': accountId, ...(!shared && versionFormatHeaders) };
+    const headers = { 'X-Canevif-Account': accountId, ...(!shared && versionFormatHeaders) };
     let timer: number | undefined;
     let loaded = false;
     let pending = false;

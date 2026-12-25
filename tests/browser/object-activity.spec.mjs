@@ -17,7 +17,7 @@ async function seed(owner, baseURL, viewer, historyCount = 1) {
   if (viewer) await grantByApi(owner, board.id, email, 'viewer');
   const start = await owner.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
   expect(start.status()).toBe(200);
-  const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const { user } = await (await owner.request.get('/api/auth/me')).json();
   const socket = connectBoard(baseURL, board.id, `${session.name}=${session.value}`, [['account', user.id]]);
   await socket.open;
@@ -81,12 +81,12 @@ test('a reader opens only the selected object activity, paginates and explicitly
     await chooseContextCommand(viewer.getByRole('menu', { name: 'Actions de la sélection', exact: true }), label);
     await expect(panel.locator('.history-list li')).toHaveCount(50);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const started = await page.request.post(`/api/boards/${board.id}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+    const started = await page.request.post(`/api/boards/${board.id}/private-workshop`, { headers: { 'X-Canevif-Account': user.id },
       data: { action: 'start', anonymous: true, allowOthersToClose: false } });
     expect(started.status()).toBe(200);
     await expect(panel.locator('.history-list')).toHaveCount(0);
     const { round } = await started.json();
-    expect((await page.request.post(`/api/boards/${board.id}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+    expect((await page.request.post(`/api/boards/${board.id}/private-workshop`, { headers: { 'X-Canevif-Account': user.id },
       data: { action: 'close', roundId: round.id } })).status()).toBe(200);
   } finally { await viewer.close(); }
 });

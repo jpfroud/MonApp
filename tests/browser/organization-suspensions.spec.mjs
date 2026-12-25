@@ -40,7 +40,7 @@ test('an owner deactivates members, one asks to come back, and gets the space ag
       return page;
     };
     const [owner, lina, malo] = [await visit('Camille Martin'), await visit('Lina Petit'), await visit('Malo Lefèvre')];
-    const headers = { 'X-MonApp-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id };
+    const headers = { 'X-Canevif-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id };
     const { organization } = await (await owner.request.post('/api/organizations', { data: { name: 'Studio Horizon' } })).json();
     for (const page of [lina, malo]) {
       const { token } = await (await owner.request.post(`/api/organizations/${organization.id}/invites`, { headers, data: {} })).json();

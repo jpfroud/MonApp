@@ -13,7 +13,7 @@ test('a sticky note can return to automatic size without storing a null style', 
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, viewer] = await Promise.all(['Autrice de note', 'Lectrice de note'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path, {
-    method, body, cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id },
+    method, body, cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id },
   });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Recette post-it', objects: [note, shape] });
   assert.equal(imported.status, 201);
@@ -75,7 +75,7 @@ test('une forme retrouve la taille qui montre tout son texte', { timeout: 15_000
   const app = await startServer(database.path, { staticDir: null, secureCookies: false });
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const owner = await account(app.url, 'Autrice de forme');
-  const call = (path, method = 'GET', body) => request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (path, method = 'GET', body) => request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id } });
   const forms = ['rect', 'ellipse'].map(type => ({ id: type, type, text: 'Une forme', x: 0, y: 0, w: 184, h: 104, fontSize: 40 }));
   const imported = await call('/api/boards/import', 'POST', { name: 'Taille des formes', objects: forms });
   assert.equal(imported.status, 201);

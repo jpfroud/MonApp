@@ -40,7 +40,7 @@ export type TemplateDetails = Pick<BoardTemplate, 'name' | 'description' | 'cate
 const path = '/api/templates';
 const templatePath = (id: string, action = '') => `${path}/${encodeURIComponent(id)}${action}`;
 /** Les modèles livrés avec Canevif arrivent dans la langue de la page ; le contenu posé, lui, ne change plus. */
-const access = (accountId: string) => ({ 'X-MonApp-Account': accountId, ...languageHeader() });
+const access = (accountId: string) => ({ 'X-Canevif-Account': accountId, ...languageHeader() });
 
 export const templateMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
   ? error.message : t('Les modèles ne répondent pas. Vérifiez votre connexion.');

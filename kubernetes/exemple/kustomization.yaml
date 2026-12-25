@@ -23,14 +23,14 @@ configMapGenerator:
   - name: canevif
     behavior: merge
     literals:
-      - MONAPP_PUBLIC_ORIGIN=https://canevif.example.test
+      - CANEVIF_PUBLIC_ORIGIN=https://canevif.example.test
       # Liens sans compte : lecture, puis modification. Déjà ouverts par la surcouche OpenShift ; 0 les coupe.
-      # - MONAPP_VISITOR_LINKS=1
-      # - MONAPP_VISITOR_CONTRIBUTION=1
-      # - MONAPP_AI_BASE_URL=https://llm.example.test/v1
-      # - MONAPP_AI_MODEL=modele
-      # - MONAPP_OIDC_ISSUER=https://identite.example.test/realms/canevif
-      # - MONAPP_OIDC_CLIENT_ID=canevif
+      # - CANEVIF_VISITOR_LINKS=1
+      # - CANEVIF_VISITOR_CONTRIBUTION=1
+      # - CANEVIF_AI_BASE_URL=https://llm.example.test/v1
+      # - CANEVIF_AI_MODEL=modele
+      # - CANEVIF_OIDC_ISSUER=https://identite.example.test/realms/canevif
+      # - CANEVIF_OIDC_CLIENT_ID=canevif
 
 # Stockage bloc, si celui par défaut du cluster ne convient pas. Sur une installation existante, garder la classe d’origine : elle ne se change plus.
 # patches:

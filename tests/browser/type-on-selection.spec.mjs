@@ -192,7 +192,7 @@ test.describe('au doigt', () => {
   test('choisir un objet n’ouvre pas le clavier', async ({ page }) => {
     const { at, text } = await open(page, [note('doigt', { x: -60, y: -60 })]);
     await page.touchscreen.tap(...at(0, 0));
-    await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeVisible();
+    await expect(page.locator('.canevif-canvas__selection-toolbar')).toBeVisible();
     await expect(waiting(page)).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe('TEXTAREA');
@@ -204,7 +204,7 @@ test('rien ne s’écrit en lecture seule, ni sur un objet verrouillé entre-tem
   const { id, scene, click } = await open(page, [note('partagee'), note('libre', { x: 200 })]);
   await click(60, 100);
   await expect(waiting(page)).toBeFocused();
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const peer = connectBoard(baseURL, id, `${session.name}=${session.value}`);
   try {
     const { draftScope } = await peer.next(message => message.type === 'snapshot');

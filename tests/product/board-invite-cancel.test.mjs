@@ -19,7 +19,7 @@ test('the owner cancels one invitation or all of them, and a cancelled link open
   const path = `/api/boards/${board.id}`;
   const invite = async (role, target = path) => (await request(app.url, `${target}/invite`, { cookie: owner.cookie, method: 'POST', body: { role } })).data.token;
   const redeem = (person, token) => request(app.url, '/api/invites/redeem', { cookie: person.cookie, method: 'POST', body: { token } });
-  const cancel = (caller, body, headers = { 'X-MonApp-Account': caller.id }, target = path) =>
+  const cancel = (caller, body, headers = { 'X-Canevif-Account': caller.id }, target = path) =>
     request(app.url, `${target}/invite`, { cookie: caller.cookie, method: 'DELETE', body, headers });
 
   assert.equal((await redeem(editor, await invite('editor'))).status, 200);
@@ -28,7 +28,7 @@ test('the owner cancels one invitation or all of them, and a cancelled link open
   // Ni un éditeur, ni une personne étrangère, ni un onglet resté sur un autre compte n’annule une invitation.
   assert.equal((await cancel(editor, { token: strong })).status, 403);
   assert.equal((await cancel(guest, { token: strong })).status, 404);
-  for (const headers of [{}, { 'X-MonApp-Account': editor.id }]) {
+  for (const headers of [{}, { 'X-Canevif-Account': editor.id }]) {
     assert.deepEqual([(await cancel(owner, { token: strong }, headers)).data.code, (await cancel(owner, undefined, headers)).data.code], ['board_account_changed', 'board_account_changed']);
   }
   for (const body of [{ token: 'abc' }, { token: 42 }, { token: null }, { token: [strong] }, { token: strong, all: true }, { all: true }]) assert.equal((await cancel(owner, body)).status, 400);
@@ -45,7 +45,7 @@ test('the owner cancels one invitation or all of them, and a cancelled link open
   // Lire ou commenter ne donne pas ce droit non plus.
   const pending = [await invite('commenter'), await invite('editor')];
   assert.deepEqual([(await cancel(guest, { token: pending[0] })).status, (await cancel(guest)).status], [403, 403]);
-  assert.equal((await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'PATCH', headers: { 'X-MonApp-Account': owner.id },
+  assert.equal((await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'PATCH', headers: { 'X-Canevif-Account': owner.id },
     body: { userId: guest.id, role: 'commenter', expectedRole: 'viewer' } })).status, 200);
   assert.deepEqual([(await cancel(guest, { token: pending[0] })).status, (await cancel(guest)).status], [403, 403]);
   assert.deepEqual((await cancel(owner)).data, { cancelled: 2 });
@@ -72,9 +72,9 @@ test('the activity log refuses to follow the browser to another account', { time
   const path = `/api/boards/${board.id}`;
   assert.equal((await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reader.email, role: 'viewer' } })).status, 200);
   const history = (cookie, headers) => request(app.url, `${path}/history`, { cookie, headers });
-  assert.equal((await history(owner.cookie, { 'X-MonApp-Account': owner.id })).status, 200);
+  assert.equal((await history(owner.cookie, { 'X-Canevif-Account': owner.id })).status, 200);
   // L’onglet du propriétaire, une fois le navigateur passé au compte du lecteur.
-  const moved = await history(reader.cookie, { 'X-MonApp-Account': owner.id });
+  const moved = await history(reader.cookie, { 'X-Canevif-Account': owner.id });
   assert.deepEqual([moved.status, moved.data.code], [403, 'board_account_changed']);
   assert.equal((await history(reader.cookie)).status, 200);
 });

@@ -9,7 +9,7 @@ import { account, connectBoard, request, startServer } from '../../product/suppo
 import { query, relay, root, serviceBase, until } from './support.mjs';
 
 const serve = (address, port = 0) => {
-  const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, env: { ...process.env, MONAPP_DB: address, PORT: String(port), NODE_NO_WARNINGS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, env: { ...process.env, CANEVIF_DB: address, PORT: String(port), NODE_NO_WARNINGS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.said = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { child.said += text; });
   return child;

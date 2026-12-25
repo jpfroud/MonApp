@@ -13,7 +13,7 @@ export async function gridBoard(t, notes, { w = 470, others = [] } = {}) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, reader] = await Promise.all(['Inès', 'Sacha', 'Maël'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Grille', objects: [...notes, ...others] });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const path = `/api/boards/${imported.data.board.id}`;

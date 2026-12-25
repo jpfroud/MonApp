@@ -13,7 +13,7 @@ const interval = 5_000;
 const leaseDuration = 6_500;
 const identifier = /^[a-z0-9][a-z0-9_.:-]{0,127}$/iu;
 const projectionTag = /^"linked-[a-f0-9]{64}"$/u;
-const textFormatsHeader = 'X-MonApp-Synced-Text-Formats';
+const textFormatsHeader = 'X-Canevif-Synced-Text-Formats';
 const allowedTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'document', 'chart', 'code', 'table', 'frame']);
 const appearanceFields = ['type', 'text', 'color', 'fill', 'stroke', 'textColor', 'shape', 'strokeWidth', 'opacity',
   'fontWeight', 'fontStyle', 'textAlign', 'fontSize'] as const;
@@ -423,8 +423,8 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
         try {
           const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/synced-copies`, {
             cache: 'no-store', credentials: 'same-origin',
-            headers: { 'X-MonApp-Account': accountId, 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': String(frameVersion),
-              [textFormatsHeader]: '1', 'X-MonApp-Text-Highlights': '1', ...(tag && { 'If-None-Match': tag }) }, signal,
+            headers: { 'X-Canevif-Account': accountId, 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': String(frameVersion),
+              [textFormatsHeader]: '1', 'X-Canevif-Text-Highlights': '1', ...(tag && { 'If-None-Match': tag }) }, signal,
           });
           signal.throwIfAborted();
           if (!active() || request !== controller) return;

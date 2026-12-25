@@ -104,7 +104,7 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
   useEffect(() => {
     if (!deciding || navigator.webdriver || guideRecord(account)) return;
     const controller = new AbortController();
-    void request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, controller.signal, { 'X-MonApp-Account': account }).then(({ boards }) => {
+    void request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, controller.signal, { 'X-Canevif-Account': account }).then(({ boards }) => {
       if (controller.signal.aborted || guideRecord(account)) return;
       const newcomer = isNewcomer({ board: opening, userId: account, opened: Object.keys(readOpenings(account)), revisited, boards });
       recordGuide(account, newcomer ? 'due' : 'seen');

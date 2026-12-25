@@ -78,10 +78,10 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
     try {
       const { board } = await (copyOf
         ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { name: title || copyName, spaceId: place || null },
-          AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
+          AbortSignal.timeout(30_000), { 'X-Canevif-Account': accountId })
         : template ? createBoardFromTemplate(accountId, template.id, { name: title || template.name, ...(space ? { organizationId: space.id } : place && { spaceId: place }) }).then(board => ({ board }))
         : request<{ board: BoardSummary }>('/boards', 'POST', { ...wantedBoard, requestId: attempt.current.requestId },
-          AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
+          AbortSignal.timeout(15_000), { 'X-Canevif-Account': accountId }));
       if (!mounted.current) return;
       // Un serveur revenu à une version précédente range le tableau ailleurs : la personne l’apprend avant de l’ouvrir.
       if (space && board.organizationId !== space.id) { setElsewhere(true); setCreated(board.id); return; }
@@ -171,7 +171,7 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
       const title = name.current?.value.trim();
       const spaceName = space.current?.value.trim();
       if (!title || (!chosen && !spaceName)) return;
-      const headers = { 'X-MonApp-Account': accountId };
+      const headers = { 'X-Canevif-Account': accountId };
       void run(async signal => {
         if (!chosen && !opened.current) {
           opened.current = (await workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: spaceName }, headers)).organization;
@@ -204,7 +204,7 @@ export function CreateOrganizationDialog({ accountId, restoreFocus, close, creat
       event.preventDefault();
       const title = name.current?.value.trim();
       if (title) void run(signal => workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: title },
-        { 'X-MonApp-Account': accountId }), ({ organization }) => created(organization));
+        { 'X-Canevif-Account': accountId }), ({ organization }) => created(organization));
     }}>
       <label>{t('Nom de l’organisation')}<input ref={name} required maxLength={120} placeholder={t('Studio Horizon')} autoComplete="off"/></label>
       <p className="field-hint">{t('Une organisation réunit une équipe et ses salons. Vous en serez propriétaire.')}</p>

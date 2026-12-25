@@ -86,7 +86,7 @@ test('undo skips an irretrievable connected pair and keeps a temporarily locked 
     const { board } = await made.json();
     const path = '/api/boards/' + board.id;
     await grantByApi(page, board.id, address, 'editor');
-    const session = (await peer.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await peer.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     live = connectBoard(baseURL, board.id, session.name + '=' + session.value);
     await live.open;

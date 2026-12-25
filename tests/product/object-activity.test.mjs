@@ -5,7 +5,7 @@ import { get as httpGet } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { createObjectActivityRateLimit } from '../../server/object-activity.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
@@ -13,7 +13,7 @@ const note = { id: 'target', type: 'sticky', text: 'Contenu confidentiel de rece
 const other = { ...note, id: 'other', text: 'Autre note de recette', x: 300 };
 
 async function startService(dbPath) {
-  const app = createMonAppServer({ dbPath, authRateLimit: false, staticDir: null });
+  const app = createCanevifServer({ dbPath, authRateLimit: false, staticDir: null });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { ...app, url: `http://127.0.0.1:${app.server.address().port}` };
@@ -31,7 +31,7 @@ async function fixture(t) {
   }
   t.after(async () => { try { await stop(); } finally { await db.close(); } });
   const [owner, editor, viewer, outsider] = await Promise.all(['Lou Origine', 'Camille Auteur', 'Sami Lecture', 'Alex Extérieur'].map(name => account(app.url, name)));
-  const call = (actor, path, method = 'GET', body, headers = { 'X-MonApp-Account': actor?.id }) => request(app.url, path,
+  const call = (actor, path, method = 'GET', body, headers = { 'X-Canevif-Account': actor?.id }) => request(app.url, path,
     { cookie: actor?.cookie, method, body, headers: actor ? headers : {} });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Activité ciblée', objects: [note, other] });
   assert.equal(imported.status, 201);
@@ -83,7 +83,7 @@ test('object history is negotiated, reader scoped, anonymous when required and l
   assert.equal((await f.read(f.outsider, note.id, last)).status, 404);
   assert.equal((await f.read(undefined, note.id, last)).status, 401);
   assert.equal((await f.call(f.viewer, `${f.path}/object-history/${note.id}?observedRevision=${last}`, 'GET', undefined,
-    { 'X-MonApp-Account': f.owner.id })).status, 403);
+    { 'X-Canevif-Account': f.owner.id })).status, 403);
   assert.equal((await f.read(f.viewer, note.id, last + 1)).status, 409);
   assert.equal((await f.read(f.viewer, note.id, last, '&before=1')).status, 400);
   assert.equal((await f.read(f.viewer, note.id, last, '&arbitrary=1')).status, 400);
@@ -235,7 +235,7 @@ test('live presentation and breakout restrictions end on the service drain, whil
   // Use a new TCP connection, as drain closes the fetch pool's idle keep-alive sockets.
   const freshRead = () => new Promise((resolve, reject) => {
     const url = `${f.url()}${f.path}/object-history/${note.id}?observedRevision=${revision}`;
-    httpGet(url, { agent: false, headers: { Cookie: f.viewer.cookie, 'X-MonApp-Account': f.viewer.id } }, response => {
+    httpGet(url, { agent: false, headers: { Cookie: f.viewer.cookie, 'X-Canevif-Account': f.viewer.id } }, response => {
       response.resume();
       response.once('end', () => resolve(response.statusCode));
     }).once('error', reject);
@@ -258,11 +258,11 @@ test('live presentation and breakout restrictions end on the service drain, whil
   assert.equal((await f.read(f.viewer, note.id, revision)).status, 200);
 });
 
-test('the exact predecessor serves its global history and never a targeted response', { skip: !process.env.MONAPP_OBJECT_ACTIVITY_PREVIOUS }, async t => {
+test('the exact predecessor serves its global history and never a targeted response', { skip: !process.env.CANEVIF_OBJECT_ACTIVITY_PREVIOUS }, async t => {
   const f = await fixture(t);
   await f.stop();
-  const { createMonAppServer } = await import(pathToFileURL(process.env.MONAPP_OBJECT_ACTIVITY_PREVIOUS).href);
-  const app = createMonAppServer({ dbPath: f.db.path, authRateLimit: false, staticDir: null });
+  const { createCanevifServer } = await import(pathToFileURL(process.env.CANEVIF_OBJECT_ACTIVITY_PREVIOUS).href);
+  const app = createCanevifServer({ dbPath: f.db.path, authRateLimit: false, staticDir: null });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;
@@ -270,7 +270,7 @@ test('the exact predecessor serves its global history and never a targeted respo
   try {
     await socket.open;
     assert.equal((await socket.next(message => message.type === 'snapshot')).objectActivity, undefined);
-    const headers = { 'X-MonApp-Account': f.viewer.id };
+    const headers = { 'X-Canevif-Account': f.viewer.id };
     assert.equal((await request(url, `${f.path}/object-history/${note.id}?observedRevision=0`, { cookie: f.viewer.cookie, headers })).status, 404);
     assert.equal((await request(url, `${f.path}/history`, { cookie: f.viewer.cookie, headers })).status, 200);
   } finally { await socket.close(); await app.close(); }

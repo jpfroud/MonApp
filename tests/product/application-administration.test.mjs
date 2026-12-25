@@ -30,7 +30,7 @@ async function installation(t, { contract = true, visitorOptions = visitors } = 
   f.store = createStore(database.path, {}, {}, undefined, visitorOptions);
   f.db = new DatabaseSync(database.path);
   f.people = Object.fromEntries(await Promise.all(['admin', 'owner', 'member'].map(async name => [name, await account(f.app.url, name)])));
-  f.call = (person, path, method = 'GET', body, headers) => request(f.app.url, path, { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-MonApp-Account': person.id }), ...headers } });
+  f.call = (person, path, method = 'GET', body, headers) => request(f.app.url, path, { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-Canevif-Account': person.id }), ...headers } });
   f.ok = async (...args) => { const { status, data } = await f.call(...args); assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${JSON.stringify(data)}`); return data; };
   f.refused = async (code, ...args) => { const { status, data } = await f.call(...args); assert.equal(data.code, code, `${status} ${JSON.stringify(data)}`); return status; };
   f.email = person => f.db.prepare('SELECT email FROM users WHERE id = ?').get(person.id).email;
@@ -71,7 +71,7 @@ test('without the contract or the role, the administration does not exist', asyn
   assert.equal((await f.call(f.people.owner, '/api/application/settings')).status, 404);
   assert.equal((await f.call(null, '/api/application/settings')).status, 401);
   assert.deepEqual((await f.ok(f.people.admin, '/api/application/settings')).installation.settings, { revision: 0, ...start });
-  assert.equal((await f.call(f.people.admin, '/api/application/settings', 'GET', undefined, { 'X-MonApp-Account': f.people.owner.id })).status, 403);
+  assert.equal((await f.call(f.people.admin, '/api/application/settings', 'GET', undefined, { 'X-Canevif-Account': f.people.owner.id })).status, 403);
   // Retiré pendant que la page est ouverte : la requête suivante ne trouve plus rien.
   manageAdministrators(f.path, { email: f.email(f.people.admin), remove: true });
   for (const [path, method] of routes) assert.equal((await f.call(f.people.admin, `/api/application/${path}`, method, method && {})).status, 404, path);
@@ -122,10 +122,10 @@ test('the ceiling closes personal links, never opens anything, and reopening rev
   await f.settings({ visitorMode: 'read', visitorMaxHours: 2 });
   f.db.exec('DELETE FROM board_visitor_links');
   const insert = (created, expires) => f.db.prepare('INSERT INTO board_visitor_links VALUES (?, ?, ?, ?, ?, ?)').run('lien', board.id, owner.id, 'e'.repeat(64), created, expires);
-  assert.throws(() => insert(Date.now(), Date.now() + 3 * hour), /monapp_visitor_ceiling/u);
+  assert.throws(() => insert(Date.now(), Date.now() + 3 * hour), /canevif_visitor_ceiling/u);
   insert(Date.now(), Date.now() + hour);
-  assert.throws(() => f.db.exec("INSERT INTO board_visitor_contribution_links VALUES ('lien')"), /monapp_visitor_ceiling/u);
-  assert.throws(() => f.db.exec('UPDATE board_visitor_links SET expires_at = expires_at + 7200000'), /monapp_visitor_ceiling/u);
+  assert.throws(() => f.db.exec("INSERT INTO board_visitor_contribution_links VALUES ('lien')"), /canevif_visitor_ceiling/u);
+  assert.throws(() => f.db.exec('UPDATE board_visitor_links SET expires_at = expires_at + 7200000'), /canevif_visitor_ceiling/u);
   f.db.exec('UPDATE application_settings SET visitor_mode = \'closed\'');
   createStore(f.path).close();
   assert.equal(links(), 0);
@@ -197,7 +197,7 @@ test('a suspended account loses its sessions, links and tokens, and gets none ba
   assert.deepEqual((await f.ok(...suspension(owner))).state, { managed: false, suspended: true, directorySuspended: false, administrator: false });
   assert.equal((await f.call(owner, '/api/boards')).status, 401);
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_links').get().total, 0);
-  assert.throws(() => f.db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('x', ?, ?)").run(owner.id, Date.now() + hour), /monapp_account_suspended/u);
+  assert.throws(() => f.db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('x', ?, ?)").run(owner.id, Date.now() + hour), /canevif_account_suspended/u);
   const { password } = await issuePassword(f.path, f.email(owner));
   const login = () => request(f.app.url, '/api/auth/login', { method: 'POST', body: { email: f.email(owner), password } });
   assert.equal((await login()).status, 401);
@@ -349,7 +349,7 @@ test('the command installs it only when asked, and a backup restores roles, sett
   await copyBase(f.path, `${f.path}.copie`);
   const restored = await startServer(`${f.path}.copie`);
   t.after(() => restored.close());
-  const get = path => request(restored.url, path, { cookie: f.people.admin.cookie, headers: { 'X-MonApp-Account': f.people.admin.id } });
+  const get = path => request(restored.url, path, { cookie: f.people.admin.cookie, headers: { 'X-Canevif-Account': f.people.admin.id } });
   assert.equal((await get('/api/application/settings')).data.installation.settings.visitorMode, 'read');
   assert.equal((await get(`/api/application/accounts/${f.people.owner.id}`)).data.account.suspended, true);
   manageAdministrators(f.path, { email: f.email(f.people.owner), reactivate: true });

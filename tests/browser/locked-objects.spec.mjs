@@ -272,7 +272,7 @@ const undo = page => page.getByTestId('board-canvas').press('Control+z');
 
 test('verrouiller un tableau verrouille ce que portent ses cellules ; le déverrouiller le rend', async ({ page }) => {
   await registerByApi(page, 'Camille');
-  const table = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['', ''], ['', '']])}`, x: -300, y: -200, w: 400, h: 300 };
+  const table = { id: randomUUID(), type: 'table', text: `canevif/table\n${JSON.stringify([['', ''], ['', '']])}`, x: -300, y: -200, w: 400, h: 300 };
   const id = await centred(page, [table, shape('sticky', 'Dedans', -290, { y: -190 }), shape('rect', 'Aussi', -80, { y: -30 }), shape('sticky', 'Dehors', 200)]);
   const locked = async () => Object.fromEntries((await (await page.request.get(`/api/boards/${id}`)).json()).objects
     .map(object => [object.type === 'table' ? 'Tableau' : object.text, Boolean(object.locked)]));
@@ -386,7 +386,7 @@ test('au clic droit, une sélection verrouillée se range dans une zone ou se su
 test('l’animation réserve une image et un tableau, les déplace et supprime une zone sans déverrouiller ; un membre ne peut rien', async ({ page, browser }) => {
   await registerByApi(page, 'Animatrice');
   const zone = randomUUID();
-  const table = `monapp-table/1\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}`;
+  const table = `canevif/table\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}`;
   const id = await centred(page, [shape('rect', 'Décor', -300), shape('table', table, -60, { w: 200 }),
     shape('frame', 'Zone', 260, { id: zone, w: 260, h: 220 }), shape('sticky', 'Dedans', 320, { y: 20, w: 100, h: 60, frameParentId: zone })]);
   const at = await middle(page);

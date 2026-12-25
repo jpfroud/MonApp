@@ -63,7 +63,7 @@ async function fixture(t, enabled) {
   t.after(async () => { await Promise.all(peers.map(peer => peer.close())); await app.close(); });
   const owner = await account(app.url, 'Carte propriétaire');
   const reader = await account(app.url, 'Carte lecture');
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Liaisons', objects: [root, child] });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id;
@@ -126,13 +126,13 @@ test('activated bridge guards branch edits, confirms reset and rejects a legacy 
   assert.equal((await f.scene()).revision, confirmed.revision);
 });
 
-const previousServer = process.env.MONAPP_MIND_MAP_BRANCH_PREVIOUS_SERVER;
+const previousServer = process.env.CANEVIF_MIND_MAP_BRANCH_PREVIOUS_SERVER;
 test('the exact previous server can coexist with the inactive bridge on unchanged data', {
-  skip: previousServer ? false : 'Set MONAPP_MIND_MAP_BRANCH_PREVIOUS_SERVER to the 8dcc2f9 server/index.mjs.',
+  skip: previousServer ? false : 'Set CANEVIF_MIND_MAP_BRANCH_PREVIOUS_SERVER to the 8dcc2f9 server/index.mjs.',
 }, async t => {
-  const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
+  const { createCanevifServer } = await import(pathToFileURL(previousServer).href);
   const database = await temporaryDatabase();
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   const oldUrl = `http://127.0.0.1:${old.server.address().port}`;
@@ -146,7 +146,7 @@ test('the exact previous server can coexist with the inactive bridge on unchange
     await database.close();
   });
   const owner = await account(oldUrl, 'Carte roulante');
-  const call = (url, path, method = 'GET', body) => request(url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (url, path, method = 'GET', body) => request(url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const imported = await call(oldUrl, '/api/boards/import', 'POST', { name: 'Historique', objects: [root, child] });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id;

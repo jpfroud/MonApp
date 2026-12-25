@@ -47,7 +47,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
   const invitations = useInvitations({ boardId, accountId, request, enabled: data !== null });
   const general = useGeneralAccess({ boardId, accountId, request, supported: data !== null });
   const path = `/boards/${encodeURIComponent(boardId)}`;
-  const headers = useMemo(() => ({ 'X-MonApp-Account': accountId }), [accountId]);
+  const headers = useMemo(() => ({ 'X-Canevif-Account': accountId }), [accountId]);
 
   /** `keep` : après un changement, une relecture manquée laisse la liste et ce qui a été refusé à l’écran. */
   const load = useCallback(async (keep = false) => {

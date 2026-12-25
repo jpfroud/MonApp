@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { installContractsAt } from '../support/contracts.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { chooseContextCommand, contextCommand, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
@@ -18,7 +18,7 @@ async function service() {
   const database = await temporaryDatabase();
   createStore(database.path).close();
   installContractsAt(database.path, 'facilitator-lock-v3');
-  const app = createMonAppServer({ dbPath: database.path, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { url: `http://127.0.0.1:${app.server.address().port}`, async close() { try { await app.close(); } finally { await database.close(); } } };
@@ -165,7 +165,7 @@ test('a V2 board reserves a rectangle for facilitators without the V3 registry',
   await (await contextCommand(menu, animatorsOnly)).click();
   await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
   // La même route sans « v3 » : la forme n’entre pas dans le registre éteint.
-  const { mode } = await (await page.request.get(`/api/boards/${f.board.id}/object-lock/${shape.id}`, { headers: { 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-MonApp-Draft-Scope': (await f.read()).draftScope } })).json();
+  const { mode } = await (await page.request.get(`/api/boards/${f.board.id}/object-lock/${shape.id}`, { headers: { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-Canevif-Draft-Scope': (await f.read()).draftScope } })).json();
   expect(mode).toBe('facilitator');
 });
 
@@ -240,7 +240,7 @@ for (const withNote of [false, true]) {
         const { objects, draftScope } = await f.read();
         return Promise.all(objects.map(async ({ id, type, locked }) => {
           const response = await page.request.get(`${f.path}/object-lock/${id}${type === 'rect' ? locked ? '?v3-release=1' : '?v3=1' : ''}`,
-            { headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': draftScope } });
+            { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': draftScope } });
           expect(response.status()).toBe(200);
           return (await response.json()).mode;
         }));

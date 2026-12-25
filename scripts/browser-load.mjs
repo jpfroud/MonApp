@@ -282,7 +282,7 @@ function observeBrowser({ uiEdits, includeStartup, initialPosition }) {
 
     database.transaction = function (...args) {
       const write = Reflect.apply(transaction, this, args);
-      if (!plan || this.name !== 'monapp-drafts' || write.mode !== 'readwrite' || !write.objectStoreNames.contains('operations')) return write;
+      if (!plan || this.name !== 'canevif-drafts' || write.mode !== 'readwrite' || !write.objectStoreNames.contains('operations')) return write;
       const changes = [];
       outboxTransactions.set(write, changes);
       // Register before the application attaches its completion handler, which can send in a microtask.
@@ -564,7 +564,7 @@ function observeBrowser({ uiEdits, includeStartup, initialPosition }) {
     } };
   }
 
-  window.__monappBrowserLoad = {
+  window.__canevifBrowserLoad = {
     ready: () => observed.snapshots > 0 && socket?.readyState === NativeSocket.OPEN,
     positionReady,
     start,
@@ -741,22 +741,22 @@ async function browserActor(browser, url, boardId, actor, target) {
   if (opening) opening.domContentLoaded = performance.now();
   await page.getByTestId('board-canvas').waitFor({ state: 'visible', timeout: 30_000 });
   if (opening) opening.canvasVisible = performance.now();
-  await page.waitForFunction(() => window.__monappBrowserLoad?.ready(), { polling: 100, timeout: 30_000 });
+  await page.waitForFunction(() => window.__canevifBrowserLoad?.ready(), { polling: 100, timeout: 30_000 });
   const ready = performance.now();
   const joinMs = ready - started;
   if (opening) opening.ready = ready;
   if (values['ui-edits']) {
-    await page.waitForFunction((x) => window.__monappBrowserLoad?.positionReady(x), target.x, { timeout: 30_000 });
+    await page.waitForFunction((x) => window.__canevifBrowserLoad?.positionReady(x), target.x, { timeout: 30_000 });
     if (opening) opening.positionReady = performance.now();
     await page.getByRole('button', { name: 'Ajuster au contenu (0)', exact: true }).click();
   }
   return {
     page,
     calibrateClock: () => calibrateProbeClock(() => page.evaluate(() => performance.timeOrigin + performance.now())),
-    start: (plan) => page.evaluate((configuration) => window.__monappBrowserLoad.start(configuration), plan),
-    drainState: () => page.evaluate(() => window.__monappBrowserLoad.drainState()),
+    start: (plan) => page.evaluate((configuration) => window.__canevifBrowserLoad.start(configuration), plan),
+    drainState: () => page.evaluate(() => window.__canevifBrowserLoad.drainState()),
     async result() {
-      const { startup, ...observed } = await page.evaluate(() => window.__monappBrowserLoad.result());
+      const { startup, ...observed } = await page.evaluate(() => window.__canevifBrowserLoad.result());
       return { ...observed, pageErrors, joinMs,
         ...(opening ? { startup: { browser: startup, controller: opening } } : {}) };
     },

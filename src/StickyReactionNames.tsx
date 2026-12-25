@@ -79,7 +79,7 @@ export default function StickyReactionNames({ ref, boardId, accountId, counts, r
     const timer = window.setTimeout(() => {
       void request<{ reactions: StickyReaction[] }>(
         `/boards/${encodeURIComponent(boardId)}/sticky-reactions/${encodeURIComponent(target.objectId)}?revision=${target.observedRevision}&names=${target.kind}`,
-        'GET', undefined, AbortSignal.any([read.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId },
+        'GET', undefined, AbortSignal.any([read.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': accountId },
       ).then(({ reactions: [reaction] }) => {
         if (!read.signal.aborted) setNames(reaction && { target, reaction });
       }, () => {

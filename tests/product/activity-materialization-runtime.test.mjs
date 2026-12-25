@@ -43,7 +43,7 @@ async function fixture(t) {
   async function activity(user, body, { activityId, pin = user?.id } = {}) {
     const headers = new Headers();
     if (user) headers.set('Cookie', user.cookie);
-    if (pin) headers.set('X-MonApp-Account', pin);
+    if (pin) headers.set('X-Canevif-Account', pin);
     if (body) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${app.url}${path}/activities${activityId ? `/${activityId}` : ''}`, {
       method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,

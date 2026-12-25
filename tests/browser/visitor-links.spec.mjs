@@ -7,13 +7,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, registerByApi, showObjectProperties, sharingView, visitorAddress } from './support.mjs';
 import { leaveVisit, visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
-const guestCookie = '__Host-monapp_visitor';
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
+const guestCookie = '__Host-canevif_visitor';
 const publicBoard = '/api/visitors/board';
 const redeemPath = '/api/visitors/redeem';
 const otherSitePath = '/recette-visiteur-intersite';
@@ -31,13 +31,13 @@ async function expectStrictVisitorCookie(response) {
 
 function makeVisitorApp(origin, dbPath, { contribution = false } = {}) {
   const settings = {
-    MONAPP_PUBLIC_ORIGIN: origin,
-    MONAPP_VISITOR_LINKS: '1',
-    ...(contribution && { MONAPP_VISITOR_CONTRIBUTION: '1' }),
-    MONAPP_TRUSTED_PROXY_IPS: undefined,
-    MONAPP_OIDC_ISSUER: undefined,
-    MONAPP_OIDC_CLIENT_ID: undefined,
-    MONAPP_OIDC_CLIENT_SECRET: undefined,
+    CANEVIF_PUBLIC_ORIGIN: origin,
+    CANEVIF_VISITOR_LINKS: '1',
+    ...(contribution && { CANEVIF_VISITOR_CONTRIBUTION: '1' }),
+    CANEVIF_TRUSTED_PROXY_IPS: undefined,
+    CANEVIF_OIDC_ISSUER: undefined,
+    CANEVIF_OIDC_CLIENT_ID: undefined,
+    CANEVIF_OIDC_CLIENT_SECRET: undefined,
   };
   const before = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
   function apply(values) {
@@ -48,7 +48,7 @@ function makeVisitorApp(origin, dbPath, { contribution = false } = {}) {
   }
   try {
     apply(settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false });
   } finally {
     apply(before);
   }
@@ -173,7 +173,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     const cookies = await guestContext.cookies(origin);
     const visitor = cookies.find(cookie => cookie.name === guestCookie);
     expect({ secure: visitor?.secure, httpOnly: visitor?.httpOnly, path: visitor?.path }).toEqual({ secure: true, httpOnly: true, path: '/' });
-    expect(cookies.map(cookie => cookie.name)).not.toContain('monapp_session');
+    expect(cookies.map(cookie => cookie.name)).not.toContain('canevif_session');
     expect((await ownerContext.cookies(origin)).map(cookie => cookie.name)).not.toContain(guestCookie);
     expect((await guest.request.get(memberPath)).status()).toBe(401);
     const me = await guest.request.get('/api/auth/me');
@@ -344,13 +344,13 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
       notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
     };
     const created = await owner.request.post(`${memberPath}/grid-areas`, {
-      headers: { 'X-MonApp-Account': board.ownerId }, data: createGrid,
+      headers: { 'X-Canevif-Account': board.ownerId }, data: createGrid,
     });
     expect(created.status()).toBe(200);
     const { receipt } = await created.json();
     const view = { x: 400, y: 180, zoom: 1 };
     const startView = await owner.request.put(`${memberPath}/start-view`, {
-      headers: { 'X-MonApp-Account': board.ownerId }, data: view,
+      headers: { 'X-Canevif-Account': board.ownerId }, data: view,
     });
     expect(startView.status()).toBe(200);
     let ownerView;
@@ -429,7 +429,7 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     const frameWrite = await visitor.request.post(`${memberPath}/grid-areas`, { data: {} });
     expect(frameWrite.status()).toBe(401);
     const noteWrite = await visitor.request.post('/api/visitors/notes', {
-      headers: { Origin: origin, 'X-MonApp-Visit': linkId },
+      headers: { Origin: origin, 'X-Canevif-Visit': linkId },
       data: { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: '', x: 0, y: 0, w: 200, h: 140 } },
     });
     expect(noteWrite.status()).toBe(403);
@@ -495,7 +495,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
   let legacyNegotiationPath;
   const tls = createServer({ key, cert }, (request, response) => {
     if (request.method === 'GET' && request.url === legacyNegotiationPath) {
-      delete request.headersDistinct['x-monapp-visitor-link-capacity'];
+      delete request.headersDistinct['x-canevif-visitor-link-capacity'];
     }
     app.server.emit('request', request, response);
   });

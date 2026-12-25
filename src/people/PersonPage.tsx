@@ -17,7 +17,7 @@ export default function PersonPage({ personId, accountId, request, boards, tiles
   // Un accès donné ou retiré change la liste des tableaux : la page se relit avec elle.
   useEffect(() => {
     const reading = new AbortController();
-    void request<Page>(`/people/${encodeURIComponent(personId)}`, 'GET', undefined, AbortSignal.any([reading.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId })
+    void request<Page>(`/people/${encodeURIComponent(personId)}`, 'GET', undefined, AbortSignal.any([reading.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': accountId })
       .then(value => { if (!reading.signal.aborted) { setPage(value); setError(''); } })
       .catch(reason => {
         if (reading.signal.aborted) return;

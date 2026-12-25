@@ -18,8 +18,8 @@ async function fixture(t, objects) {
   const join = (user = owner, query = features) => server.member(user, boardId, query);
   const call = (route, method = 'GET', body, headers) => server.call(route, { ...owner, method, body, headers });
   const read = (id = boardId, highlights = true) => accepted(server.call(`/api/boards/${id}/native-archive`, { ...owner, headers: {
-    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1',
-    ...(highlights && { 'X-MonApp-Text-Highlights': '1' }) } }));
+    'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1',
+    ...(highlights && { 'X-Canevif-Text-Highlights': '1' }) } }));
   const formatOf = async (objectId, id, highlights) => (await read(id, highlights)).textFormats.find(entry => entry.objectId === objectId)?.format ?? null;
   const sql = work => { const db = server.database(); try { return work(db); } finally { db.close(); } };
   /** Une écriture de texte enrichi, avec ce que son auteur voyait. */
@@ -124,10 +124,10 @@ test('version, restauration, duplication, archive et suppression annulée renden
   const { version } = await (async () => (await f.call(`${f.path}/versions`, 'POST', { name: 'Avant' })).data)();
   await f.write(page, note, full, null);
 
-  const versionHeaders = { 'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1' };
+  const versionHeaders = { 'X-Canevif-Version-Text-Formats': '1', 'X-Canevif-Version-Shape-Labels': '1' };
   const preview = async headers => (await accepted(f.call(`${f.path}/versions/${version.id}`, 'GET', undefined, { ...versionHeaders, ...headers }))).textFormats;
   const byId = (a, b) => a.objectId < b.objectId ? -1 : 1;
-  assert.deepEqual((await preview({ 'X-MonApp-Text-Highlights': '1' })).sort(byId),
+  assert.deepEqual((await preview({ 'X-Canevif-Text-Highlights': '1' })).sort(byId),
     [{ objectId: note.id, format: full }, { objectId: bare.id, format: marked(bare.text, [0, 2, green]) }].sort(byId));
   assert.deepEqual(await preview(), [{ objectId: note.id, format: format(note.text, [{ start: 3, end: 7, italic: true }]) }]);
 

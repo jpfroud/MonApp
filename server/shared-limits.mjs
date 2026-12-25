@@ -12,7 +12,7 @@ import { createHmac } from 'node:crypto';
 const rememberedKeys = 20_000;
 
 /** `secret` cache l’adresse, le compte ou l’adresse e-mail que porte une clé : la base n’en garde qu’une empreinte. */
-export function createSharedLimits({ state, secret, now = () => performance.now(), most: capacity = rememberedKeys, report = error => console.error('MonApp shared limits:', error.code ?? error.name) }) {
+export function createSharedLimits({ state, secret, now = () => performance.now(), most: capacity = rememberedKeys, report = error => console.error('Canevif shared limits:', error.code ?? error.name) }) {
   /**
    * Clé → { left : part prise et pas dépensée ; used : total connu, tous pods confondus ; until ; refused : à partir de combien un refus est certain ;
    * owed : déjà fait et pas encore compté dans la base ; asking : l’échange en cours, qui rend son erreur sans la lever }.

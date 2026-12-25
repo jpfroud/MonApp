@@ -58,7 +58,7 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
     await expect.poll(async () => (await scene()).objects[0]?.text).toBe('d');
 
     const before = await scene();
-    const policy = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+    const policy = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: false } });
     expect(policy.status()).toBe(200);
     await expect(pen).toHaveCount(0);
@@ -106,7 +106,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await openFacilitation(page, 'Outils des participants');
     const form = page.getByRole('dialog', { name: 'Outils des participants', exact: true });
     for (const name of ['Images', 'Icônes', 'Dessiner']) await check(form, name).uncheck();
-    const read = async query => (await (await page.request.get(`${path}/workshop/tools?${query}=1`, { headers: { 'X-MonApp-Account': user.id } })).json()).workshopTools;
+    const read = async query => (await (await page.request.get(`${path}/workshop/tools?${query}=1`, { headers: { 'X-Canevif-Account': user.id } })).json()).workshopTools;
     const tools = () => read('participantTools');
     // Chaque case s’enregistre aussitôt ; deux choix rapprochés peuvent partir ensemble.
     await expect.poll(tools).toMatchObject({ version: expect.any(Number), active: false, hidden: ['icons', 'images', 'drawing'] });
@@ -123,7 +123,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await editor.mouse.move(start.x, start.y);
     await editor.mouse.down();
     await editor.mouse.move(start.x + 15, start.y + 23, { steps: 3 });
-    const activate = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+    const activate = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: version, active: true, images: false, drawing: false } });
     expect(activate.status()).toBe(200);
     await expect(button(editor, 'Dessiner (D)')).toHaveCount(0);
@@ -288,7 +288,7 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const shape = { id: randomUUID(), type: 'rect', text: 'Repère à conserver', x: -110, y: -70, w: 200, h: 140, fill: '#bde9e1' };
     const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 6, bold: true, link: 'https://example.test/repere' }] } };
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Links': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Links': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Duplication en atelier', scene: { objects: [shape], textFormats: [{ objectId: shape.id, format }] },
     } });
@@ -300,12 +300,12 @@ test('the menu and shortcut duplicate an existing shape while its creation tool 
     await Promise.all([open(page, board.id), open(editor, board.id)]);
     const scene = async () => (await page.request.get(path)).json();
     const readFormats = async () => {
-      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-Canevif-Native-Archive-Version': '2' } });
       expect(archive.status()).toBe(200);
       return (await archive.json()).textFormats;
     };
     const before = await scene();
-    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activate.status()).toBe(200);
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
@@ -352,7 +352,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
     const shape = { id: randomUUID(), type: 'rect', text: 'Repère à coller', x: -320, y: -90, w: 140, h: 80 };
     const note = { id: randomUUID(), type: 'sticky', text: 'Idée à coller', x: -90, y: 70, w: 150, h: 100 };
     const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 6, bold: true }] } };
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Collage en atelier',
       scene: { objects: [shape, note], textFormats: [{ objectId: shape.id, format }] },
@@ -366,7 +366,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
     await open(editor, board.id);
     const scene = async () => (await page.request.get(path)).json();
     const before = await scene();
-    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+    const activate = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activate.status()).toBe(200);
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
@@ -405,7 +405,7 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
       if (count === 2) expect(copies.find(item => item.type === 'sticky')).toMatchObject({
         text: note.text, x: copy.x + 230, y: copy.y + 160,
       });
-      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-Canevif-Native-Archive-Version': '2' } });
       expect((await archive.json()).textFormats).toContainEqual({ objectId: copy.id, format });
       return copy.id;
     };
@@ -457,7 +457,7 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     const revision = (await scene()).revision;
     await canvas.evaluate((element, source) => {
       const data = new DataTransfer();
-      data.setData('text/plain', 'MonApp/1\n' + JSON.stringify([source]));
+      data.setData('text/plain', 'Canevif/1\n' + JSON.stringify([source]));
       const event = new Event('paste', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'clipboardData', { value: data });
       element.dispatchEvent(event);
@@ -615,7 +615,7 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     const sources = [rectangle, ellipse, ...textObjects];
     const textFormats = [rectangle, ...textObjects].map(({ id, text }) =>
       ({ objectId: id, format: { version: 1, label: { basis: text, runs: [{ start: 0, end: 6, underline: true, link: url }] } } }));
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Links': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Links': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Duplication de groupe en atelier',
       scene: { objects: sources, textFormats },
@@ -634,12 +634,12 @@ for (const [scenario, shapesGrouped, textPlacement] of [
     await Promise.all([open(page, board.id), open(editor, board.id)]);
     const scene = async () => (await page.request.get(path)).json();
     const readFormats = async () => {
-      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' } });
+      const archive = await page.request.get(path + '/native-archive', { headers: { ...headers, 'X-Canevif-Native-Archive-Version': '2' } });
       expect(archive.status()).toBe(200);
       return (await archive.json()).textFormats;
     };
     const before = await scene();
-    const activated = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-MonApp-Account': user.id },
+    const activated = await page.request.patch(path + '/workshop/tools?shapeTools=1', { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false } });
     expect(activated.status()).toBe(200);
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);

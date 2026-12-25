@@ -29,7 +29,7 @@ async function openSelection(page, id, object) {
 
 async function readPalette(page) {
   const identity = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.get('/api/account/color-palette', { headers: { 'X-MonApp-Account': identity.user.id } });
+  const response = await page.request.get('/api/account/color-palette', { headers: { 'X-Canevif-Account': identity.user.id } });
   expect(response.status()).toBe(200);
   return response.json();
 }

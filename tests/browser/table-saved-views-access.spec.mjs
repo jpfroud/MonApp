@@ -19,7 +19,7 @@ async function json(response, status = 200) {
 
 async function localRows(page, injectDamagedView = false) {
   return page.evaluate(inject => new Promise((resolve, reject) => {
-    const open = indexedDB.open('monapp-table-views', 1);
+    const open = indexedDB.open('canevif-table-views', 1);
     open.onupgradeneeded = () => open.transaction.abort();
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
@@ -60,7 +60,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await json(await editor.request.post('/api/organization-invites/redeem', { data: { token } }));
     await json(await page.request.put(`/api/spaces/${space.id}/members/${author.id}`, { data: { role: 'editor' } }));
     const classification = `${organizationPath}/classification`;
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const level = { id: 'team', name: 'Usage équipe', description: '', color: 'blue', guidelineUrl: null };
     async function publish(expectedVersion, restricted) {
       const catalog = { defaultId: level.id, labels: [restricted ? { ...level, restrictReplication: true } : level] };
@@ -72,7 +72,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Vues et droits', spaceId: space.id } }), 201);
     const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 500, h: 300,
       text: serializeTableText([['Equipe', 'Priorité'], ['Azur', '1'], ['Ocre', '2']]) };
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -110,7 +110,7 @@ test('saved views cancel across a replication revocation and recover valid entri
       };
       const add = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function(...args) {
-        if (this.name === 'views' && this.transaction.db.name === 'monapp-table-views') gate.writeAttempts++;
+        if (this.name === 'views' && this.transaction.db.name === 'canevif-table-views') gate.writeAttempts++;
         return add.apply(this, args);
       };
     }, sealedName);

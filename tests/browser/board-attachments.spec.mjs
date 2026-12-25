@@ -33,8 +33,8 @@ test('board attachments retry, download, retire and restore across an owner and 
     const before = await (await page.request.get(boardPath)).json();
     const { user: ownerAccount } = await (await page.request.get('/api/auth/me')).json();
     const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
-    const ownerHeaders = { 'X-MonApp-Account': ownerAccount.id };
-    const readerHeaders = { 'X-MonApp-Account': readerAccount.id };
+    const ownerHeaders = { 'X-Canevif-Account': ownerAccount.id };
+    const readerHeaders = { 'X-Canevif-Account': readerAccount.id };
     const [ownerFiles, readerFiles] = await Promise.all([openFiles(page, boardId), openFiles(reader, boardId)]);
     const picker = ownerFiles.getByLabel('Ajouter un fichier', { exact: true });
     const ownerAvailable = ownerFiles.getByRole('region', { name: 'Fichiers disponibles', exact: true });

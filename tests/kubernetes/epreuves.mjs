@@ -20,15 +20,15 @@ const kube = async (...args) => (await run('kubectl', [...context, ...args], { m
 const inNode = async (...args) => (await run('docker', ['exec', node, ...args])).stdout.trim();
 const say = text => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
 const until = async (ready, limit, what) => { for (const end = Date.now() + limit; ;) { const value = await ready(); if (value) return value; if (Date.now() > end) throw new Error(`${what} : trop long`); await pause(1000); } };
-const sql = text => kube('exec', 'monapp-postgres-0', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
+const sql = text => kube('exec', 'canevif-postgres-0', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
 
-const pods = async () => JSON.parse(await kube('get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'json')).items
+const pods = async () => JSON.parse(await kube('get', 'pods', '-l', 'app.kubernetes.io/name=canevif', '-o', 'json')).items
   .filter(({ metadata, status }) => !metadata.deletionTimestamp && status.conditions?.some(({ type, status: value }) => type === 'Ready' && value === 'True'));
 const several = count => until(async () => (await pods()).length >= count, 180_000, `${count} pods prêts`);
 const holder = async board => (await sql(`SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE l.subject = '${board}'`)).trim();
 /** Le processus de Canevif de ce pod, vu du nœud. */
 async function processOf(name) {
-  const id = (await inNode('crictl', 'ps', '-q', '--name', '^monapp$', '--label', `io.kubernetes.pod.name=${name}`)).split('\n')[0];
+  const id = (await inNode('crictl', 'ps', '-q', '--name', '^canevif$', '--label', `io.kubernetes.pod.name=${name}`)).split('\n')[0];
   return JSON.parse(await inNode('crictl', 'inspect', id)).info.pid;
 }
 const address = async name => (await pods()).find(({ metadata }) => metadata.name === name).status.podIP;
@@ -69,7 +69,7 @@ const steps = {
     }
     const began = Date.now();
     say(`charge posée sur ${others.length} tableaux`);
-    const watch = setInterval(async () => say(await kube('get', 'hpa', 'monapp', '--no-headers').catch(() => '')), 15_000);
+    const watch = setInterval(async () => say(await kube('get', 'hpa', 'canevif', '--no-headers').catch(() => '')), 15_000);
     try { await until(async () => (await pods()).length > before, 420_000, 'pod ajouté par l’autoscaler'); } finally { clearInterval(watch); }
     say(`l’autoscaler est passé de ${before} à ${(await pods()).length} pods prêts en ${Math.round((Date.now() - began) / 1000)} s`);
     await pause(45_000);
@@ -83,7 +83,7 @@ const steps = {
   async ajout() {
     const count = (await pods()).length + 1;
     // La charge a pu mener l’autoscaler à son plafond de 4 pods : le relever, pour qu’il en vienne toujours un de plus.
-    await kube('patch', 'hpa', 'monapp', '--type', 'merge', '-p', JSON.stringify({ spec: { minReplicas: count, maxReplicas: Math.max(4, count) } }));
+    await kube('patch', 'hpa', 'canevif', '--type', 'merge', '-p', JSON.stringify({ spec: { minReplicas: count, maxReplicas: Math.max(4, count) } }));
     await several(count);
     await pause(8000);
   },
@@ -110,21 +110,21 @@ const steps = {
     try { await pause(30_000); } finally { await inNode('iptables', '-D', 'FORWARD', ...rule); }
   },
   async base() {
-    await kube('delete', 'pod', 'monapp-postgres-0', '--wait=false');
+    await kube('delete', 'pod', 'canevif-postgres-0', '--wait=false');
     await pause(3000);
-    await kube('wait', '--for=condition=Ready', 'pod/monapp-postgres-0', '--timeout=180s');
+    await kube('wait', '--for=condition=Ready', 'pod/canevif-postgres-0', '--timeout=180s');
   },
   'mise-a-jour': () => change(next),
   retour: () => change(first),
 };
 /** Dans l’ordre du guide : le schéma, puis les pods, un par un. */
 async function change(folder) {
-  await kube('delete', 'job', 'monapp-schema', 'canevif-cles', '--ignore-not-found');
-  await kube('apply', '-k', folder, '-l', 'app.kubernetes.io/name in (monapp-schema,canevif-reglages,canevif-cles)');
-  await kube('wait', '--for=condition=complete', 'job/monapp-schema', '--timeout=300s');
+  await kube('delete', 'job', 'canevif-schema', 'canevif-cles', '--ignore-not-found');
+  await kube('apply', '-k', folder, '-l', 'app.kubernetes.io/name in (canevif-schema,canevif-reglages,canevif-cles)');
+  await kube('wait', '--for=condition=complete', 'job/canevif-schema', '--timeout=300s');
   say(`schéma : ${await sql("SELECT string_agg(name, ' ' ORDER BY rank) FROM cv_steps")}`);
   await kube('apply', '-k', folder);
-  await kube('rollout', 'status', 'deployment/monapp', '--timeout=900s');
+  await kube('rollout', 'status', 'deployment/canevif', '--timeout=900s');
   say(`servi par ${[...new Set((await pods()).map(({ spec }) => spec.containers[0].image))]}`);
 }
 

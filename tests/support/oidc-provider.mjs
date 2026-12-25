@@ -6,7 +6,7 @@ const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url
 const challengeFor = (value) => createHash('sha256').update(value).digest('base64url');
 
 export function createOidcTestProvider({
-  issuer, clientId, clientSecret, redirectUri, subject = 'monapp-loopback-subject', metadataChanges = {}, loginScope = 'openid', identity,
+  issuer, clientId, clientSecret, redirectUri, subject = 'canevif-loopback-subject', metadataChanges = {}, loginScope = 'openid', identity,
 }) {
   const issuerUrl = new URL(issuer);
   const callbackUrl = new URL(redirectUri);

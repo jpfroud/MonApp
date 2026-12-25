@@ -38,6 +38,6 @@ try {
   const address = socket => `postgres://service_canevif@localhost/${base.name}?socket=${socket}&files=${base.files}`;
   const link = delay ? (await relay(scope, { delay })).directory : folder;
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/load-organization-live.mjs', '--database', address(link), ...args],
-    { cwd: root, stdio: 'inherit', env: { ...process.env, MONAPP_KEYS: keyFolder(randomBytes(32).toString('hex')) } });
+    { cwd: root, stdio: 'inherit', env: { ...process.env, CANEVIF_KEYS: keyFolder(randomBytes(32).toString('hex')) } });
   [process.exitCode] = await once(child, 'exit');
 } finally { for (const work of undo) await work(); }

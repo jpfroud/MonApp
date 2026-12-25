@@ -36,7 +36,7 @@ async function openFrame(view, title) {
 }
 
 async function liveFor(context, baseURL, boardId) {
-  const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, boardId, session.name + '=' + session.value);
   await live.open;

@@ -24,7 +24,7 @@ async function folder(t) {
   return path;
 }
 const silent = t => { t.mock.method(console, 'log', () => {}); return t.mock.method(console, 'error', () => {}); };
-const settings = extra => ({ MONAPP_HTTPS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: 'https://localhost:8443', ...extra });
+const settings = extra => ({ CANEVIF_HTTPS: '1', CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: 'https://localhost:8443', ...extra });
 const certificateOf = async path => new X509Certificate((await readFile(path, 'utf8')).match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/u)[0]);
 /** Le certificat réellement présenté à une nouvelle connexion. */
 async function presented(port, options = {}) {
@@ -43,12 +43,12 @@ async function serve(t, prepared) {
 }
 
 test('le HTTPS reste éteint sans réglage et refuse un réglage incomplet', () => {
-  const path = '/donnees/monapp.sqlite';
-  for (const value of [undefined, '', '0']) assert.equal(httpsConfig(settings({ MONAPP_HTTPS: value }), path), null);
+  const path = '/donnees/canevif.sqlite';
+  for (const value of [undefined, '', '0']) assert.equal(httpsConfig(settings({ CANEVIF_HTTPS: value }), path), null);
   assert.deepEqual(httpsConfig(settings(), path), { name: 'localhost', ownFile: `${path}.https.pem` });
-  assert.equal(httpsConfig(settings({ MONAPP_PUBLIC_ORIGIN: 'https://[::1]:8443' }), path).name, '::1');
-  for (const extra of [{ MONAPP_HTTPS: 'oui' }, { MONAPP_PUBLIC_ORIGIN: '' }, { MONAPP_SECURE_COOKIES: '0' }, { MONAPP_HTTPS_CERT_FILE: '/c' }, { MONAPP_HTTPS_KEY_FILE: '/k' }]) {
-    assert.throws(() => httpsConfig(settings(extra), path), /^Error: MONAPP_HTTPS : /u);
+  assert.equal(httpsConfig(settings({ CANEVIF_PUBLIC_ORIGIN: 'https://[::1]:8443' }), path).name, '::1');
+  for (const extra of [{ CANEVIF_HTTPS: 'oui' }, { CANEVIF_PUBLIC_ORIGIN: '' }, { CANEVIF_SECURE_COOKIES: '0' }, { CANEVIF_HTTPS_CERT_FILE: '/c' }, { CANEVIF_HTTPS_KEY_FILE: '/k' }]) {
+    assert.throws(() => httpsConfig(settings(extra), path), /^Error: CANEVIF_HTTPS : /u);
   }
 });
 
@@ -196,7 +196,7 @@ test('le serveur complet : pages, WebSocket, contrôle de santé, protocoles et 
   const probe = await serve(t, await prepareHttps({ name: 'localhost', ownFile: join(where, 'port.pem') }));
   const { port } = probe.address();
   await new Promise(resolve => { probe.close(resolve); probe.closeAllConnections(); });
-  const env = { ...process.env, ...settings({ MONAPP_PUBLIC_ORIGIN: `https://localhost:${port}` }), PORT: String(port), HOST: '127.0.0.1', MONAPP_DB: join(where, 'essai.sqlite') };
+  const env = { ...process.env, ...settings({ CANEVIF_PUBLIC_ORIGIN: `https://localhost:${port}` }), PORT: String(port), HOST: '127.0.0.1', CANEVIF_DB: join(where, 'essai.sqlite') };
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let written = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { written += text; });
@@ -212,7 +212,7 @@ test('le serveur complet : pages, WebSocket, contrôle de santé, protocoles et 
   assert.ok(![502, 'socket hang up'].includes(answer), String(answer)); // Refusé faute de session, mais par Canevif.
   const healthcheck = env => promisify(execFile)(process.execPath, ['scripts/container-healthcheck.mjs'], { cwd: root, env, timeout: 6_000 });
   await healthcheck(env);
-  await assert.rejects(healthcheck({ ...env, MONAPP_HTTPS: '0' }), { code: 1 });
+  await assert.rejects(healthcheck({ ...env, CANEVIF_HTTPS: '0' }), { code: 1 });
   assert.equal((await presented(port, { maxVersion: 'TLSv1.2' })).protocol, 'TLSv1.2');
   assert.equal((await presented(port, { ALPNProtocols: ['h2', 'http/1.1'] })).alpn, 'http/1.1');
   await assert.rejects(presented(port, { minVersion: 'TLSv1', maxVersion: 'TLSv1.1', ciphers: 'DEFAULT@SECLEVEL=0' }));

@@ -19,7 +19,7 @@ test('private discovery rules detect whole phrases in saved board objects withou
   async function call(actor, path, { method = 'GET', body, pin = actor.id, status = 200, code } = {}) {
     const response = await fetch(service.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
@@ -135,7 +135,7 @@ test('rule mapping guards catalog publication and suggests a level through the r
   const owner = await account(service.url, 'Direction de recette');
   async function call(path, method = 'GET', body, status = 200) {
     const response = await fetch(service.url + path, { method, signal: AbortSignal.timeout(7_000),
-      headers: { Cookie: owner.cookie, 'X-MonApp-Account': owner.id, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      headers: { Cookie: owner.cookie, 'X-Canevif-Account': owner.id, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
     const data = await response.json();

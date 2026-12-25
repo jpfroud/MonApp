@@ -20,9 +20,9 @@ async function shareScenario(owner, reader, objects) {
 }
 
 async function openOwnerPeer(view, origin, boardId) {
-  const session = (await view.context().cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await view.context().cookies(origin)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
-  const peer = connectBoard(origin, boardId, `monapp_session=${session.value}`);
+  const peer = connectBoard(origin, boardId, `canevif_session=${session.value}`);
   try {
     await peer.open;
     const { draftScope } = await peer.next(message => message.type === 'snapshot');
@@ -71,9 +71,9 @@ test('rapid off-frame edits let the first raster appear and keep the focused che
     const control = firstControl(frame);
     const distant = { id: randomUUID(), type: 'rect', x: 900, y: 900, w: 50, h: 50, text: 'Hors champ' };
     const boardId = await shareScenario(page, reader, [frame, control, distant]);
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
-    peer = connectBoard(baseURL, boardId, `monapp_session=${session.value}`);
+    peer = connectBoard(baseURL, boardId, `canevif_session=${session.value}`);
     await peer.open;
     const { draftScope } = await peer.next(message => message.type === 'snapshot');
     await reader.goto(`/?board=${boardId}#prototype=${frame.id}`);

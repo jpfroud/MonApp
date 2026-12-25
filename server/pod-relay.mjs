@@ -1,6 +1,6 @@
 /**
  * Relais entre pods (lot 44, étape D4 ; ADR-0007). Un tableau ouvert appartient à un seul pod (pods.mjs) ; une page peut arriver sur un autre,
- * qui transporte alors sa demande ou sa liaison en direct jusqu’au pod du tableau, par le port interne MONAPP_POD_PORT.
+ * qui transporte alors sa demande ou sa liaison en direct jusqu’au pod du tableau, par le port interne CANEVIF_POD_PORT.
  *
  * — Ce port n’écoute que sur l’adresse du pod et ne parle qu’en TLS 1.2 à clé partagée (ECDHE-PSK) : sans la clé commune aux pods, la poignée
  *   de main échoue avant la première demande. Chaque connexion a ses propres clés : rien d’enregistré ne se rejoue, rien ne se lit en chemin.
@@ -8,7 +8,7 @@
  *   aucune boucle n’est possible. S’il ne tient pas le tableau, il le dit avant d’avoir lu le corps de la demande, et rien n’a commencé.
  * — Il ne sert ici que les demandes d’un tableau, jamais le reste de Canevif.
  *
- * Sans MONAPP_POD_PORT, ce module n’est pas appelé et aucun port ne s’ouvre.
+ * Sans CANEVIF_POD_PORT, ce module n’est pas appelé et aucun port ne s’ouvre.
  */
 import { constants, createHash } from 'node:crypto';
 import https from 'node:https';
@@ -77,7 +77,7 @@ const notePath = /^\/api\/v1\/boards\/([^/]+)\/sticky-notes(?:\/[^/]+)?$/u;
 const collections = new Set(['archived', 'import', 'import-batch', 'native-archive-batch']);
 /** Lue comme la lit la suite du serveur (index.mjs, `segment`) : une adresse écrite autrement ne contourne pas l’aiguillage. */
 const boardIn = raw => { try { const name = identifier(decodeURIComponent(raw)); return collections.has(name) ? undefined : name; } catch { return undefined; } };
-const pathOf = url => { try { return new URL(url, 'http://monapp.local').pathname; } catch { return ''; } };
+const pathOf = url => { try { return new URL(url, 'http://canevif.local').pathname; } catch { return ''; } };
 /** Ce que demande aussi une personne qui n’est pas encore du tableau, et ce qui vise un tableau archivé, que personne ne lit : la route décide. */
 const joining = new Set(['access-requests', 'general-access', 'membership', 'restore']);
 
@@ -144,7 +144,7 @@ const moving = () => Object.assign(new RequestError(503, 'board_moving', 'Une er
  * `place(request)` : `{ board, open, shown, guest }`, le tableau d’une demande, avec `true` si un autre pod la porte ; `guest` désigne une visite en cours, `shown` le tableau nommé quand un autre reçoit l’écriture. Par défaut, `podBoard`.
  * `rooms` : `release(board)` ferme la salle une fois ses écritures finies ; `people(board?)` compte les pages ; `movable(board)` : rien n’y vit qu’en mémoire.
  */
-export function createPodRelay({ pods, address, port, keys, clientAddress, serve, upgrade, place = podBoard, rooms, limits: given, report = (what, error) => console.error(`MonApp pod relay ${what}:`, error.code ?? error.name) }) {
+export function createPodRelay({ pods, address, port, keys, clientAddress, serve, upgrade, place = podBoard, rooms, limits: given, report = (what, error) => console.error(`Canevif pod relay ${what}:`, error.code ?? error.name) }) {
   const limits = { ...relayLimits, ...given };
   if (!keys?.length || keys.some(key => !(key?.length >= 32))) throw Object.assign(new Error('Le relais entre pods exige une clé commune d’au moins 32 octets.'), { code: 'pods_refused' });
   const named = new Map(keys.map(key => [createHash('sha256').update('canevif:relais:v1\0').update(key).digest('hex').slice(0, 16), key]));
@@ -351,11 +351,11 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
         else if (answers[index] === undefined) silent.push(name);
         else if (!strangers.has(id)) strangers.set(id, performance.now());
         // Un pod mort garde son adresse quelques secondes, et une autre machine a pu la reprendre : on n’en est sûr qu’après la fin de son bail.
-        else if (performance.now() - strangers.get(id) > limits.stranger) throw Object.assign(new Error(`MONAPP_KEYS : ce pod n’a pas la même clé que ${name}. Donner le même Secret à tous les pods, ou suivre le changement de clé : docs/operations/postgresql.md.`), { code: 'shared_keys_differ' });
+        else if (performance.now() - strangers.get(id) > limits.stranger) throw Object.assign(new Error(`CANEVIF_KEYS : ce pod n’a pas la même clé que ${name}. Donner le même Secret à tous les pods, ou suivre le changement de clé : docs/operations/postgresql.md.`), { code: 'shared_keys_differ' });
       }
       if (listed.every((_, index) => answers[index])) return;
     }
-    throw Object.assign(new Error(`MONAPP_KEYS : impossible de vérifier que les autres pods ont la même clé${silent.length ? ` ; sans réponse sur le port interne : ${silent.join(', ')}` : ''}.`), { code: 'shared_keys_unchecked' });
+    throw Object.assign(new Error(`CANEVIF_KEYS : impossible de vérifier que les autres pods ont la même clé${silent.length ? ` ; sans réponse sur le port interne : ${silent.join(', ')}` : ''}.`), { code: 'shared_keys_unchecked' });
   }
 
   /** Un pod muet garde ses tableaux tant que son bail court. Un seul encore à lui suffit : les autres le sont aussi. */

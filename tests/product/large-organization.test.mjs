@@ -57,7 +57,7 @@ test('l’annuaire crée des comptes au-delà de l’espace plein, sans leur y d
 
   const session = await signIn(place, 'arrivee-1');
   assert.equal(session.status, 200);
-  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('monapp_session='));
+  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('canevif_session='));
   assert.deepEqual((await client.call('/api/organizations', { cookie })).data.organizations, []);
   assert.deepEqual((await client.call('/api/boards', { cookie })).data.boards, []);
   assert.equal((await client.call('/api/boards', { cookie, method: 'POST', body: { name: 'Mon premier tableau' } })).status, 201);
@@ -78,7 +78,7 @@ test('l’annuaire crée des comptes au-delà de l’espace plein, sans leur y d
 });
 
 test('l’annuaire peut créer des comptes sans jamais remplir un espace', async t => {
-  const place = await installation(t, { env: { MONAPP_SCIM_ENROLL_MEMBERS: '0' } },
+  const place = await installation(t, { env: { CANEVIF_SCIM_ENROLL_MEMBERS: '0' } },
     db => db.prepare('DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?').run(organization, fixtureId('compte', 199)));
   assert.equal(place.members(), 199);
   const created = await place.client.call('/scim/v2/Users', { scim: true, method: 'POST', body: newcomer(2) });
@@ -94,12 +94,12 @@ test('sans ce réglage, l’annuaire remplit encore l’espace jusqu’à son pl
 });
 
 test('le réglage d’entrée dans l’espace n’accepte que 0 ou 1', () => {
-  const env = { MONAPP_SCIM_DIRECTORY_ID: fixtureDirectory.id, MONAPP_SCIM_ORGANIZATION_ID: organization, MONAPP_SCIM_TOKEN_SHA256: 'a'.repeat(64),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: '2030-01-01T00:00:00Z', MONAPP_PUBLIC_ORIGIN: 'https://canevif.example.test' };
+  const env = { CANEVIF_SCIM_DIRECTORY_ID: fixtureDirectory.id, CANEVIF_SCIM_ORGANIZATION_ID: organization, CANEVIF_SCIM_TOKEN_SHA256: 'a'.repeat(64),
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: '2030-01-01T00:00:00Z', CANEVIF_PUBLIC_ORIGIN: 'https://canevif.example.test' };
   assert.equal(scimOptions(env, true, null).enrollMembers, true);
-  assert.equal(scimOptions({ ...env, MONAPP_SCIM_ENROLL_MEMBERS: '1' }, true, null).enrollMembers, true);
-  assert.equal(scimOptions({ ...env, MONAPP_SCIM_ENROLL_MEMBERS: '0' }, true, null).enrollMembers, false);
-  assert.throws(() => scimOptions({ ...env, MONAPP_SCIM_ENROLL_MEMBERS: 'non' }, true, null), /MONAPP_SCIM_ENROLL_MEMBERS/u);
+  assert.equal(scimOptions({ ...env, CANEVIF_SCIM_ENROLL_MEMBERS: '1' }, true, null).enrollMembers, true);
+  assert.equal(scimOptions({ ...env, CANEVIF_SCIM_ENROLL_MEMBERS: '0' }, true, null).enrollMembers, false);
+  assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_ENROLL_MEMBERS: 'non' }, true, null), /CANEVIF_SCIM_ENROLL_MEMBERS/u);
 });
 
 test('le pic du matin : des centaines de connexions passent derrière une même adresse, une rafale sans fin est refusée', async t => {

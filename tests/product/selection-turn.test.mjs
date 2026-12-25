@@ -51,7 +51,7 @@ test('le serveur tourne un groupe d’un bloc, garde l’angle et refuse les aut
   const peers = [];
   t.after(async () => { await Promise.all(peers.map(peer => peer.close())); await app.close(); });
   const owner = await account(app.url, 'Tour propriétaire'), reader = await account(app.url, 'Tour lecture');
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const square = { id: 'square', type: 'rect', shape: 'rectangle', x: 0, y: 200, w: 80, h: 80, rotation: 20, rotationActive: true };
   const zone = { id: 'zone', type: 'frame', x: 900, y: 0, w: 300, h: 300, text: 'Zone' };
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Tour', objects: [triangle, pen, square, { ...square, id: 'legacy', x: 600 }, { ...square, id: 'last', x: 100 }, zone] });
@@ -109,7 +109,7 @@ test('le serveur tourne un groupe d’un bloc, garde l’angle et refuse les aut
   // Canevas borné : rien n’y tourne, mais un objet déjà tourné entre encore dans un groupe.
   assert.equal((await send('last', { x: 100, y: 100 })).type, 'op');
   const bounded = await request(app.url, `${path}/appearance/canvas-bounds`, { cookie: owner.cookie, method: 'PATCH',
-    body: { draftScope: send.scope, expectedVersion: 0, bounds: { width: 6000, height: 6000 } }, headers: { 'X-MonApp-Account': owner.id } });
+    body: { draftScope: send.scope, expectedVersion: 0, bounds: { width: 6000, height: 6000 } }, headers: { 'X-Canevif-Account': owner.id } });
   assert.equal(bounded.status, 200);
   assert.equal((await send('last', { rotation: 20, turned: true, rotationActive: false, groupId: 'g' })).type, 'op');
   assert.equal((await send('last', { rotation: 35, turned: true })).code, 'invalid_request');

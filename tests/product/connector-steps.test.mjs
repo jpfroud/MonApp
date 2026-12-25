@@ -27,7 +27,7 @@ async function fixture(t) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, reader, editor] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(server.url, name)));
   const call = (user, route, method = 'GET', body, pin = user.id) => request(server.url, route,
-    { method, body, cookie: user.cookie, headers: pin === null ? {} : { 'X-MonApp-Account': pin } });
+    { method, body, cookie: user.cookie, headers: pin === null ? {} : { 'X-Canevif-Account': pin } });
   async function open(id, user = owner) {
     const socket = connectBoard(server.url, id, user.cookie, [['account', user.id]]);
     sockets.push(socket);

@@ -16,7 +16,7 @@ async function fixture(t) {
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id;
   const path = '/api/boards/' + boardId;
-  const call = (user, suffix = '', method = 'GET', body, headers = { 'X-MonApp-Account': user.id }) =>
+  const call = (user, suffix = '', method = 'GET', body, headers = { 'X-Canevif-Account': user.id }) =>
     request(app.url, path + suffix, { cookie: user.cookie, method, body, headers });
   assert.equal((await call(owner, '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   const version = await call(owner, '/versions', 'POST', { name: 'Version de départ' });

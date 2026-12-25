@@ -30,7 +30,7 @@ async function fixture(t, { administered = false } = {}) {
   let app = await startServer(database.path, { secureCookies: false, staticDir: null });
   t.after(async () => { await Promise.all(sockets.map(live => live.close())); await app.close(); await database.close(); });
   const [owner, author, viewer] = await Promise.all(['Nour', hiddenName, 'Camille'].map(name => account(app.url, name)));
-  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body, headers: { Origin: app.url, ...(user && { 'X-MonApp-Account': user.id }) } });
+  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body, headers: { Origin: app.url, ...(user && { 'X-Canevif-Account': user.id }) } });
   const ok = async (...args) => { const { status, data } = await send(...args); assert.ok(status < 300, `${args[1]} : ${status} ${JSON.stringify(data)}`); return data; };
   const { board: { id } } = await ok(owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: scene });
   const path = `/api/boards/${id}`;

@@ -31,7 +31,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL).origin });
   await registerByApi(page, 'Anne Copie de forme');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' };
   const shape = { id: randomUUID(), type: 'rect', shape: 'rounded-rectangle', text: 'Plan visible\nPoint clé',
     x: -145, y: -70, w: 230, h: 140 };
   const unrelated = { id: randomUUID(), type: 'ellipse', text: 'Repère hors sélection', x: 1800, y: 1600, w: 230, h: 120 };
@@ -56,7 +56,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
 
   async function archive(actor, id) {
     const response = await actor.request.get(`/api/boards/${id}/native-archive`, { headers: {
-      ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
     } });
     expect(response.status()).toBe(200);
     const state = await response.json();
@@ -86,7 +86,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
     window.addEventListener('copy', event => {
       // Le texte simple est lisible par tous ; le lien et la mise en forme voyagent dans le format interne. Rien d’autre ne sort, sous aucun format.
       const data = event.clipboardData;
-      const inner = data?.getData('application/x-monapp-selection') ?? '';
+      const inner = data?.getData('application/x-canevif-selection') ?? '';
       const all = Array.from(data?.types ?? [], type => data.getData(type)).join('\n');
       document.documentElement.dataset.shapeClipboardIsolated = String(
         include.every(value => inner.includes(value)) && exclude.every(value => !all.includes(value)),

@@ -47,7 +47,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
     reading.current?.abort();
     const read = new AbortController();
     reading.current = read;
-    void request<Record<string, T[]>>(path, read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(data => {
+    void request<Record<string, T[]>>(path, read.signal, 'GET', undefined, { 'X-Canevif-Account': accountId }).then(data => {
       if (!Array.isArray(data[key])) throw new Error(t('La liste est indisponible.'));
       if (!read.signal.aborted) setState({ path, accountId, items: data[key], answer: data as Record<string, unknown[]>, error: '', denied: false });
     }).catch((error: unknown) => {
@@ -100,7 +100,7 @@ export function useWorkspaces(accountId: string) {
     active.current = read;
     const ids = (latest.current ?? []).map(item => item.id);
     void Promise.allSettled(ids.map(id => request<{ spaces: RoomRecord[]; roomNotes?: boolean }>(`${organizationsPath}/${encodeURIComponent(id)}/spaces`,
-      read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }))).then(results => {
+      read.signal, 'GET', undefined, { 'X-Canevif-Account': accountId }))).then(results => {
       if (read.signal.aborted) return;
       setReading(previous => {
         const rooms = new Map<string, readonly RoomRecord[]>();
@@ -145,7 +145,7 @@ export function useWorkspaces(accountId: string) {
   /** L’étoile change dès la réponse, sans attendre la relecture. */
   async function toggleRoomFavorite(room: RoomRecord) {
     const { favorite } = await request<{ favorite: boolean }>(`/api/spaces/${encodeURIComponent(room.id)}/favorite`, new AbortController().signal,
-      room.favorite ? 'DELETE' : 'PUT', undefined, { 'X-MonApp-Account': accountId });
+      room.favorite ? 'DELETE' : 'PUT', undefined, { 'X-Canevif-Account': accountId });
     setReading(previous => previous && { ...previous, rooms: new Map([...previous.rooms].map(([id, items]) =>
       [id, items.map(item => item.id === room.id ? { ...item, favorite } : item)])) });
     refreshRooms();

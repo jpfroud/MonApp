@@ -84,7 +84,7 @@ async function installation(t, { contract = true, guarded = true } = {}) {
 /** Ouvre une visite et rend de quoi la relire, comme la page du visiteur. */
 function visit(store, { link, token }) {
   const admitted = store.visitorLinks.redeem(token);
-  const sessionHash = visitorSessionHash({ headersDistinct: { cookie: [`__Host-monapp_visitor=${admitted.token}`] }, headers: { cookie: `__Host-monapp_visitor=${admitted.token}` } });
+  const sessionHash = visitorSessionHash({ headersDistinct: { cookie: [`__Host-canevif_visitor=${admitted.token}`] }, headers: { cookie: `__Host-canevif_visitor=${admitted.token}` } });
   return { ...admitted, sessionHash, read: (target = store) => target.visitorLinks.snapshot(sessionHash, null, link.id) };
 }
 const ended = { status: 401 };

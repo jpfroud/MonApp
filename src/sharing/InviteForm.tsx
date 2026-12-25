@@ -57,7 +57,7 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     if (query.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void request<{ people: Person[] }>(`${path}/share/candidates`, 'POST', { query }, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId })
+      void request<{ people: Person[] }>(`${path}/share/candidates`, 'POST', { query }, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': accountId })
         .then(result => { if (!controller.signal.aborted) { setPeople({ query, found: result.people }); setActive(0); } }, () => {});
     }, 200);
     return () => { window.clearTimeout(timer); controller.abort(); };

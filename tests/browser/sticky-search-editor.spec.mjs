@@ -32,7 +32,7 @@ test('a reader combines the latest confirmed editor and color filters without an
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await grantByApi(page, board.id, editorEmail, 'editor');
     async function connect(actor) {
-      const session = (await actor.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+      const session = (await actor.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
       expect(session).toBeTruthy();
       const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
       sockets.push(live);

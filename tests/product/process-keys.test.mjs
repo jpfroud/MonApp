@@ -10,7 +10,7 @@ import { processSecret } from '../../server/process-keys.mjs';
 test('une clé trop simple ou répétée est refusée, sans être citée', async t => {
   const folder = await mkdtemp(path.join(tmpdir(), 'canevif-cles-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const read = async text => { await writeFile(path.join(folder, 'current'), text); return processSecret({ MONAPP_KEYS: folder }, { required: true }); };
+  const read = async text => { await writeFile(path.join(folder, 'current'), text); return processSecret({ CANEVIF_KEYS: folder }, { required: true }); };
   for (const text of ['0'.repeat(64), '0123456789abcdef'.repeat(4), randomBytes(16).toString('hex').repeat(2), randomBytes(16).toString('hex')]) {
     await assert.rejects(read(text), error => error.code === 'shared_keys_invalid' && !error.message.includes(text));
   }

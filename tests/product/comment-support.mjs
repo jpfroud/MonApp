@@ -15,7 +15,7 @@ export async function commentedBoard(t, objects) {
   });
   const [owner, member] = await Promise.all(['Nour', 'Sacha'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, headers = {}) => request(app.url, path,
-    { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+    { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Atelier commenté', objects });
   assert.equal(imported.status, 201, imported.data.message);
   const path = `/api/boards/${imported.data.board.id}`;

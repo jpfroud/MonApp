@@ -984,7 +984,7 @@ test('a private workshop suspends the direct ordinary lock and restores it after
   await expect(lock).toBeVisible();
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const path = `/api/boards/${id}/private-workshop`;
-  const command = data => page.request.post(path, { headers: { 'X-MonApp-Account': user.id }, data });
+  const command = data => page.request.post(path, { headers: { 'X-Canevif-Account': user.id }, data });
   const started = await command({ action: 'start', anonymous: true, allowOthersToClose: false });
   expect(started.status()).toBe(200);
   const { round } = await started.json();

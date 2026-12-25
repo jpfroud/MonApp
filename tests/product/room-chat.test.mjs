@@ -20,7 +20,7 @@ async function fixture(t, names = []) {
   const room = async (id, user = owner, { query = '', body, expectedAccount = user?.id } = {}) => {
     const headers = new Headers();
     if (user) headers.set('Cookie', user.cookie);
-    if (expectedAccount != null) headers.set('X-MonApp-Account', expectedAccount);
+    if (expectedAccount != null) headers.set('X-Canevif-Account', expectedAccount);
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${app.url}${roomPath(id)}${query}`, {
       method: body === undefined ? 'GET' : 'POST', headers,

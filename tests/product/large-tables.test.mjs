@@ -21,7 +21,7 @@ test('cent lignes et vingt-six colonnes se relisent, et tout grand tableau dépa
     assert.equal(serializeTableText(parseTableText(text)), text);
   }
   const ordinary = serializeTableText(grid(24, 10));
-  assert.equal(ordinary, `monapp-table/1\n${JSON.stringify(grid(24, 10))}`);
+  assert.equal(ordinary, `canevif/table\n${JSON.stringify(grid(24, 10))}`);
   assert.equal(isLargeTableText(ordinary), false);
   assert.throws(() => serializeTableText(grid(101, 1)), /1 à 100 lignes/u);
   assert.throws(() => serializeTableText(grid(1, 27)), /1 à 26 colonnes/u);
@@ -66,7 +66,7 @@ async function session(t) {
   const state = { app: await startServer(database.path), database };
   t.after(async () => { await state.app?.close(); await database.close(); });
   const owner = await account(state.app.url, 'Inès');
-  const call = (path, method = 'GET', body) => request(state.app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (path, method = 'GET', body) => request(state.app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const live = async (boardId, query = [['tableViews', '1'], ['dynamicTables', '1'], ['largeTables', '1']]) => {
     const connection = connectBoard(state.app.url, boardId, owner.cookie, [['account', owner.id], ...query]);
     await connection.open;
@@ -99,11 +99,11 @@ test('le serveur écrit un grand tableau, refuse un grand texte ailleurs et une 
   assert.equal((await page.operate(update({ text: changed }, { expectedText: text }))).code, undefined, 'le texte attendu dépasse aussi 8 192 caractères');
   assert.ok((await page.operate({ kind: 'update', objectId: note.id, patch: { text }, expectedText: 'Note' })).code);
   assert.ok((await page.operate({ kind: 'create', object: { ...note, id: randomUUID(), text } })).code);
-  const bare = { ...table(grid(2, 2)), text: `monapp-table/1\n${JSON.stringify(grid(30, 1, 'a'))}` };
+  const bare = { ...table(grid(2, 2)), text: `canevif/table\n${JSON.stringify(grid(30, 1, 'a'))}` };
   assert.equal((await page.operate({ kind: 'create', object: bare })).code, undefined);
   assert.equal((await objects(id)).find(object => object.id === bare.id).text, serializeTableText(grid(30, 1, 'a')), 'créé sans ses espaces, un grand tableau les reçoit');
-  assert.ok((await page.operate({ kind: 'create', object: { ...table(grid(2, 2)), text: `monapp-table/1\n${'x'.repeat(9000)}` } })).code);
-  assert.ok((await page.operate(update({ text: `monapp-table/1\n${JSON.stringify(grid(30, 1, 'a'))}` }, { expectedText: changed }))).code, 'sans ses espaces, une version plus ancienne pourrait l’écraser');
+  assert.ok((await page.operate({ kind: 'create', object: { ...table(grid(2, 2)), text: `canevif/table\n${'x'.repeat(9000)}` } })).code);
+  assert.ok((await page.operate(update({ text: `canevif/table\n${JSON.stringify(grid(30, 1, 'a'))}` }, { expectedText: changed }))).code, 'sans ses espaces, une version plus ancienne pourrait l’écraser');
   const earlier = await live(id, [['tableViews', '1'], ['dynamicTables', '1']]);
   for (const patch of [{ points: [] }, { points: [], x: 5 }]) assert.equal((await earlier.operate(update(patch))).code, 'page_outdated');
   assert.equal((await earlier.operate(update({ x: 40 }))).code, undefined);

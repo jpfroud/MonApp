@@ -1,18 +1,18 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: monapp-egress
-  labels: { app.kubernetes.io/name: monapp }
+  name: canevif-egress
+  labels: { app.kubernetes.io/name: canevif }
 spec:
   podSelector:
-    matchLabels: { app.kubernetes.io/name: monapp }
+    matchLabels: { app.kubernetes.io/name: canevif }
   policyTypes: [Egress]
   egress:
     - to: # Les noms du cluster, là où Kubernetes ou OpenShift les tient. L’espace qui n’existe pas n’ouvre rien.
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: openshift-dns } }
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }, { protocol: UDP, port: 5353 }, { protocol: TCP, port: 5353 }]
-    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: monapp-postgres } } }]
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: canevif-postgres } } }]
       ports: [{ protocol: TCP, port: 5432 }]
-    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: monapp } } }] # Les pods de Canevif entre eux, quand ils seront plusieurs.
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: canevif } } }] # Les pods de Canevif entre eux, quand ils seront plusieurs.
       ports: [{ protocol: TCP, port: 4174 }]

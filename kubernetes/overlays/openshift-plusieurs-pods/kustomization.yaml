@@ -7,5 +7,5 @@ patches:
   - patch: |
       apiVersion: batch/v1
       kind: Job
-      metadata: { name: monapp-schema }
-      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: monapp-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }
+      metadata: { name: canevif-schema }
+      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: canevif-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }

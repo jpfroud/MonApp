@@ -28,7 +28,7 @@ function SpaceRoster({ space, accountId, directory, revision, changed }: {
 
   function change(userId: string, targetRole?: RoomRole) {
     void action.run(signal => request<{ members: SpaceMember[] }>(`${path}/${encodeURIComponent(userId)}`, signal,
-      targetRole ? 'PUT' : 'DELETE', targetRole ? { role: targetRole } : undefined, { 'X-MonApp-Account': accountId }), result => {
+      targetRole ? 'PUT' : 'DELETE', targetRole ? { role: targetRole } : undefined, { 'X-Canevif-Account': accountId }), result => {
       roster.update(() => result.members);
       roster.refresh();
       changed();

@@ -118,7 +118,7 @@ test('SVG resolves connectors to current object centers and renders loose lines 
 test('SVG keeps French text and table cells editable and permits only safe embedded images', async () => {
   const svg = await renderBoardSvg([
     object('text', 'literal', { h: 400, w: 500, text: 'Équipe française 🤝\r\n<script>& "déjà"</script>\u0000\uD800', textAlign: 'right', fontStyle: 'italic', fontWeight: 'bold', textColor: 'url(//exemple.invalid/couleur)' }),
-    object('table', 'grid', { w: 300, h: 100, text: 'monapp-table/1\n[["Équipe","Statut"],["R&D","À lancer"]]' }),
+    object('table', 'grid', { w: 300, h: 100, text: 'canevif/table\n[["Équipe","Statut"],["R&D","À lancer"]]' }),
     object('sticky', 'link', { text: 'Guide', linkUrl: 'https://exemple.invalid/lien' }),
     object('image', 'inline', { url: png }),
     object('image', 'remote', { url: 'https://exemple.invalid/image.png' }),
@@ -210,7 +210,7 @@ test('SVG chart uses vector marks, numeric axes and literal data labels', async 
   assert.match(svg, />-4<\/text>/u);
   assert.match(svg, /<rect [^>]+ fill="#0e7770"\/>/u);
   assert.match(svg, /<path d="M [^"]+ A [^"]+ A [^"]+ Z" fill="#0e7770"/u);
-  assert.doesNotMatch(svg, /<Coûts>|monapp-chart\/|<foreignObject/u);
+  assert.doesNotMatch(svg, /<Coûts>|canevif-chart\/|<foreignObject/u);
 });
 
 test('SVG document preview preserves structured line order and escapes the editable content inside its clip', async () => {
@@ -236,7 +236,7 @@ test('SVG document preview preserves structured line order and escapes the edita
     'Document', 'Réunion &amp; &lt;suite&gt;', 'Ordre du jour', 'Relire &quot;notes&quot; et &lt;repère&gt;',
     '•  Premier point', '✓  Validé', '□  À vérifier',
   ]);
-  assert.doesNotMatch(svg, /monapp-document\/1|internal-|<suite>|<repère>|&quot;checked&quot;/u);
+  assert.doesNotMatch(svg, /canevif\/document|internal-|<suite>|<repère>|&quot;checked&quot;/u);
 
   const compact = await renderBoardSvg([{ ...document, w: 110, h: 68 }]).text();
   assert.match(compact, /clip-path="url\(#[^")]+\)"/u);

@@ -19,7 +19,7 @@ export function pdfFixture() {
       '0.12 0.35 0.72 rg 60 40 84 120 re f',
       'q /Half gs 0 0.20 0.72 rg 146 68 64 64 re f Q',
     ].join('\n')),
-    '<< /Type /Annot /Subtype /Link /Rect [104 158 140 200] /Border [0 0 3] /C [0 1 0] /A << /S /URI /URI (https://pdf-asset.example.invalid/monapp-pdf-fixture) >> >>',
+    '<< /Type /Annot /Subtype /Link /Rect [104 158 140 200] /Border [0 0 3] /C [0 1 0] /A << /S /URI /URI (https://pdf-asset.example.invalid/canevif-pdf-fixture) >> >>',
     '<< /Type /ExtGState /ca 0.5 /CA 0.5 >>',
     '<< /S /JavaScript /JS (app.alert\\("pdf-open-action-canary"\\);) >>',
   ];
@@ -161,7 +161,7 @@ test('selected PDF pages atomically create a private board in document order and
         const response = await regularFetch(url, init);
         if (init?.method !== 'POST' || new URL(url, location.href).pathname !== path) return response;
         window.pdfReceipts.push({
-          account: new Headers(init.headers).get('X-MonApp-Account'),
+          account: new Headers(init.headers).get('X-Canevif-Account'),
           submitted: JSON.parse(init.body), status: response.status, payload: await response.clone().json(),
         });
         if (window.pdfReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette PDF.');

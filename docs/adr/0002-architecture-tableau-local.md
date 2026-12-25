@@ -1,6 +1,6 @@
 # ADR-0002 — Rendu et stockage du tableau local
 
-Décision appliquée le 2026-11-29 pour la première version de MonApp. La réalisation est effectuée en autonomie conformément à la directive de l’utilisateur.
+Décision appliquée le 2026-11-29 pour la première version de Canevif. La réalisation est effectuée en autonomie conformément à la directive de l’utilisateur.
 
 > **Remplacée pour le stockage** par l’[ADR 0007](0007-postgresql-et-plusieurs-pods.md) : Canevif n’emploie plus que PostgreSQL. Le rendu Canvas 2D et la synchronisation WebSocket restent.
 

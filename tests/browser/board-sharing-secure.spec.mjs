@@ -142,7 +142,7 @@ test('browsing the rights with the keyboard opens nothing, and a removed link le
     const access = anyone.getByRole('combobox');
     const address = visitorAddress(dialog);
     const link = async () => (await (await owner.request.get(`/api/boards/${boardId}/visitor-link`, {
-      headers: { 'X-MonApp-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id } })).json()).link;
+      headers: { 'X-Canevif-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id } })).json()).link;
     await expect(access).toBeEnabled();
     // Une flèche sur la liste fermée ne fait que préparer le choix, ou ouvre la liste selon le système.
     await access.focus();
@@ -465,7 +465,7 @@ test('a visitor link no longer known here is replaced from the copy button, pass
     await recordCopies(owner);
     await forgetAddresses(owner);
     let dialog = await openSharing(owner, boardId);
-    const created = await owner.request.post(`/api/boards/${boardId}/visitor-link`, { headers: { 'X-MonApp-Account': user.id, Origin: new URL(owner.url()).origin },
+    const created = await owner.request.post(`/api/boards/${boardId}/visitor-link`, { headers: { 'X-Canevif-Account': user.id, Origin: new URL(owner.url()).origin },
       data: { durationHours: 24, role: 'read', passphrase: 'Une première phrase' } });
     expect(created.status()).toBe(201);
     dialog = await openSharing(owner, boardId);

@@ -1,6 +1,6 @@
 export type StickyContentKind = 'sketch' | 'text';
 
-const storageKey = (accountId: string, kind: StickyContentKind) => `monapp.sticky-content-notice.v1:${JSON.stringify([accountId, kind])}`;
+const storageKey = (accountId: string, kind: StickyContentKind) => `canevif.sticky-content-notice.v1:${JSON.stringify([accountId, kind])}`;
 // Le message ne revient pas dans la même page si le navigateur refuse de le garder.
 const known = new Set<string>();
 

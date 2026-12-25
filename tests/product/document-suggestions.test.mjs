@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 const title = { kind: 'title' };
@@ -30,7 +30,7 @@ async function expectJson(pending, expectedStatus, code) {
 
 async function fixture(t) {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
   const sockets = [];
   t.after(async () => {
     try {
@@ -77,8 +77,8 @@ async function fixture(t) {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(actor && { Cookie: actor.cookie }),
-        ...(pin && { 'X-MonApp-Account': pin }),
-        ...(body === undefined && scope !== undefined && { 'X-MonApp-Draft-Scope': scope }),
+        ...(pin && { 'X-Canevif-Account': pin }),
+        ...(body === undefined && scope !== undefined && { 'X-Canevif-Draft-Scope': scope }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify({ ...body, draftScope: scope }) }),

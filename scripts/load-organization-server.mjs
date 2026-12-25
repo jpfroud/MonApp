@@ -5,9 +5,9 @@ import { createOidcTestProvider } from '../tests/support/oidc-provider.mjs';
 
 process.env.NODE_ENV = 'test';
 process.once('message', async ({ database, env, authRateLimit, podEnv }) => {
-  const issuer = env.MONAPP_OIDC_ISSUER;
-  const provider = createOidcTestProvider({ issuer, clientId: env.MONAPP_OIDC_CLIENT_ID, clientSecret: env.MONAPP_OIDC_CLIENT_SECRET,
-    redirectUri: `${env.MONAPP_PUBLIC_ORIGIN}/api/auth/oidc/callback`, loginScope: 'openid email profile' });
+  const issuer = env.CANEVIF_OIDC_ISSUER;
+  const provider = createOidcTestProvider({ issuer, clientId: env.CANEVIF_OIDC_CLIENT_ID, clientSecret: env.CANEVIF_OIDC_CLIENT_SECRET,
+    redirectUri: `${env.CANEVIF_PUBLIC_ORIGIN}/api/auth/oidc/callback`, loginScope: 'openid email profile' });
   const started = performance.now();
   const app = await startServer(database, { secureCookies: true, authRateLimit, ...podEnv && { podEnv }, oidcTest: { env, fetch: (...args) => provider.fetch(...args) } });
   const delay = monitorEventLoopDelay({ resolution: 1 });

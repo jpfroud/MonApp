@@ -32,7 +32,7 @@ async function fixture(t, options = {}) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor.cookie, method, body,
-    headers: { 'X-MonApp-Account': actor.id, ...headers },
+    headers: { 'X-Canevif-Account': actor.id, ...headers },
   });
   const table = { id: randomUUID(), type: 'table', x: 10, y: 20, w: 400, h: 220, text: tableText };
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Cellules de recette', objects: [table] });
@@ -59,7 +59,7 @@ async function fixture(t, options = {}) {
   }
 
   async function readFields(actor = owner, tableBoard = path) {
-    const response = await call(actor, `${tableBoard}/table-fields/${table.id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
+    const response = await call(actor, `${tableBoard}/table-fields/${table.id}`, 'GET', undefined, { 'X-Canevif-Table-Relations': '1' });
     assert.equal(response.status, 200, response.data?.code);
     return response.data;
   }
@@ -134,7 +134,7 @@ test('ordinary object creation only copies the grid body and ordinary deletion p
   const created = await answer(old, creation);
   assert.equal(created.revision, formatted.revision + 1);
   assert.equal(created.op.object.text, body.text);
-  const copied = await f.call(f.owner, `${f.path}/table-fields/${copy.id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
+  const copied = await f.call(f.owner, `${f.path}/table-fields/${copy.id}`, 'GET', undefined, { 'X-Canevif-Table-Relations': '1' });
   assert.equal(copied.status, 200);
   assert.deepEqual(copied.data, { generation: created.revision, fields: null });
   const after = await f.open(f.owner, { lists: true, links: true });
@@ -281,13 +281,13 @@ test('cell lists are negotiated on live reads while a historical editor cannot f
   const oldSnapshot = (await f.open(f.owner)).snapshot;
   assert.deepEqual(oldSnapshot.tableTextFormats[0].format.cells.find(cell => cell.rowId === command.rowId).format, format(text).label);
   const native = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined,
-    { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+    { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Cell-Formats': '1' });
   assert.equal(native.status, 200);
   assert.deepEqual(native.data.tableTextFormats[0].format.cells.find(cell => cell.rowId === command.rowId).format, command.textFormat.label);
   const { archiveVersion, ...scene } = native.data;
   const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
     format: 'canevif-board', version: archiveVersion, name: 'Liste réimportée', scene, importId: randomUUID(),
-  }, { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  }, { 'X-Canevif-Native-Archive-Cell-Formats': '1' });
   assert.equal(imported.status, 201, imported.data?.message);
   const reopened = (await f.open(f.owner, { boardId: imported.data.board.id, lists: true })).snapshot;
   assert.deepEqual(reopened.tableTextFormats[0].format, scene.tableTextFormats[0].format);
@@ -318,24 +318,24 @@ test('cell links require explicit projection and preserve the canonical destinat
   await reject(listOnly, update(command, { observedRevision: saved.revision, expectedTextFormat: styled, textFormat: null }), 'rich_cell_changed');
   assert.deepEqual((await f.open(f.editor, { lists: true })).snapshot.tableTextFormats[0].format.cells[0].format, styled.label);
 
-  const archiveHeaders = { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+  const archiveHeaders = { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Cell-Formats': '1' };
   const archive = `${f.path}/native-archive`;
   assert.equal((await f.call(f.owner, archive, 'GET', undefined, archiveHeaders)).data.code, 'native_archive_links_required');
-  const exported = await f.call(f.owner, archive, 'GET', undefined, { ...archiveHeaders, 'X-MonApp-Native-Archive-Links': '1' });
+  const exported = await f.call(f.owner, archive, 'GET', undefined, { ...archiveHeaders, 'X-Canevif-Native-Archive-Links': '1' });
   assert.equal(exported.status, 200);
   const { archiveVersion, ...scene } = exported.data;
   const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
     format: 'canevif-board', version: archiveVersion, name: 'Lien réimporté', scene, importId: randomUUID(),
-  }, { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+  }, { 'X-Canevif-Native-Archive-Cell-Formats': '1' });
   assert.equal(imported.status, 201, imported.data?.message);
   assert.deepEqual((await f.open(f.owner, { boardId: imported.data.board.id, links: true })).snapshot.tableTextFormats[0].format, saved.tableTextFormat);
 
   const named = await f.call(f.owner, `${f.path}/versions`, 'POST', { name: 'Cellule et lien confirmés' });
   assert.equal(named.status, 201, named.data?.message);
   const preview = `${f.path}/versions/${named.data.version.id}`;
-  const formatHeader = { 'X-MonApp-Version-Text-Formats': '1' };
-  const cellsHeader = { ...formatHeader, 'X-MonApp-Version-Table-Text-Formats': '1' };
-  const linkHeader = { 'X-MonApp-Version-Table-Text-Links': '1' };
+  const formatHeader = { 'X-Canevif-Version-Text-Formats': '1' };
+  const cellsHeader = { ...formatHeader, 'X-Canevif-Version-Table-Text-Formats': '1' };
+  const linkHeader = { 'X-Canevif-Version-Table-Text-Links': '1' };
   assert.equal((await f.call(f.owner, preview, 'GET', undefined, { ...formatHeader, ...linkHeader })).status, 400);
   const projected = await f.call(f.owner, preview, 'GET', undefined, cellsHeader);
   assert.equal(projected.status, 200);
@@ -379,7 +379,7 @@ test('a guarded rich cell survives neighbour edits and row reorder while old cli
     assert.equal(applied.richCellPreviousRevision, client === author ? initialized : undefined);
   }
   assert.deepEqual((await f.readScene()).objects[0], { ...f.table, text: after });
-  const archived = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3' });
+  const archived = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '3' });
   assert.equal(archived.status, 409);
   assert.equal(archived.data.code, 'native_archive_rich_cells_unavailable');
   const legacyArchive = await f.call(f.owner, `${f.path}/native-archive`);
@@ -486,7 +486,7 @@ test('a concurrent cell or canvas move can precede a write, but a change and rev
   assert.deepEqual(parseTableText(before.objects[0].text).slice(1).map(row => row[1]), ['Avant', 'Autre cellule']);
 });
 
-const cellFormatsHeader = { 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+const cellFormatsHeader = { 'X-Canevif-Native-Archive-Cell-Formats': '1' };
 
 async function writeArchiveFixture(f) {
   const owner = await f.open(f.owner);
@@ -507,7 +507,7 @@ async function writeArchiveFixture(f) {
 test('native V2 and V3 and board duplication keep typed cell formats attached to their stable IDs', async t => {
   const f = await fixture(t);
   const archive = (actor = f.owner, version = '2', headers = cellFormatsHeader) => f.call(actor, f.path + '/native-archive', 'GET', undefined,
-    { 'X-MonApp-Native-Archive-Version': version, ...headers });
+    { 'X-Canevif-Native-Archive-Version': version, ...headers });
   const before = await archive();
   assert.equal(before.status, 200);
   assert.deepEqual(before.data.tableTextFormats, []);
@@ -519,8 +519,8 @@ test('native V2 and V3 and board duplication keep typed cell formats attached to
   assert.equal(legacy.data.code, 'native_archive_rich_cells_unavailable');
   assert.deepEqual(Object.keys(legacy.data).sort(), ['code', 'message']);
   assert.equal((await archive(f.owner, '1')).status, 400);
-  assert.equal((await archive(f.owner, '2', { 'X-MonApp-Native-Archive-Cell-Formats': '1, 1' })).status, 400);
-  assert.equal((await archive(f.owner, '2', { ...cellFormatsHeader, 'X-MonApp-Account': f.viewer.id })).status, 403);
+  assert.equal((await archive(f.owner, '2', { 'X-Canevif-Native-Archive-Cell-Formats': '1, 1' })).status, 400);
+  assert.equal((await archive(f.owner, '2', { ...cellFormatsHeader, 'X-Canevif-Account': f.viewer.id })).status, 403);
   const allowedReader = await archive(f.viewer);
   assert.equal(allowedReader.status, 200);
   assert.deepEqual(allowedReader.data.tableTextFormats, cellFormats);
@@ -591,23 +591,23 @@ test('native V2 and V3 and board duplication keep typed cell formats attached to
 });
 
 async function startPrevious(modulePath) {
-  const { createMonAppServer } = await import(pathToFileURL(resolve(modulePath)).href);
+  const { createCanevifServer } = await import(pathToFileURL(resolve(modulePath)).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
   };
 }
 
-const archivePredecessor = process.env.MONAPP_T008_PREVIOUS_ARCHIVE_SERVER;
+const archivePredecessor = process.env.CANEVIF_T008_PREVIOUS_ARCHIVE_SERVER;
 test('a predecessor archive parser refuses a formatted file before creating a board', {
-  skip: archivePredecessor ? false : 'Set MONAPP_T008_PREVIOUS_ARCHIVE_SERVER to the exact predecessor server/index.mjs.',
+  skip: archivePredecessor ? false : 'Set CANEVIF_T008_PREVIOUS_ARCHIVE_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   await writeArchiveFixture(f);
   const exported = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined,
-    { 'X-MonApp-Native-Archive-Version': '3', ...cellFormatsHeader });
+    { 'X-Canevif-Native-Archive-Version': '3', ...cellFormatsHeader });
   assert.equal(exported.status, 200);
   const { archiveVersion, ...scene } = exported.data;
   await f.restart(await startPrevious(archivePredecessor));
@@ -624,13 +624,13 @@ test('a predecessor archive parser refuses a formatted file before creating a bo
   assert.equal(await count(), before + 1);
 });
 
-const predecessor = process.env.MONAPP_T008_PREVIOUS_SERVER;
+const predecessor = process.env.CANEVIF_T008_PREVIOUS_SERVER;
 
-const listsPredecessor = process.env.MONAPP_CELL_LISTS_PREVIOUS_SERVER;
-const linksPredecessor = process.env.MONAPP_CELL_LINKS_PREVIOUS_SERVER;
+const listsPredecessor = process.env.CANEVIF_CELL_LISTS_PREVIOUS_SERVER;
+const linksPredecessor = process.env.CANEVIF_CELL_LINKS_PREVIOUS_SERVER;
 
 test('a predecessor with styled cells can edit its neighbour during rollback and keeps the listed cell', {
-  skip: listsPredecessor ? false : 'Set MONAPP_CELL_LISTS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: listsPredecessor ? false : 'Set CANEVIF_CELL_LISTS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner, { lists: true });
@@ -665,7 +665,7 @@ test('a predecessor with styled cells can edit its neighbour during rollback and
 });
 
 test('a predecessor with cell lists preserves a linked cell while editing a neighbouring cell', {
-  skip: linksPredecessor ? false : 'Set MONAPP_CELL_LINKS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: linksPredecessor ? false : 'Set CANEVIF_CELL_LINKS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner, { links: true });
@@ -684,7 +684,7 @@ test('a predecessor with cell lists preserves a linked cell while editing a neig
   const previous = { version: 1, label: old.snapshot.tableTextFormats[0].format.cells[0].format };
   assert.deepEqual(previous, linked);
   const oldExport = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, {
-    'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Cell-Formats': '1', 'X-MonApp-Native-Archive-Links': '1',
+    'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Cell-Formats': '1', 'X-Canevif-Native-Archive-Links': '1',
   });
   assert.equal(oldExport.status, 400);
   await reject(old, update(command, { observedRevision: saved.revision, expectedTextFormat: previous, textFormat: null }), 'invalid_request');
@@ -737,8 +737,8 @@ test('named and automatic versions freeze and restore private rich cells with th
   assert.equal(latest.type, 'op', latest.code);
   assert.notDeepEqual(latest.tableTextFormat, saved.tableTextFormat);
 
-  const labelHeaders = { 'X-MonApp-Version-Text-Formats': '1' };
-  const headers = { ...labelHeaders, 'X-MonApp-Version-Table-Text-Formats': '1' };
+  const labelHeaders = { 'X-Canevif-Version-Text-Formats': '1' };
+  const headers = { ...labelHeaders, 'X-Canevif-Version-Table-Text-Formats': '1' };
   async function restore(path, cells) {
     const restored = await f.call(f.owner, path, 'POST', { name: 'Copie de version de cellule' });
     assert.equal(restored.status, 201, restored.data?.code);
@@ -764,8 +764,8 @@ test('named and automatic versions freeze and restore private rich cells with th
     assert.deepEqual(current.data.tableFields[0].rowLayout, rowLayout);
     assert.deepEqual(current.data.tableTextFormats, cellFormats);
     assert.equal((await f.call(f.viewer, path, 'GET', undefined, headers)).status, 403);
-    assert.equal((await f.call(f.owner, path, 'GET', undefined, { ...headers, 'X-MonApp-Account': f.editor.id })).status, 403);
-    assert.equal((await f.call(f.owner, path, 'GET', undefined, { 'X-MonApp-Version-Table-Text-Formats': '1' })).status, 400);
+    assert.equal((await f.call(f.owner, path, 'GET', undefined, { ...headers, 'X-Canevif-Account': f.editor.id })).status, 403);
+    assert.equal((await f.call(f.owner, path, 'GET', undefined, { 'X-Canevif-Version-Table-Text-Formats': '1' })).status, 400);
     await restore(path, true);
   }
 
@@ -793,7 +793,7 @@ test('named and automatic versions freeze and restore private rich cells with th
 });
 
 test('the previous binary reads and moves the table but cannot discard a rich cell or its stable IDs', {
-  skip: predecessor ? false : 'Set MONAPP_T008_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: predecessor ? false : 'Set CANEVIF_T008_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);

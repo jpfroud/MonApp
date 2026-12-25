@@ -20,7 +20,7 @@ async function launch(t, options) {
   t.after(async () => { await app.close(); await database.close(); });
   return { url: app.url, database };
 }
-const call = (app, user, method = 'GET', id, body, headers = { 'X-MonApp-Account': user?.id }) =>
+const call = (app, user, method = 'GET', id, body, headers = { 'X-Canevif-Account': user?.id }) =>
   request(app.url, id ? `${path}/${id}` : path, { cookie: user?.cookie, method, body, headers });
 async function board(app, user, body = {}) {
   const { status, data } = await request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: 'Atelier', ...body } });
@@ -149,7 +149,7 @@ test('un contenu n’est jamais un tableau, et un tableau n’est jamais un cont
   assert.deepEqual([search.status, search.data.results], [200, []]);
   const before = everyRow(app);
   const open = (id, method, suffix, body) => request(app.url, `/api/boards/${encodeURIComponent(id)}${suffix}`, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+    cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   for (const id of [saved.id, `content:${owner.id}:${saved.id}`]) {
     for (const [method, suffix, body] of [['GET', ''], ['PATCH', '', { name: 'Ouvert' }], ['DELETE', ''], ['POST', '/archive', {}], ['POST', '/restore', {}],
       ['POST', '/duplicate', {}], ['GET', '/native-archive'], ['POST', '/share', { email: owner.email, role: 'viewer' }], ['GET', '/versions'], ['GET', '/history'], ['GET', '/preview']]) {
@@ -181,16 +181,16 @@ test('sans compte, avec un autre compte annoncé, déconnecté ou suspendu, la b
   const before = everyRow(app);
   for (const [method, id, body] of attempts) {
     denied(await call(app, undefined, method, id, body), 401);
-    denied(await call(app, { id: owner.id, cookie: '__Host-monapp_visitor=c1.invite' }, method, id, body), 401);
-    for (const headers of [{}, { 'X-MonApp-Account': other.id }, { 'X-MonApp-Account': `${owner.id}, ${owner.id}` }]) {
+    denied(await call(app, { id: owner.id, cookie: '__Host-canevif_visitor=c1.invite' }, method, id, body), 401);
+    for (const headers of [{}, { 'X-Canevif-Account': other.id }, { 'X-Canevif-Account': `${owner.id}, ${owner.id}` }]) {
       denied(await call(app, owner, method, id, body, headers), 403, 'library_account_changed');
     }
-    denied(await call(app, owner, method, id, body, { 'X-MonApp-Account': owner.id, Origin: 'https://ailleurs.example.test' }), 403);
+    denied(await call(app, owner, method, id, body, { 'X-Canevif-Account': owner.id, Origin: 'https://ailleurs.example.test' }), 403);
   }
-  assert.equal((await request(app.url, `${path}?compte=${other.id}`, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } })).status, 404);
+  assert.equal((await request(app.url, `${path}?compte=${other.id}`, { cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id } })).status, 404);
   assert.equal((await call(app, owner, 'POST', undefined, {})).status, 404);
   assert.deepEqual(everyRow(app), before);
-  const headers = (await fetch(`${app.url}${path}/${saved.id}`, { headers: { Cookie: owner.cookie, 'X-MonApp-Account': owner.id } })).headers;
+  const headers = (await fetch(`${app.url}${path}/${saved.id}`, { headers: { Cookie: owner.cookie, 'X-Canevif-Account': owner.id } })).headers;
   assert.equal(headers.get('cache-control'), 'no-store');
 
   // Un compte suspendu par l’annuaire garde une session en base : elle n’ouvre plus rien.
@@ -226,7 +226,7 @@ test('la classification qui réserve la copie au propriétaire réserve aussi l�
   const app = await launch(t);
   const [owner, member] = await Promise.all([account(app.url, 'Camille'), account(app.url, 'Robin')]);
   const ask = async (actor, route, method, body, status = 200) => {
-    const response = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    const response = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
     assert.equal(response.status, status, JSON.stringify(response.data));
     return response.data;
   };
@@ -259,7 +259,7 @@ test('les compteurs et les listes d’une organisation ignorent les contenus gar
   const app = await launch(t);
   const [owner, member] = await Promise.all(['Camille', 'Robin'].map(name => account(app.url, name)));
   const ask = async (actor, route, method = 'GET', body) => {
-    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
     assert.ok(status < 300, `${method} ${route}: ${status} ${JSON.stringify(data)}`);
     return data;
   };
@@ -283,7 +283,7 @@ test('les compteurs et les listes d’une organisation ignorent les contenus gar
 test('le journal de l’organisation dit qui a gardé un contenu et depuis quel tableau, sans le nommer', async t => {
   const app = await launch(t);
   const owner = await account(app.url, 'Camille');
-  const ask = async (route, method = 'GET', body) => (await request(app.url, route, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } })).data;
+  const ask = async (route, method = 'GET', body) => (await request(app.url, route, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } })).data;
   const { organization } = await ask('/api/organizations', 'POST', { name: 'Recette' });
   const { space } = await ask(`/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Espace de recette' });
   const source = await board(app, owner, { spaceId: space.id });
@@ -301,7 +301,7 @@ test('des enregistrements répétés par un lecteur ne chassent pas les autres �
   const app = await launch(t);
   const [owner, member] = await Promise.all(['Camille', 'Robin'].map(name => account(app.url, name)));
   const ask = async (actor, route, method = 'GET', body) => {
-    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
     assert.ok(status < 300, `${method} ${route}: ${status} ${JSON.stringify(data)}`);
     return data;
   };

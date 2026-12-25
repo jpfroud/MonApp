@@ -35,7 +35,7 @@ function compose(rest) {
   if (verb === 'pull' || verb === 'logs') return finish();
   if (verb === 'stop') {
     if (command[1] && ![service, 'postgres'].includes(command[1])) return finish(`no such service: ${command[1]}`, 1);
-    if (all.monapp?.service === service) all.monapp.sert = false;
+    if (all.canevif?.service === service) all.canevif.sert = false;
     return finish();
   }
   if (verb === 'cp') {
@@ -52,8 +52,8 @@ function compose(rest) {
     all.postgres = { dossier: folder };
     if (command.at(-1) === 'postgres') return finish();
     if (all.abimee === version) return finish('unhealthy', 1);
-    if (all.monapp?.sert && all.monapp.service !== service) return finish('deux Canevif sur une base', 1);
-    all.monapp = { service, image: settings['x-canevif'].image, sert: true, environnement: settings.services[service].environment, montages: volumes, acces: settings['x-canevif'] };
+    if (all.canevif?.sert && all.canevif.service !== service) return finish('deux Canevif sur une base', 1);
+    all.canevif = { service, image: settings['x-canevif'].image, sert: true, environnement: settings.services[service].environment, montages: volumes, acces: settings['x-canevif'] };
     return finish();
   }
   if (verb === 'run') {
@@ -90,14 +90,14 @@ else if (verb === 'volume') {
 } else if (verb === 'run') {
   // La copie d’un volume : ce qui manque s’ajoute.
   const [from, to] = ['de:ro', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}(?: |$)`, 'u').exec(line)[1]]);
-  if (all.monapp?.sert) finish('Canevif tourne encore', 1);
+  if (all.canevif?.sert) finish('Canevif tourne encore', 1);
   else { to.push(...from.filter(piece => !to.includes(piece))); finish(); }
 }
 else if (verb === 'ps') {
   // cmd.exe retire « ^ » d’un argument sans guillemets.
   const name = /name=\^?\/\?(\S+?)\$/u.exec(line)[1], every = args[1] === '-aq';
-  const served = all.monapp && (every || all.monapp.sert);
-  const there = name.includes('|') || name.startsWith('canevif-app-') && name !== 'canevif-app-postgres-1' ? served && (name.includes('|') || name === `canevif-app-${all.monapp.service}-1`) : { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres }[name];
+  const served = all.canevif && (every || all.canevif.sert);
+  const there = name.includes('|') || name.startsWith('canevif-app-') && name !== 'canevif-app-postgres-1' ? served && (name.includes('|') || name === `canevif-app-${all.canevif.service}-1`) : { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres }[name];
   finish(there ? 'abc123' : '');
 } else if (verb === 'inspect') {
   if (args.at(-1) === 'canevif-app-postgres-1') finish(JSON.stringify({ 'com.docker.compose.project.working_dir': all.postgres.dossier }));
@@ -105,7 +105,7 @@ else if (verb === 'ps') {
   else if (line.includes('range')) finish(old[0].Config.Env.join('\n'));
   else if (line.includes('json .Config.Env')) finish(JSON.stringify(old[0].Config.Env));
   else finish(JSON.stringify(old));
-} else if (verb === 'stop' && args.at(-1).startsWith('canevif-app-')) { all.monapp.sert = false; finish(); }
+} else if (verb === 'stop' && args.at(-1).startsWith('canevif-app-')) { all.canevif.sert = false; finish(); }
 else if (verb === 'start' || verb === 'stop') { all.ancien.sert = verb === 'start'; finish(); }
 else if (verb === 'exec') finish();
 else finish(`docker ${line} : non prévu`, 1);

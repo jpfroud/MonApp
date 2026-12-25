@@ -103,14 +103,14 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Rejouer le travail quand une écriture envoyée en retard est refusée | Traduire le refus | Même refus, au même endroit, sans liste à tenir | – |
 | Réparer au démarrage les reçus de réactions sans objet | Refuser la base | Elle est servie aujourd’hui ; le reçu ne sert plus | Retirer l’appel dans `store.mjs` |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
-| B1 : un réglage unique, l’adresse dans `MONAPP_DB` | Une dizaine de variables | Un seul endroit dit quelle base sert ; un mot de passe y est refusé | `server/postgres/location.mjs` |
+| B1 : un réglage unique, l’adresse dans `CANEVIF_DB` | Une dizaine de variables | Un seul endroit dit quelle base sert ; un mot de passe y est refusé | `server/postgres/location.mjs` |
 | B1 : classement `C` exigé | Le classement de l’installation | Même ordre des listes et mêmes majuscules que SQLite | `requireFitDatabase` |
 | B1 : StatefulSet pour la base | Un Deployment, mot du propriétaire | Lui seul garantit qu’il n’y a jamais deux PostgreSQL sur un volume ; c’est bien un déploiement dédié | `render-postgres.mjs` |
 | B1 : image `sclorg/postgresql-16-c9s`, figée par empreinte | L’image officielle `postgres` ; un opérateur | Faite pour un UID quelconque et la racine en lecture seule ; aucun opérateur à installer | L’option `--image` |
 | B1 : un rendu à part, appliqué en dernier | Changer le modèle OpenShift | SQLite reste le défaut ; même usage que le SSO et l’IA | Ne pas l’appliquer |
 | B1 : index de recherche refait au premier démarrage | Le recopier | SQLite ne rend pas le texte qu’il a reçu | – |
 | C passe avant B2 ; SQLite reste la base par défaut jusqu’à la fin de C (décision du pilotage, 24 décembre) | Retirer SQLite d’abord | Le propriétaire essaie chaque préversion et garde ses données dans SQLite | Chaque push se livre sur les deux bases |
-| C : des postes, plusieurs fils ayant chacun son stockage et sa connexion | Réécrire les 926 `prepare` en asynchrone, domaine par domaine | Les règles et leur ordre ne changent pas ; SQLite garde son chemin ; le gain arrive par les travaux chauds | `MONAPP_BOARD_DESKS=0` |
+| C : des postes, plusieurs fils ayant chacun son stockage et sa connexion | Réécrire les 926 `prepare` en asynchrone, domaine par domaine | Les règles et leur ordre ne changent pas ; SQLite garde son chemin ; le gain arrive par les travaux chauds | `CANEVIF_BOARD_DESKS=0` |
 | C : le cœur du tableau et l’ouverture d’abord | L’ordre de la tranche 5, du plus isolé au plus risqué | Mesuré : ils portent l’accusé et l’ouverture ; les autres domaines ne pèsent rien dans la charge | – |
 | C : avant d’écrire, le fil principal attend ce que les postes ont en cours | Verrouiller chaque lecture de droit | Un droit retiré s’enregistre avant ou après une écriture et sa publication, jamais entre | `settle` dans `board-desks.mjs` |
 | C3 : une instruction relue à la main porte sa marque, `/* board … */`, à côté du code | Une liste de textes recopiés dans `footprint.mjs` | Elle suit l’instruction quand on la change, et la raison se lit au même endroit | `marked` dans `footprint.mjs` |
@@ -285,7 +285,7 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 
 ## Résultat de l’étape B, première partie (B1)
 
-**Changement au plan, décidé par le pilotage le 24 décembre.** SQLite reste la base par défaut et n’est pas retiré : la branche reste livrable et les préversions continuent. PostgreSQL devient une vraie base de service, choisie par `MONAPP_DB=postgres://…`. **Le retrait de SQLite est la partie B2, sur feu vert du pilotage.**
+**Changement au plan, décidé par le pilotage le 24 décembre.** SQLite reste la base par défaut et n’est pas retiré : la branche reste livrable et les préversions continuent. PostgreSQL devient une vraie base de service, choisie par `CANEVIF_DB=postgres://…`. **Le retrait de SQLite est la partie B2, sur feu vert du pilotage.**
 
 [Guide d’exploitation](../../../docs/operations/postgresql.md) : installer, sauvegarder, reprendre une base SQLite, changer le schéma.
 
@@ -503,7 +503,7 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 
 **Ajouter un travail aux postes.** L’écrire dans `desk-work.mjs` ; il ne doit rien lire d’une salle. Une demande HTTP passe par `board-requests.mjs`, une lecture par `board-reads.mjs`. Si l’analyse croit une instruction hors du tableau, elle se rejoue sous le verrou unique : juste, mais lente. La relire avec ses déclencheurs et ses cascades, puis écrire après son premier mot `/* board ?0 */` (rang du paramètre) ou `/* board :boardId */`.
 
-Essais des postes : `tests/postgres/service/desks.test.mjs`. Essais du produit sur le vrai service : `tests/postgres/served.sh` ; `MONAPP_BOARD_DESKS=0` les rejoue sans poste.
+Essais des postes : `tests/postgres/service/desks.test.mjs`. Essais du produit sur le vrai service : `tests/postgres/served.sh` ; `CANEVIF_BOARD_DESKS=0` les rejoue sans poste.
 
 Éprouver le service : `tests/postgres/run.sh tests/postgres/service/link.test.mjs` (coupures), `import.test.mjs` (reprise), `protection.test.mjs` (TLS, sauvegarde). Charge : `node tests/postgres/service/load.mjs`. Compose de bout en bout : `scripts/check-compose-postgres.sh <image>`.
 

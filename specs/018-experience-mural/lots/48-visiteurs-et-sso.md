@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 23 décembre 2026 : « il faut aussi, comme sur Mural, pouvoir créer un lien invité pour quelqu’un qui ne fait pas partie de l’organisation, qui n’est pas authentifié, juste qui peut y accéder. » [Référence](../reference-mural.md), sections « Partager » et 13.
 
-**Existe déjà.** Le lien visiteur ([lot 11](11-visiteur.md), [lot 22](22-lien-niveaux-acces.md)) : fenêtre « Partager », « Toute autre personne avec le lien », lecture ou modification, sans compte. Éteint par défaut dans l’image (`MONAPP_VISITOR_LINKS`, `MONAPP_VISITOR_CONTRIBUTION`).
+**Existe déjà.** Le lien visiteur ([lot 11](11-visiteur.md), [lot 22](22-lien-niveaux-acces.md)) : fenêtre « Partager », « Toute autre personne avec le lien », lecture ou modification, sans compte. Éteint par défaut dans l’image (`CANEVIF_VISITOR_LINKS`, `CANEVIF_VISITOR_CONTRIBUTION`).
 
 **Manque.** Sur un tableau d’organisation, `server/organization-visitor-policy.mjs` ferme tout lien visiteur dès que le SSO est obligatoire. L’organisation visée est justement en SSO obligatoire : elle n’aurait aucun visiteur.
 
@@ -101,4 +101,4 @@ Restent, sans être corrigés :
 
 - Accepter les risques de TM-072 : un lien se transmet, un lien oublié reste ouvert jusqu’à sa date, et élargir un droit l’élargit pour toute personne qui a l’adresse, et le journal n’en garde pas trace. Validation humaine : non faite.
 - Décider si « Sans date de fin » doit être offert.
-- Installer l’option, activer `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION`, puis ouvrir le réglage. Rien n’est activé.
+- Installer l’option, activer `CANEVIF_VISITOR_LINKS` et `CANEVIF_VISITOR_CONTRIBUTION`, puis ouvrir le réglage. Rien n’est activé.

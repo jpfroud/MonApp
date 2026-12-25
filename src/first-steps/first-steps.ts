@@ -59,7 +59,7 @@ export function parseProgress(raw: string | null, board: string): GuideProgress 
   } catch { return undefined; }
 }
 
-const guideKey = (accountId: string) => `monapp:first-steps:${accountId}`;
+const guideKey = (accountId: string) => `canevif:first-steps:${accountId}`;
 /** `due` : la personne découvre Canevif et le guide attend un moment calme. `seen` : il ne s’ouvrira plus de lui-même. */
 export type GuideRecord = 'due' | 'seen';
 

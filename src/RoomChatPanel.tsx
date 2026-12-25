@@ -87,7 +87,7 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
     setReadError(messageOf(error));
   }, [discard]);
   const load = useCallback((controller: AbortController, query = '') => request<RoomChatPage>(`${path}${query}`, 'GET', undefined,
-    AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': userId }), [path, request, userId]);
+    AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': userId }), [path, request, userId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -222,7 +222,7 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
     setSending(true);
     setSendError('');
     try {
-      await request(path, 'POST', attempt, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': userId });
+      await request(path, 'POST', attempt, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': userId });
       if (controller.signal.aborted || blocked.current) return;
       discard();
       scrollToEnd();

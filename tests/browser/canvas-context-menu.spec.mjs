@@ -315,7 +315,7 @@ test('background area commands require the entire rectangle inside a fixed canva
   const { draftScope } = await (await page.request.get(path)).json();
   const bounds = { width: 1100, height: 600 };
   const bounded = await page.request.patch(path + '/appearance/canvas-bounds', {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
   });
   expect(bounded.status()).toBe(200);
   const { canvas, view } = await openBoard(page, boardId);
@@ -842,7 +842,7 @@ test('adding a heading from the background menu opens native text at the pointer
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const { draftScope, revision } = await (await page.request.get(`/api/boards/${boardId}`)).json();
     const bounded = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
-      headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 420, height: 360 }, draftScope },
+      headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 420, height: 360 }, draftScope },
     });
     expect(bounded.status()).toBe(200);
     await expect.poll(() => boundsReceived).toEqual([{ width: 420, height: 360 }]);
@@ -1160,7 +1160,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
     const bounds = await page.request.patch(`/api/boards/${id}/appearance/canvas-bounds`, {
-      headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 1600, height: 900 }, draftScope },
+      headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 1600, height: 900 }, draftScope },
     });
     expect(bounds.status()).toBe(200);
     await grantByApi(page, id, email, 'viewer');
@@ -1350,7 +1350,7 @@ test('holding X magnifies only the hovered object without moving the reader came
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
     const projectionPath = `/api/boards/${boardId}/synced-copies`;
-    const copy = await page.request.post(projectionPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+    const copy = await page.request.post(projectionPath, { headers: { 'X-Canevif-Account': user.id }, data: {
       id: randomUUID(), draftScope, sourceBoardId: sourceId, sourceObjectId: ellipse.id, x: ellipse.x, y: ellipse.y,
     } });
     expect(copy.status()).toBe(201);
@@ -1468,7 +1468,7 @@ test('Alt+Shift drag places a free frame shell and Escape cancels the gesture', 
     await page.mouse.move(start.x + offset.x, start.y + offset.y, { steps: 4 });
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const workshop = data => page.request.post(`/api/boards/${boardId}/private-workshop`, {
-      headers: { 'X-MonApp-Account': user.id }, data,
+      headers: { 'X-Canevif-Account': user.id }, data,
     });
     const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
     expect(started.status()).toBe(200);
@@ -1647,7 +1647,7 @@ test('Alt drag keeps the entire selection inside a fixed canvas with its outside
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
   const bounded = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 600, height: 1200 }, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 600, height: 1200 }, draftScope },
   });
   expect(bounded.status()).toBe(200);
   const { canvas, view, writes } = await openBoard(page, boardId);

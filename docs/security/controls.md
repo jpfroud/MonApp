@@ -1,4 +1,4 @@
-# Registre des contrôles de MonApp
+# Registre des contrôles de Canevif
 
 Statuts : À définir / Configuré / Exécuté (résultat daté) / Bloquant vérifié / Hors périmètre justifié. Un contrôle configuré n'est pas une preuve. Remplir les références vers la CI, rapports, ADR, tests et version de l'artefact.
 

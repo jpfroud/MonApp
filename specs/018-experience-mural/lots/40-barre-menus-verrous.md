@@ -125,8 +125,8 @@
 - **Où il suit le texte.** Annuler et rétablir, copier et coller, dupliquer, supprimer puis rendre, versions nommées et automatiques, archive, bibliothèque, copies liées, exports PNG, SVG, PDF et PowerPoint modifiable.
 - **À plusieurs.** Qui écrit dans un texte surligné par un autre garde ses plages. Deux changements partis du même état : le second est refusé, rien n’est perdu.
 - **Visiteur.** Il voit le surlignage, ne peut pas le changer ; ce qu’il efface puis annule revient surligné.
-- **Stockage.** Lignes masquées `:highlight:<objet>` et `:highlights:version:<version>` de `board_objects`, sans texte : places, couleurs, empreinte. `server/board-text-highlights.mjs` ; aucun changement de schéma ; drapeau `richTextHighlights`, en-tête `X-MonApp-Text-Highlights`.
-- **Retour en arrière.** Essayé contre les vrais serveurs de `63cd2828` et `e45dd7c` : le tableau se lit, se modifie et se copie sans le surlignage ; remis à niveau, il le retrouve partout où le texte est resté le même. Rejouer : `MONAPP_HIGHLIGHT_PREVIOUS_SERVER=<ancien>/server/index.mjs node --test tests/product/text-highlight-transition.test.mjs` ; sans cette variable, l’essai s’annonce ignoré.
+- **Stockage.** Lignes masquées `:highlight:<objet>` et `:highlights:version:<version>` de `board_objects`, sans texte : places, couleurs, empreinte. `server/board-text-highlights.mjs` ; aucun changement de schéma ; drapeau `richTextHighlights`, en-tête `X-Canevif-Text-Highlights`.
+- **Retour en arrière.** Essayé contre les vrais serveurs de `63cd2828` et `e45dd7c` : le tableau se lit, se modifie et se copie sans le surlignage ; remis à niveau, il le retrouve partout où le texte est resté le même. Rejouer : `CANEVIF_HIGHLIGHT_PREVIOUS_SERVER=<ancien>/server/index.mjs node --test tests/product/text-highlight-transition.test.mjs` ; sans cette variable, l’essai s’annonce ignoré.
 - Essais : `text-highlight.test.mjs`, `text-highlight-page.test.mjs`, `text-highlight-privacy.test.mjs`, `canvas-text-highlight.spec.mjs`.
 
 **Décisions prises en autonomie (cinquième tranche).**

@@ -286,7 +286,7 @@ test('a live replication restriction removes mindmap export from the reader but 
     const [{ user: owner }, { user: observer }] = await Promise.all([
       page.request.get('/api/auth/me').then(json), reader.request.get('/api/auth/me').then(json),
     ]);
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des cartes mentales' },
     }), 201);

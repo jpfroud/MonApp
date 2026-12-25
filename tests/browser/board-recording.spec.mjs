@@ -9,12 +9,12 @@ const refusal = 'La capture n’a pas pu démarrer. Vérifiez les autorisations 
 const button = (parent, name) => parent.getByRole('button', { name, exact: true });
 
 function startRecordingServer(dbPath) {
-  const previous = process.env.MONAPP_BOARD_RECORDING;
-  process.env.MONAPP_BOARD_RECORDING = '1';
+  const previous = process.env.CANEVIF_BOARD_RECORDING;
+  process.env.CANEVIF_BOARD_RECORDING = '1';
   try { return startServer(dbPath, { secureCookies: false }); }
   finally {
-    if (previous === undefined) delete process.env.MONAPP_BOARD_RECORDING;
-    else process.env.MONAPP_BOARD_RECORDING = previous;
+    if (previous === undefined) delete process.env.CANEVIF_BOARD_RECORDING;
+    else process.env.CANEVIF_BOARD_RECORDING = previous;
   }
 }
 
@@ -118,7 +118,7 @@ function observeCaptureTraffic(page, origin) {
 async function verifyDownload(page, link, withAudio) {
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), link.click()]);
   const name = download.suggestedFilename();
-  expect(name).toMatch(/^enregistrement-monapp\.(webm|mp4)$/u);
+  expect(name).toMatch(/^enregistrement-canevif\.(webm|mp4)$/u);
   const bytes = await readFile(await download.path());
   expect(bytes.length).toBeGreaterThan(512);
   const extension = name.slice(name.lastIndexOf('.') + 1);
@@ -379,7 +379,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const boardPath = `/api/boards/${id}`;
       const filesPath = `${boardPath}/attachments`;
       const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
-      const readerHeaders = { 'X-MonApp-Account': readerAccount.id };
+      const readerHeaders = { 'X-Canevif-Account': readerAccount.id };
       const puts = [];
       owner.on('request', request => {
         const path = new URL(request.url()).pathname;
@@ -405,7 +405,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       await stop.click();
       await expect(panel.locator('video[aria-label="Aperçu de l’enregistrement"]')).toBeVisible();
       const localDownload = panel.getByRole('link', { name: 'Télécharger la vidéo', exact: true });
-      await expect(localDownload).toHaveAttribute('download', /^enregistrement-monapp\.(webm|mp4)$/u);
+      await expect(localDownload).toHaveAttribute('download', /^enregistrement-canevif\.(webm|mp4)$/u);
       const name = await localDownload.getAttribute('download');
 
       const add = button(panel, 'Ajouter aux fichiers du tableau');
@@ -492,8 +492,8 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const filesPath = `${boardPath}/attachments`;
       const { user: ownerAccount } = await (await owner.request.get('/api/auth/me')).json();
       const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
-      const ownerHeaders = { 'X-MonApp-Account': ownerAccount.id };
-      const readerHeaders = { 'X-MonApp-Account': readerAccount.id };
+      const ownerHeaders = { 'X-Canevif-Account': ownerAccount.id };
+      const readerHeaders = { 'X-Canevif-Account': readerAccount.id };
       const openBoard = page => page.goto(`/?board=${id}`);
       const files = page => page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
       async function openOwnerFiles() {
@@ -522,7 +522,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const { files: stored } = await listed.json();
       expect(stored).toHaveLength(1);
       const [{ id: fileId, name }] = stored;
-      expect(name).toMatch(/^enregistrement-monapp\.(webm|mp4)$/u);
+      expect(name).toMatch(/^enregistrement-canevif\.(webm|mp4)$/u);
       const filePath = `${filesPath}/${fileId}`;
 
       const readBoard = async () => {

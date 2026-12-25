@@ -60,7 +60,7 @@ function observeResponseLease() {
   let expires: ViewDeadline | undefined;
   return {
     inspect(headers: Headers) {
-      if (!headers.has('X-MonApp-View-Lease-Ms')) return;
+      if (!headers.has('X-Canevif-View-Lease-Ms')) return;
       const duration = syncedCopyLeaseDuration(headers, Infinity);
       expires = { deadline: started + duration, wallDeadline: wallStarted + duration };
     },
@@ -125,7 +125,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     read.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4_000)]);
     const responseLease = observeResponseLease();
-    void request<{ table: TableView }>(path, 'GET', undefined, signal, { 'X-MonApp-Account': accountId, 'X-MonApp-Table-Relations': '1', 'X-MonApp-Table-Presentation': '1',
+    void request<{ table: TableView }>(path, 'GET', undefined, signal, { 'X-Canevif-Account': accountId, 'X-Canevif-Table-Relations': '1', 'X-Canevif-Table-Presentation': '1',
     }, responseLease.inspect).then(value => {
       if (controller.signal.aborted) return;
       signal.throwIfAborted();
@@ -183,7 +183,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     const input = { id: crypto.randomUUID(), draftScope, expectedText, expectedTableFields, text };
     const responseLease = observeResponseLease();
     void request<{ table: TableView; revision: number }>(path, 'PATCH', input, signal,
-      { 'X-MonApp-Account': accountId }, responseLease.inspect).then(value => {
+      { 'X-Canevif-Account': accountId }, responseLease.inspect).then(value => {
       if (controller.signal.aborted) return;
       signal.throwIfAborted();
       if (!freshProjection(lease.current) || (responseLease.expires && !freshProjection(responseLease.expires))) {
@@ -249,7 +249,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     try {
       const { savedPresentation } = await request<{ savedPresentation: SyncedTablePresentation }>(endpoint + '?view=table-presentation',
         'PUT', { draftScope, copyGeneration, sourceGeneration, expectedTag, presentation }, signal,
-        { 'X-MonApp-Account': accountId }, responseLease.inspect);
+        { 'X-Canevif-Account': accountId }, responseLease.inspect);
       signal.throwIfAborted();
       if (!freshProjection(lease.current) || (snapshot?.expires && !freshProjection(snapshot.expires))
           || (responseLease.expires && !freshProjection(responseLease.expires))) {

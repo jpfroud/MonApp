@@ -8,7 +8,7 @@ import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://visites.example.test:8443';
 const { host } = new URL(origin);
-const environment = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' };
+const environment = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1' };
 
 /** Un service entier. Une demande `x-essai-lent` reçoit sa réponse sans que le réseau la prenne, comme un client qui ne lit plus. */
 async function fixture(t) {
@@ -34,8 +34,8 @@ async function fixture(t) {
 
   function ask(path, { cookie, account, visit, scope, method = 'GET', body, name } = {}) {
     const json = body && JSON.stringify(body);
-    return httpRequest(url + path, { method, agent: false, headers: { Host: host, Origin: origin, ...cookie && { Cookie: cookie }, ...account && { 'X-MonApp-Account': account },
-      ...visit && { 'X-MonApp-Visit': visit }, ...scope && { 'X-MonApp-Visit-Scope': scope }, ...name && { 'X-Essai-Lent': name },
+    return httpRequest(url + path, { method, agent: false, headers: { Host: host, Origin: origin, ...cookie && { Cookie: cookie }, ...account && { 'X-Canevif-Account': account },
+      ...visit && { 'X-Canevif-Visit': visit }, ...scope && { 'X-Canevif-Visit-Scope': scope }, ...name && { 'X-Essai-Lent': name },
       ...json && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) } } }).once('error', () => {}).end(json);
   }
   async function call(path, options) {

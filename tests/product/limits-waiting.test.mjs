@@ -10,12 +10,12 @@ import { SharedState } from '../../server/postgres/shared.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://boards.example.test:8443';
-const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_VERSION_EMBEDS: '1' };
+const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1', CANEVIF_VERSION_EMBEDS: '1' };
 
 function call(app, path, { cookie, account, method = 'GET', body } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const request = send(app.url + path, { method, headers: { Host: new URL(origin).host, Origin: origin, ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
+    const request = send(app.url + path, { method, headers: { Host: new URL(origin).host, Origin: origin, ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
       ...(json && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }) } }, response => {
       let raw = '';
       response.setEncoding('utf8').on('data', chunk => { raw += chunk; }).on('end', () => {

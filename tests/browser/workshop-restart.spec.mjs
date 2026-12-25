@@ -42,8 +42,8 @@ async function meeting(browser, guests) {
         try { between(db); } finally { db.close(); }
         for (const page of pages) await expect(page.locator('#connection-status')).not.toContainText('En direct');
         // Le même port, dès qu’il se libère : c’est la même adresse pour les pages.
-        const { createMonAppServer } = await import('../../server/index.mjs');
-        const next = createMonAppServer({ dbPath: database.path, authRateLimit: false });
+        const { createCanevifServer } = await import('../../server/index.mjs');
+        const next = createCanevifServer({ dbPath: database.path, authRateLimit: false });
         await next.desksReady;
         next.server.listen(Number(port), '127.0.0.1');
         await once(next.server, 'listening');

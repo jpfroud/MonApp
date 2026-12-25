@@ -13,7 +13,7 @@ test('a board is born in a workspace without a room, for its author alone, and o
   installAdministration(database.path);
   app = await startServer(database.path);
   const [owner, member, guest, outsider] = await Promise.all(['owner', 'member', 'guest', 'outsider'].map(name => account(app.url, name)));
-  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
   const { data: { organization } } = await call(owner, '/api/organizations', 'POST', { name: 'Atelier' });
   for (const [person, role] of [[member, undefined], [guest, 'guest']]) {
     const { data: { token } } = await call(owner, `/api/organizations/${organization.id}/invites`, 'POST', role ? { role } : {});
@@ -30,7 +30,7 @@ test('a board is born in a workspace without a room, for its author alone, and o
   const refused = async (person, body) => { const { status, data } = await call(person, '/api/boards', 'POST', { name: 'Refusé', ...body }); return `${status} ${data.code}`; };
   assert.equal(await refused(guest, { organizationId: organization.id }), '403 guest_forbidden');
   assert.equal(await refused(outsider, { organizationId: organization.id }), await refused(outsider, { organizationId: crypto.randomUUID() }), 'un espace existant ne se devine pas');
-  const pinned = await request(app.url, '/api/boards', { cookie: member.cookie, method: 'POST', body: { name: 'Autre compte', organizationId: organization.id }, headers: { 'X-MonApp-Account': owner.id } });
+  const pinned = await request(app.url, '/api/boards', { cookie: member.cookie, method: 'POST', body: { name: 'Autre compte', organizationId: organization.id }, headers: { 'X-Canevif-Account': owner.id } });
   assert.equal(`${pinned.status} ${pinned.data.code}`, '403 library_account_changed');
   for (let index = 1; index < looseBoardLimit; index++) assert.equal((await call(member, '/api/boards', 'POST', { name: `N${index}`, organizationId: organization.id })).status, 201);
   assert.match(await refused(member, { organizationId: organization.id }), /^409 /u, 'un membre ne remplit pas l’espace à lui seul');

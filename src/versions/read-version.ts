@@ -18,9 +18,9 @@ export type VersionContent = {
 
 /** Ce que cette page sait lire d’une version : sans ces en-têtes, le service la rend sans ses mises en forme. */
 export const versionFormatHeaders = {
-  'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
-  'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
-  'X-MonApp-Text-Highlights': '1',
+  'X-Canevif-Version-Text-Formats': '1', 'X-Canevif-Version-Shape-Labels': '1',
+  'X-Canevif-Version-Table-Text-Formats': '1', 'X-Canevif-Version-Table-Text-Links': '1',
+  'X-Canevif-Text-Highlights': '1',
 };
 
 export function withCheckedFormats<Content extends Omit<VersionContent, 'version'>>(content: Content): Content {
@@ -38,5 +38,5 @@ export function withCheckedFormats<Content extends Omit<VersionContent, 'version
 export async function readVersion(request: ApiRequest, { boardId, accountId, versionId }: { boardId: string; accountId: string; versionId: string },
   signal: AbortSignal): Promise<VersionContent> {
   return withCheckedFormats(await request<VersionContent>(`/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}`,
-    'GET', undefined, signal, { 'X-MonApp-Account': accountId, ...versionFormatHeaders }));
+    'GET', undefined, signal, { 'X-Canevif-Account': accountId, ...versionFormatHeaders }));
 }

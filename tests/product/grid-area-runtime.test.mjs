@@ -29,7 +29,7 @@ async function fixture(t, objects) {
 
   const [owner, editor, reader] = await Promise.all(['Lou Grille', 'Sacha Édition', 'Camille Lecture'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, pin = user.id) => request(app.url, path, {
-    cookie: user.cookie, method, body, headers: pin === null ? {} : { 'X-MonApp-Account': pin },
+    cookie: user.cookie, method, body, headers: pin === null ? {} : { 'X-Canevif-Account': pin },
   });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Zones en grille', objects });
   assert.equal(imported.status, 201);
@@ -59,7 +59,7 @@ async function fixture(t, objects) {
     history: deleted => call(owner, path + '/history' + (deleted ? '?kind=deleted' : '')),
     restore: (revision, draftScope) => call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope }),
     archive: version => request(app.url, path + '/native-archive', {
-      cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id, ...(version && { 'X-MonApp-Native-Archive-Version': version }) },
+      cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id, ...(version && { 'X-Canevif-Native-Archive-Version': version }) },
     }),
     async readReimport(objects) {
       const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Disposition archivée', objects });

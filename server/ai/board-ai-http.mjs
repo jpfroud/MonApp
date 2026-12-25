@@ -58,7 +58,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
     // Rien n’est encore parti : l’erreur garde son code HTTP.
     if (!response.headersSent) throw error;
     const known = error instanceof RequestError;
-    if (!known) console.error('MonApp AI:', error?.name);
+    if (!known) console.error('Canevif AI:', error?.name);
     response.write(`${JSON.stringify({ type: 'error', code: known ? error.code : 'ai_unavailable', ...spoken(known ? error.spoken : 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.') })}\n`);
   } finally {
     leave();

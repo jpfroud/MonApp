@@ -48,7 +48,7 @@ async function fixture(t, objects = [first, second, outside]) {
 
   async function cluster(user, body, { action = '', pin = user.id } = {}) {
     const headers = { Cookie: user.cookie, 'Content-Type': 'application/json' };
-    if (pin) headers['X-MonApp-Account'] = pin;
+    if (pin) headers['X-Canevif-Account'] = pin;
     const response = await fetch(`${app.url}${path}/note-clusters${action ? `/${action}` : ''}`, {
       method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
     });
@@ -224,7 +224,7 @@ test('an unapplied preview belongs to the exact session and current editing scop
   try {
     const time = Date.now();
     sessions.replaceSession(null, digest(secondToken), f.editor.id, time, time + 30_000);
-    const secondConnection = { ...f.editor, cookie: `monapp_session=${secondToken}` };
+    const secondConnection = { ...f.editor, cookie: `canevif_session=${secondToken}` };
     assertError(await f.cluster(secondConnection, { ...input, previewToken: token }), 409, 'note_cluster_changed');
     sessions.deleteSession(digest(f.editor.cookie.split('=')[1]));
     assertError(await f.cluster(f.editor, { ...input, previewToken: token }), 401, 'unauthorized');
@@ -547,7 +547,7 @@ test('parent area preview checks unsupported roots, locked descendants, private 
   const f = await fixture(t, [...bad, grouped, mate, rotated, freeFrame, nestedFrame, { ...child, locked: true }, first, second, prepared]);
   const { draftScope } = await f.open(f.editor);
   const owner = await f.call(f.owner, '');
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const stage = await f.call(f.owner, '/frame-stages/' + prepared.id, { headers });
   const saved = await f.call(f.owner, '/frame-stages/' + prepared.id, { method: 'PUT', headers,
     body: { draftScope: owner.data.draftScope, frameRevision: stage.data.frameRevision, expectedVersion: null, notes: ['À venir'] } });
@@ -579,7 +579,7 @@ test('a canvas reduction or a private round blocks both fresh and pending parent
   const owner = await f.open(f.owner);
   const input = areaIntent(editor.draftScope, [first, second]);
   const { token } = await preview(f, input);
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const resize = (expectedVersion, bounds) => f.call(f.owner, '/appearance/canvas-bounds',
     { method: 'PATCH', headers, body: { draftScope: owner.draftScope, expectedVersion, bounds } });
   const blocked = async code => {
@@ -664,7 +664,7 @@ test('undo of a newly created area waits for removal of its outline pin', async 
   const { frame, token } = await preview(f, input);
   assert.equal((await f.cluster(f.editor, { ...input, previewToken: token })).status, 201);
   const before = await f.snapshot();
-  const headers = { 'X-MonApp-Account': f.editor.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const headers = { 'X-Canevif-Account': f.editor.id, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
   const path = '/presentation-outline';
   const edit = (action, expectedVersion) => f.call(f.editor, path, { method: 'PATCH', headers, body: {
     action, expectedVersion, observedRevision: before.revision, draftScope, objectId: frame.id, ...(action === 'add' && { kind: 'frame' }),

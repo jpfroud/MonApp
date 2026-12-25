@@ -14,7 +14,7 @@ async function board(t, objects = []) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const user = await account(app.url, 'Inès');
-  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id } });
   const { data: { board: { id } } } = await call('/api/boards', 'POST', { name: 'Charge' });
   const sql = new DatabaseSync(database.path);
   sql.exec('PRAGMA foreign_keys = OFF; BEGIN');

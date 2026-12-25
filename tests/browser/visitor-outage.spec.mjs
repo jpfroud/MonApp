@@ -72,8 +72,8 @@ test('a server that no longer offers the command gives the open text back', asyn
     await guest.keyboard.insertText('Une phrase à garder');
     // Un serveur plus ancien prend le relais : il ignore l’en-tête qui annonce les modifications.
     board.hooks.intercept = request => {
-      delete request.headers['x-monapp-visitor-edits'];
-      delete request.headersDistinct['x-monapp-visitor-edits'];
+      delete request.headers['x-canevif-visitor-edits'];
+      delete request.headersDistinct['x-canevif-visitor-edits'];
       return false;
     };
     board.liveSockets.at(-1).destroy();

@@ -8,7 +8,7 @@ import { copyClipboardScene, readClipboardScene, readSelection, writeClipboardSc
 import { areaContentSelection, areaScene, prepareAreaDrag } from '../../src/frame-layout.ts';
 import { selectionTables, tableLayoutsAfter } from '../../src/table-layouts.ts';
 
-const header = 'MonApp/1\n';
+const header = 'Canevif/1\n';
 const fields = ['text', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
 const rowLayout = { ids: [randomUUID()], edges: [] };
 const text = serializeTableText([['Tâche', 'Jours'], ['Dessiner', '3']]);

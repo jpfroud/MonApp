@@ -10,7 +10,7 @@ import { serviceBase, until } from './support.mjs';
 
 const options = { timeout: 120_000 };
 const revoke = (server, owner, board, { id }) => ok(call(server, `/api/boards/${board}/visitor-link/${id}`, { ...owner.access, method: 'DELETE' }));
-const read = (server, { cookie }, pins) => call(server, '/api/visitors/board', { cookie, headers: { ...pins, 'X-MonApp-Visitor-Edits': '1' } });
+const read = (server, { cookie }, pins) => call(server, '/api/visitors/board', { cookie, headers: { ...pins, 'X-Canevif-Visitor-Edits': '1' } });
 
 describe('visites entre pods', { concurrency: 3 }, () => {
   before(async t => { await serviceBase({ after: () => {} }, { migrated: false }); });
@@ -58,7 +58,7 @@ describe('visites entre pods', { concurrency: 3 }, () => {
       'sans témoin': [server => write(server, { cookie: '' }, pins, sticky()), 401],
       'témoin inventé': [server => write(server, { cookie: guest.cookie.replace(/.{8}$/u, 'AAAAAAAA') }, pins, sticky()), 401],
       'témoin d’une autre visite': [server => write(server, reader, pins, sticky()), 401],
-      'sans continuité': [server => write(server, guest, { 'X-MonApp-Visit': guest.linkId }, sticky()), 401],
+      'sans continuité': [server => write(server, guest, { 'X-Canevif-Visit': guest.linkId }, sticky()), 401],
       'lien en lecture seule': [server => write(server, reader, readerPage.pins, sticky()), 403],
       'vote en lecture seule': [server => call(server, '/api/visitors/voting', { cookie: reader.cookie, headers: readerPage.pins }), 401],
       'commentaires fermés': [server => call(server, `/api/visitors/comments?objectId=x&createdRevision=1`, { cookie: guest.cookie, headers: pins }), 403],
@@ -85,7 +85,7 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     // Une autre visite s’en va, par le pod qui ne tient pas le tableau : seules ses pages se ferment.
     const gone = await enter(a, visits);
     const page = await visit(a, gone);
-    await ok(call(b, '/api/visitors/session', { method: 'DELETE', cookie: gone.cookie, headers: { 'X-MonApp-Visit': gone.linkId } }));
+    await ok(call(b, '/api/visitors/session', { method: 'DELETE', cookie: gone.cookie, headers: { 'X-Canevif-Visit': gone.linkId } }));
     assert.equal(await page.closed, 1008);
     assert.equal((await write(a, gone, page.pins, sticky())).status, 401);
     assert.equal(far.socket.readyState, 1);
@@ -160,7 +160,7 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     if (code) assert.equal(await closed, code); else await closed;
     // La page réessaie, comme dans le navigateur.
     await until(async () => { page = await visit(b, guest).catch(() => ({})); return page.code === 101 || pause(200); }, 20_000);
-    assert.equal(page.ready.scope, pins['X-MonApp-Visit-Scope']);
+    assert.equal(page.ready.scope, pins['X-Canevif-Visit-Scope']);
     const before = confirmed.length;
     await until(() => confirmed.length > before + 5, 20_000);
     stopped = true;
@@ -195,24 +195,24 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     const { servers: [a, b], owner, board } = await open(t);
     const live = await member(a, board, owner.cookie);
     const activity = randomUUID();
-    const change = body => call(b, `/api/boards/${board}/activities`, { ...owner.access, headers: { ...owner.access.headers, 'X-MonApp-Draft-Scope': live.scope }, method: 'POST', body });
+    const change = body => call(b, `/api/boards/${board}/activities`, { ...owner.access, headers: { ...owner.access.headers, 'X-Canevif-Draft-Scope': live.scope }, method: 'POST', body });
     await ok(change({ action: 'start', id: activity, kind: 'quiz', prompt: 'Question', settings: { options: ['Un', 'Deux'], correctOption: 1 } }));
-    const invited = await ok(call(b, `/api/boards/${board}/activities/audience`, { ...owner.access, headers: { ...owner.access.headers, 'X-MonApp-Draft-Scope': live.scope }, method: 'POST', body: { activityId: activity, lifetimeMinutes: 15 } }), 201);
+    const invited = await ok(call(b, `/api/boards/${board}/activities/audience`, { ...owner.access, headers: { ...owner.access.headers, 'X-Canevif-Draft-Scope': live.scope }, method: 'POST', body: { activityId: activity, lifetimeMinutes: 15 } }), 201);
     const { cookie, data: { scope } } = await ok(call(b, '/api/audience/join', { method: 'POST', body: { code: invited.data.code } }));
-    const pins = { 'X-MonApp-Activity-Session': scope };
+    const pins = { 'X-Canevif-Activity-Session': scope };
     const answer = (server, headers = pins, who = cookie, value = 1) => call(server, '/api/audience/round', { method: 'POST', cookie: who, headers, body: { action: 'answer', id: activity, expectedResponseVersion: 0, value } });
     for (const server of [a, b]) {
       await ok(call(server, '/api/audience/round', { cookie, headers: pins }));
       const said = await answer(server);
       assert.equal(said.status, 200, JSON.stringify(said.data));
-      assert.equal((await answer(server, { 'X-MonApp-Activity-Session': randomUUID() })).status, 401);
+      assert.equal((await answer(server, { 'X-Canevif-Activity-Session': randomUUID() })).status, 401);
       assert.equal((await answer(server, pins, '')).status, 401);
     }
     // La réponse renvoyée à l’autre pod est la même : elle ne compte qu’une fois, et une autre valeur est refusée.
     assert.equal((await answer(b, pins, cookie, 2)).status, 409);
     const stranger = await person(b, 'Ana');
     assert.equal((await call(b, `/api/boards/${board}/activities/audience`, { ...stranger.access, method: 'DELETE', body: { id: invited.data.audience.id } })).status, 404);
-    await ok(call(b, `/api/boards/${board}/activities/audience`, { ...owner.access, headers: { ...owner.access.headers, 'X-MonApp-Draft-Scope': live.scope }, method: 'DELETE', body: { id: invited.data.audience.id } }));
+    await ok(call(b, `/api/boards/${board}/activities/audience`, { ...owner.access, headers: { ...owner.access.headers, 'X-Canevif-Draft-Scope': live.scope }, method: 'DELETE', body: { id: invited.data.audience.id } }));
     for (const server of [a, b]) assert.equal((await answer(server)).status, 401);
   });
 
@@ -285,7 +285,7 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     // Sur une machine lente, l’attente d’une place finit en 503 : comme la page, on redemande.
     const again = async guest => {
       for (let turn = 0; ; turn++) {
-        const answer = await read(b, guest, { 'X-MonApp-Visit': guest.linkId });
+        const answer = await read(b, guest, { 'X-Canevif-Visit': guest.linkId });
         if (answer.status !== 503 || turn === 4) return answer;
         await pause(500);
       }

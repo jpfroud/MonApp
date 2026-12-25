@@ -171,7 +171,7 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     for (let left = 2; left > 0 && !signal.aborted; left -= 1) {
       try {
         const { receipt } = await request<{ receipt?: Receipt }>(`/api/boards/${encodeURIComponent(boardId)}/scene-placements`, signal, 'POST', body,
-          { 'X-MonApp-Account': accountId }, scenePatience);
+          { 'X-Canevif-Account': accountId }, scenePatience);
         if (signal.aborted) return;
         if (receipt?.id === id && Number.isSafeInteger(receipt.revision)) {
           const { revision } = receipt;

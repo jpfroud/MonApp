@@ -2,7 +2,7 @@
 # Certificats jetables pour les parcours visiteurs, TLS et OIDC : une autorité et un serveur
 # localhost valables un jour, comme tests/support/new-oidc-test-cert.ps1, avec openssl. Rien n’est installé
 # dans le système ; tout reste dans .local/tls, ignoré par Git.
-# eval "$(scripts/agent/tls-certs.sh)" définit MONAPP_OIDC_BROWSER_CERTS et NODE_EXTRA_CA_CERTS.
+# eval "$(scripts/agent/tls-certs.sh)" définit CANEVIF_OIDC_BROWSER_CERTS et NODE_EXTRA_CA_CERTS.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 target="$PWD/.local/tls"
@@ -24,7 +24,7 @@ if ! openssl x509 -checkend 7200 -noout -in "$target/server.pem" >/dev/null 2>&1
 distinguished_name = name
 prompt = no
 [name]
-CN = MonApp Loopback Test CA
+CN = Canevif Loopback Test CA
 [ca]
 basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, keyCertSign
@@ -49,4 +49,4 @@ CONF
   mv "$work" "$target"
   trap - EXIT
 fi
-printf 'export MONAPP_OIDC_BROWSER_CERTS=%q\nexport NODE_EXTRA_CA_CERTS=%q\n' "$target" "$target/ca.pem"
+printf 'export CANEVIF_OIDC_BROWSER_CERTS=%q\nexport NODE_EXTRA_CA_CERTS=%q\n' "$target" "$target/ca.pem"

@@ -921,7 +921,7 @@ export default function App() {
         if (account && canComplete) {
           const accountId = account.id;
           const verified = await request<{ user: User }>('/auth/oidc/complete-verification', 'POST', {},
-            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
+            AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': accountId })
             .then(result => result?.user?.id === accountId, () => false);
           if (controller.signal.aborted) return;
           // Read the browser's resulting session after the server has rotated the cookie.
@@ -1127,7 +1127,7 @@ export default function App() {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
     const startedAt = window.location.href;
     const current = () => !controller.signal.aborted && window.location.href === startedAt && canResumeInvitation(accountId, invitationToken);
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     async function redeem(invitation: IdentityInvitation) {
       let destination: string | undefined;
       let organizationId: string | null = null;
@@ -1163,7 +1163,7 @@ export default function App() {
     setBoardError(null);
     setArchivedScene(null);
     const path = `/boards/${encodeURIComponent(boardId)}`;
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     const metadata = enterBoard(() => request<BoardOpening>(`${path}${boardOpeningQuery}`, 'GET', undefined, controller.signal, headers),
       () => request<{ arrived: boolean }>(`${path}/general-access`, 'POST', {}, controller.signal, headers), `${accountId}:${boardId}`).catch(error => {
       if (!controller.signal.aborted && error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
@@ -1184,7 +1184,7 @@ export default function App() {
         // Peut-être archivé : son propriétaire l’ouvre en lecture. Pour toute autre personne, le premier refus reste.
         try {
           const [{ archive }, module] = await Promise.all([request<{ archive: ArchivedScene }>(`/boards/archived/${encodeURIComponent(boardId)}`, 'GET', undefined,
-            controller.signal, { 'X-MonApp-Account': accountId }), renderer]);
+            controller.signal, { 'X-Canevif-Account': accountId }), renderer]);
           if (!controller.signal.aborted) { setCanvasModule(module); setArchivedScene({ accountId, scene: archive }); }
           return;
         } catch { /* Le message d’accès d’origine s’affiche. */ }
@@ -1218,7 +1218,7 @@ export default function App() {
       const reading = ++version;
       try {
         const result = await request<InboxPage>('/notifications?limit=1', 'GET', undefined, controller.signal,
-          { 'X-MonApp-Account': accountId });
+          { 'X-Canevif-Account': accountId });
         if (!controller.signal.aborted && reading === version) setInboxUnread(result);
       } catch (failure) {
         if (!controller.signal.aborted && reading === version && notificationAccountUnavailable(failure)) {
@@ -1446,11 +1446,11 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   useEffect(() => {
     const controller = new AbortController();
     void request<Snapshot>(`${path}?metadata=1`, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
-      { 'X-MonApp-Account': user.id }).then(next => { if (!controller.signal.aborted) setData(next); })
+      { 'X-Canevif-Account': user.id }).then(next => { if (!controller.signal.aborted) setData(next); })
       .catch(failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [path, user.id]);
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const title = { share: t('Partager'), details: t('Informations du tableau'), move: data?.board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon'), archive: t('Archiver le tableau') }[kind];
   if (!data) return <Dialog title={title} icon="boards" restoreFocus={trigger} onClose={close}>
     {error ? <p className="form-error" role="alert">{error}</p> : <p className="field-hint" role="status">{t('Chargement…')}</p>}
@@ -1666,7 +1666,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    request<{ boards: BoardSummary[]; nativeArchiveBatch?: boolean; boardDeparture?: boolean; personPage?: boolean; templates?: boolean }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+    request<{ boards: BoardSummary[]; nativeArchiveBatch?: boolean; boardDeparture?: boolean; personPage?: boolean; templates?: boolean }>('/boards', 'GET', undefined, signal, { 'X-Canevif-Account': user.id })
       .then(({ boards, nativeArchiveBatch, boardDeparture, personPage, templates }) => {
         if (controller.signal.aborted) return;
         setCanDownloadArchiveBatch(nativeArchiveBatch === true);
@@ -1762,7 +1762,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     try {
       const deadline = AbortSignal.timeout(10_000);
       const { favorite } = await request<{ favorite: boolean }>(`/boards/${encodeURIComponent(board.id)}/favorite`,
-        desired ? 'PUT' : 'DELETE', undefined, signal ? AbortSignal.any([signal, deadline]) : deadline, { 'X-MonApp-Account': user.id });
+        desired ? 'PUT' : 'DELETE', undefined, signal ? AbortSignal.any([signal, deadline]) : deadline, { 'X-Canevif-Account': user.id });
       if (signal?.aborted) return;
       setBoards(previous => previous?.map(item => item.id === board.id ? { ...item, favorite } : item) ?? null);
     } finally {
@@ -1788,7 +1788,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
 
   async function importNativeBoard(name: string, objects: BoardObject[], importId: string) {
     const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { name, objects, importId },
-      AbortSignal.timeout(15_000), { 'X-MonApp-Account': user.id });
+      AbortSignal.timeout(15_000), { 'X-Canevif-Account': user.id });
     openBoard(board.id);
   }
 
@@ -1801,7 +1801,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   async function abandonDiagramBatch(input: DiagramBatchSubmission, signal: AbortSignal) {
     const accountId = requireDiagramBatchAccount(input.spaceId);
     const receipt = await request<{ abandoned: boolean }>('/boards/import-batch', 'DELETE', { importId: input.importId },
-      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-Canevif-Account': accountId });
     signal.throwIfAborted();
     if (typeof receipt?.abandoned !== 'boolean') throw new Error(t('La confirmation de l’abandon est incomplète.'));
     if (!receipt.abandoned) setLoadAttempt(value => value + 1);
@@ -1810,7 +1810,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   async function importDiagramBatch(input: DiagramBatchSubmission, signal: AbortSignal) {
     const accountId = requireDiagramBatchAccount(input.spaceId);
     const { boards } = await request<{ boards: BoardSummary[] }>('/boards/import-batch', 'POST', input,
-      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-MonApp-Account': accountId });
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)]), { 'X-Canevif-Account': accountId });
     signal.throwIfAborted();
     if (!Array.isArray(boards) || boards.length !== input.boards.length || boards.some(board =>
       typeof board?.id !== 'string' || !board.id || typeof board.name !== 'string')) throw new Error(t('La confirmation de l’import est incomplète.'));
@@ -2455,9 +2455,9 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
       const formatted = new Set(archive?.textFormats.map(({ objectId }) => objectId));
       const shapeLabels = archive?.objects.some(object => richTextShapeLabel(object) && formatted.has(object.id));
       const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { ...boardData, importId: importAttempt.current },
-        AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId,
-          ...(shapeLabels && { 'X-MonApp-Native-Archive-Shape-Labels': '1' }),
-          ...(archive?.tableTextFormats?.length && { 'X-MonApp-Native-Archive-Cell-Formats': '1' }) });
+        AbortSignal.timeout(15_000), { 'X-Canevif-Account': accountId,
+          ...(shapeLabels && { 'X-Canevif-Native-Archive-Shape-Labels': '1' }),
+          ...(archive?.tableTextFormats?.length && { 'X-Canevif-Native-Archive-Cell-Formats': '1' }) });
       openBoard(board.id);
     } catch (error) { setError(errorText(error)); }
     finally { setPhase(null); }
@@ -4601,7 +4601,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const controller = new AbortController();
     setMemberReadFailed(false);
     void request<Pick<Snapshot, 'members'>>(`/boards/${encodeURIComponent(initialBoard.id)}?metadata=1`, 'GET', undefined,
-      controller.signal, { 'X-MonApp-Account': user.id }).then(data => {
+      controller.signal, { 'X-Canevif-Account': user.id }).then(data => {
       if (!controller.signal.aborted) setMembers(current => current ?? data.members);
     }).catch(() => {
       if (!controller.signal.aborted) setMemberReadFailed(true);
@@ -4827,17 +4827,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const BoardSpaceMove = spaceMoveModule?.default;
   const spaceMovePath = `/boards/${encodeURIComponent(initialBoard.id)}/space-move`;
   const loadSpaceMove = useCallback((signal: AbortSignal) => request<BoardSpaceMoveOptions>(spaceMovePath, 'GET', undefined, signal,
-    { 'X-MonApp-Account': user.id }), [spaceMovePath, user.id]);
+    { 'X-Canevif-Account': user.id }), [spaceMovePath, user.id]);
   const previewSpaceMove = useCallback((input: { destinationSpaceId: string; draftScope: string }, signal: AbortSignal) =>
-    request<{ preview: BoardSpaceMovePreview }>(`${spaceMovePath}/preview`, 'POST', input, signal, { 'X-MonApp-Account': user.id }),
+    request<{ preview: BoardSpaceMovePreview }>(`${spaceMovePath}/preview`, 'POST', input, signal, { 'X-Canevif-Account': user.id }),
   [spaceMovePath, user.id]);
   const moveBoardSpace = useCallback((input: { destinationSpaceId: string; draftScope: string; previewToken: string }, signal: AbortSignal) =>
-    request<BoardSpaceMoveResult>(spaceMovePath, 'POST', input, signal, { 'X-MonApp-Account': user.id }), [spaceMovePath, user.id]);
+    request<BoardSpaceMoveResult>(spaceMovePath, 'POST', input, signal, { 'X-Canevif-Account': user.id }), [spaceMovePath, user.id]);
   const [classificationModule, classificationLoadError] = useBoardModule(dialog === 'classification' && Boolean(board.organizationId), loadBoardClassificationDialog);
   const [classificationSaving, setClassificationSaving] = useState(false);
   const classificationPath = `/boards/${encodeURIComponent(initialBoard.id)}/classification`;
   const loadBoardClassification = useCallback(async (signal: AbortSignal) => {
-    return request<BoardClassificationView>(classificationPath, 'GET', undefined, signal, { 'X-MonApp-Account': user.id });
+    return request<BoardClassificationView>(classificationPath, 'GET', undefined, signal, { 'X-Canevif-Account': user.id });
   }, [classificationPath, user.id]);
   const [roomChatModule, roomChatLoadError] = useBoardModule(panel === 'discussion' && !accessLost && !loggingOut, loadRoomChat);
   const [workshopModule, workshopLoadError] = useBoardModule(panel === 'workshop' && !accessLost && !loggingOut, loadBoardWorkshop);
@@ -4904,7 +4904,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return followLink(href, false);
   }, [followLink]);
   const readBoardNames = useCallback(async (signal: AbortSignal) => {
-    const { boards } = await request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id });
+    const { boards } = await request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, signal, { 'X-Canevif-Account': user.id });
     return new Map(boards.map(({ id, name }) => [id, name]));
   }, [user.id]);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
@@ -5346,7 +5346,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     request(objectId, generation, change, signal) {
       const endpoint = `/boards/${encodeURIComponent(board.id)}/table-shared-view/${encodeURIComponent(objectId)}?generation=${generation}`;
       return request<SharedTableViewState>(endpoint, change ? 'PUT' : 'GET',
-        change && { ...change, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+        change && { ...change, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
     },
   } : undefined;
   const canCompareVersion = board.role === 'owner' && canReplicateContent && contentReady && status === 'live'
@@ -5379,7 +5379,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('La note a changé depuis cette comparaison. Recalculez la comparaison.'));
     }
     await request<{ revision: number }>(`/boards/${encodeURIComponent(board.id)}/versions/${encodeURIComponent(versionId)}`, 'PATCH',
-      { ...input, draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      { ...input, draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
   }
 
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
@@ -5462,7 +5462,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
   const votes = useShownVotes({ access: accessLost || loggingOut ? null : votingAccess, voting, changes: votingChanges, spread: 120,
-    memory: { storage: 'local', key: `monapp:hidden-votes:${user.id}:${board.id}` }, stayOnBoard: presenting, say: setNotice });
+    memory: { storage: 'local', key: `canevif:hidden-votes:${user.id}:${board.id}` }, stayOnBoard: presenting, say: setNotice });
   useEffect(() => {
     votingChanged.current = () => {
       voting.changed();
@@ -5498,7 +5498,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !privateRoundActive && noteEditorBadges !== undefined;
   const noteEditorScope = noteEditorSurface ? `${board.id}/${user.id}/${board.role}` : undefined;
   const readNoteEditors = useCallback((query: string, signal: AbortSignal) => request<NoteEditorSnapshot>(
-    `/boards/${encodeURIComponent(board.id)}/note-last-editors${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id }), [board.id, user.id]);
+    `/boards/${encodeURIComponent(board.id)}/note-last-editors${query}`, 'GET', undefined, signal, { 'X-Canevif-Account': user.id }), [board.id, user.id]);
   /** Pendant une bascule, la liaison et la demande peuvent joindre deux versions : la lecture d’avant prend le relais. */
   const readFirstEditors = useCallback(async (queries: readonly string[], signal: AbortSignal) => {
     for (const query of queries.slice(0, -1)) {
@@ -5535,7 +5535,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       await request(`/boards/${encodeURIComponent(board.id)}/note-last-editors`, 'PUT',
         { ids, show, observedRevision: sync.revision, draftScope: scope }, AbortSignal.timeout(8_000),
-        { 'X-MonApp-Account': user.id });
+        { 'X-Canevif-Account': user.id });
     } catch (error) {
       if (socket.current === connection && sync.draftScope === scope && authorizeNoteEditor()) setNotice(errorText(error));
     }
@@ -5617,19 +5617,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   outlineScope.current = activeOutlineScope;
   const scopedOutline = loadedOutlineScope.current === activeOutlineScope ? presentationOutline : undefined;
   const canEditOutline = outlineAvailable && !remoteOutline && canEdit && facilitating && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
-  const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Titles': '1',
-    ...(outlineParagraphs && { 'X-MonApp-Outline-Paragraphs': '1' }),
-    ...(outlineFrames && { 'X-MonApp-Outline-Frames': '1' }),
-    ...(outlineFrames && !remoteOutline && { 'X-MonApp-Outline-Nesting': '1' }),
-    ...(outlineSingleObjects && { 'X-MonApp-Outline-Objects': '1' }) }), [outlineParagraphs, outlineFrames, outlineSingleObjects, remoteOutline, user.id]);
+  const outlineHeaders = useMemo<Record<string, string>>(() => ({ 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Titles': '1',
+    ...(outlineParagraphs && { 'X-Canevif-Outline-Paragraphs': '1' }),
+    ...(outlineFrames && { 'X-Canevif-Outline-Frames': '1' }),
+    ...(outlineFrames && !remoteOutline && { 'X-Canevif-Outline-Nesting': '1' }),
+    ...(outlineSingleObjects && { 'X-Canevif-Outline-Objects': '1' }) }), [outlineParagraphs, outlineFrames, outlineSingleObjects, remoteOutline, user.id]);
   const readPresentationOutline = useCallback((signal: AbortSignal) =>
     request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Instructions': '1' }),
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-Canevif-Outline-Instructions': '1' }),
   [presentationOutlinePath, outlineHeaders]);
   const readOutlineInstruction = useCallback((id: string, generation: number, signal: AbortSignal) => {
     const target = new URLSearchParams({ objectId: id, generation: String(generation) });
     return request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions?${target}`, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Marks': '1' });
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-Canevif-Outline-Marks': '1' });
   }, [presentationOutlinePath, outlineHeaders]);
 
   useLayoutEffect(() => () => { outlineAction.current?.controller.abort(); }, [activeOutlineScope]);
@@ -5672,7 +5672,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const readMilestones = useCallback(async (signal: AbortSignal) => {
     const epoch = milestoneReadEpoch.current;
     const result = await request<TimelineMilestoneState>(milestonePath, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
     signal.throwIfAborted();
     if (epoch === milestoneReadEpoch.current && (!knownMilestones.current || result.version >= knownMilestones.current.version)) {
       knownMilestones.current = result;
@@ -5683,7 +5683,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const saveMilestones = useCallback((expectedVersion: number, milestones: TimelineMilestone[], signal: AbortSignal) => {
     if (!editMilestones || !sync.draftScope || !sync.writeAllowed) return Promise.reject(new Error(t('Reconnectez le tableau avant de modifier ses jalons.')));
     return request<TimelineMilestoneState>(milestonePath, 'PUT', { expectedVersion, milestones, draftScope: sync.draftScope },
-      AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-MonApp-Account': user.id });
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-Canevif-Account': user.id });
   }, [editMilestones, milestonePath, sync, user.id]);
   const milestoneAccess = useMemo<TimelineMilestoneAccess>(() => ({ revision: milestoneRevision, canEdit: editMilestones,
     read: readMilestones, save: saveMilestones }), [editMilestones, milestoneRevision, readMilestones, saveMilestones]);
@@ -6955,7 +6955,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (event.code === 1006 && (navigator.onLine || renewingBeforeSnapshot)) {
           const url = `/api/boards/${encodeURIComponent(initialBoard.id)}${boardOpeningQuery}`;
           const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(3000),
-            headers: { 'X-MonApp-Account': user.id } }).catch(() => null);
+            headers: { 'X-Canevif-Account': user.id } }).catch(() => null);
           if (response?.status !== 403 && response?.body) void response.body.cancel().catch(() => {});
           if (!alive || socket.current !== connection) return;
           refused = Boolean(response && [401, 403, 404].includes(response.status));
@@ -9877,7 +9877,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     void runPresentationOutlineAction(true, async signal => {
       const { readableElsewhere } = await request<{ readableElsewhere?: true }>(`${presentationOutlinePath}/covers`, 'PATCH',
         { action: hide ? 'hide' : 'reveal', objectId: id, generation, draftScope },
-        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
       if (readableElsewhere) setOutlineOrderStatus(readableElsewhereNotice);
     }, error => setOutlineOrderStatus(errorText(error)));
   }
@@ -9909,7 +9909,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setOutlineOrderStatus('');
       const { outline } = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
         { action: 'move', objectId: id, anchorId, side, expectedVersion, observedRevision, draftScope },
-        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Instructions': '1' });
+        AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-Canevif-Outline-Instructions': '1' });
       if (current()) {
         setPresentationOutline(previous => previous?.version === expectedVersion ? outline : previous);
         setOutlineRefresh(value => value + 1);
@@ -10369,7 +10369,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const { receipt } = await request<{ receipt: GridAreaReceipt }>(noteClusterPath + '/grid-areas', 'POST',
-            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-Canevif-Account': user.id });
           setGridAreaPreview(previous => previous === pending ? { ...pending, revision: receipt.lastRevision } : previous);
           return receipt;
         } catch (error) {
@@ -10416,7 +10416,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const { receipt } = await request<{ receipt: GridAreaReceipt<AreaLayoutPlan> }>(noteClusterPath + '/area-layouts', 'POST',
-            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-Canevif-Account': user.id });
           return receipt;
         } catch (error) {
           if (!retry || gridAreaScope() !== draftScope || (error instanceof ApiRequestError && error.status < 500)) throw error;
@@ -10603,7 +10603,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const { receipt } = await request<{ receipt: NoteClusterReceipt }>(`${noteClusterPath}/${endpoint}${path}`, 'POST',
-            { ...payload, draftScope: scope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+            { ...payload, draftScope: scope }, AbortSignal.timeout(7500), { 'X-Canevif-Account': user.id });
           return receipt;
         } catch (error) {
           if (!retry || sync.draftScope !== scope || (error instanceof ApiRequestError && error.status < 500)) throw error;
@@ -10646,7 +10646,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         try {
           const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(7500)]);
           const { receipt } = await request<{ receipt: ConnectorStepReceipt }>(noteClusterPath + '/connector-steps', 'POST',
-            input, signal, { 'X-MonApp-Account': user.id });
+            input, signal, { 'X-Canevif-Account': user.id });
           if (!current()) return;
           if (replication.current.epoch !== epoch) {
             setNotice(t('Confirmez la commande de connecteur après la reconnexion.'));
@@ -11303,7 +11303,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]);
       const fields = await Promise.all(objectIds.map(async id => normalizeTableFieldState(await request<unknown>(
         `/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(id)}`,
-        'GET', undefined, signal, { 'X-MonApp-Account': user.id }))));
+        'GET', undefined, signal, { 'X-Canevif-Account': user.id }))));
       if (controller.signal.aborted || tableCopyScope() !== scope || socket.current !== connection
         || privateRoundEpoch.current !== roundEpoch || replication.current.epoch !== replicationEpoch) return;
       if (selectionContext.current !== selection || fields.some((field, index) => !field || sync.objects.get(objectIds[index]) !== sources[index]
@@ -11360,7 +11360,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]);
-          const headers = { 'X-MonApp-Account': user.id };
+          const headers = { 'X-Canevif-Account': user.id };
           const { receipt } = batch
             ? await request<{ receipt: WorkshopShapeBatchReceipt }>(noteClusterPath + '/workshop/duplicate-shapes', 'POST', input, signal, headers)
             : await request<{ receipt: WorkshopShapeCopyReceipt }>(noteClusterPath + '/workshop/duplicate-shape', 'POST', input, signal, headers);
@@ -11518,7 +11518,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]);
-          const headers = { 'X-MonApp-Account': user.id };
+          const headers = { 'X-Canevif-Account': user.id };
           const receipts = inputs.length === 1
             ? [(await request<{ receipt: BoardObjectConversionReceipt }>(noteClusterPath + '/object-conversion/' + encodeURIComponent(inputs[0].currentObject.id),
               'POST', inputs[0], signal, headers)).receipt]
@@ -11645,7 +11645,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         try {
           if (!current() || blockedByPresentation()) return;
           const { receipt } = await request<{ receipt: StickyLockBatchReceipt }>(noteClusterPath + '/object-lock', 'POST', input,
-            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-MonApp-Account': user.id });
+            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-Canevif-Account': user.id });
           if (!current()) return;
           const changedCount = input.items.filter(({ locked, expectedLocked }) => locked !== expectedLocked).length;
           if (receipt?.requestId !== input.requestId || !Number.isSafeInteger(receipt.firstRevision)
@@ -11739,7 +11739,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           for (let retry = true; ; retry = false) {
             try {
               return await request<T>(noteClusterPath + '/object-lock' + path, method, body, AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
-                { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope! });
+                { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': scope! });
             } catch (failure) {
               // La même demande retrouve son reçu si seule la réponse s’est perdue.
               if (!retry || !current() || failure instanceof ApiRequestError && failure.status < 500) throw failure;
@@ -11817,7 +11817,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const current = () => !controller.signal.aborted && unlockAllCurrentScope.current === unlockAllScope;
     void request<{ preview: StickyUnlockAllPreview }>(unlockAllPath, 'GET', undefined,
       AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]),
-      { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': unlockAllScope }).then(result => {
+      { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': unlockAllScope }).then(result => {
       if (current()) setUnlockAllPreview(result.preview);
     }, error => {
       if (current()) setUnlockAllError(errorText(error));
@@ -11864,7 +11864,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           const { receipt } = await request<{ receipt: StickyUnlockAllReceipt }>(unlockAllPath, 'POST', input,
-            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-MonApp-Account': user.id });
+            AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), { 'X-Canevif-Account': user.id });
           if (!current()) return;
           if (receipt?.requestId !== input.requestId || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.count)
             || receipt.count < 1 || receipt.count > stickyLockBatchLimit || receipt.lastRevision !== receipt.firstRevision + receipt.count - 1) {
@@ -11926,7 +11926,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const imageCropPath = useCallback((objectId: string) =>
     `/boards/${encodeURIComponent(board.id)}/image-crops/${encodeURIComponent(objectId)}`, [board.id]);
   const imageCropHeaders = useCallback((lease: ImageCropLease) =>
-    ({ 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': lease.scope }), [user.id]);
+    ({ 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': lease.scope }), [user.id]);
   const isImageCropLeaseCurrent = useCallback((lease: ImageCropLease) => {
     const { local, shared, offerId } = diagramPresentation.current;
     return imageCropCurrentScope.current === lease.scope && sync.draftScope === lease.scope && !sync.terminal
@@ -12799,7 +12799,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     checkAreaSelection();
     const { preview } = await request<{ preview: NoteClusterTransport[E]['preview'] }>(`${noteClusterPath}/${endpoint}/preview`, 'POST',
-      { ...input, draftScope, noteIds: noteClusterIds }, signal, { 'X-MonApp-Account': user.id });
+      { ...input, draftScope, noteIds: noteClusterIds }, signal, { 'X-Canevif-Account': user.id });
     signal.throwIfAborted();
     checkAreaSelection();
     if (parentArea && (!('members' in preview) || !sameAreaMembers(parentArea.members, preview.members))) {
@@ -13504,7 +13504,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const watch = tableFieldWatch.current;
     if (watch?.objectId === id && watch.fields) return watch.fields;
     return normalizeTableFieldState(await request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(id)}`,
-      'GET', undefined, undefined, { 'X-MonApp-Account': user.id, 'X-MonApp-Table-Relations': '1' }));
+      'GET', undefined, undefined, { 'X-Canevif-Account': user.id, 'X-Canevif-Table-Relations': '1' }));
   }
 
   /** Objets posés sur ce tableau, quand le serveur sait les faire suivre dans le même envoi. */
@@ -14116,7 +14116,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setCoverPublishing(true);
     try {
       const { cover } = await request<{ cover: { tag: string } | null }>(`/boards/${encodeURIComponent(board.id)}/cover`, 'PUT',
-        { image, expectedTag, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-MonApp-Account': user.id });
+        { image, expectedTag, draftScope: sync.draftScope }, AbortSignal.any([signal, AbortSignal.timeout(12_000)]), { 'X-Canevif-Account': user.id });
       if (signal.aborted) return;
       if (started === coverChanges.current) setBoard(current => ({ ...current, coverTag: cover?.tag }));
       setNotice(cover ? t('Couverture enregistrée.') : t('Couverture retirée.'));
@@ -14129,7 +14129,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setClassificationSaving(true);
     try {
       const { classification } = await request<{ classification: BoardClassification }>(classificationPath, 'PUT',
-        { ...input, draftScope: sync.draftScope }, signal, { 'X-MonApp-Account': user.id });
+        { ...input, draftScope: sync.draftScope }, signal, { 'X-Canevif-Account': user.id });
       if (signal.aborted) return;
       if (started === classificationChanges.current) {
         const label = classification.labels.find(item => item.id === classification.labelId);
@@ -14144,7 +14144,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEdit || status !== 'live' || !sync.draftScope) throw new Error(t('Reconnectez-vous au tableau pour analyser ses textes.'));
     const { result } = await request<{ result: BoardDiscoveryResult }>(
       `/boards/${encodeURIComponent(board.id)}/data-discovery`, 'POST', { draftScope: sync.draftScope }, signal,
-      { 'X-MonApp-Account': user.id },
+      { 'X-Canevif-Account': user.id },
     );
     return result;
   }
@@ -14154,7 +14154,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEdit || status !== 'live' || !scope) throw new Error(t('Reconnectez-vous au tableau pour consulter son dernier résultat.'));
     const { scheduled } = await request<{ scheduled: ScheduledBoardDiscovery | null }>(
       `/boards/${encodeURIComponent(board.id)}/data-discovery`, 'GET', undefined, signal,
-      { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': scope },
+      { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': scope },
     );
     return scheduled;
   }
@@ -14166,7 +14166,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Reconnectez-vous au tableau pour insérer une copie liée.'));
     }
     const receipt = await request<{ copyId: string; revision: number }>(`/boards/${encodeURIComponent(board.id)}/synced-copies`, 'POST',
-      { ...attempt, draftScope }, signal, { 'X-MonApp-Account': user.id });
+      { ...attempt, draftScope }, signal, { 'X-Canevif-Account': user.id });
     signal.throwIfAborted();
     if (socket.current !== connection || connection.readyState !== WebSocket.OPEN || sync.draftScope !== draftScope || !sync.writeAllowed) {
       throw new Error(t('La confirmation est indisponible. Réessayez avec le même lien.'));
@@ -14450,7 +14450,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const observedRevision = sync.revision;
     const confirmation = request<{ proof: string }>(noteClusterPath + '/workshop/duplicate-shapes', 'POST',
       { draftScope: access.scope, observedRevision, preparePaste: sourceIds, ...(mixed && { mixed: true }) },
-      AbortSignal.timeout(6500), { 'X-MonApp-Account': user.id }).catch(error => ({ error: errorText(error) }));
+      AbortSignal.timeout(6500), { 'X-Canevif-Account': user.id }).catch(error => ({ error: errorText(error) }));
     const saved = { ...access, round: privateRoundEpoch.current, sourceIds, observedRevision, mixed, encoded, written: false, confirmation };
     workshopClipboard.current = saved;
     return () => { saved.written = contextWriteSession.current === session; };
@@ -15247,7 +15247,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const documentSuggestionTransport = useMemo<DocumentSuggestionTransport | undefined>(() => {
     if (!suggestionsId || !suggestionsScope) return;
     const path = `/boards/${encodeURIComponent(board.id)}/document-suggestions/${encodeURIComponent(suggestionsId)}`;
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     return {
       accountId: user.id,
       subscribe(notify) {
@@ -15255,7 +15255,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         documentSuggestionsRead.current = entry;
         return () => { if (documentSuggestionsRead.current === entry) documentSuggestionsRead.current = null; };
       },
-      read: signal => request(path, 'GET', undefined, signal, { ...headers, 'X-MonApp-Draft-Scope': suggestionsScope }),
+      read: signal => request(path, 'GET', undefined, signal, { ...headers, 'X-Canevif-Draft-Scope': suggestionsScope }),
       change: (change, signal) => request(path, 'POST', { ...change, draftScope: suggestionsScope }, signal, headers),
     };
   }, [board.id, suggestionsId, suggestionsScope, user.id]);
@@ -15374,7 +15374,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       };
       assertCurrent();
       const path = `/boards/${encodeURIComponent(board.id)}/document-export/${encodeURIComponent(identity.id)}`;
-      const headers = { 'X-MonApp-Account': user.id };
+      const headers = { 'X-Canevif-Account': user.id };
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
       let validator: string | null = null;
       const snapshot = await request<{ text: string }>(path, 'GET', undefined, signal, headers, responseHeaders => {
@@ -15388,7 +15388,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       assertCurrent();
       let verifiedRevision = Number.NaN;
       const confirmation = await request<undefined>(path, 'GET', undefined, signal, { ...headers, 'If-Match': validator }, responseHeaders => {
-        const revision = responseHeaders.get('X-MonApp-Board-Revision');
+        const revision = responseHeaders.get('X-Canevif-Board-Revision');
         const number = Number(revision);
         if (Number.isSafeInteger(number) && number >= 0 && String(number) === revision) verifiedRevision = number;
       });
@@ -15447,11 +15447,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown;
             gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
-            { 'X-MonApp-Account': user.id, ...(version && { 'X-MonApp-Native-Archive-Version': String(version) }),
-              ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-MonApp-Native-Archive-Links': '1' }),
-              ...(version && sync.richTextHighlights && { 'X-MonApp-Text-Highlights': '1' }),
-              ...(version && shapeLabels && { 'X-MonApp-Native-Archive-Shape-Labels': '1' }),
-              ...(cellFormats && { 'X-MonApp-Native-Archive-Cell-Formats': '1' }) })
+            { 'X-Canevif-Account': user.id, ...(version && { 'X-Canevif-Native-Archive-Version': String(version) }),
+              ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-Canevif-Native-Archive-Links': '1' }),
+              ...(version && sync.richTextHighlights && { 'X-Canevif-Text-Highlights': '1' }),
+              ...(version && shapeLabels && { 'X-Canevif-Native-Archive-Shape-Labels': '1' }),
+              ...(cellFormats && { 'X-Canevif-Native-Archive-Cell-Formats': '1' }) })
           : undefined,
       ]);
       requireExportAccess(epoch);
@@ -15505,7 +15505,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (data.size > nativeBoardFileLimit && (rich || archiveObjects.some(object => object.stickySketch?.length))) {
         throw new Error(t('L’archive enrichie dépasse la limite de 15 Mo.'));
       }
-      downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
+      downloadBoardContent(epoch, data, `${board.name}.canevif.json`);
       if (!gridArchive && objects.some(isGridArea)) setNotice(t('L’archive conserve la disposition des zones en grille dans des zones libres.'));
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -15863,7 +15863,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
             textFormats?: EditablePowerPointTextFormat[]; plannerColumnIds?: string[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
-            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1', 'X-MonApp-Pptx-Planners': '1', 'X-MonApp-Text-Highlights': '1' }),
+            { 'X-Canevif-Account': user.id, 'X-Canevif-Pptx-Text-Formats': '1', 'X-Canevif-Pptx-Planners': '1', 'X-Canevif-Text-Highlights': '1' }),
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
@@ -16116,7 +16116,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     setOpenedFile(undefined);
-    attachmentOrigin.current = canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null;
+    attachmentOrigin.current = canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.canevif-canvas__surface') ?? null;
     setAttachmentTarget(undefined);
     setAttachmentPages({ id: tile.attachmentId, point: { x: tile.x + tile.w + 60, y: tile.y }, authorize });
     setMenu(false);
@@ -16127,7 +16127,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const draftScope = sync.draftScope;
     if (!facilitating || !canEdit || !draftScope || status !== 'live') throw new Error(t('Rouvrez le tableau en direct pour modifier les outils.'));
     const endpoint = `/boards/${encodeURIComponent(board.id)}/workshop/tools${next.hidden ? '?participantTools=1' : next.shapes === undefined ? '' : '?shapeTools=1'}`;
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     try {
       const { workshopTools: confirmed } = await request<{ workshopTools: unknown }>(endpoint, 'PATCH',
         { ...(next.hidden ? { active: next.active, hidden: next.hidden } : next), expectedVersion, draftScope }, AbortSignal.timeout(6500), headers);
@@ -16382,7 +16382,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const placementV3 = Boolean(placementV3Target);
     const objectPath = '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(targetId)
       + (releaseOnly ? '?v3-release=1' : placementV3 ? '?v3=1' : '');
-    const headers = { 'X-MonApp-Account': user.id, ...((releaseOnly || placementV3) && { 'X-MonApp-Draft-Scope': facilitatorScope }) };
+    const headers = { 'X-Canevif-Account': user.id, ...((releaseOnly || placementV3) && { 'X-Canevif-Draft-Scope': facilitatorScope }) };
     function requireCurrentTarget(signal: AbortSignal) {
       signal.throwIfAborted();
       const state = facilitatorSync.current;
@@ -16458,7 +16458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const target = confirmedEditorLock;
     const releaseOnly = isV3ReleaseTarget(target, sync.facilitatorLockV3Release);
     const lockPath = '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(target.id) + (releaseOnly ? '?v3-release=1' : '');
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': facilitatorScope };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': facilitatorScope };
     const transport: EditorUnlockTransport = {
       current() {
         const state = facilitatorSync.current;
@@ -16500,7 +16500,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const v3ReleaseList = useMemo<V3ReleaseTransport | undefined>(() => {
     if (!v3ReleaseListAvailable || !facilitatorScope || !facilitatorSocket) return undefined;
     const path = `/boards/${encodeURIComponent(board.id)}/object-lock`;
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': facilitatorScope };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': facilitatorScope };
     function requireCurrent(signal: AbortSignal) {
       signal.throwIfAborted();
       if (!transport.current()) throw new Error(t('Vos droits ou le contexte de l’atelier ont changé.'));
@@ -16548,7 +16548,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     tableFieldWatch.current = watch;
     const controller = new AbortController();
     void request<unknown>(`/boards/${encodeURIComponent(initialBoard.id)}/table-fields/${encodeURIComponent(selectedTableId)}`,
-      'GET', undefined, controller.signal, { 'X-MonApp-Account': user.id, 'X-MonApp-Table-Relations': '1' }).then(value => {
+      'GET', undefined, controller.signal, { 'X-Canevif-Account': user.id, 'X-Canevif-Table-Relations': '1' }).then(value => {
       if (tableFieldWatch.current !== watch || watch.applied) return;
       watch.fields = normalizeTableFieldState(value);
       setSelectedFields({ objectId: selectedTableId, state: watch.fields });
@@ -16772,7 +16772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function changeBoardSettings(patch: Partial<Omit<BoardSettings, 'version'>>, expectedVersion: number) {
     const { settings } = await request<{ settings: unknown }>(`/boards/${encodeURIComponent(board.id)}/appearance/settings`, 'PATCH',
-      { ...patch, expectedVersion, draftScope: sync.draftScope }, AbortSignal.timeout(6500), { 'X-MonApp-Account': user.id });
+      { ...patch, expectedVersion, draftScope: sync.draftScope }, AbortSignal.timeout(6500), { 'X-Canevif-Account': user.id });
     acceptBoardSettings(settings);
   }
 
@@ -16780,7 +16780,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const draftScope = sync.draftScope;
     if (board.role !== 'owner' || !canEdit || !draftScope || status !== 'live') throw new Error(t('Rouvrez le tableau en direct pour modifier ses dimensions.'));
     const endpoint = `/boards/${encodeURIComponent(board.id)}/appearance/canvas-bounds`;
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     function accept(value: unknown) {
       if (!isBoardCanvasBoundsState(value)) throw new Error(t('Le réglage du canevas n’a pas pu être confirmé.'));
       setCanvasBounds(current => current && current.version >= value.version ? current : value);
@@ -17276,7 +17276,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const path = '/boards/' + encodeURIComponent(board.id) + '/note-last-editors/' + encodeURIComponent(target.id)
         + '?observedRevision=' + target.observedRevision + (target.type === 'sticky' ? '' : target.type === 'text' || target.type === 'rect' || target.type === 'ellipse' ? '&objects=1' : '&objects=all');
       void request<StickyInformation | NativeObjectInformation>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-        { 'X-MonApp-Account': user.id }).then(data => {
+        { 'X-Canevif-Account': user.id }).then(data => {
         if (!current() || !data || !Number.isSafeInteger(data.revision) || data.revision < target.observedRevision) return;
         const note = target.type === 'sticky' && 'note' in data ? data.note
           : 'scope' in data && data.scope === 'native-object-information-v1' && target.type !== 'sticky' ? data.object : undefined;
@@ -17421,7 +17421,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const { present } = await request<{ present: boolean }>(
         `/boards/${encodeURIComponent(board.id)}/sticky-reactions/${encodeURIComponent(objectId)}`, 'PATCH', { kind, observedRevision },
-        AbortSignal.any([requestScope.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id });
+        AbortSignal.any([requestScope.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': user.id });
       if (!requestScope.signal.aborted && socket.current === directReactionConnection && checkOrganizationProof.current()) {
         setNotice(!present ? t('Votre réaction a été retirée.') : stickyReactionNamesAvailable
           ? t('Votre réaction a été ajoutée. Les membres du tableau peuvent voir qui a réagi.') : t('Votre réaction a été ajoutée.'));
@@ -17839,7 +17839,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const v3 = resume?.v3 ?? ((!sync.objectHolds || sync.facilitatorLockV3Placement) && targets.some(object => object.type === 'rect'));
     if (v3 && !sync.facilitatorLockV3Placement) return;
     const path = '/boards/' + encodeURIComponent(board.id) + '/object-lock?facilitator=' + (v3 ? '3' : '1');
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     function authorized() {
       const { local, shared, offerId } = diagramPresentation.current;
       return activeProtection.current.scope === protectionScope && socket.current === facilitatorSocket
@@ -17932,7 +17932,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const plainLockRoute = (object: BoardObject) => object.type !== 'rect' || sync.objectHolds && !sync.facilitatorLockV3Release;
   const objectLockPath = (object: BoardObject) => '/boards/' + encodeURIComponent(board.id) + '/object-lock/' + encodeURIComponent(object.id);
-  const objectLockHeaders = () => ({ 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': sync.draftScope ?? '' });
+  const objectLockHeaders = () => ({ 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': sync.draftScope ?? '' });
   async function readObjectLock(object: BoardObject, signal: AbortSignal) {
     return parseLockState(await request(objectLockPath(object) + (plainLockRoute(object) ? '' : object.locked ? '?v3-release=1' : '?v3=1'), 'GET', undefined, signal, objectLockHeaders()));
   }
@@ -20345,7 +20345,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function fileControls(tile: BoardObject) {
     const { kind } = fileFormat(tile);
-    const open = () => openVideo(tile, canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null);
+    const open = () => openVideo(tile, canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.canevif-canvas__surface') ?? null);
     return <BarGroup>
       <BarAction label={kind === 'video' ? t('Lire la vidéo') : t('Ouvrir le fichier')} icon={kind === 'video' ? <Icon name="play" size={17}/> : <Eye size={17} aria-hidden="true"/>} expanded={openedFile?.id === tile.id} run={open}/>
       {kind === 'pdf' && canPlacePdfPages && !boardFiles.find(tile.attachmentId)?.blocked && <BarAction label={t('Extraire les pages')} icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
@@ -20671,7 +20671,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const input = { requestId: crypto.randomUUID(), noteIds, groups };
         const endpoint = 'note-theme-clusters';
         const { preview } = await request<{ preview: NoteClusterTransport[typeof endpoint]['preview'] }>(`${noteClusterPath}/${endpoint}/preview`, 'POST',
-          { ...input, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+          { ...input, draftScope }, AbortSignal.timeout(7500), { 'X-Canevif-Account': user.id });
         await poseNoteCluster(endpoint, { ...input, previewToken: preview.token }, draftScope);
         setNotice(feature === 'tone' ? t('Post-it regroupés par ton.') : t('Post-it regroupés par thème.'));
       }}/>;
@@ -21065,7 +21065,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function toggleFavorite() {
     try {
       const { favorite } = await request<{ favorite: boolean }>(`/boards/${encodeURIComponent(board.id)}/favorite`, board.favorite ? 'DELETE' : 'PUT', undefined,
-        AbortSignal.timeout(10_000), { 'X-MonApp-Account': user.id });
+        AbortSignal.timeout(10_000), { 'X-Canevif-Account': user.id });
       setBoard(current => ({ ...current, favorite }));
       setNotice(favorite ? t('Ajouté à vos favoris.') : t('Retiré de vos favoris.'));
     } catch (failure) { setNotice(errorText(failure)); }
@@ -21141,7 +21141,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const path = `/api/boards/${encodeURIComponent(board.id)}/workshop?timerPause=1`;
     return {
       ...(leadsSettings && { name: { value: board.name, save: async name => {
-        const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', { name }, undefined, { 'X-MonApp-Account': user.id });
+        const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', { name }, undefined, { 'X-Canevif-Account': user.id });
         setBoard(current => ({ ...data.board, favorite: current.favorite }));
       } } }),
       ...(canEdit && status === 'live' && { background: { value: background, save: changeBackground } }),
@@ -22989,7 +22989,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     const query = new URLSearchParams({ limit: '30' });
     if (unreadOnly) query.set('unread', '1');
     if (cursor) query.set('cursor', cursor);
-    return request<InboxPage>(`/notifications?${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': accountId });
+    return request<InboxPage>(`/notifications?${query}`, 'GET', undefined, signal, { 'X-Canevif-Account': accountId });
   }, [accountId, unreadOnly]);
 
   useEffect(() => {
@@ -23070,7 +23070,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     let reload = false;
     try {
       const result = await request<{ notification: InboxNotification; unreadCount: number }>(`/notifications/${encodeURIComponent(item.id)}`,
-        'PATCH', { read }, undefined, { 'X-MonApp-Account': accountId });
+        'PATCH', { read }, undefined, { 'X-Canevif-Account': accountId });
       setUnread({ unreadCount: result.unreadCount, accessRequests: page?.accessRequests, spaceRequests: page?.spaceRequests });
       setPage(previous => previous && {
         ...previous,
@@ -23597,7 +23597,7 @@ function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, clo
     try {
       const { board: updated } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}`, 'PATCH', {
         ...(descriptionChanged && { description }), ...(statusChanged && { status: draftStatus }),
-      }, undefined, { 'X-MonApp-Account': accountId });
+      }, undefined, { 'X-Canevif-Account': accountId });
       onSaved(updated);
       close();
     } catch (failure) { setError(errorText(failure)); }
@@ -23648,7 +23648,7 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
     setError('');
     try {
       const path = `/boards/${encodeURIComponent(board.id)}`;
-      const headers = accountId ? { 'X-MonApp-Account': accountId } : undefined;
+      const headers = accountId ? { 'X-Canevif-Account': accountId } : undefined;
       if (lifetime) {
         const { board: current } = await request<{ board: BoardSummary }>(`${path}?metadata=1`, 'GET', undefined,
           AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]), headers);
@@ -23687,7 +23687,7 @@ function ArchiveDialog({ board, accountId, close, onArchive, canArchive }: { boa
     if (!canArchive()) { setError(t('Attendez la synchronisation avant d’archiver le tableau.')); return; }
     setBusy(true);
     setError('');
-    try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE', undefined, undefined, { 'X-MonApp-Account': accountId }); onArchive(); }
+    try { await request(`/boards/${encodeURIComponent(board.id)}`, 'DELETE', undefined, undefined, { 'X-Canevif-Account': accountId }); onArchive(); }
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -23751,7 +23751,7 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
       params.set('createdRevision', String(query.createdRevision));
     }
     void request<ObjectActivityPage>(`/boards/${encodeURIComponent(boardId)}/object-history/${encodeURIComponent(target.id)}?${params}`,
-      'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId }).then(data => {
+      'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': accountId }).then(data => {
       if (!valid()) return;
       if (data.scope !== 'object-activity-v1' || data.objectId !== target.id || data.observedRevision !== target.observedRevision
         || !Number.isSafeInteger(data.createdRevision) || data.createdRevision > data.observedRevision

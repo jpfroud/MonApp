@@ -22,7 +22,7 @@ async function fixture(t) {
   const otherAnchor = { objectId: 'another-note', createdRevision: 7 };
   const expiresAt = Date.now() + 60_000;
   const visitors = Array.from({ length: 3 }, (_, index) => {
-    const cookie = '__Host-monapp_visitor=c1.' + randomBytes(32).toString('base64url');
+    const cookie = '__Host-canevif_visitor=c1.' + randomBytes(32).toString('base64url');
     return { cookie, linkId: index === 2 ? otherLink : linkId, scope: randomBytes(32).toString('hex'), allowed: true };
   });
   const sessions = new Map(visitors.map(actor => [visitorSessionHash({ headers: { cookie: actor.cookie } }), actor]));

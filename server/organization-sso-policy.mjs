@@ -39,7 +39,7 @@ export function createOrganizationSsoPolicy(db) {
 // Active markers require explicit admission by the server runtime or the read-only compatibility check.
 export function openOrganizationSsoPolicyRegistry(db, { allowEnforced = false, includeDisabled = false } = {}) {
   const table = 'organization_sso_policies';
-  const unavailable = () => Object.assign(new Error('MonApp organization SSO registry is unavailable'), {
+  const unavailable = () => Object.assign(new Error('Canevif organization SSO registry is unavailable'), {
     code: 'organization_sso_policy_unavailable',
   });
   const entry = db.prepare('SELECT name, type FROM main.sqlite_schema WHERE lower(name) = ?').get(table);
@@ -86,7 +86,7 @@ export function openOrganizationSsoPolicyRegistry(db, { allowEnforced = false, i
     enforced ||= policy.enforced === 1;
   }
   if (!enforced && !includeDisabled) return null;
-  if (enforced && !allowEnforced) throw Object.assign(new Error('MonApp organization SSO runtime is disabled'), {
+  if (enforced && !allowEnforced) throw Object.assign(new Error('Canevif organization SSO runtime is disabled'), {
     code: 'organization_sso_policy_activation_unavailable',
   });
   const activeForMember = db.prepare(`

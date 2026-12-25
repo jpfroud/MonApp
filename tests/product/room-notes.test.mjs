@@ -8,7 +8,7 @@ async function fixture(t) {
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, member, outsider] = await Promise.all(['Nour', 'Camille', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, Origin: app.url, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, Origin: app.url, ...headers } });
   async function ok(user, path, method, body, status = 200) {
     const response = await call(user, path, method, body);
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(response.data)}`);
@@ -38,7 +38,7 @@ test('a starred room belongs to one account, and only to an account that sees th
   assert.equal((await rooms(member))[0].favorite, true);
   assert.equal((await rooms(owner))[0].favorite, undefined);
   assert.equal((await star(outsider)).status, 404);
-  assert.equal((await star(member, 'PUT', { 'X-MonApp-Account': owner.id })).status, 403);
+  assert.equal((await star(member, 'PUT', { 'X-Canevif-Account': owner.id })).status, 403);
   // L’accès retiré, l’étoile ne montre rien et se retire encore.
   await setRole(null);
   assert.deepEqual(await rooms(member), []);

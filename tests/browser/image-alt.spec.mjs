@@ -63,7 +63,7 @@ test('image descriptions are readable and export accessible names or explicit de
     const { user } = await json(await owner.request.get('/api/auth/me'));
     const original = { id: randomUUID(), type: 'image', x: 40, y: 60, w: 240, h: 140, url: png, text: 'Légende de l’image' };
     const imported = await owner.request.post('/api/boards/import', {
-      headers: { 'X-MonApp-Account': user.id }, data: { name: boardName, importId: randomUUID(), objects: [original] },
+      headers: { 'X-Canevif-Account': user.id }, data: { name: boardName, importId: randomUUID(), objects: [original] },
     });
     const { board } = await json(imported, 201);
     await grantByApi(owner, board.id, readerEmail, 'viewer');
@@ -121,7 +121,7 @@ test('image descriptions are readable and export accessible names or explicit de
     const otherDescription = 'Description publiée par un autre onglet';
     const kept = 'Description conservée après conflit';
     await input.fill(kept);
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;

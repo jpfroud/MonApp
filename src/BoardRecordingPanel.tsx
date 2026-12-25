@@ -70,7 +70,7 @@ export default function BoardRecordingPanel({ close, scope }: { close: () => voi
       if (request.current !== controller) return;
       const url = URL.createObjectURL(blob);
       videoUrl.current = url;
-      setPreview({ id: crypto.randomUUID(), blob, url, name: mimeType === 'video/mp4' ? 'enregistrement-monapp.mp4' : 'enregistrement-monapp.webm' });
+      setPreview({ id: crypto.randomUUID(), blob, url, name: mimeType === 'video/mp4' ? 'enregistrement-canevif.mp4' : 'enregistrement-canevif.webm' });
       setPhase('review');
     } catch {
       if (request.current !== controller) return;
@@ -102,7 +102,7 @@ export default function BoardRecordingPanel({ close, scope }: { close: () => voi
     setError('');
     try {
       await sendBoardAttachment(`/api/boards/${encodeURIComponent(scope.boardId)}/attachments`, preview.id, preview.name,
-        preview.blob, { 'X-MonApp-Account': scope.accountId, 'X-MonApp-Draft-Scope': scope.draftScope },
+        preview.blob, { 'X-Canevif-Account': scope.accountId, 'X-Canevif-Draft-Scope': scope.draftScope },
         AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]));
       if (!controller.signal.aborted) setUpload('sent');
     } catch (failure) {

@@ -129,7 +129,7 @@ function waitForProjection(reader, path, matches = () => true) {
 }
 
 async function expectRichProjection(response, source, placements, copyIds, version) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
   const values = await response.json();
   expect(Object.keys(values).sort()).toEqual(['copies', 'materials']);
   const { copies, materials } = values;
@@ -172,7 +172,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     const copyIds = [];
     for (const { object } of placements) {
       const id = randomUUID();
-      const receipt = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+      const receipt = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
         id, sourceBoardId: source.id, sourceObjectId: object.id, draftScope: scope, x: object.x, y: object.y,
       } }), 201);
       expect(receipt.copyId).toBe(id);
@@ -184,7 +184,7 @@ test('rich linked copies render native previews and keep their persistent scene 
       copyIds.map(id => ({ id, type: 'rect', text: neutral })),
     );
     const privateValues = [...before, ...after, ...placements.map(item => item.object.id), source.id,
-      'monapp-document/1', 'monapp-chart/1', 'monapp-table/1'];
+      'canevif/document', 'canevif/chart', 'canevif/table'];
     for (const value of privateValues) expect(JSON.stringify(persisted.objects)).not.toContain(value);
 
     await reader.bringToFront();
@@ -205,7 +205,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     await expect(reader.getByRole('dialog', { name: 'Document', exact: true })).toHaveCount(0);
     await expect(reader.getByTestId('canvas-text-editor')).toHaveCount(0);
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -243,7 +243,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     });
     await json(await owner.request.delete(`${sourcePath}/share?email=${encodeURIComponent(email)}`));
     const revoked = await neutralResponse;
-    expect(await revoked.request().headerValue('x-monapp-projection')).toBe('compact');
+    expect(await revoked.request().headerValue('x-canevif-projection')).toBe('compact');
     expect(await revoked.json()).toEqual({ copies: copyIds.map(id => ({ id })), materials: [] });
     await expectPaint(canvas, [], copyIds.length);
     await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
@@ -289,7 +289,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const { draftScope, revision: initialRevision } = await json(await owner.request.get(targetPath));
     const copyIds = [];
     for (const original of [shape, frame, direct]) {
-      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
         id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
       } }), 201);
       copyIds.push(copyId);
@@ -303,11 +303,11 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const paint = (entries, color) => Object.fromEntries(entries.map(label => [label, color]));
     const plainInk = paint(labels, '#283057');
     await expect.poll(ink).toEqual(plainInk);
-    expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
-    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('11');
-    expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
+    expect(await initial.request().headerValue('x-canevif-synced-text-formats')).toBe('1');
+    expect(await initial.request().headerValue('x-canevif-frame-projection')).toBe('11');
+    expect(initial.headers()['x-canevif-synced-text-formats']).toBe('1');
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`,
       [['account', user.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1'],
@@ -332,7 +332,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
       const fields = [{ id: randomUUID(), kind: 'text' }];
       const rowLayout = { ids: [randomUUID()], edges: [] };
       const gridFields = async () => json(await owner.request.get(`${sourcePath}/table-fields/${table.id}`, {
-        headers: { 'X-MonApp-Table-Relations': '1' },
+        headers: { 'X-Canevif-Table-Relations': '1' },
       }));
       const initialize = { id: randomUUID(), kind: 'update', objectId: table.id, expectedText: table.text,
         expectedTableFields: await gridFields(), patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } };
@@ -363,7 +363,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     // Let the real endpoint serve its historical representation while the same reader stays open.
     await reader.route(url => url.pathname === copiesPath, async route => {
       const headers = await route.request().allHeaders();
-      delete headers['x-monapp-synced-text-formats'];
+      delete headers['x-canevif-synced-text-formats'];
       const response = await route.fetch({ headers });
       await route.fulfill({ response });
     });
@@ -414,19 +414,19 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
     const { draftScope } = await json(await owner.request.get(targetPath));
     const copyIds = [];
     for (const object of [direct, frame]) {
-      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+      const { copyId } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
         id: randomUUID(), draftScope, sourceBoardId: source.id, sourceObjectId: object.id, x: object.x, y: object.y,
       } }), 201);
       copyIds.push(copyId);
     }
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`, [['account', user.id], ['richText', '1'], ['richTextCells', '1'], ['richTextCellLinks', '1']]);
     await writer.open;
     const snapshot = await writer.next(message => message.type === 'snapshot');
     for (const [index, table] of [direct, nested].entries()) {
       const fields = [{ id: randomUUID(), kind: 'text' }];
       const rowLayout = { ids: [randomUUID()], edges: [] };
-      const state = async () => json(await owner.request.get(`/api/boards/${source.id}/table-fields/${table.id}`, { headers: { 'X-MonApp-Table-Relations': '1' } }));
+      const state = async () => json(await owner.request.get(`/api/boards/${source.id}/table-fields/${table.id}`, { headers: { 'X-Canevif-Table-Relations': '1' } }));
       const initialize = { id: randomUUID(), kind: 'update', objectId: table.id, expectedText: table.text,
         expectedTableFields: await state(), patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } };
       writer.send({ type: 'op', draftScope: snapshot.draftScope, op: initialize });
@@ -443,7 +443,7 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
     const projection = waitForProjection(reader, copiesPath);
     await reader.goto(`/?board=${target}`);
     const delivered = await projection;
-    expect(await delivered.request().headerValue('x-monapp-frame-projection')).toBe('11');
+    expect(await delivered.request().headerValue('x-canevif-frame-projection')).toBe('11');
     const data = await delivered.json();
     expect(JSON.stringify(data)).toContain(destinations[0]);
     expect(JSON.stringify(data)).toContain(destinations[1]);

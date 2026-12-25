@@ -168,7 +168,7 @@ test('a selection containing a grid note keeps its dimensions and disables incom
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const areaId = randomUUID();
   const response = await page.request.post(`/api/boards/${board.id}/grid-areas`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { id: randomUUID(), draftScope: initial.draftScope,
+    headers: { 'X-Canevif-Account': user.id }, data: { id: randomUUID(), draftScope: initial.draftScope,
       observedRevision: initial.revision, areas: [{ id: areaId, expected: null,
         next: { x: -300, y: -160, w: 240, text: 'Zone', noteIds: [inside.id] } }],
       notes: [{ id: inside.id, expected: { x: inside.x, y: inside.y, w: inside.w, h: inside.h, parentId: null } }],

@@ -81,7 +81,7 @@ async function postFrom(page, board, suffix, accountId, status, action) {
   await action();
   const response = await received;
   expect(response.status()).toBe(status);
-  expect(response.request().headers()['x-monapp-account']).toBe(accountId);
+  expect(response.request().headers()['x-canevif-account']).toBe(accountId);
   return { request: response.request().postDataJSON(), body: await response.json() };
 }
 

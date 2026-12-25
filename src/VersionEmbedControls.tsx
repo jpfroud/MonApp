@@ -76,7 +76,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
     setBusy(true);
     setError('');
     if (action !== 'read') setNotice('');
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     try {
       if (action === 'publish' && options && 'origin' in options) {
         if (attempt.current?.parentOrigin !== options.origin || attempt.current.days !== options.days ||

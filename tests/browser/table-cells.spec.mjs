@@ -5,7 +5,7 @@ import { droppedCommand, openAtStartView, redoReady, registerByApiWithLegacyCanv
 // Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
 test.use({ serviceWorkers: 'block' });
 
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
 
 async function start(page, fields = {}) {

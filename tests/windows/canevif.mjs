@@ -23,7 +23,7 @@ const write = text => { const all = fake(); all.base.ecrits.push(text); change(a
 const calls = () => (existsSync(join(bin, 'journal.jsonl')) ? readFileSync(join(bin, 'journal.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).join(' ')) : []);
 const home = () => join(profile, 'Canevif');
 const state = () => JSON.parse(readFileSync(join(home(), 'etat.json'), 'utf8'));
-const serves = () => (fake().ancien?.sert ? 'ancien' : fake().monapp?.sert ? fake().monapp.image.split('-').at(-1) : '');
+const serves = () => (fake().ancien?.sert ? 'ancien' : fake().canevif?.sert ? fake().canevif.image.split('-').at(-1) : '');
 
 async function play(version, options = [], input = '') {
   rmSync(join(bin, 'journal.jsonl'), { force: true });
@@ -65,27 +65,27 @@ beforeEach(() => {
   mkdirSync(profile, { recursive: true });
   rmSync(home(), { recursive: true, force: true });
   writeFileSync(join(bin, 'docker.json'), JSON.stringify({ commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])),
-    formerName, volumes: {}, base: null, copies: {}, monapp: null, postgres: null, ancien: null }));
+    formerName, volumes: {}, base: null, copies: {}, canevif: null, postgres: null, ancien: null }));
 });
 
 test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde', async () => {
   const output = await succeeds('aaaaaaa');
   assert.match(output, /Canevif aaaaaaa est prêt : https:\/\/localhost:8443/u, 'accents lus');
   assert.match(output, /Personne n'a été désigné/u);
-  assert.equal(fake().monapp.acces.ecoute, '127.0.0.1');
+  assert.equal(fake().canevif.acces.ecoute, '127.0.0.1');
   const key = join(root, 'aaaaaaa', 'clé $IA.txt');
   writeFileSync(key, 'essai');
   await succeeds('aaaaaaa', ['-IaAdresse', 'http://host.docker.internal:11434/v1', '-IaModele', 'modele $essai', '-IaCle', 'clé $IA.txt', '-Inscription', 'fermee', '-Reseau', 'pc-essai']);
   await succeeds('bbbbbbb', [], '\n');
-  const { environnement, montages, acces } = fake().monapp;
-  assert.deepEqual([environnement.MONAPP_AI_MODEL, environnement.MONAPP_PASSWORD_REGISTRATION, acces.hote, acces.ecoute], ['modele $$essai', '0', 'pc-essai', '0.0.0.0']);
+  const { environnement, montages, acces } = fake().canevif;
+  assert.deepEqual([environnement.CANEVIF_AI_MODEL, environnement.CANEVIF_PASSWORD_REGISTRATION, acces.hote, acces.ecoute], ['modele $$essai', '0', 'pc-essai', '0.0.0.0']);
   assert.equal(montages.length, 1);
   assert.ok(montages[0].source.endsWith('clé $$IA.txt') && montages[0].read_only === true, JSON.stringify(montages));
   rmSync(key);
   assert.match(await fails('bbbbbbb'), /-SansIa/u);
   assert.equal(serves(), 'bbbbbbb', 'signalé avant tout arrêt');
   await succeeds('bbbbbbb', ['-SansIa']);
-  assert.deepEqual(fake().monapp.montages, []);
+  assert.deepEqual(fake().canevif.montages, []);
   const compose = join(root, 'bbbbbbb', 'compose.yaml'), good = readFileSync(compose);
   writeFileSync(compose, `${good}# changé\n`);
   assert.match(await fails('bbbbbbb'), /a changé/u);
@@ -106,7 +106,7 @@ test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé
   assert.equal(serves(), 'ancien');
   await succeeds('aaaaaaa', [], 'OUI\n\n');
   assert.equal(serves(), 'aaaaaaa');
-  assert.equal(fake().monapp.environnement.MONAPP_VISITOR_LINKS, '0');
+  assert.equal(fake().canevif.environnement.CANEVIF_VISITOR_LINKS, '0');
   write('PostgreSQL');
   await succeeds('bbbbbbb');
   await succeeds('bbbbbbb', ['-Retour', '-AvantPostgreSQL'], 'OUI\n');
@@ -156,7 +156,7 @@ test('coupure puis relance refusée, état perdu, état vidé', async () => {
   assert.equal(serves(), 'aaaaaaa', 'Canevif repart quand même');
   rmSync(join(home(), 'etat.json'));
   await succeeds('bbbbbbb');
-  assert.equal(fake().monapp.environnement.MONAPP_PASSWORD_REGISTRATION, '0', 'réglages retrouvés par Docker');
+  assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0', 'réglages retrouvés par Docker');
   writeFileSync(join(home(), 'etat.json'), '');
   assert.match(await fails('bbbbbbb'), /illisible/u);
   assert.equal(serves(), 'bbbbbbb');
@@ -181,7 +181,7 @@ function age() {
   writeFileSync(join(folder, 'reglages.json'), JSON.stringify({ ...settings, services: { [formerName]: canevif } }));
   const volumes = Object.fromEntries(Object.entries(all.volumes).map(([name, pieces]) => [name.replace('canevif', formerName), pieces]));
   volumes[`${formerName}-data`].push('clé des liens');
-  change({ volumes, sessions: 3, monapp: { ...all.monapp, service: formerName, environnement: canevif.environment } });
+  change({ volumes, sessions: 3, canevif: { ...all.canevif, service: formerName, environnement: canevif.environment } });
 }
 
 test('une installation à l’ancien nom : réglages fermés gardés, volumes suivis, retour et reprise', async () => {
@@ -190,16 +190,16 @@ test('une installation à l’ancien nom : réglages fermés gardés, volumes su
   write('avant');
   const kept = structuredClone(fake().volumes);
   await succeeds('bbbbbbb');
-  assert.deepEqual([serves(), fake().monapp.service, fake().sessions], ['bbbbbbb', 'canevif', 0]);
-  assert.deepEqual(fake().monapp.environnement, { CANEVIF_PASSWORD_REGISTRATION: '0' });
+  assert.deepEqual([serves(), fake().canevif.service, fake().sessions], ['bbbbbbb', 'canevif', 0]);
+  assert.deepEqual(fake().canevif.environnement, { CANEVIF_PASSWORD_REGISTRATION: '0' });
   assert.deepEqual(fake().volumes, { ...kept, 'canevif-data': ['clé des liens'], 'canevif-cles': ['mots de passe'] }, 'les anciens volumes restent');
   assert.deepEqual(fake().base.ecrits, ['avant']);
 
   // L’inscription rouverte depuis : le retour la referme, et l’inverse se refuse.
   await succeeds('bbbbbbb', ['-Retour']);
-  assert.deepEqual([serves(), fake().monapp.service], ['aaaaaaa', formerName]);
+  assert.deepEqual([serves(), fake().canevif.service], ['aaaaaaa', formerName]);
   await succeeds('bbbbbbb', ['-Retour']);
-  assert.deepEqual([serves(), fake().monapp.service], ['bbbbbbb', 'canevif']);
+  assert.deepEqual([serves(), fake().canevif.service], ['bbbbbbb', 'canevif']);
 
   // Sans dossier ni état, seuls les volumes disent l’ancien nom : la base ne se coupe pas de ses mots de passe.
   await succeeds('bbbbbbb', ['-Retour']);
@@ -216,7 +216,7 @@ test('à l’ancien nom : retour refusé s’il rouvre l’inscription, version 
   age();
   change({ abimee: 'bbbbbbb' });
   await fails('bbbbbbb');
-  assert.deepEqual([serves(), fake().monapp.service], ['aaaaaaa', formerName]);
+  assert.deepEqual([serves(), fake().canevif.service], ['aaaaaaa', formerName]);
   change({ abimee: '', couper: 'copie.sh' });
   assert.notEqual((await play('bbbbbbb')).code, 0);
   await succeeds('bbbbbbb', ['-Inscription', 'fermee']);

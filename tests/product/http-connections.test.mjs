@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function open(port, text) {
@@ -37,7 +37,7 @@ test('an idle connection outlives the OpenShift router, and neither it nor a Web
 
 test('a stopping service answers 503 and gives its connection back', { timeout: 10_000 }, async t => {
   const db = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: db.path });
+  const app = createCanevifServer({ dbPath: db.path });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
@@ -57,7 +57,7 @@ test('SIGTERM ends the process cleanly while silent and half-sent connections st
   { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
   const db = await temporaryDatabase();
   const child = spawn(process.execPath, [fileURLToPath(new URL('../../server/index.mjs', import.meta.url))], {
-    env: { PATH: process.env.PATH, MONAPP_DB: db.path, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { PATH: process.env.PATH, CANEVIF_DB: db.path, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   const exit = once(child, 'exit');
   t.after(async () => { child.kill('SIGKILL'); await exit; await db.close(); });
@@ -73,7 +73,7 @@ test('SIGTERM ends the process cleanly while silent and half-sent connections st
 
 test('pendant l’arrêt, une page qui se reconnecte puis coupe net ne fait tomber ni le service ni les demandes en cours', { timeout: 20_000 }, async t => {
   const db = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: db.path });
+  const app = createCanevifServer({ dbPath: db.path });
   await app.desksReady;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
@@ -106,7 +106,7 @@ test('pendant l’arrêt, une page qui se reconnecte puis coupe net ne fait tomb
 
 test('à plusieurs pods, une demande tardive sur une connexion encore ouverte est servie, et un direct est renvoyé ailleurs', { timeout: 20_000 }, async t => {
   const db = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: db.path });
+  const app = createCanevifServer({ dbPath: db.path });
   await app.desksReady;
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');

@@ -45,7 +45,7 @@ function seed(path) {
       const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       store.replaceSession(null, digest(token), user.id, now, now + 3_600_000);
-      user.cookie = `monapp_session=${token}`;
+      user.cookie = `canevif_session=${token}`;
     }
     return { owner, otherOwner, member, organization, remote, scope, space, empty, otherSpace, group, a, b, other };
   } finally { store.close(); }
@@ -55,7 +55,7 @@ function call(url, path, { user, method = 'GET', body, token, pin } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const headers = {
     Host: host, Origin: origin, ...(user && { Cookie: user.cookie }), ...(token && { Authorization: `Bearer ${token}` }),
-    ...(pin && { 'X-MonApp-Account': pin }),
+    ...(pin && { 'X-Canevif-Account': pin }),
     ...(payload !== undefined && { 'Content-Type': path.startsWith('/scim/') ? 'application/scim+json' : 'application/json',
       'Content-Length': Buffer.byteLength(payload) }),
   };
@@ -110,10 +110,10 @@ async function fixture(t) {
     starting = startServer(database.path, {
       secureCookies: true,
       oidcTest: { env: {
-        MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: 'https://127.0.0.1:4480/fixture',
-        MONAPP_OIDC_CLIENT_ID: 'synthetic-space-group-fixture', MONAPP_OIDC_CLIENT_SECRET: randomUUID(),
-        MONAPP_SCIM_DIRECTORY_ID: state.scope.id, MONAPP_SCIM_ORGANIZATION_ID: state.organization.id,
-        MONAPP_SCIM_TOKEN_SHA256: digest(token), MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
+        CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: 'https://127.0.0.1:4480/fixture',
+        CANEVIF_OIDC_CLIENT_ID: 'synthetic-space-group-fixture', CANEVIF_OIDC_CLIENT_SECRET: randomUUID(),
+        CANEVIF_SCIM_DIRECTORY_ID: state.scope.id, CANEVIF_SCIM_ORGANIZATION_ID: state.organization.id,
+        CANEVIF_SCIM_TOKEN_SHA256: digest(token), CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
       }, fetch() { throw new Error('La recette SCIM ne contacte aucun fournisseur.'); } },
     });
   } finally {

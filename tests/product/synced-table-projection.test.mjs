@@ -16,7 +16,7 @@ test('a selected linked table reads the same-generation fields only with both bo
   ]);
   function call(actor, path, options = {}) {
     return request(app.url, path, { cookie: actor.cookie, ...options, headers: {
-      'X-MonApp-Account': actor.id, ...options.headers,
+      'X-Canevif-Account': actor.id, ...options.headers,
     } });
   }
   const tableText = serializeTableText([['Mesure', 'Valeur'], ['Moyenne', '12,5']]);
@@ -50,7 +50,7 @@ test('a selected linked table reads the same-generation fields only with both bo
   const expected = { text: tableText, columnFields: original.data, adjustable: true };
   assert.deepEqual((await call(participant, tablePath)).data, { table: expected });
   assert.equal((await call(destinationOnly, tablePath)).status, 404);
-  assert.equal((await call(participant, tablePath, { headers: { 'X-MonApp-Account': owner.id } })).status, 403);
+  assert.equal((await call(participant, tablePath, { headers: { 'X-Canevif-Account': owner.id } })).status, 403);
   assert.equal((await call(participant, `${tablePath}&view=table`)).status, 400);
   assert.equal((await call(owner, `${sourcePath}/synced-copies/${object.id}?view=table`)).status, 404);
   assert.equal((await call(owner, copyPath)).status, 200);

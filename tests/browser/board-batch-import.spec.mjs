@@ -39,12 +39,12 @@ async function json(response, status = 200) {
 async function organization(owner, reader) {
   const { user } = await json(await owner.request.get('/api/auth/me'));
   const { user: observer } = await json(await reader.request.get('/api/auth/me'));
-  const extra = { headers: { 'X-MonApp-Account': user.id } };
+  const extra = { headers: { 'X-Canevif-Account': user.id } };
   const { organization } = await json(await owner.request.post('/api/organizations', { ...extra, data: { name: 'Atelier importé' } }), 201);
   const root = `/api/organizations/${organization.id}`;
   const { space } = await json(await owner.request.post(`${root}/spaces`, { ...extra, data: { name: 'Espace de dépôt' } }), 201);
   const { token } = await json(await owner.request.post(`${root}/invites`, extra), 201);
-  await json(await reader.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-MonApp-Account': observer.id } }));
+  await json(await reader.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-Canevif-Account': observer.id } }));
   await json(await owner.request.put(`/api/spaces/${space.id}/members/${observer.id}`, { ...extra, data: { role: 'viewer' } }));
   return { organization, space, owner: user };
 }
@@ -212,7 +212,7 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
         if (init?.method !== 'POST' || new URL(url instanceof Request ? url.url : url, location.href).pathname !== path) return response;
         const body = JSON.parse(init.body);
         window.batchImportResults.push({ request: body, status: response.status, receipt: await response.clone().json(),
-          actor: new Headers(init.headers).get('X-MonApp-Account') });
+          actor: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.batchImportResults.length === 1) throw new TypeError('Réponse de recette perdue.');
         return response;
       };
@@ -366,7 +366,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
       if (target !== path) return fetchOriginal(url, init);
       const body = JSON.parse(init.body);
       const { importId, boards } = body;
-      const attempt = { method, importId, actor: new Headers(init.headers).get('X-MonApp-Account'),
+      const attempt = { method, importId, actor: new Headers(init.headers).get('X-Canevif-Account'),
         ...(boards ? { names: boards.map(board => board.name) } : {}), fields: Object.keys(body).sort() };
       window.batchCancellationTrace.push(attempt);
       const isFirstDelete = method === 'DELETE' && window.batchCancellationTrace.filter(request => request.method === 'DELETE').length === 1;
@@ -523,7 +523,7 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
         const response = await original(input, init);
         if (init?.method !== 'POST' || new URL(input instanceof Request ? input.url : input, location.href).pathname !== path) return response;
         window.mermaidBatch.push({ body: JSON.parse(init.body), status: response.status, receipt: await response.clone().json(),
-          account: new Headers(init.headers).get('X-MonApp-Account') });
+          account: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.mermaidBatch.length === 1) throw new TypeError('Réponse de recette perdue.');
         return response;
       };

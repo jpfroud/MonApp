@@ -14,7 +14,7 @@ async function board(t, objects) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, viewer] = await Promise.all(['Inès', 'Maël', 'Zoé'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Gomme', objects });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const path = `/api/boards/${imported.data.board.id}`;

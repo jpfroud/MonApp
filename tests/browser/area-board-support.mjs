@@ -47,7 +47,7 @@ export async function joinBoard(page, boardId, request, baseURL, role = 'editor'
 export async function areaBoard(page, { objects, gridAreas = [], textFormats = [], tables = [] }, view) {
   await registerByApi(page, 'Camille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Cell-Formats': '1' };
   const imported = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 3, name: 'Zones de recette',
     scene: { objects, textFormats, ...portableTableFields(tables.map(({ object, fields, rowLayout }) => ({ objectId: object.id, fields, rowLayout }))),
       tableTextFormats: tables.flatMap(({ object, format }) => format ? [{ objectId: object.id, format }] : []), gridAreas } } });
@@ -62,7 +62,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
   await openAtStartView(page, board.id, view);
 
   const archive = async (id = board.id) => {
-    const response = await page.request.get(`/api/boards/${id}/native-archive`, { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' } });
+    const response = await page.request.get(`/api/boards/${id}/native-archive`, { headers: { ...headers, 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' } });
     expect(response.status()).toBe(200);
     return response.json();
   };

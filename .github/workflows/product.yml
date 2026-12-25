@@ -1,4 +1,4 @@
-name: MonApp product checks
+name: Canevif product checks
 on:
   pull_request:
   push:
@@ -22,7 +22,7 @@ jobs:
           # Le contrôle des textes relit l’historique : la liste des fichiers pas encore traduits ne peut que rétrécir.
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm check
       - run: pnpm check:texts
       - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
@@ -40,7 +40,7 @@ jobs:
           # Un essai de droits relit d’anciennes versions dans l’historique ; sans elles, il serait ignoré.
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: tests/postgres/run.sh
         env:
           SHARD: ${{ matrix.shard }}/6
@@ -63,12 +63,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm build
       - run: pnpm list --prod --depth Infinity --json | node scripts/build-record.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: monapp-production
+          name: canevif-production
           include-hidden-files: true
           if-no-files-found: error
           path: |
@@ -94,7 +94,7 @@ jobs:
           sparse-checkout: tests/postgres
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: monapp-production
+          name: canevif-production
           path: runtime-package
       - name: Vérifier le contenu de livraison
         run: |
@@ -120,7 +120,7 @@ jobs:
           ../outils/tests/postgres/service.sh "$folder" paquet
           address() { echo "postgres://$1@localhost/paquet?socket=$folder&files=$files"; }
           node server/postgres/manage.mjs migrate --database "$(address service_proprietaire)" --account service_canevif
-          export MONAPP_DB; MONAPP_DB=$(address service_canevif)
+          export CANEVIF_DB; CANEVIF_DB=$(address service_canevif)
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { spawn } from 'node:child_process';
@@ -130,7 +130,7 @@ jobs:
           import { createInterface } from 'node:readline';
 
           const service = spawn(process.execPath, ['server/index.mjs'], {
-            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', MONAPP_SECURE_COOKIES: '1' },
+            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', CANEVIF_SECURE_COOKIES: '1' },
             stdio: ['ignore', 'pipe', 'inherit'],
           });
           const exited = once(service, 'exit');
@@ -138,7 +138,7 @@ jobs:
           try {
             const started = await Promise.race([
               once(output, 'line', { signal: AbortSignal.timeout(10000) }).then(([line]) => line),
-              exited.then(([code, signal]) => { throw new Error(`MonApp stopped before listening (${code ?? signal})`); }),
+              exited.then(([code, signal]) => { throw new Error(`Canevif stopped before listening (${code ?? signal})`); }),
             ]);
             const origin = /http:\/\/127\.0\.0\.1:[1-9]\d*$/.exec(started)?.[0];
             assert.ok(origin, 'The runtime CLI must announce its loopback address');
@@ -176,9 +176,9 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4, 5, 6]
     env:
-      MONAPP_ALL_BROWSERS: '1'
-      MONAPP_BROWSER: ${{ matrix.browser }}
-      MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/6
+      CANEVIF_ALL_BROWSERS: '1'
+      CANEVIF_BROWSER: ${{ matrix.browser }}
+      CANEVIF_BROWSER_SHARD: ${{ matrix.shard }}/6
       # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : la plus longue passe de 59 à 40 minutes (mesuré le 25 décembre 2026).
       # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
       # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
@@ -187,17 +187,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: monapp-production
+          name: canevif-production
       - run: sha256sum --check .local/build-record/sha256.txt
       - name: Certificats HTTPS de test
         shell: pwsh
         run: |
-          $fixture = Join-Path $env:RUNNER_TEMP ('monapp-browser-tls-' + [guid]::NewGuid().ToString('N'))
+          $fixture = Join-Path $env:RUNNER_TEMP ('canevif-browser-tls-' + [guid]::NewGuid().ToString('N'))
           $null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $fixture
-          "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "CANEVIF_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
       # Le premier miroir Ubuntu des runners descend parfois à 100 ko/s : les 221 Mo de WebKit prendraient 40 minutes.
       # Téléchargement borné, puis passage au miroir suivant. L’installation reprend les paquets déjà reçus.
@@ -205,16 +205,16 @@ jobs:
         run: |
           receive() {
             sudo timeout 60 apt-get update -q || return
-            packages=$(pnpm exec playwright install-deps --dry-run "$MONAPP_BROWSER" | sed -n 's/^  //p')
+            packages=$(pnpm exec playwright install-deps --dry-run "$CANEVIF_BROWSER" | sed -n 's/^  //p')
             sudo timeout 120 apt-get install -yq --download-only --no-install-recommends $packages
           }
           receive || sudo sed -i 1d /etc/apt/apt-mirrors.txt
-      - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
-      - run: pnpm test:e2e --project "$MONAPP_BROWSER" --shard "$MONAPP_BROWSER_SHARD"
+      - run: pnpm exec playwright install --with-deps "$CANEVIF_BROWSER"
+      - run: pnpm test:e2e --project "$CANEVIF_BROWSER" --shard "$CANEVIF_BROWSER_SHARD"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: monapp-browser-failures-${{ matrix.browser }}-${{ matrix.shard }}
+          name: canevif-browser-failures-${{ matrix.browser }}-${{ matrix.shard }}
           path: test-results/
   security:
     runs-on: ubuntu-24.04
@@ -224,13 +224,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm audit --audit-level high
       - name: Analyse statique
         run: |
           python3 -m venv "$RUNNER_TEMP/semgrep"
           "$RUNNER_TEMP/semgrep/bin/pip" install 'semgrep==1.187.0'
-          report="$RUNNER_TEMP/semgrep-monapp.json"
+          report="$RUNNER_TEMP/semgrep-canevif.json"
           status=0
           "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
             --strict --error --timeout 30 --json --output "$report" server src || status=$?
@@ -290,7 +290,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: kubectl version --client && kind version && python3 -c 'import yaml'
       - run: node --test tests/kubernetes/*.test.mjs
       - run: kind create cluster --name canevif --wait 120s
@@ -303,7 +303,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: node --test tests/kubernetes/windows/script.mjs
         env:
           POWERSHELL: powershell

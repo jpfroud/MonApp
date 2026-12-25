@@ -356,7 +356,7 @@ test('a private workshop refuses new conditional routing while replaying confirm
   const initial = await f.snapshot(board);
 
   const workshop = `${boardPath(board.id)}/private-workshop`;
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, headers);
   assert.equal(started.status, 200);
   const roundId = started.data.round.id;
@@ -483,7 +483,7 @@ test('compound creation is atomic and private, and archives and recovery validat
   }
   assert.equal((await submit(host, create(hotspot, 2))).code, 'prototype_branch_unavailable');
   const workshopPath = `${boardPath(board.id)}/private-workshop`;
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const workshop = await f.call(f.owner, workshopPath, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, headers);
   assert.equal(workshop.status, 200);
   const refusedBatch = batch(...dependencies(), create(hotspot, 2));
@@ -696,7 +696,7 @@ test('native prototype JSON preserves definitions and rejects an invalid object 
   const renamed = { ...first, text: 'Activer les notifications' };
   const { revision } = await commit(writer, operation({ kind: 'update', objectId: first.id, patch: { text: renamed.text } }));
   const archivePath = `${boardPath(board.id)}/native-archive`;
-  const readArchive = (actor, id = actor.id) => f.call(actor, archivePath, 'GET', undefined, { 'X-MonApp-Account': id });
+  const readArchive = (actor, id = actor.id) => f.call(actor, archivePath, 'GET', undefined, { 'X-Canevif-Account': id });
   const archive = await readArchive(f.owner);
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.data, { revision, objects: [source, target, hotspot, renamed, second] });
@@ -732,7 +732,7 @@ test('native prototype JSON preserves definitions and rejects an invalid object 
   assert.notEqual(copy.id, board.id);
   assert.equal(copy.role, 'owner');
   assert.deepEqual(await listIds(), [...before, copy.id].sort());
-  const reexported = await f.call(f.owner, `${boardPath(copy.id)}/native-archive`, 'GET', undefined, { 'X-MonApp-Account': f.owner.id });
+  const reexported = await f.call(f.owner, `${boardPath(copy.id)}/native-archive`, 'GET', undefined, { 'X-Canevif-Account': f.owner.id });
   assert.equal(reexported.status, 200);
   assert.deepEqual(reexported.data, { ...archive.data, revision: 0 });
   assert.equal((await f.call(reader, boardPath(copy.id))).status, 404);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 const secret = 'Budget caché';
-const table = value => `monapp-table/1\n${JSON.stringify([['Poste', 'Montant'], ['Avis', value]])}`;
+const table = value => `canevif/table\n${JSON.stringify([['Poste', 'Montant'], ['Avis', value]])}`;
 
 test('during a private round, a linked grid, subtitles and a prepared area publish nothing', { timeout: 20_000 }, async t => {
   const database = await temporaryDatabase();
@@ -12,7 +12,7 @@ test('during a private round, a linked grid, subtitles and a prepared area publi
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, reader] = await Promise.all(['Nour', 'Camille'].map(name => account(app.url, name)));
   const call = async (path, method = 'GET', body, user = owner, headers = {}) =>
-    request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+    request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const ok = async (promise, status = 200) => {
     const answer = await promise;
     assert.equal(answer.status, status, JSON.stringify(answer.data));
@@ -25,7 +25,7 @@ test('during a private round, a linked grid, subtitles and a prepared area publi
   const [from, path] = [source, target].map(({ board }) => `/api/boards/${board.id}`);
   for (const board of [from, path]) await ok(call(`${board}/share`, 'POST', { email: reader.email, role: 'viewer' }));
   const { draftScope } = await ok(call(path));
-  const scoped = { 'X-MonApp-Draft-Scope': draftScope };
+  const scoped = { 'X-Canevif-Draft-Scope': draftScope };
 
   const copy = randomUUID();
   await ok(call(`${path}/synced-copies`, 'POST', { id: copy, sourceBoardId: source.board.id, sourceObjectId: grid.id, draftScope, x: 0, y: 200 }), 201);
@@ -38,7 +38,7 @@ test('during a private round, a linked grid, subtitles and a prepared area publi
 
   const video = Buffer.from('1a45dfa39f4286810142f7810142f2810442f381084282847765626d42878104428581021853806701ffffffffffffff1549a96680', 'hex');
   const upload = await fetch(`${app.url}${path}/attachments/${randomUUID()}`, { method: 'PUT', body: video, headers: { cookie: owner.cookie, origin: app.url,
-    'X-MonApp-Account': owner.id, ...scoped, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': 'film.webm' } });
+    'X-Canevif-Account': owner.id, ...scoped, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': 'film.webm' } });
   assert.equal(upload.status, 201);
   const { file } = await upload.json();
   const captions = `${path}/attachment-transcripts/${file.id}`;

@@ -84,8 +84,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
 
   test('a language change that fails to reload never leaves the link or the code in the address', async ({ browser }) => {
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
-    process.env.MONAPP_ACTIVITY_AUDIENCE = '1';
-    const board = await visitorBoard(browser, { name: 'Roadmap', viewport, objects: [note('Alpha', -150)] }).finally(() => { delete process.env.MONAPP_ACTIVITY_AUDIENCE; });
+    process.env.CANEVIF_ACTIVITY_AUDIENCE = '1';
+    const board = await visitorBoard(browser, { name: 'Roadmap', viewport, objects: [note('Alpha', -150)] }).finally(() => { delete process.env.CANEVIF_ACTIVITY_AUDIENCE; });
     try {
       const { address } = await board.link();
       const guest = await board.open();
@@ -168,7 +168,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       const asked = Object.keys(replies).find(key => content.includes(`{"${key}":`));
       return asked ? JSON.stringify(replies[asked]) : content.includes('Réponds à cette question') ? 'Price matters [1].' : 'Two points.\n- Price [1]\n- Delivery [2]';
     };
-    await installation(browser, { answer, viewport, env: { MONAPP_AI_LABEL: 'House helper' } }, async ({ page, llm, url }) => {
+    await installation(browser, { answer, viewport, env: { CANEVIF_AI_LABEL: 'House helper' } }, async ({ page, llm, url }) => {
       const mine = [...own, 'Camille Martin'];
       const panel = page.getByRole('complementary', { name: 'AI', exact: true });
       const seen = async name => { await reads(page, mine, panel); await shoot(page, `ia-${name}`); };
@@ -232,7 +232,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test('taking part without an account and an embedded board read in English', async ({ browser }) => {
     test.setTimeout(90_000);
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
-    const settings = { MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_VERSION_EMBEDS: '1' };
+    const settings = { CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_VERSION_EMBEDS: '1' };
     Object.assign(process.env, settings);
     const board = await visitorBoard(browser, { name: 'Roadmap', viewport, objects: [{ id: randomUUID(), type: 'frame', x: -200, y: -100, w: 400, h: 300, text: 'Ideas' }] })
       .finally(() => { for (const name of Object.keys(settings)) delete process.env[name]; });

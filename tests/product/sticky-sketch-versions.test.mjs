@@ -15,7 +15,7 @@ test('named and automatic versions freeze a sticky sketch and restore independen
   const [owner, reader] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
   const path = id => `/api/boards/${id}`;
   const call = (path, method = 'GET', body, actor = owner) => request(app.url, path, {
-    cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method, body,
+    cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method, body,
   });
   const note = { id: randomUUID(), type: 'sticky', text: 'Croquis du bilan', shape: 'ellipse', color: '#bde9e1',
     x: 20, y: 30, w: 190, h: 140 };

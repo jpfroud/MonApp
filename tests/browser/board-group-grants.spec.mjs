@@ -33,7 +33,7 @@ test('an owner assigns a group role, reviews concurrent changes and confirms rem
     const path = new URL(request.url()).pathname;
     const method = request.method();
     const headers = request.headers();
-    const call = { method, path, account: headers['x-monapp-account'] };
+    const call = { method, path, account: headers['x-canevif-account'] };
     if (method === 'GET' && path === catalogPath) {
       calls.push(call);
       return route.fulfill({ json: catalog() });

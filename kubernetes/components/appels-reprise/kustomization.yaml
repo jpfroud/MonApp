@@ -6,24 +6,24 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
+      metadata: { name: canevif }
       spec:
         template:
           spec:
             initContainers:
               - name: schema # En tête : l’ordre de cette liste devient celui du pod.
               - name: call-socket-init
-                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }]
+                env: [{ name: CANEVIF_RELAY_RECOVERY, value: '1' }]
                 volumeMounts: [{ name: call-relay-credentials, mountPath: /relay-credentials-volume }]
               - name: call-relay
-                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }, { name: MONAPP_RELAY_STANDBY_ON_STALE_VOLUME, value: '1' }]
-                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials }]
+                env: [{ name: CANEVIF_RELAY_RECOVERY, value: '1' }, { name: CANEVIF_RELAY_STANDBY_ON_STALE_VOLUME, value: '1' }]
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/canevif-call-group, subPath: credentials }]
               - name: call-wait
-                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }]
-                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials, readOnly: true }]
+                env: [{ name: CANEVIF_RELAY_RECOVERY, value: '1' }]
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/canevif-call-group, subPath: credentials, readOnly: true }]
             containers:
-              - name: monapp
-                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials, readOnly: true }]
+              - name: canevif
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/canevif-call-group, subPath: credentials, readOnly: true }]
             volumes:
               - { name: call-app-secrets, $patch: delete }
               - { name: call-relay-credentials, emptyDir: { medium: Memory, sizeLimit: 1Mi } }

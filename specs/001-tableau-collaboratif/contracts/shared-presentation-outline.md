@@ -42,7 +42,7 @@ Les opérations confirmées sur la note et les changements du plan, des limites,
 ## Vérification de l’interlude
 
 - `tests/browser/shared-presentation-outline-focus.spec.mjs` vérifie le cadrage d’une note tournée dans l’interlude avec un animateur, un lecteur qui suit et un lecteur qui choisit de rejoindre après l’invitation. Le retour au cadre et la révision de scène sont contrôlés sur Chromium, Firefox et WebKit.
-- Le même fichier vérifie le paragraphe avec un lecteur compatible et un lecteur dont le client connaît le cadrage des post-it. Pour l’essai sur le vrai client précédent, `MONAPP_PARAGRAPH_FOCUS_PREVIOUS_DIST` désigne le dossier `dist` construit à `4642c50`.
+- Le même fichier vérifie le paragraphe avec un lecteur compatible et un lecteur dont le client connaît le cadrage des post-it. Pour l’essai sur le vrai client précédent, `CANEVIF_PARAGRAPH_FOCUS_PREVIOUS_DIST` désigne le dossier `dist` construit à `4642c50`.
 - `tests/product/shared-presentation-outline-focus.test.mjs` vérifie l’étape, l’incarnation, le type, la compatibilité historique, l’arrivée tardive et l’invalidation après changement des limites, masquage, passage de main ou retrait du plan. Le témoin paragraphe vérifie aussi la révocation d’un lecteur.
 - Le plan commun s’ouvre depuis l’interlude d’une présentation démarrée sur un cadre. Le cadrage demeure une consigne de caméra à durée de vie limitée à la présentation. Le plan local et la séquence des cadres continuent à servir leurs usages propres.
 

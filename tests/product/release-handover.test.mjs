@@ -156,7 +156,7 @@ test('sans la copie des anciens fichiers, ou loin de son pod, une page perdrait 
 test('le dossier d’avant est vérifié au démarrage, et n’ouvre que ses fichiers', async t => {
   const folder = await releases(t);
   assert.equal(previousStaticRoot(undefined), null);
-  for (const wrong of ['avant', join(folder, 'absent'), folder]) assert.throws(() => previousStaticRoot(wrong), /MONAPP_PREVIOUS_STATIC/u);
+  for (const wrong of ['avant', join(folder, 'absent'), folder]) assert.throws(() => previousStaticRoot(wrong), /CANEVIF_PREVIOUS_STATIC/u);
   const root = previousStaticRoot(join(folder, 'avant'));
   assert.equal(previousAsset(root, `/assets/${names.avant}`), join(root, 'assets', names.avant));
   for (const path of ['/index.html', '/sw.js', '/assets', '/assets/', '/assets/../index.html', '/assets/../../apres/index.html', '/assetsX/a.js']) assert.equal(previousAsset(root, path), null, path);

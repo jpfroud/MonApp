@@ -67,7 +67,7 @@ test('offscreen edits update the outline without repainting and visible movement
     expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -241,7 +241,7 @@ test('an inter-tile live move clears only the affected overview pixels and match
     const boardPath = `/api/boards/${board.id}`;
     expect((await page.request.put(`${boardPath}/start-view`, { data: view })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -334,7 +334,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     const { board } = await imported.json();
     const view = { x: 17.5, y: -11.25, zoom: 0.23 };
     expect((await editor.request.put(`/api/boards/${board.id}/start-view`, { data: view })).status()).toBe(200);
-    const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;

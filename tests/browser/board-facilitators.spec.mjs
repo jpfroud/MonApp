@@ -37,7 +37,7 @@ async function workshop({ browser, baseURL, page }, viewport, run, prepare) {
       await view.goto(`/?board=${board.id}`);
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }
-    const as = index => ({ 'X-MonApp-Account': ids[index] });
+    const as = index => ({ 'X-Canevif-Account': ids[index] });
     await run({
       owner: page, guide, guest, note, path, ids, emails, as, board,
       objects: async () => (await (await page.request.get(path)).json()).objects,

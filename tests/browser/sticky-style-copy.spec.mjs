@@ -46,7 +46,7 @@ test('right-click sticky formatting sample applies to multiple notes with one un
     const textFormats = [{ objectId: a.id, format: { version: 1, label: { basis: a.text,
       runs: [{ start: 0, end: 5, italic: true, link: 'https://example.test/guide' }] } } }];
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' };
     const response = await page.request.post('/api/boards/import', { headers, data: { name: 'Format de post-it', format: 'canevif-board', version: 2,
       scene: { objects: [source, a, b], textFormats } } });
     expect(response.status()).toBe(201);

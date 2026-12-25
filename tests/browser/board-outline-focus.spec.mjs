@@ -422,7 +422,7 @@ test.describe('touch', () => {
     const { board } = await imported.json();
     const path = `/api/boards/${board.id}`;
     // Une note modifiée donne un auteur à choisir ; les 49 autres restent sans attribution.
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     try {
       await live.open;

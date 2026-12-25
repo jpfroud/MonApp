@@ -54,7 +54,7 @@ test('the database keeps guests and administrators apart, whichever is written f
   installAdministration(f.path);
   const guest = person => f.db.prepare('INSERT INTO organization_guests VALUES (?, ?, ?, 1)').run(f.organization.id, person.id, f.owner.id);
   f.appoint(f.admin);
-  for (const person of [f.admin, f.owner]) assert.throws(() => guest(person), /monapp_guest_administrator/u);
+  for (const person of [f.admin, f.owner]) assert.throws(() => guest(person), /canevif_guest_administrator/u);
   guest(f.member);
-  assert.throws(() => f.appoint(f.member), /monapp_guest_administrator/u);
+  assert.throws(() => f.appoint(f.member), /canevif_guest_administrator/u);
 });

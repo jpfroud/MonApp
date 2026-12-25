@@ -49,7 +49,7 @@ class QuizRequestError extends Error {
 }
 
 async function request(path: string, accountId: string, signal: AbortSignal, body?: Command | ActivityCommand | AudienceRankingCommand) {
-  const headers: Record<string, string> = { 'X-MonApp-Account': accountId };
+  const headers: Record<string, string> = { 'X-Canevif-Account': accountId };
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
     cache: 'no-store', credentials: 'same-origin', redirect: 'error',

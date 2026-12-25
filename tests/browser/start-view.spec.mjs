@@ -72,7 +72,7 @@ test('a direct object link centers the first drawing of board objects', async ({
     const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess').set;
     IDBFactory.prototype.open = function (name, ...args) {
       const request = open.call(this, name, ...args);
-      if (name === 'monapp-drafts') Object.defineProperty(request, 'onsuccess', {
+      if (name === 'canevif-drafts') Object.defineProperty(request, 'onsuccess', {
         set(handler) {
           success.call(request, event => { window.releaseDraftRecovery = () => handler.call(request, event); });
         },

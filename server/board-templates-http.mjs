@@ -10,7 +10,7 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
   // Le contenu d’un modèle livré suit la langue de qui le pose. Une langue inconnue donne le français.
-  const language = request.headers['x-monapp-language'];
+  const language = request.headers['x-canevif-language'];
   if (url.search) throw notFound();
   // Comme pour la bibliothèque : un onglet resté ouvert après un changement de compte n’écrit pas chez l’autre.
   if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {

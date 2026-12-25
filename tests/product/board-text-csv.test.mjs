@@ -60,7 +60,7 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
       { id: 'vide', kind: 'checklist', checked: false, text: '' },
     ] }) }),
     item('empty-chart', 'chart', { text: encodeBoardChart(blankBoardChart()) }),
-    item('damaged-grid', 'table', { text: 'monapp-table/1\nJSON incomplet' }),
+    item('damaged-grid', 'table', { text: 'canevif/table\nJSON incomplet' }),
   ];
   const csv = boardTextCsv(rich);
   assert.deepEqual(parseTableCsv(csv), [
@@ -71,7 +71,7 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
     ['chart', 'Graphique', 'Durées\nAttente (j)\nDébut\t0\nFin\t2.5', '', '', ''],
     ['legacy-grid', 'Grille', 'Grille historique', '', '', ''],
   ]);
-  assert.ok(!/monapp-(?:table|document|chart)\/|internal-block-identity/u.test(csv));
+  assert.ok(!/canevif-(?:table|document|chart)\/|internal-block-identity/u.test(csv));
   assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([header]));
 });
 

@@ -48,7 +48,7 @@ test('the organization owner downloads the filtered audit without applying a new
     exportButton.click(),
   ]);
   expect(request.method()).toBe('GET');
-  expect((await request.allHeaders())['x-monapp-account']).toBe(user.id);
+  expect((await request.allHeaders())['x-canevif-account']).toBe(user.id);
   expect([...new URL(request.url()).searchParams]).toEqual([['details', 'classification'], ['type', 'board.created']]);
   expect(download.suggestedFilename()).toMatch(/^journal-audit-\d{4}-\d{2}-\d{2}\.csv$/u);
 

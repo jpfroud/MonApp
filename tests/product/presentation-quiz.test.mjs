@@ -38,7 +38,7 @@ async function fixture(t, names) {
     await checked(request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'POST', body: { email: member.email, role: 'viewer' } }));
   }
   const call = (user, suffix, method = 'GET', body, accountId = user?.id) => request(app.url, `${path}${suffix}`, {
-    cookie: user?.cookie, method, body, headers: accountId === null ? {} : { 'X-MonApp-Account': accountId ?? owner.id },
+    cookie: user?.cookie, method, body, headers: accountId === null ? {} : { 'X-Canevif-Account': accountId ?? owner.id },
   });
   function view(user, body, { presentation = state, accountId, run, after } = {}) {
     const params = new URLSearchParams({ presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),

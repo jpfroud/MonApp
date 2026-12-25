@@ -118,7 +118,7 @@ test('première installation coupée : la même commande la reprend, sans sauveg
   assert.equal(code, 0, output);
   assert.match(output, /Canevif est prêt : https:\/\/localhost:/u, 'accents et HTTPS lus');
   assert.ok(!output.includes('ATTENTION'), 'ouvert sur ce PC seulement');
-  assert.ok(!did('--from=cronjob/monapp-postgres-sauvegarde'));
+  assert.ok(!did('--from=cronjob/canevif-postgres-sauvegarde'));
   assert.equal(state().servi, 'oui');
 });
 
@@ -160,7 +160,7 @@ test('mise à jour, retour coupé puis repris, version refusée, retrait', async
   const found = await play('bbbbbbb');
   assert.equal(found.code, 0, found.output);
   assert.equal(cluster().pose.port, port);
-  assert.ok(did('--from=cronjob/monapp-postgres-sauvegarde'));
+  assert.ok(did('--from=cronjob/canevif-postgres-sauvegarde'));
 
   assert.equal((await play('bbbbbbb', '-Desinstaller')).code, 0);
   const [removed] = calls().filter(call => call.includes('delete'));
@@ -193,7 +193,7 @@ test('plusieurs pods : une installation à part, le schéma avant les pods, la v
 
   assert.equal((await several('bbbbbbb')).code, 0);
   assert.match(written(b), /version-precedente.*canevif-precedent, newName: canevif, newTag: recette-aaaaaaa/su);
-  assert.ok(did('--from=cronjob/monapp-postgres-sauvegarde'));
+  assert.ok(did('--from=cronjob/canevif-postgres-sauvegarde'));
 
   // Un schéma refusé laisse les pods d’avant, puis le retour les remet.
   change({ schemaRate: true });

@@ -7,7 +7,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const sso = page => button(page, 'Se connecter avec mon organisation');
 const home = page => page.getByRole('heading', { name: 'Accueil', exact: true });
 const consent = page => page.getByRole('heading', { name: 'Votre invitation', exact: true });
-const storageKey = 'monapp-invitation-sign-in';
+const storageKey = 'canevif-invitation-sign-in';
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 const claims = (email, name) => ({ email, email_verified: true, name });

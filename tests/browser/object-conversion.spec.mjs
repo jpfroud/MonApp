@@ -45,7 +45,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
       linkUrl: 'https://example.test/decisions', x: -110, y: -70, w: 230, h: 140 };
     const format = { version: 1, label: { basis: object.text,
       runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Tableau de conversion',
       scene: { objects: [object], textFormats: [{ objectId: object.id, format }] },
@@ -152,8 +152,8 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
         fontSize: 21, textColor: '#0b6d77', textAlign: 'center', fontStyle: 'italic' }) };
     const format = { version: 1, label: { basis: object.text,
       runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
-      'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
+      'X-Canevif-Native-Archive-Shape-Labels': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Tableau de conversion',
       scene: { objects: [object], textFormats: [{ objectId: object.id, format }] },
@@ -209,8 +209,8 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     const object = { id: randomUUID(), type: source, text, color, x: -110, y: -70, w: 230, h: 140,
       linkUrl: 'https://example.test/forme', ...(source === 'sticky' && { tags: [] }) };
     const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 6, underline: true, link: 'https://example.test/repere' }] } };
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
-      'X-MonApp-Native-Archive-Shape-Labels': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
+      'X-Canevif-Native-Archive-Shape-Labels': '1' };
     const imported = await page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Tableau de conversion',
       scene: { objects: [object], textFormats: [{ objectId: object.id, format }] },

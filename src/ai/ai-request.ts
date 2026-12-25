@@ -54,7 +54,7 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
     const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ai/${feature}`, {
       method: 'POST', credentials: 'same-origin', signal: AbortSignal.any([signal, quiet.signal]),
       // La langue de la page : une demande trop courte pour dire la sienne reçoit sa réponse dans celle-ci.
-      headers: { 'Content-Type': 'application/json', 'Accept-Language': language, 'X-MonApp-Account': accountId },
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': language, 'X-Canevif-Account': accountId },
       body: JSON.stringify({ draftScope, ...(objectIds && { objectIds }), ...(prompt !== undefined && { prompt }), ...(options && { options }) }),
     });
     if (!response.ok || !response.body) {
@@ -84,7 +84,7 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
 
 export const aiLanguages = { fr: t('Français'), en: t('Anglais'), es: t('Espagnol'), de: t('Allemand'), it: t('Italien'), pt: t('Portugais'), nl: t('Néerlandais'), pl: t('Polonais'), ar: t('Arabe'), zh: t('Chinois'), ja: t('Japonais') };
 export type AiLanguage = keyof typeof aiLanguages;
-const languageKey = 'monapp:ai-language';
+const languageKey = 'canevif:ai-language';
 export function lastAiLanguage(): AiLanguage {
   try { const kept = localStorage.getItem(languageKey); return kept && Object.hasOwn(aiLanguages, kept) ? kept as AiLanguage : 'en'; } catch { return 'en'; }
 }
@@ -94,7 +94,7 @@ export function rememberAiLanguage(language: AiLanguage) {
 
 /** Ce qui part n’est pas le même selon la fonction : chaque avis se lit une fois. */
 export const aiNoticeOf = (label: string | undefined, sent: 'prompt' | 'board') => `${label ?? ''}\n${sent}`;
-const noticeKey = (accountId: string) => `monapp:ai-notice:${accountId}`;
+const noticeKey = (accountId: string) => `canevif:ai-notice:${accountId}`;
 function noticesRead(accountId: string): string[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(noticeKey(accountId)) ?? '[]');

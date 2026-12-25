@@ -90,7 +90,7 @@ test('presenter notes preserve a local draft when another tab saves first', asyn
     await openNotes(page);
     await expect(field).toHaveValue('Ajouter un exemple au début.');
     const { board } = await (await other.request.get(`/api/boards/${id}`)).json();
-    const headers = { 'X-MonApp-Account': board.ownerId };
+    const headers = { 'X-Canevif-Account': board.ownerId };
     const { note } = await (await other.request.get(path, { headers })).json();
     const remote = await other.request.put(path, { headers, data: { text: 'Proposer la démo après le vote.', expectedVersion: note.version, frameRevision: note.frameRevision } });
     expect(remote.ok()).toBe(true);

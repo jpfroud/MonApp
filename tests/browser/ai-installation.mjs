@@ -16,7 +16,7 @@ export async function installation(browser, { answer = body => body.response_for
   let app;
   let context;
   try {
-    app = await startServer(database.path, { aiOptions: { log() {}, env: ai ? { MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', MONAPP_AI_LABEL: 'Assistant maison', ...env } : {} } });
+    app = await startServer(database.path, { aiOptions: { log() {}, env: ai ? { CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'petit-modele', CANEVIF_AI_LABEL: 'Assistant maison', ...env } : {} } });
     context = await browser.newContext({ baseURL: app.url, viewport });
     const page = await context.newPage();
     await registerByApi(page, 'Camille Martin');

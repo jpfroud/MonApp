@@ -152,7 +152,7 @@
     "y": 100,
     "w": 1800,
     "h": 688,
-    "text": "monapp-table/1\n[[\"Activité\",\"Direction\",\"Pilote du projet\",\"Équipe métier\",\"Équipe technique\",\"Service d’accueil\"],[\"Définir le besoin\",\"C\",\"A\",\"R\",\"C\",\"I\"],[\"Choisir la solution\",\"A\",\"R\",\"C\",\"C\",\"I\"],[\"Préparer le budget\",\"A\",\"R\",\"\",\"C\",\"\"],[\"Mettre en service\",\"I\",\"A\",\"C\",\"R\",\"I\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Activité\",\"Direction\",\"Pilote du projet\",\"Équipe métier\",\"Équipe technique\",\"Service d’accueil\"],[\"Définir le besoin\",\"C\",\"A\",\"R\",\"C\",\"I\"],[\"Choisir la solution\",\"A\",\"R\",\"C\",\"C\",\"I\"],[\"Préparer le budget\",\"A\",\"R\",\"\",\"C\",\"\"],[\"Mettre en service\",\"I\",\"A\",\"C\",\"R\",\"I\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const at = (address, y = 1) => ({ x: address * 256 + 1, y });
-const text = rows => `monapp-table/1\n${JSON.stringify(Array.from({ length: rows }, () => ['', '']))}`;
+const text = rows => `canevif/table\n${JSON.stringify(Array.from({ length: rows }, () => ['', '']))}`;
 
 test('une page ouverte avant la mise à jour ne défait pas les lignes figées et masquées', async t => {
   const database = await temporaryDatabase();

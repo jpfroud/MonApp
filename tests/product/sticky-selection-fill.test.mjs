@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previous = process.env.MONAPP_STICKY_FILL_PREVIOUS_SERVER;
-const previousTextSize = process.env.MONAPP_STICKY_TEXT_SIZE_PREVIOUS_SERVER;
+const previous = process.env.CANEVIF_STICKY_FILL_PREVIOUS_SERVER;
+const previousTextSize = process.env.CANEVIF_STICKY_TEXT_SIZE_PREVIOUS_SERVER;
 const note = (text, fields) => ({ id: randomUUID(), type: 'sticky', text, x: -130, y: 30, w: 160, h: 100, ...fields });
 
 function batch(scene, changes) {
@@ -48,7 +48,7 @@ async function fixture(t, objects) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, reader] = await Promise.all(['Lou Origine', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Fonds des post-it', objects });
   assert.equal(imported.status, 201, imported.data?.message);
   const boardId = imported.data.board.id;
@@ -88,9 +88,9 @@ async function rejected(client, command, code) {
 }
 
 async function restartWithServer(fixture, serverPath) {
-  const { createMonAppServer } = await import(pathToFileURL(serverPath).href);
+  const { createCanevifServer } = await import(pathToFileURL(serverPath).href);
   await fixture.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -246,9 +246,9 @@ test('text-size batches refuse stale, non-sticky, locked, unscoped and mixed coh
   assert.deepEqual(await f.scene(), current);
 });
 
-const previousTypography = process.env.MONAPP_STICKY_TYPOGRAPHY_PREVIOUS_SERVER;
+const previousTypography = process.env.CANEVIF_STICKY_TYPOGRAPHY_PREVIOUS_SERVER;
 test('the previous server reads mixed typography including a reset and refuses a guarded batch', {
-  skip: previousTypography ? false : 'Set MONAPP_STICKY_TYPOGRAPHY_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: previousTypography ? false : 'Set CANEVIF_STICKY_TYPOGRAPHY_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t, [note('A', { fontStyle: 'italic' }), note('B', { x: 90 })]);
   const { client } = await f.open();
@@ -270,7 +270,7 @@ test('the previous server reads mixed typography including a reset and refuses a
 });
 
 test('a predecessor reads the committed size and refuses a guarded text-size batch', {
-  skip: previousTextSize ? false : 'Set MONAPP_STICKY_TEXT_SIZE_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: previousTextSize ? false : 'Set CANEVIF_STICKY_TEXT_SIZE_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const first = note('Première idée', {});
   const second = note('Deuxième idée', { x: 65, fontSize: 24 });
@@ -373,7 +373,7 @@ test('guarded backgrounds reject stale fallback color, locks and malformed cohor
 });
 
 test('a predecessor reads confirmed fills and refuses the guarded batch', {
-  skip: previous ? false : 'Set MONAPP_STICKY_FILL_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: previous ? false : 'Set CANEVIF_STICKY_FILL_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const first = note('Fond confirmé', { color: '#f2e4a6' });
   const second = note('Retour au repli', { x: 170, fill: '#b5dbc9' });

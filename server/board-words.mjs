@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * Mots que le serveur écrit sur un tableau : ils y restent, dans la langue de la page qui les demande, comme un modèle livré.
- * La page l’annonce par l’en-tête `X-MonApp-Language` ; sans lui, ou dans une langue inconnue, c’est le français.
+ * La page l’annonce par l’en-tête `X-Canevif-Language` ; sans lui, ou dans une langue inconnue, c’est le français.
  * Ce module ne sert qu’au serveur. Un refus ou une explication passe par `phrase.mjs`.
  */
 const page = new AsyncLocalStorage();

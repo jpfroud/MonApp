@@ -29,7 +29,7 @@ async function formattedGrid(t, count, formatted, options) {
       expectedDeletions: order.toReversed().map(id => ({ objectId: id, revision: revisions.get(id) })) });
   };
   const formats = async () => {
-    const { data } = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' });
+    const { data } = await f.call(f.owner, `${f.path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' });
     return data.textFormats.map(({ objectId, format }) => [objectId, format]);
   };
   return { ...f, author, remove, restore, formats };

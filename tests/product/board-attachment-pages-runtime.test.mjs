@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { request as streamRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { visioProgressiveColorScansFixture } from '../browser/fixtures/visio.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
@@ -58,7 +58,7 @@ async function fixture(t, names) {
   const sockets = [];
   let app;
   async function start() {
-    const runtime = createMonAppServer({ dbPath: db.path, secureCookies: false, authRateLimit: false });
+    const runtime = createCanevifServer({ dbPath: db.path, secureCookies: false, authRateLimit: false });
     runtime.server.listen(0, '127.0.0.1');
     await once(runtime.server, 'listening');
     app = { ...runtime, url: `http://127.0.0.1:${runtime.server.address().port}` };
@@ -85,8 +85,8 @@ async function fixture(t, names) {
   const insertionPath = attachmentId => `${board}/attachment-pages/${attachmentId}`;
 
   function writeHeaders(actor, draftScope, version, pin = actor?.id) {
-    return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
-      ...(draftScope && { 'X-MonApp-Draft-Scope': draftScope }), ...(version != null && { 'If-Match': `"${version}"` }) };
+    return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
+      ...(draftScope && { 'X-Canevif-Draft-Scope': draftScope }), ...(version != null && { 'If-Match': `"${version}"` }) };
   }
 
   async function fetchJson(endpoint, method, headers, body) {
@@ -98,7 +98,7 @@ async function fixture(t, names) {
   async function upload(name = 'Recette.pdf', bytes = pdfFixture(), path = board) {
     const attachmentId = randomUUID();
     const headers = { ...writeHeaders(owner, await scope(owner, path)), 'Content-Type': 'application/octet-stream',
-      'Content-Length': String(bytes.byteLength), 'X-MonApp-File-Name': encodeURIComponent(name) };
+      'Content-Length': String(bytes.byteLength), 'X-Canevif-File-Name': encodeURIComponent(name) };
     return result(await fetchJson(`${path}/attachments/${attachmentId}`, 'PUT', headers, bytes), 201).file;
   }
 

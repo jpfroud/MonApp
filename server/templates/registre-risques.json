@@ -56,7 +56,7 @@
     "y": 72,
     "w": 732,
     "h": 656,
-    "text": "monapp-table/1\n[[\"Gravité\",\"Peu probable\",\"Possible\",\"Probable\"],[\"Forte\",\"\",\"\",\"\"],[\"Moyenne\",\"\",\"\",\"\"],[\"Faible\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Gravité\",\"Peu probable\",\"Possible\",\"Probable\"],[\"Forte\",\"\",\"\",\"\"],[\"Moyenne\",\"\",\"\",\"\"],[\"Faible\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,
@@ -290,7 +290,7 @@
     "y": 0,
     "w": 1180,
     "h": 800,
-    "text": "monapp-table/1\n[[\"Risque\",\"Gravité\",\"Notre parade\",\"Suivi par\",\"État\"],[\"Retard d’un fournisseur\",\"Forte\",\"Fixer un point toutes les deux semaines\",\"\",\"Ouvert\"],[\"Absence d’une personne clé\",\"Moyenne\",\"Former un second\",\"\",\"Ouvert\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Risque\",\"Gravité\",\"Notre parade\",\"Suivi par\",\"État\"],[\"Retard d’un fournisseur\",\"Forte\",\"Fixer un point toutes les deux semaines\",\"\",\"Ouvert\"],[\"Absence d’une personne clé\",\"Moyenne\",\"Former un second\",\"\",\"Ouvert\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,

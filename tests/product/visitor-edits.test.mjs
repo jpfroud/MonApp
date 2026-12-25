@@ -149,9 +149,9 @@ test('the server refuses every guest edit outside its closed list, one reason at
   }
   const command = { id: randomUUID(), kind: 'edit', operations: [change({ color: '#74c0fc' })] };
   const denied = async (label, response, status) => assert.equal((await response).status, status, label);
-  await denied('protocole non annoncé', guest.post(command, { 'X-MonApp-Visitor-Edits': undefined }), 400);
-  await denied('autre portée', guest.post(command, { 'X-MonApp-Visit-Scope': 'a'.repeat(64) }), 401);
-  await denied('autre lien', guest.post(command, { 'X-MonApp-Visit': randomUUID() }), 401);
+  await denied('protocole non annoncé', guest.post(command, { 'X-Canevif-Visitor-Edits': undefined }), 400);
+  await denied('autre portée', guest.post(command, { 'X-Canevif-Visit-Scope': 'a'.repeat(64) }), 401);
+  await denied('autre lien', guest.post(command, { 'X-Canevif-Visit': randomUUID() }), 401);
   await denied('session absente', server.call('/api/visitors/notes', { method: 'POST', body: command, headers: guest.headers }), 401);
   await denied('envoi trop volumineux', guest.edit([create(sticky(0, 0, { text: 'a'.repeat(1100 * 1024) }))]), 413);
   await denied('annulation inconnue', guest.history('undo', randomUUID()), 409);
@@ -465,7 +465,7 @@ test('a read-only guest follows the board live and gains no right from that chan
   assert.equal(first.live, true);
   assert.equal(Object.hasOwn(first, 'role') || Object.hasOwn(first, 'contribution'), false);
   // Une page antérieure n’annonce rien et ne reçoit rien de nouveau.
-  assert.equal(Object.hasOwn(await reader.read({ 'X-MonApp-Visitor-Edits': undefined }), 'live'), false);
+  assert.equal(Object.hasOwn(await reader.read({ 'X-Canevif-Visitor-Edits': undefined }), 'live'), false);
 
   const frames = [];
   const live = server.socket('/api/visitors/live', reader.cookie, { type: 'join', linkId: reading.id });
@@ -481,7 +481,7 @@ test('a read-only guest follows the board live and gains no right from that chan
   const ready = await next('ready');
   assert.deepEqual({ writable: ready.writable, projection: ready.projection }, { writable: false, projection: 1 });
   const follow = async () => {
-    const { projectionBasis, live: followed } = await reader.read({ 'X-MonApp-Visit-Projection-Channel': ready.projectionChannel });
+    const { projectionBasis, live: followed } = await reader.read({ 'X-Canevif-Visit-Projection-Channel': ready.projectionChannel });
     assert.equal(followed, true);
     live.send(JSON.stringify({ type: 'projection-base', basis: projectionBasis }));
   };
@@ -497,7 +497,7 @@ test('a read-only guest follows the board live and gains no right from that chan
   await next('projection-refresh');
 
   // La continuité de lecture n’ouvre ni écriture, ni annulation, ni commentaire, ni vote.
-  const scope = { 'X-MonApp-Visit-Scope': ready.scope };
+  const scope = { 'X-Canevif-Visit-Scope': ready.scope };
   const before = (await server.scene(owner, boardId)).revision;
   assert.equal((await reader.post({ id: randomUUID(), kind: 'edit', operations: [create(sticky(0, 400))] }, scope)).data.code, 'visitor_read_only');
   assert.equal((await reader.post({ id: randomUUID(), kind: 'undo', edit: true, targetOperationId: randomUUID() }, scope)).data.code, 'visitor_read_only');

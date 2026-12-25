@@ -5,24 +5,24 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-// Code d’une version précédente : MONAPP_TABLE_VIEW_PREVIOUS désigne le dossier de son dépôt extrait.
-const previous = process.env.MONAPP_TABLE_VIEW_PREVIOUS;
+// Code d’une version précédente : CANEVIF_TABLE_VIEW_PREVIOUS désigne le dossier de son dépôt extrait.
+const previous = process.env.CANEVIF_TABLE_VIEW_PREVIOUS;
 
 async function startPrevious(dbPath) {
-  const { createMonAppServer } = await import(pathToFileURL(join(previous, 'server/index.mjs')));
-  const app = createMonAppServer({ dbPath, authRateLimit: false });
+  const { createCanevifServer } = await import(pathToFileURL(join(previous, 'server/index.mjs')));
+  const app = createCanevifServer({ dbPath, authRateLimit: false });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
 }
 
-test('frozen and hidden lines survive a return to the previous version', { skip: !previous && 'MONAPP_TABLE_VIEW_PREVIOUS absent', timeout: 60_000 }, async t => {
+test('frozen and hidden lines survive a return to the previous version', { skip: !previous && 'CANEVIF_TABLE_VIEW_PREVIOUS absent', timeout: 60_000 }, async t => {
   const database = await temporaryDatabase();
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   app = await startServer(database.path);
   const owner = await account(app.url, 'Inès');
-  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
-  const id = randomUUID(), text = `monapp-table/1\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc'], ['Repas', 'Zoé']])}`;
+  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
+  const id = randomUUID(), text = `canevif/table\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc'], ['Repas', 'Zoé']])}`;
   const { data: { board } } = await call('/api/boards/import', 'POST', { name: 'Suivi', objects: [{ id, type: 'table', x: 0, y: 0, w: 400, h: 240, text }] });
   const path = `/api/boards/${board.id}`;
   const read = async () => (await call(path)).data.objects[0];

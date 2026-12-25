@@ -65,7 +65,7 @@ async function fixture(t) {
   const result = await call(owner, '/api/boards/import', 'POST', {
     format: 'canevif-board', version: 2, name: 'Taille de la sélection',
     scene: { objects: [frame, first, second, shape, rotated, grouped], textFormats },
-  }, { 'X-MonApp-Account': owner.id });
+  }, { 'X-Canevif-Account': owner.id });
   assert.equal(result.status, 201);
   const { id } = result.data.board;
   const path = '/api/boards/' + id;
@@ -86,7 +86,7 @@ async function fixture(t) {
   }
   async function archive() {
     const response = await call(owner, path + '/native-archive', 'GET', undefined,
-      { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2' });
+      { 'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Version': '2' });
     assert.equal(response.status, 200);
     assert.equal(response.data.archiveVersion, 2);
     return response.data;
@@ -196,9 +196,9 @@ test('sticky appearance conflicts, replaced targets and locks leave the complete
   assert.deepEqual(await f.snapshot(), locked);
 });
 
-const previousAppearance = process.env.MONAPP_STICKY_APPEARANCE_PREVIOUS_SERVER;
+const previousAppearance = process.env.CANEVIF_STICKY_APPEARANCE_PREVIOUS_SERVER;
 test('an exact historical server reads the batch results and keeps the individual appearance command', {
-  skip: previousAppearance ? false : 'Set MONAPP_STICKY_APPEARANCE_PREVIOUS_SERVER to the historical server/index.mjs',
+  skip: previousAppearance ? false : 'Set CANEVIF_STICKY_APPEARANCE_PREVIOUS_SERVER to the historical server/index.mjs',
 }, async t => {
   const f = await fixture(t);
   const member = await f.open(f.editor);
@@ -207,9 +207,9 @@ test('an exact historical server reads the batch results and keeps the individua
   sendBatch(member, initial);
   await delivered(member, initial);
   const confirmed = await f.snapshot();
-  const { createMonAppServer } = await import(pathToFileURL(previousAppearance).href);
+  const { createCanevifServer } = await import(pathToFileURL(previousAppearance).href);
   await f.restart(async dbPath => {
-    const app = createMonAppServer({ dbPath, staticDir: null, secureCookies: false, authRateLimit: false });
+    const app = createCanevifServer({ dbPath, staticDir: null, secureCookies: false, authRateLimit: false });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -307,7 +307,7 @@ test('a sticky sketch travels with the note and can be reverted without changing
   const send = (client, op) => client.socket.send({ type: 'op', draftScope: client.draftScope, op });
   const refused = (client, op) => client.socket.next(message => message.type === 'error' && message.opId === op.id);
   const powerpoint = () => f.call(f.owner, f.path + '/presentation-sequence/editable-export', 'GET', undefined,
-    { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Pptx-Text-Formats': '1' });
+    { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Pptx-Text-Formats': '1' });
   const before = await f.snapshot();
   assert.equal((await powerpoint()).status, 200);
   const draw = expected(before, sharp);
@@ -330,13 +330,13 @@ test('a sticky sketch travels with the note and can be reverted without changing
   assert.equal((await powerpoint()).data.code, 'editable_presentation_object');
   const { archiveVersion, ...scene } = await f.archive();
   const restored = await f.call(f.owner, '/api/boards/import', 'POST', { format: 'canevif-board', version: archiveVersion,
-    name: 'Copie du croquis', scene }, { 'X-MonApp-Account': f.owner.id });
+    name: 'Copie du croquis', scene }, { 'X-Canevif-Account': f.owner.id });
   assert.equal(restored.status, 201);
   const duplicated = await f.call(f.owner, f.path + '/duplicate', 'POST', {});
   assert.equal(duplicated.status, 201);
   for (const boardId of [restored.data.board.id, duplicated.data.board.id]) {
     const copy = await f.call(f.owner, `/api/boards/${boardId}/native-archive`, 'GET', undefined,
-      { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Native-Archive-Version': '2' });
+      { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Native-Archive-Version': '2' });
     assert.equal(copy.status, 200);
     assert.deepEqual(note(copy.data), note(drawn));
     assert.deepEqual(copy.data.textFormats, textFormats);

@@ -77,7 +77,7 @@ async function fixture(t, objects = [root, child, leaf, other, line({ id: 'link'
   const peers = [];
   t.after(async () => { await Promise.all(peers.map(peer => peer.close())); await app.close(); });
   const owner = await account(app.url, 'Lien propriétaire'), reader = await account(app.url, 'Lien lecture'), editor = await account(app.url, 'Lien édition');
-  const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers } });
+  const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Liaisons', objects });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id, path = `/api/boards/${boardId}`;
@@ -204,7 +204,7 @@ test('changer de parent ne découvre ni ne cache l’étiquette d’une branche 
   const step = { id: 'step', type: 'frame', text: 'Étape', x: 5000, y: 5000, w: 400, h: 300 };
   assert.equal((await owner.send({ kind: 'create', object: step })).type, 'op');
   assert.equal((await owner.send({ kind: 'update', objectId: 'root', patch: { x: 5050, y: 5100 } })).type, 'op');
-  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+  const headers = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
   const outlinePath = `${f.path}/presentation-outline`;
   const outline = async () => (await f.call(f.owner, outlinePath, 'GET', undefined, headers)).data.outline;
   const scene = await f.scene();
@@ -219,20 +219,20 @@ test('changer de parent ne découvre ni ne cache l’étiquette d’une branche 
   assert.equal((await editor.send(attachMindMapNode(await f.read('child'), 'root', await revision()))).code, 'presentation_outline_step_hidden');
 });
 
-const previousServer = process.env.MONAPP_CONNECTION_LABEL_PREVIOUS_SERVER;
+const previousServer = process.env.CANEVIF_CONNECTION_LABEL_PREVIOUS_SERVER;
 test('une base qui porte ces champs s’ouvre sous un serveur antérieur', {
-  skip: previousServer ? false : 'Indiquer dans MONAPP_CONNECTION_LABEL_PREVIOUS_SERVER le server/index.mjs de 21e63d8 ou e45dd7c.',
+  skip: previousServer ? false : 'Indiquer dans CANEVIF_CONNECTION_LABEL_PREVIOUS_SERVER le server/index.mjs de 21e63d8 ou e45dd7c.',
 }, async t => {
   const database = await temporaryDatabase();
   const labelled = { ...child, mindMapBranchLabel: { text: 'parce que', labelPosition: 0.3 } };
   const current = await startServer(database.path, { staticDir: null });
   const owner = await account(current.url, 'Retour arrière');
-  const call = (url, path, method = 'GET', body) => request(url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (url, path, method = 'GET', body) => request(url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const imported = await call(current.url, '/api/boards/import', 'POST', { name: 'Retour', objects: [root, labelled, other, line({ id: 'link', labelPosition: 0.2 })] });
   assert.equal(imported.status, 201);
   await current.close();
-  const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
+  const { createCanevifServer } = await import(pathToFileURL(previousServer).href);
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   const url = `http://127.0.0.1:${old.server.address().port}`, id = imported.data.board.id, path = `/api/boards/${id}`;

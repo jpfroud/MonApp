@@ -153,7 +153,7 @@ export function createNoteClusterReceipts(db, mode = 'manual', key = randomBytes
   )`);
 
   function sign(expires, binding, secret = key) {
-    return createHmac('sha256', secret).update(`monapp:${domain}:preview:v1\0`)
+    return createHmac('sha256', secret).update(`canevif:${domain}:preview:v1\0`)
       .update(JSON.stringify([expires, binding])).digest('base64url');
   }
 

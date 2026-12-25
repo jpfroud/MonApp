@@ -13,11 +13,11 @@ assert.ok(extra.length === 0 && /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,254}$/u.test(im
   'Usage : node scripts/check-container.mjs <image Docker locale>');
 
 const token = randomUUID();
-const namespace = 'monapp-smoke-' + token;
-const labelKey = 'com.monapp.qa.run';
+const namespace = 'canevif-smoke-' + token;
+const labelKey = 'com.canevif.qa.run';
 const label = labelKey + '=' + token;
-const publicOrigin = new URL('https://monapp.example.test');
-const dataPath = '/var/lib/monapp';
+const publicOrigin = new URL('https://canevif.example.test');
+const dataPath = '/var/lib/canevif';
 /** La base et ses clés viennent de compose.yaml, lancé sous le nom de cette recette ; Canevif, lui, démarre d’ici sous plusieurs comptes. */
 const databaseAddress = 'postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=' + dataPath;
 const tmpfs = '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777';
@@ -162,7 +162,7 @@ async function runtimeProbe() {
   const root = fields.find(row => row[4] === '/');
   const temporary = fields.find(row => row[4] === '/tmp');
   const permissions = temporary?.[5].split(',') ?? [];
-  const marker = '/tmp/monapp-smoke-probe';
+  const marker = '/tmp/canevif-smoke-probe';
   fs.writeFileSync(marker, 'owned probe', { flag: 'wx' });
   fs.unlinkSync(marker);
   console.log(JSON.stringify({
@@ -179,8 +179,8 @@ async function start(imageId, data, networks, suffix, uid) {
   const name = own('container', suffix);
   const id = await docker(['container', 'run', '--detach', ...sandbox(name, uid),
     '--publish', '127.0.0.1::4173', '--mount', mount(data, dataPath),
-    '--mount', mount(namespace + '_monapp-cles', '/run/canevif', true), ...networks.flatMap(name => ['--network', name]),
-    '--env', 'MONAPP_DB=' + databaseAddress, '--env', 'MONAPP_PUBLIC_ORIGIN=' + publicOrigin.origin, imageId], { timeout: 60_000 });
+    '--mount', mount(namespace + '_canevif-cles', '/run/canevif', true), ...networks.flatMap(name => ['--network', name]),
+    '--env', 'CANEVIF_DB=' + databaseAddress, '--env', 'CANEVIF_PUBLIC_ORIGIN=' + publicOrigin.origin, imageId], { timeout: 60_000 });
   assert.match(id, /^[a-f0-9]{64}$/u, 'Identifiant de conteneur inattendu.');
   const info = await inspect('container', id);
   assert.equal(info.Config.Labels?.[labelKey], token);
@@ -287,7 +287,7 @@ try {
     method: 'POST', body: { name: 'Compte de recette', email: 'fixture-' + token + '@example.test', password: 'Qa-' + randomUUID() },
   });
   assert.equal(account.status, 201);
-  const session = account.headers['set-cookie']?.find(value => value.startsWith('monapp_session='));
+  const session = account.headers['set-cookie']?.find(value => value.startsWith('canevif_session='));
   assert.ok(session && /; Secure(?:;|$)/u.test(session) && /; HttpOnly(?:;|$)/u.test(session), 'Cookie sécurisé requis.');
   const cookie = session.split(';')[0];
   const board = await http(first.port, '/api/boards', { method: 'POST', cookie, body: { name: 'Tableau de recette Docker' } });

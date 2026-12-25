@@ -57,11 +57,11 @@ test('a right reduced while a guest writes refuses the rest on the server, in bo
   assert.equal(again.ready.writable, false);
   assert.equal(again.ready.presence, undefined, 'un lecteur ne se montre pas');
   assert.notEqual(again.ready.scope, tabs[0].ready.scope);
-  const board = await guest.read({ 'X-MonApp-Visit-Scope': undefined });
+  const board = await guest.read({ 'X-Canevif-Visit-Scope': undefined });
   assert.equal(board.role, undefined);
   assert.equal(board.contribution, undefined);
   assert.equal(board.objects.length, after);
-  const scoped = { cookie: guest.cookie, headers: { ...guest.headers, 'X-MonApp-Visit-Scope': tabs[0].ready.scope } };
+  const scoped = { cookie: guest.cookie, headers: { ...guest.headers, 'X-Canevif-Visit-Scope': tabs[0].ready.scope } };
   assert.equal((await server.call('/api/visitors/voting', scoped)).data.code, 'visitor_read_only');
 
   // L’adresse donnée reste la même, pour le propriétaire comme pour une nouvelle personne.
@@ -79,11 +79,11 @@ test('a widened right lets a reader write at once, with the same visit, and keep
   const closing = once(page.ws, 'close');
   assert.equal((await change('contribute')).data.link.role, 'contribute');
   assert.equal((await closing)[0], 1012);
-  reader.headers['X-MonApp-Visit-Scope'] = page.ready.scope;
+  reader.headers['X-Canevif-Visit-Scope'] = page.ready.scope;
   assert.equal((await reader.edit([create(sticky(0, 300))])).data.code, 'visitor_access_unavailable');
   const live = await reader.live();
   assert.deepEqual({ writable: live.ready.writable, presence: live.ready.presence }, { writable: true, presence: 1 });
-  reader.headers['X-MonApp-Visit-Scope'] = live.ready.scope;
+  reader.headers['X-Canevif-Visit-Scope'] = live.ready.scope;
   assert.equal((await reader.read()).role, 'contribute');
   const written = await accepted(reader.edit([create(sticky(0, 300))]));
   assert.equal(await objects(), 2);
@@ -179,7 +179,7 @@ const known = commit => { try { git('cat-file', '-e', `${commit}^{commit}`); ret
 
 for (const commit of ['21e63d8', 'e45dd7c']) {
   test(`${commit} refuses a link whose right changed and never gives the former right back`, { skip: known(commit) ? false : `Historique Git sans ${commit}` }, async t => {
-    const directory = await mkdtemp(join(tmpdir(), `monapp-${commit}-`));
+    const directory = await mkdtemp(join(tmpdir(), `canevif-${commit}-`));
     const database = await temporaryDatabase();
     const opened = new Set();
     t.after(async () => {
@@ -202,18 +202,18 @@ for (const commit of ['21e63d8', 'e45dd7c']) {
     const links = ['contribute', 'read'].map(role => {
       const board = store.createBoard(owner.id, `Tableau ${role}`);
       const issued = store.visitorLinks.create(board.id, owner.id, 3_600_000, null, role);
-      const cookie = `__Host-monapp_visitor=${store.visitorLinks.redeem(issued.token).token}`;
+      const cookie = `__Host-canevif_visitor=${store.visitorLinks.redeem(issued.token).token}`;
       const sessionHash = visitorSessionHash({ headers: { cookie } });
       return { ...issued, board, was: role, becomes: role === 'read' ? 'contribute' : 'read',
         read: target => target.visitorLinks.snapshot(sessionHash, null, issued.link.id) };
     });
     for (const { board, link, becomes } of links) store.visitorLinks.changeRole(board.id, owner.id, link.id, { role: becomes });
     const later = links.map(({ token, link, becomes }) => ({ id: link.id, becomes,
-      sessionHash: visitorSessionHash({ headers: { cookie: `__Host-monapp_visitor=${store.visitorLinks.redeem(token).token}` } }) }));
+      sessionHash: visitorSessionHash({ headers: { cookie: `__Host-canevif_visitor=${store.visitorLinks.redeem(token).token}` } }) }));
     // Un aller et retour rend au lien son premier droit : la visite ouverte continue avec lui, l’adresse n’ouvre plus rien.
     const board = store.createBoard(owner.id, 'Tableau aller et retour');
     const returned = store.visitorLinks.create(board.id, owner.id, 3_600_000, null, 'read');
-    const cookie = `__Host-monapp_visitor=${store.visitorLinks.redeem(returned.token).token}`;
+    const cookie = `__Host-canevif_visitor=${store.visitorLinks.redeem(returned.token).token}`;
     for (const role of ['contribute', 'read']) store.visitorLinks.changeRole(board.id, owner.id, returned.link.id, { role });
     close(store);
 

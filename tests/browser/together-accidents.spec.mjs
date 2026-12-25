@@ -20,7 +20,7 @@ test('an invitation that has just been used leaves the open sharing window', asy
   await pair(browser, baseURL, async (owner, guest) => {
     const board = await createBoardByApi(owner, 'Invitation employée');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const { token } = await (await owner.request.post(`/api/boards/${board}/invite`, { headers: { 'X-MonApp-Account': user.id }, data: { role: 'editor' } })).json();
+    const { token } = await (await owner.request.post(`/api/boards/${board}/invite`, { headers: { 'X-Canevif-Account': user.id }, data: { role: 'editor' } })).json();
     await owner.goto(`/?board=${board}`);
     await expect(live(owner)).toBeAttached();
     await button(owner, 'Partager').click();
@@ -43,7 +43,7 @@ test('a finished vote no longer covers the shared presentation', async ({ browse
     await Promise.all([owner, guest].map(page => page.goto(`/?board=${board.id}`)));
     await Promise.all([owner, guest].map(page => expect(live(page)).toBeAttached()));
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const act = data => owner.request.post(`/api/boards/${board.id}/voting`, { headers: { 'X-MonApp-Account': user.id }, data });
+    const act = data => owner.request.post(`/api/boards/${board.id}/voting`, { headers: { 'X-Canevif-Account': user.id }, data });
     const id = randomUUID();
     expect((await act({ action: 'start', id, name: 'Choix', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
     expect((await act({ action: 'vote', id, expectedVersion: 0, votes: [objects.find(({ type }) => type === 'sticky').id] })).status()).toBe(200);

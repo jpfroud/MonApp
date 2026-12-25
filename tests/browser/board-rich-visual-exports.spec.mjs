@@ -16,7 +16,7 @@ async function openRichBoard(page) {
   const free = { id: randomUUID(), type: 'text', text: 'Résumé signé', x: 16, y: 30, w: 195, h: 110, frameParentId: frame.id };
   const outside = { id: randomUUID(), type: 'text', text: 'Note extérieure', x: 800, y: 0, w: 194, h: 105 };
   const format = (basis, range, list) => ({ version: 1, label: { basis, runs: [range], ...(list && { list }) } });
-  const response = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: {
+  const response = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: {
     format: 'canevif-board', version: 2, name: 'Tableau enrichi', scene: { objects: [frame, note, free, outside], textFormats: [
       { objectId: note.id, format: format(note.text, { start: 0, end: 6, family: 'serif', bold: true, italic: true, color: purple, link },
         [{ start: 0, kind: 'ordered', depth: 1 }, { start: 7, kind: 'ordered', depth: 1 }]) },

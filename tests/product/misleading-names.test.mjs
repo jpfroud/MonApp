@@ -13,7 +13,7 @@ test('names that could be read as something else are refused wherever a name is 
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const owner = await account(app.url, 'Nour');
-  const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, Origin: app.url } });
+  const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id, Origin: app.url } });
   const { data: { organization } } = await call('/api/organizations', 'POST', { name: 'Studio' });
   const { data: { space } } = await call(`/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Salon' });
   const { data: { board } } = await call('/api/boards', 'POST', { name: 'Tableau' });

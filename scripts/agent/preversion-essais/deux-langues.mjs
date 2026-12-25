@@ -16,7 +16,7 @@ const node = (text, parent, x, y) => ({ id: randomUUID(), type: 'rect', shape: '
 const root = node('Projet', null, -160, -200), branch = node('Équipe', root, 10, -200);
 
 await bench({ first: image, out, names: ['Camille Martin', 'Ana Stone'], secure: true, objects: [root, branch, sticky('Budget 2027', -160, -120, { w: 110, h: 110 })],
-  env: { MONAPP_VISITOR_LINKS: 1, MONAPP_VISITOR_CONTRIBUTION: 1 }, pages: [{ locale: 'fr-FR', viewport: size(wide) }, { locale: 'en-US', viewport: size(other) }] }, async ({ people, path, call, read, visit }) => {
+  env: { CANEVIF_VISITOR_LINKS: 1, CANEVIF_VISITOR_CONTRIBUTION: 1 }, pages: [{ locale: 'fr-FR', viewport: size(wide) }, { locale: 'en-US', viewport: size(other) }] }, async ({ people, path, call, read, visit }) => {
   const [camille, ana] = people.map(({ page }) => page), [owner] = people;
   const id = path.split('/').at(-1);
   const shot = async (page, name) => { await page.waitForTimeout(500); await page.screenshot({ path: join(out, `${name}.png`) }); };

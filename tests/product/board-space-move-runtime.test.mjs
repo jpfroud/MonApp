@@ -65,7 +65,7 @@ function seed(path) {
       const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       store.replaceSession(null, digest(token), actor.id, now, now + 3_600_000);
-      actor.cookie = `monapp_session=${token}`;
+      actor.cookie = `canevif_session=${token}`;
     }
     return { owner, foreignOwner, organization, foreignSpace, source, destination, board, ownedByEditor,
       retained, firstEntrant, secondEntrant, lost, alsoLost, demoted, promoted };
@@ -101,7 +101,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   async function call(user, path, { method = 'GET', body, status = 200, pin = user.id, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: user.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: user.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });

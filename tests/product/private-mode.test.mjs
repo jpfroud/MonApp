@@ -245,7 +245,7 @@ test('a page left open under another account neither reads nor writes private no
   const f = await fixture(t);
   const { round } = (await f.round(f.owner, start())).data;
   const path = `${f.path}/private-workshop`;
-  const as = (user, page, body) => f.send(user, path, body ? 'POST' : 'GET', body, { 'X-MonApp-Account': page });
+  const as = (user, page, body) => f.send(user, path, body ? 'POST' : 'GET', body, { 'X-Canevif-Account': page });
   assert.equal((await as(f.author, f.author.id, save(round.id, 'sienne', secret))).status, 200);
   // La page de l’autrice, restée ouverte, alors que quelqu’un d’autre s’est connecté dans le même navigateur.
   for (const body of [undefined, save(round.id, 'dormante', 'Texte de l’autrice'), { action: 'close', roundId: round.id }]) {
@@ -264,7 +264,7 @@ test('the private mode waits for the end of a vote, as a vote waits for the end 
   const { live, create } = await f.listen(f.owner);
   create({ id: 'choix', type: 'sticky', text: 'Choix', x: 0, y: 0, w: 160, h: 160, color: '#fff1a5' });
   await live.next(({ type, op }) => type === 'op' && op.object?.id === 'choix');
-  const vote = body => f.send(f.owner, `${f.path}/voting`, 'POST', body, { 'X-MonApp-Account': f.owner.id });
+  const vote = body => f.send(f.owner, `${f.path}/voting`, 'POST', body, { 'X-Canevif-Account': f.owner.id });
   const session = { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
   assert.equal((await vote(session)).status, 200);
   await f.animate(f.editor);
@@ -302,7 +302,7 @@ test('a pause keeps the spaces being typed, and only the notes present count tow
 test('nothing written during the round reaches the others through an object they already see', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const box = { x: 0, y: 0, w: 160, h: 160 };
-  const table = cell => `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', cell]])}`;
+  const table = cell => `canevif/table\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', cell]])}`;
   const shared = [
     { ...box, id: 'note', type: 'sticky', text: 'Commun', color: '#fff1a5' }, { ...box, id: 'texte', type: 'text', text: 'Titre' },
     { ...box, id: 'forme', type: 'rect', text: 'Forme' }, { ...box, id: 'zone', type: 'frame', text: 'Zone' },
@@ -360,7 +360,7 @@ test('nothing written during the round reaches the others through an object they
 test('a round that shows its authors also names them as last editors, an anonymous one never does', async t => {
   const f = await fixture(t);
   const editors = async () => {
-    const answer = await f.send(f.editor, `${f.path}/note-last-editors`, 'GET', undefined, { 'X-MonApp-Account': f.editor.id });
+    const answer = await f.send(f.editor, `${f.path}/note-last-editors`, 'GET', undefined, { 'X-Canevif-Account': f.editor.id });
     assert.equal(answer.status, 200, JSON.stringify(answer.data));
     return answer.data.editors;
   };

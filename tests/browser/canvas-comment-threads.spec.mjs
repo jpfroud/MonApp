@@ -485,7 +485,7 @@ test('le champ d’une réponse garde son Annuler ; ailleurs sur la carte et dan
   const select = async () => {
     const at = await screenPoint(page, { x: note.x + 60, y: note.y + 70 });
     await page.mouse.click(at.x, at.y);
-    await expect(page.locator('.monapp-canvas__selection-toolbar[data-positioned]')).toBeVisible();
+    await expect(page.locator('.canevif-canvas__selection-toolbar[data-positioned]')).toBeVisible();
   };
   const remove = async () => {
     await select();
@@ -512,7 +512,7 @@ test('le champ d’une réponse garde son Annuler ; ailleurs sur la carte et dan
   // Un clic sur une note déjà choisie y écrirait : le vide la rend d’abord.
   const empty = await screenPoint(page, { x: -200, y: 120 });
   await page.mouse.click(empty.x, empty.y);
-  await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeHidden();
+  await expect(page.locator('.canevif-canvas__selection-toolbar')).toBeHidden();
 
   await remove();
   await pin(page, thread).click();

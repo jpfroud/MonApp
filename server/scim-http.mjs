@@ -14,7 +14,7 @@ const bodyLimit = 32 * 1024;
 const groupBodyLimit = 512 * 1024;
 const groupsWithMembersPerPage = 10;
 const decoder = new TextDecoder('utf-8', { fatal: true });
-const challenge = { 'WWW-Authenticate': 'Bearer realm="MonApp SCIM"' };
+const challenge = { 'WWW-Authenticate': 'Bearer realm="Canevif SCIM"' };
 
 function uuid(value) {
   return typeof value === 'string' && uuidPattern.test(value) ? value.toLowerCase() : null;
@@ -35,21 +35,21 @@ function publicOrigin(value) {
 }
 
 export function scimOptions(env, secureCookies, oidcConfig) {
-  const { MONAPP_SCIM_DIRECTORY_ID: directoryId, MONAPP_SCIM_ORGANIZATION_ID: organization, MONAPP_SCIM_TOKEN_SHA256: hash,
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: expiration, MONAPP_SCIM_BIND_OIDC_SUBJECT: binding, MONAPP_SCIM_ENROLL_MEMBERS: enroll, MONAPP_PUBLIC_ORIGIN: originValue } = env;
+  const { CANEVIF_SCIM_DIRECTORY_ID: directoryId, CANEVIF_SCIM_ORGANIZATION_ID: organization, CANEVIF_SCIM_TOKEN_SHA256: hash,
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: expiration, CANEVIF_SCIM_BIND_OIDC_SUBJECT: binding, CANEVIF_SCIM_ENROLL_MEMBERS: enroll, CANEVIF_PUBLIC_ORIGIN: originValue } = env;
   if ([directoryId, organization, hash, expiration, binding, enroll].every(value => value === undefined)) return null;
   const id = uuid(directoryId);
   const organizationId = uuid(organization);
-  if (!id || !organizationId) throw new Error('SCIM requires UUIDs in MONAPP_SCIM_DIRECTORY_ID and MONAPP_SCIM_ORGANIZATION_ID');
+  if (!id || !organizationId) throw new Error('SCIM requires UUIDs in CANEVIF_SCIM_DIRECTORY_ID and CANEVIF_SCIM_ORGANIZATION_ID');
   const origin = publicOrigin(originValue);
   if (!secureCookies || !origin) throw new Error('SCIM requires a canonical HTTPS public origin and secure cookies');
-  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('SCIM requires a SHA-256 digest in MONAPP_SCIM_TOKEN_SHA256');
+  if (typeof hash !== 'string' || !tokenHashPattern.test(hash)) throw new Error('SCIM requires a SHA-256 digest in CANEVIF_SCIM_TOKEN_SHA256');
   const expiresAt = utcExpiry(expiration);
-  if (expiresAt === null) throw new Error('SCIM requires an ISO UTC expiration in MONAPP_SCIM_TOKEN_EXPIRES_AT');
+  if (expiresAt === null) throw new Error('SCIM requires an ISO UTC expiration in CANEVIF_SCIM_TOKEN_EXPIRES_AT');
   if (binding !== undefined && (binding !== '1' || typeof oidcConfig?.issuer !== 'string' || !oidcConfig.issuer)) {
-    throw new Error('MONAPP_SCIM_BIND_OIDC_SUBJECT requires value 1 and an enabled OIDC issuer');
+    throw new Error('CANEVIF_SCIM_BIND_OIDC_SUBJECT requires value 1 and an enabled OIDC issuer');
   }
-  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('MONAPP_SCIM_ENROLL_MEMBERS accepts 0 or 1');
+  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('CANEVIF_SCIM_ENROLL_MEMBERS accepts 0 or 1');
   return { id, organizationId, origin, tokenHash: Buffer.from(hash, 'hex'), expiresAt, oidcIssuer: binding === '1' ? oidcConfig.issuer : null,
     enrollMembers: enroll !== '0' };
 }

@@ -29,7 +29,7 @@ async function fixture(t) {
   ]);
   async function call(path, { actor = owner, method = 'GET', body, status = 200, code } = {}) {
     const response = await request(app.url, path, {
-      cookie: actor.cookie, method, body, headers: { Origin: app.url, 'X-MonApp-Account': actor.id },
+      cookie: actor.cookie, method, body, headers: { Origin: app.url, 'X-Canevif-Account': actor.id },
     });
     assert.equal(response.status, status, response.data?.code);
     if (code) assert.equal(response.data.code, code);

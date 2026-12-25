@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 import { createNoteLastEditor, noteLastEditorSchema } from '../../server/note-last-editor.mjs';
 
-const previousServer = process.env.MONAPP_OBJECT_EDITOR_PREVIOUS;
+const previousServer = process.env.CANEVIF_OBJECT_EDITOR_PREVIOUS;
 
 async function run(t, compatibility = false) {
   const database = await temporaryDatabase();
@@ -20,7 +20,7 @@ async function run(t, compatibility = false) {
   });
   const [owner, editor, reader] = await Promise.all(['Lou', 'Jo', 'Sami'].map(name => account(app.url, name)));
   async function call(actor, path, status, { method = 'GET', body, url = app.url, pin = actor?.id } = {}) {
-    const response = await request(url, path, { method, cookie: actor?.cookie, body, headers: { Origin: url, ...(pin && { 'X-MonApp-Account': pin }) } });
+    const response = await request(url, path, { method, cookie: actor?.cookie, body, headers: { Origin: url, ...(pin && { 'X-Canevif-Account': pin }) } });
     assert.equal(response.status, status, JSON.stringify(response.data));
     return response.data;
   }
@@ -119,8 +119,8 @@ async function run(t, compatibility = false) {
   await convert(owner, note.id, 'sticky', app.url, firstConversion.receipt.requestId);
   assert.equal((await names())[note.id], 'Jo');
   if (compatibility) {
-    const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
-    const old = createMonAppServer({ dbPath: database.path, secureCookies: false, staticDir: null, authRateLimit: false });
+    const { createCanevifServer } = await import(pathToFileURL(previousServer).href);
+    const old = createCanevifServer({ dbPath: database.path, secureCookies: false, staticDir: null, authRateLimit: false });
     old.server.listen(0, '127.0.0.1');
     await once(old.server, 'listening');
     previous = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };
@@ -178,7 +178,7 @@ async function run(t, compatibility = false) {
 
 test('Native and sticky editors identify effective content, preserve anonymity and forget removed members', t => run(t));
 test('Historical server edits and conversions invalidate native evidence without polluting sticky attribution', {
-  skip: previousServer ? false : 'Set MONAPP_OBJECT_EDITOR_PREVIOUS to server/index.mjs of the exact predecessor.',
+  skip: previousServer ? false : 'Set CANEVIF_OBJECT_EDITOR_PREVIOUS to server/index.mjs of the exact predecessor.',
 }, t => run(t, true));
 
 

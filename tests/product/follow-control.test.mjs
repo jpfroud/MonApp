@@ -13,7 +13,7 @@ async function room(t) {
   });
   const [owner, editor, reader, commenter] = await Promise.all(['Jo', 'Anne', 'Nour', 'Sami'].map(name => account(app.url, name)));
   const send = (user, endpoint, method = 'GET', body) => request(app.url, endpoint, {
-    cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id },
+    cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id },
   });
   const frames = ['Accueil', 'Clôture'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: 500 * index, y: 0, w: 420, h: 260 }));
   const note = { id: randomUUID(), type: 'sticky', text: 'À départager', x: 20, y: 20, w: 200, h: 200 };

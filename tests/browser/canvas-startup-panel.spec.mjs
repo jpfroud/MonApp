@@ -89,8 +89,8 @@ test('stored choices from the former layout stay unused after reopening, account
   await page.goto('/');
   await expect(page.locator('#create-board')).toBeVisible();
   await page.evaluate(id => {
-    localStorage.setItem(`monapp.canvas-dock-placement.v1:${id}`, 'bottom');
-    localStorage.setItem(`monapp.canvas-startup-panel.v1:${id}`, 'outline');
+    localStorage.setItem(`canevif.canvas-dock-placement.v1:${id}`, 'bottom');
+    localStorage.setItem(`canevif.canvas-startup-panel.v1:${id}`, 'outline');
   }, user.id);
   const dock = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
   await openBoard(page, boardId);
@@ -118,5 +118,5 @@ test('stored choices from the former layout stay unused after reopening, account
   await openBoard(page, boardId);
   await expect(dock).toHaveAttribute('aria-orientation', 'vertical');
   await expect(sidebar(page)).toHaveCount(0);
-  expect(await page.evaluate(id => [localStorage.getItem(`monapp.canvas-dock-placement.v1:${id}`), localStorage.getItem(`monapp.canvas-startup-panel.v1:${id}`)], user.id)).toEqual(['bottom', 'outline']);
+  expect(await page.evaluate(id => [localStorage.getItem(`canevif.canvas-dock-placement.v1:${id}`), localStorage.getItem(`canevif.canvas-startup-panel.v1:${id}`)], user.id)).toEqual(['bottom', 'outline']);
 });

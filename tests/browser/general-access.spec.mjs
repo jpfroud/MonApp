@@ -84,7 +84,7 @@ test('a person without an account opens the link, signs up and enters, until the
 test('a board in a workspace opens to its members beyond the room, warns on a restrictive label, and refuses everyone else', async ({ browser }) => {
   await secureApp(browser, 3, async ([owner, member, stranger]) => {
     await Promise.all([registerByApi(owner, 'Gaël Propriété'), registerByApi(member, 'Noa Atelier'), registerByApi(stranger, 'Max Dehors')]);
-    const headers = { 'X-MonApp-Account': await accountOf(owner) };
+    const headers = { 'X-Canevif-Account': await accountOf(owner) };
     const post = async (page, path, data, extra) => {
       const response = await page.request.post(path, { data, headers: extra });
       expect(response.ok()).toBe(true);

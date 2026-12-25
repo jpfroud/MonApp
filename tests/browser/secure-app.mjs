@@ -6,7 +6,7 @@ import { temporaryDatabase } from '../product/support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 /** Certificats éphémères préparés par scripts/agent/browser-suite.sh et par la CI. */
-export const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+export const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 
 /** Instance HTTPS : comme en production, l’ajout direct y est refusé et les liens sans compte y sont possibles. */
 export async function secureApp(browser, people, run, options) {

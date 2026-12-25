@@ -8,9 +8,9 @@ import { answer, bench, note, sticky } from './banc.mjs';
 const [image, template, out] = process.argv.slice(2);
 if (!image || !template || !out) throw new Error('Usage : visiteur-modele.mjs <image> <modèle> <dossier>');
 const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${JSON.stringify(seen)?.slice(0, 300)}`); if (!right) process.exitCode = 1; };
-const settings = execFileSync('kubectl', ['kustomize', template], { encoding: 'utf8' }).split(/^---$/mu).find(part => /^kind: ConfigMap$/mu.test(part) && /^  name: canevif-\w+$/mu.test(part) && part.includes('MONAPP_VISITOR_LINKS'));
+const settings = execFileSync('kubectl', ['kustomize', template], { encoding: 'utf8' }).split(/^---$/mu).find(part => /^kind: ConfigMap$/mu.test(part) && /^  name: canevif-\w+$/mu.test(part) && part.includes('CANEVIF_VISITOR_LINKS'));
 /** Les réglages de l’installation, sauf ceux donnés. */
-const rendered = given => ({ ...Object.fromEntries([...settings.matchAll(/^  (MONAPP_(?!DB|PUBLIC_ORIGIN|TRUSTED)\w+): "?(.*?)"?$/gmu)].map(([, name, value]) => [name, value])), ...given });
+const rendered = given => ({ ...Object.fromEntries([...settings.matchAll(/^  (CANEVIF_(?!DB|PUBLIC_ORIGIN|TRUSTED)\w+): "?(.*?)"?$/gmu)].map(([, name, value]) => [name, value])), ...given });
 note('réglages rendus', rendered({}));
 
 await bench({ first: image, out, secure: true, env: rendered({}), names: ['Camille Martin'], objects: [sticky('Idée', -100, -100)] }, async ({ people: [owner], path, serve, call, read, open }) => {
@@ -44,13 +44,13 @@ await bench({ first: image, out, secure: true, env: rendered({}), names: ['Camil
   check('par défaut : son post-it est enregistré', (await texts()).includes('Mot du visiteur'), await texts());
   await open(owner, 'visiteur-defaut-proprietaire');
 
-  await serve(image, rendered({ MONAPP_VISITOR_CONTRIBUTION: '0' }));
+  await serve(image, rendered({ CANEVIF_VISITOR_CONTRIBUTION: '0' }));
   await visit(given.body.token, 'lecture', 'Ne doit pas passer');
   check('modification coupée : rien d’écrit', !(await texts()).includes('Ne doit pas passer'), await texts());
   const refused = await link('contribute');
   check('modification coupée : ce lien est refusé', refused.status >= 400, answer(refused));
 
-  await serve(image, rendered({ MONAPP_VISITOR_LINKS: '0', MONAPP_VISITOR_CONTRIBUTION: '0' }));
+  await serve(image, rendered({ CANEVIF_VISITOR_LINKS: '0', CANEVIF_VISITOR_CONTRIBUTION: '0' }));
   const seen = await visit(given.body.token, 'coupe', 'Ne doit pas passer');
   check('liens coupés : le visiteur ne reçoit rien', seen !== 200, seen);
   const none = await link('read');

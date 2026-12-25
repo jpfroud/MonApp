@@ -65,7 +65,7 @@
   transform: translateX(-50%);
 }
 
-.version-history-canvas[aria-busy=true] > .monapp-canvas { opacity: .45; }
+.version-history-canvas[aria-busy=true] > .canevif-canvas { opacity: .45; }
 
 .version-history-bar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 18px; padding: 8px 14px; border-block-start: 1px solid var(--border); background: var(--panel); }
 .version-history-commands { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }

@@ -30,9 +30,9 @@ async function setup(owner, baseURL, readers, scenario) {
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   for (const email of emails) await grantByApi(owner, board.id, email, 'viewer');
-  const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
-  const socket = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
+  const socket = connectBoard(baseURL, board.id, `canevif_session=${session.value}`);
   try {
     await socket.open;
     const snapshot = await socket.next(message => message.type === 'snapshot');

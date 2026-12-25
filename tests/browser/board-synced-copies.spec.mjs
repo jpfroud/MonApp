@@ -36,7 +36,7 @@ function observeCurrentScene(markers) {
 function observeCopyFetch(path) {
   const fetch = window.fetch;
   const observed = [];
-  window.monappTestCopyFetches = observed;
+  window.canevifTestCopyFetches = observed;
   window.fetch = function (input, options) {
     const request = Reflect.apply(fetch, this, [input, options]);
     if (input !== path) return request;
@@ -82,7 +82,7 @@ function waitForCopyRead(page, copiesPath, matches = () => true) {
 }
 
 async function expectCompactRequest(response) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
 }
 
 function authorizedProjection(copyId, source, original, text) {
@@ -190,7 +190,7 @@ test('a live linked copy shows the source only while the target member can read 
       expect(await renewal.request().headerValue('if-none-match')).toBe(tag);
       expect(await renewal.headerValue('etag')).toBe(tag);
       expect(await renewal.headerValue('cache-control')).toBe('no-store');
-      await expect.poll(() => sharedReader.evaluate(index => window.monappTestCopyFetches[index] ?? null, readIndex),
+      await expect.poll(() => sharedReader.evaluate(index => window.canevifTestCopyFetches[index] ?? null, readIndex),
         { timeout: 5_000, message: 'Native fetch must receive the conditional 304' })
         .toEqual({ status: 304, etag: tag, cacheControl: 'no-store', ifNoneMatch: tag });
       if (browserName === 'webkit' && renewal.status() === 200) {
@@ -200,16 +200,16 @@ test('a live linked copy shows the source only while the target member can read 
         expect(renewal.status()).toBe(304);
       }
       // Some engines expose an empty stream for a 304. Check bytes without touching the UI response.
-      const account = await renewal.request().headerValue('x-monapp-account');
+      const account = await renewal.request().headerValue('x-canevif-account');
       expect(account).toBeTruthy();
-      const frameVersion = await renewal.request().headerValue('x-monapp-frame-projection');
-      const textFormats = await renewal.request().headerValue('x-monapp-synced-text-formats');
-      const highlights = await renewal.request().headerValue('x-monapp-text-highlights');
+      const frameVersion = await renewal.request().headerValue('x-canevif-frame-projection');
+      const textFormats = await renewal.request().headerValue('x-canevif-synced-text-formats');
+      const highlights = await renewal.request().headerValue('x-canevif-text-highlights');
       const wire = await sharedReader.request.get(copiesPath, { headers: {
-        'X-MonApp-Account': account, 'X-MonApp-Projection': 'compact', 'If-None-Match': tag,
-        ...(frameVersion && { 'X-MonApp-Frame-Projection': frameVersion }),
-        ...(textFormats && { 'X-MonApp-Synced-Text-Formats': textFormats }),
-        ...(highlights && { 'X-MonApp-Text-Highlights': highlights }),
+        'X-Canevif-Account': account, 'X-Canevif-Projection': 'compact', 'If-None-Match': tag,
+        ...(frameVersion && { 'X-Canevif-Frame-Projection': frameVersion }),
+        ...(textFormats && { 'X-Canevif-Synced-Text-Formats': textFormats }),
+        ...(highlights && { 'X-Canevif-Text-Highlights': highlights }),
       } });
       expect(wire.status()).toBe(304);
       expect(wire.headers().etag).toBe(tag);
@@ -224,7 +224,7 @@ test('a live linked copy shows the source only while the target member can read 
     expect(previousStart - firstStarted).toBeGreaterThan(6_500);
     expect(await sharedReader.evaluate(() => document.visibilityState)).toBe('visible');
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`);
     await writer.open;

@@ -685,7 +685,7 @@ function ActivityPanel(props: ActivityPanelProps) {
   const createButton = useRef<HTMLButtonElement>(null);
   const [creatingFor, setCreatingFor] = useState<string | null>();
   const { snapshot, syncError, accessDenied, expired, actionError, busy, write, refresh } = useActivities(
-    path, audience ? 'X-MonApp-Activity-Session' : 'X-MonApp-Account', scope, audience,
+    path, audience ? 'X-Canevif-Activity-Session' : 'X-Canevif-Account', scope, audience,
   );
   const facilitator = props.mode === 'board' && (props.role === 'owner' || props.role === 'editor');
   const denied = props.mode !== 'board' && accessDenied;

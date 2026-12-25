@@ -30,7 +30,7 @@ test('« Fermer les autres sessions » n’agit pas pour le compte ouvert dans u
   const first = await request(baseURL, '/api/auth/register', { method: 'POST', body: { ...credentials, name: 'Camille' } });
   const elsewhere = await request(baseURL, '/api/auth/login', { method: 'POST', body: credentials });
   const second = await account(baseURL, 'Nour');
-  const use = person => context.addCookies([{ name: 'monapp_session', value: person.cookie.split('=')[1], url: baseURL }]);
+  const use = person => context.addCookies([{ name: 'canevif_session', value: person.cookie.split('=')[1], url: baseURL }]);
   await use(first);
   await page.goto('/');
   await chooseAccountCommand(page, 'Gérer mes sessions');

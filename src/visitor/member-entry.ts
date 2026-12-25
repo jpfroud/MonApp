@@ -10,7 +10,7 @@ async function memberOf(boardId: string, signal: AbortSignal) {
   const session = await send('/auth/me');
   const { user }: { user: { id: string; name: string } | null } = session.ok ? await session.json() : { user: null };
   if (!user) return { account: null, admitted: false };
-  const opening = await send(`/boards/${boardId}?metadata=1&members=0`, { headers: { 'X-MonApp-Account': user.id } });
+  const opening = await send(`/boards/${boardId}?metadata=1&members=0`, { headers: { 'X-Canevif-Account': user.id } });
   return { account: user.name, admitted: opening.ok };
 }
 

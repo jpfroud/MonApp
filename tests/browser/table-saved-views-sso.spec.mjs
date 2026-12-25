@@ -19,7 +19,7 @@ async function json(response, status = 200) {
 async function viewRows(page) {
   return page.evaluate(async () => {
     const database = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-table-views', 1);
+      const open = indexedDB.open('canevif-table-views', 1);
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
       open.onupgradeneeded = () => open.transaction.abort();
@@ -44,7 +44,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Recette grille locale', spaceId: space.id } }), 201);
   const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 500, h: 300,
     text: serializeTableText([['Equipe', 'Priorité'], ['Azur', '1'], ['Ocre', '2']]) };
-  const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
   let generation;
   try {
@@ -68,7 +68,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   await context.route(url => url.pathname === endpoint, async route => {
     const request = route.request();
     if (request.postDataJSON()?.purpose !== 'table-views') return route.fallback();
-    requests.push({ method: request.method(), body: request.postDataJSON(), pin: await request.headerValue('x-monapp-account') });
+    requests.push({ method: request.method(), body: request.postDataJSON(), pin: await request.headerValue('x-canevif-account') });
     if (mode === 'ordinary') return route.fallback();
     if (mode === 'denied') return route.fulfill({ status: 403, json: { code: 'organization_sso_required' } });
     return route.fulfill({ json: { mode: 'sso', userId: user.id, boardId: board.id, organizationId: organization.id,

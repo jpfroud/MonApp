@@ -53,7 +53,7 @@ export async function requestBoardLocalDataKey(input: KeyRequest, access: AbortS
   access.throwIfAborted();
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/local-data-key`, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': userId },
+    headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': userId },
     body: JSON.stringify({ purpose, draftScope }),
     signal: AbortSignal.any([access, AbortSignal.timeout(5_000)]),
   });

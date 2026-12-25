@@ -119,7 +119,7 @@ test('agrandir deux notes puis régler leur écart pendant un enregistrement gar
 test('annuler pendant la pose d’un contenu de la bibliothèque retire ce contenu, pas l’action d’avant', async ({ page }) => {
   const { apart, canvas, count, noted, pick, step } = await openBoard(page);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-MonApp-Account': user.id },
+  const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-Canevif-Account': user.id },
     data: { name: 'Duo', boardId: await createBoardByApi(page, 'Origine'), scene: { objects: [note('Avant', 900, 700), note('Après', 1100, 700)] } } });
   expect(kept.status()).toBe(201);
   await step('Shift+ArrowRight', [10, 0]);
@@ -174,7 +174,7 @@ test('changer deux fois la forme d’un collage sans attendre la réponse garde 
 });
 
 test('annuler vise la ligne que l’on vient d’ajouter, même si le tableau relit encore ses colonnes', async ({ page }) => {
-  const table = { id: randomUUID(), type: 'table', x: -160, y: -260, w: 320, h: 120, text: `monapp-table/1\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi']])}` };
+  const table = { id: randomUUID(), type: 'table', x: -160, y: -260, w: 320, h: 120, text: `canevif/table\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi']])}` };
   const { apart, at, canvas, noted, pick } = await openBoard(page, undefined, [table]);
   const rows = async () => JSON.parse((await noted(undefined, table.id)).text.split('\n')[1]).length;
   const place = async () => (await noted('À part')).x;
@@ -207,7 +207,7 @@ test('annuler vise la ligne que l’on vient d’ajouter, même si le tableau re
 
 test('doubler une ligne de tableau puis la retirer n’enlève que la copie', async ({ page }) => {
   const table = { id: randomUUID(), type: 'table', x: -160, y: -200, w: 320, h: 180,
-    text: `monapp-table/1\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi'], ['Livrer', 'Lundi']])}` };
+    text: `canevif/table\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi'], ['Livrer', 'Lundi']])}` };
   const { at, noted } = await openBoard(page, undefined, [table]);
   const tasks = async () => JSON.parse((await noted(undefined, table.id)).text.split('\n')[1]).map(([task]) => task);
   await page.mouse.move(...at(table.x + 40, table.y + 90));

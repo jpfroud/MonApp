@@ -13,23 +13,23 @@ import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://boards.example.test:8443';
 const host = new URL(origin).host;
-const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_VISITOR_LINKS',
-  'MONAPP_VISITOR_CONTRIBUTION',
-  'MONAPP_OIDC_ISSUER', 'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET'];
+const environment = ['CANEVIF_PUBLIC_ORIGIN', 'CANEVIF_TRUSTED_PROXY_IPS', 'CANEVIF_VISITOR_LINKS',
+  'CANEVIF_VISITOR_CONTRIBUTION',
+  'CANEVIF_OIDC_ISSUER', 'CANEVIF_OIDC_CLIENT_ID', 'CANEVIF_OIDC_CLIENT_SECRET'];
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
-const previousPenServer = process.env.MONAPP_VISITOR_PEN_PREVIOUS_SERVER;
+const previousPenServer = process.env.CANEVIF_VISITOR_PEN_PREVIOUS_SERVER;
 
 function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, headers: extra, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: requestHost, ...extra };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
   if (cookie) headers.Cookie = cookie;
-  if (account) headers['X-MonApp-Account'] = account;
-  if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
-  if (scope !== undefined) headers['X-MonApp-Visit-Scope'] = scope;
-  if (linkCapacity !== undefined) headers['X-MonApp-Visitor-Link-Capacity'] = linkCapacity;
-  if (pen !== undefined) headers['X-MonApp-Visitor-Pen'] = pen;
+  if (account) headers['X-Canevif-Account'] = account;
+  if (visit !== undefined) headers['X-Canevif-Visit'] = visit;
+  if (scope !== undefined) headers['X-Canevif-Visit-Scope'] = scope;
+  if (linkCapacity !== undefined) headers['X-Canevif-Visitor-Link-Capacity'] = linkCapacity;
+  if (pen !== undefined) headers['X-Canevif-Visitor-Pen'] = pen;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   return new Promise((resolve, reject) => {
     const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
@@ -104,9 +104,9 @@ async function fixture(t, enabled = true, contribution = false) {
     const previous = new Map(environment.map(name => [name, process.env[name]]));
     try {
       for (const name of environment) delete process.env[name];
-      process.env.MONAPP_PUBLIC_ORIGIN = origin;
-      if (enabled) process.env.MONAPP_VISITOR_LINKS = '1';
-      if (allowContribution) process.env.MONAPP_VISITOR_CONTRIBUTION = '1';
+      process.env.CANEVIF_PUBLIC_ORIGIN = origin;
+      if (enabled) process.env.CANEVIF_VISITOR_LINKS = '1';
+      if (allowContribution) process.env.CANEVIF_VISITOR_CONTRIBUTION = '1';
       return factory(database.path, { secureCookies: true });
     } finally {
       for (const [name, value] of previous) {
@@ -169,7 +169,7 @@ test('a visitor learns nothing of a picture or a table kept private during a rou
   const before = await f.call(visitorBoard, { cookie });
   assert.equal(before.status, 200);
   const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  for (const [noteId, object] of [['photo', { type: 'image', w: 90, h: 60, url, imageAlt: 'Quartz' }], ['grille', { type: 'table', w: 90, h: 60, text: 'monapp-table/1\n[["Quartz","1"],["2","3"]]' }]]) {
+  for (const [noteId, object] of [['photo', { type: 'image', w: 90, h: 60, url, imageAlt: 'Quartz' }], ['grille', { type: 'table', w: 90, h: 60, text: 'canevif/table\n[["Quartz","1"],["2","3"]]' }]]) {
     assert.equal((await workshop({ action: 'save-note', roundId, noteId, text: '', x: 0, y: 0, object })).status, 200);
   }
   const { status, data } = await f.call(visitorBoard, { cookie });
@@ -276,11 +276,11 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
 });
 
 test('the previous binary reads guest pen changes and the current binary resumes the original history', {
-  skip: previousPenServer ? false : 'Set MONAPP_VISITOR_PEN_PREVIOUS_SERVER to the historical server/index.mjs.',
+  skip: previousPenServer ? false : 'Set CANEVIF_VISITOR_PEN_PREVIOUS_SERVER to the historical server/index.mjs.',
 }, async t => {
-  const { createMonAppServer } = await import(pathToFileURL(previousPenServer).href);
+  const { createCanevifServer } = await import(pathToFileURL(previousPenServer).href);
   async function startPrevious(dbPath, options) {
-    const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+    const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
@@ -407,12 +407,12 @@ test('concurrent identical visitor comment requests publish one comment and one 
 });
 
 test('visitor links require explicit secure ingress and enforce a separate bounded rate window', async () => {
-  assert.equal(visitorLinkOrigin({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
-  assert.equal(visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
+  assert.equal(visitorLinkOrigin({ CANEVIF_PUBLIC_ORIGIN: origin }, true), null);
+  assert.equal(visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
   for (const value of [undefined, origin.replace('https:', 'http:'), `${origin}/a`, `${origin}#`]) {
-    assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: value }, true), /canonical HTTPS public origin/u);
+    assert.throws(() => visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: value }, true), /canonical HTTPS public origin/u);
   }
-  assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
+  assert.throws(() => visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
   let time = 1000;
   const rate = createVisitorRateLimits(memoryLimits(() => time), 'essai');
   for (let attempt = 0; attempt < 12; attempt++) await rate('issue', 'owner-a');
@@ -542,7 +542,7 @@ test('an owner can share one projected reader board without exposing a member id
   const acquired = await redeem(fixtureData, token, owner.cookie);
   assert.equal(acquired.status, 200);
   assert.deepEqual(acquired.data, { linkId: link.id, expiresAt: link.expiresAt });
-  assert.match(acquired.setCookie, /^__Host-monapp_visitor=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  assert.match(acquired.setCookie, /^__Host-canevif_visitor=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
   assert.equal((await redeem(fixtureData, token, acquired.cookie)).setCookie, undefined);
   const guest = { cookie: acquired.cookie };
   const visible = await call(visitorBoard, guest);
@@ -595,7 +595,7 @@ test('an owner can share one projected reader board without exposing a member id
   assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, replacement.data);
   const next = await redeem(fixtureData, replacement.data.token);
   const leaving = await call('/api/visitors/session', { method: 'DELETE', cookie: `${owner.cookie}; ${next.cookie}` });
-  assert.match(leaving.setCookie, /^__Host-monapp_visitor=; .*Max-Age=0$/u);
+  assert.match(leaving.setCookie, /^__Host-canevif_visitor=; .*Max-Age=0$/u);
   assert.equal((await call(visitorBoard, { cookie: next.cookie })).status, 401);
   assert.equal((await call(path, { cookie: owner.cookie })).status, 200);
 });
@@ -603,7 +603,7 @@ test('an owner can share one projected reader board without exposing a member id
 test('a reader link never sends the content of a hidden step, and sends it again once the step is revealed', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
-  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } };
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } };
   const area = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 600, h: 400, text: 'Budget réservé' };
   const stickyTags = [{ label: 'Chiffre réservé', color: '#d9413b' }];
   const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id, tags: [stickyTags[0].label] };
@@ -684,7 +684,7 @@ test('protected links keep previous access on failed proof and persist only doma
   const accepted = await redeem(fixtureData, token, previousCookies, passphrase);
   assert.equal(accepted.status, 200);
   assert.deepEqual(accepted.data, { linkId: link.id, expiresAt: link.expiresAt });
-  assert.match(accepted.setCookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  assert.match(accepted.setCookie, /^__Host-canevif_visitor=p1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
   const authenticated = { cookie: `${outsider.cookie}; ${accepted.cookie}`, visit: link.id };
   const boardPath = `/api/boards/${protectedBoard.id}`;
   const viewed = await call(visitorBoard, authenticated);
@@ -725,7 +725,7 @@ test('protected links keep previous access on failed proof and persist only doma
   assert.equal((await call(visitorBoard, authenticated)).data.version, viewed.data.version);
   const independent = await redeem(fixtureData, token, undefined, passphrase);
   assert.equal(independent.status, 200);
-  assert.match(independent.cookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}$/u);
+  assert.match(independent.cookie, /^__Host-canevif_visitor=p1\.[A-Za-z0-9_-]{43}$/u);
   assert.equal((await call(`${protectedLinkPath}/${link.id}`, { ...ownerRequest, method: 'DELETE' })).status, 200);
   const deleted = await redeem(fixtureData, token, authenticated.cookie, passphrase);
   assert.equal(deleted.status, 404);
@@ -1041,7 +1041,7 @@ test('a guest keeps every note command inside an area, and a note moved out of i
 test('a guest can neither take a note out from under a curtain nor delete a hidden step', async t => {
   const f = await fixture(t, true, true);
   const owner = await f.account('Membre de recette du rideau');
-  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } };
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } };
   const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Corrigé' };
   const [answer, dropped, step] = [[40, 60, { frameParentId: zone.id }], [900, 60], [900, 500]]
     .map(([x, y, fields], index) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: `Réponse ${index}`, ...fields }));
@@ -1050,7 +1050,7 @@ test('a guest can neither take a note out from under a curtain nor delete a hidd
   const issued = await f.call(linkPath(imported.data.board.id), { ...own, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
   assert.equal(issued.status, 201);
   const { cookie } = await redeem(f, issued.data.token);
-  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id), headers: { 'X-MonApp-Visitor-Note-Removal': '1' } };
+  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id), headers: { 'X-Canevif-Visitor-Note-Removal': '1' } };
   const submit = async (body, code) => {
     const id = randomUUID();
     const response = await f.call('/api/visitors/notes', { ...guest, method: 'POST', body: { id, ...body } });

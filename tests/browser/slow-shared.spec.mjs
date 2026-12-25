@@ -66,11 +66,11 @@ for (const [change, write, left] of [
   await canvas.press('Shift+ArrowRight');
   await expect.poll(async () => (await noted(undefined, area.id)).x).toBe(area.x + 10);
   await page.mouse.dblclick(...at(area.x + 40, area.y - 14));
-  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Décisions');
   await page.mouse.click(...at(420, 300));
-  await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+  await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
   if (!first) await write(theirs, area.id, content.id);
   await expect.poll(title).toBe(left);
   // Le déplacement d’Anne et ce que Bruno a écrit doivent arriver ensemble : la page ne peut pas deviner un changement encore en route.
@@ -87,11 +87,11 @@ shared('un texte déjà parti quand la page apprend la suppression de l’objet 
   receipts.hold();
   await theirs({ kind: 'delete', objectId: apart.id });
   await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
-  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('À garder');
   await page.mouse.click(...at(420, 300));
-  await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+  await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
   receipts.resume();
   const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
   await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('À garder');
@@ -151,7 +151,7 @@ test('un post-it posé sur une zone dont le déplacement attend part avec elle, 
   const create = async (x, y, text) => {
     const known = new Set((await read()).map(({ id }) => id));
     await page.mouse.dblclick(...at(x, y));
-    await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+    await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
     await page.keyboard.type(text);
     await page.keyboard.press('Escape');
     let note;

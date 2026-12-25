@@ -32,7 +32,7 @@ async function changePreference(page, dialog, accountId, enabled) {
     page.waitForResponse(response => new URL(response.url()).pathname === preferencesPath && response.request().method() === 'PUT'),
     preference.click(),
   ]);
-  expect(await response.request().headerValue('X-MonApp-Account')).toBe(accountId);
+  expect(await response.request().headerValue('X-Canevif-Account')).toBe(accountId);
   expect(response.request().postDataJSON()).toEqual({ cardAssignments: enabled });
   expect(await readJson(response)).toEqual({ cardAssignments: enabled });
   await expect(dialog.getByRole('status').filter({ hasText: 'Préférences enregistrées.' })).toHaveText('Préférences enregistrées.');

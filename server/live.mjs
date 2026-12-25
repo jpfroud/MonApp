@@ -405,7 +405,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return store.liveAccess(client.boardId, client.ssoPrincipal)?.board ?? null;
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp workshop scope:', error.code ?? error.name);
+      else console.error('Canevif workshop scope:', error.code ?? error.name);
       return null;
     }
   }
@@ -425,7 +425,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         closeBoard(boardId);
         return true;
       }
-      console.error('MonApp live workshop:', error.code ?? error.name);
+      console.error('Canevif live workshop:', error.code ?? error.name);
       return closing;
     },
   });
@@ -455,7 +455,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         try { activity.resume(room, saved, Date.now()); continue; } catch (error) {
           // La base ne répond pas : l’appelant n’ouvre pas la salle. Une ligne mal formée, elle, le resterait à chaque essai.
           if (!(error instanceof TypeError)) throw error;
-          console.error('MonApp live workshop:', error.name);
+          console.error('Canevif live workshop:', error.name);
         }
       } else if (pending || saved === undefined) continue;
       // Illisible : une page sous voile y reste d’elle-même, et les curseurs restent masqués.
@@ -552,7 +552,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp call session scope:', error.code ?? error.name);
+      else console.error('Canevif call session scope:', error.code ?? error.name);
       return null;
     }
   }
@@ -600,7 +600,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     onGroupAdmissionActive(admission, roomName) {
       watchGroupAdmission(admission, roomName);
       void sendGroupMediaTicket(admission, roomName).catch(() => {
-        console.error('MonApp group media ticket issuance failed');
+        console.error('Canevif group media ticket issuance failed');
       });
     },
     onGroupAdmissionClosed(admission) {
@@ -789,7 +789,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Boolean(current && (!permits || permits(current.board.role)));
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp contribution scope:', error.code ?? error.name);
+      else console.error('Canevif contribution scope:', error.code ?? error.name);
       return false;
     }
   }
@@ -816,7 +816,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
         else if (error instanceof RequestError && (error.status === 403 || error.status === 404)) disconnect(client, 'Access revoked', 1008, false);
         else {
-          console.error('MonApp note style refresh:', error.code ?? error.name);
+          console.error('Canevif note style refresh:', error.code ?? error.name);
           disconnect(client, 'Reconnect to resync', 1013);
         }
       }
@@ -847,7 +847,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           if (!store.mayReceiveBoardHint(boardId, client.ssoPrincipal)) continue;
         } catch (error) {
           // The triggering write may already be committed. Drop the hint if its scope cannot be established.
-          console.error('MonApp notification scope:', error.code ?? error.name);
+          console.error('Canevif notification scope:', error.code ?? error.name);
           continue;
         }
       }
@@ -1128,7 +1128,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.sharedPresentation) return;
     try { presentations.sceneChanged(room, commits); }
     catch (error) {
-      console.error('MonApp shared presentation:', error.code ?? error.name);
+      console.error('Canevif shared presentation:', error.code ?? error.name);
       presentations.stop(room);
     }
   }
@@ -1137,7 +1137,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refreshSharedOutline(room) {
     try { presentations.outlineChanged(room); }
     catch (error) {
-      console.error('MonApp shared presentation:', error.code ?? error.name);
+      console.error('Canevif shared presentation:', error.code ?? error.name);
       presentations.stop(room);
     }
   }
@@ -1145,7 +1145,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refreshBreakouts(room, commits) {
     try { breakouts.sceneChanged(room, commits); }
     catch (error) {
-      console.error('MonApp breakout groups:', error.code ?? error.name);
+      console.error('Canevif breakout groups:', error.code ?? error.name);
       breakouts.stop(room);
     }
   }
@@ -1468,7 +1468,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.asking[name] = false;
       if (error) {
         // Sans contrôle possible, rien ne se montre.
-        console.error(name === 'typing' ? 'MonApp typing previews:' : 'MonApp object motions:', error.code ?? error.name);
+        console.error(name === 'typing' ? 'Canevif typing previews:' : 'Canevif object motions:', error.code ?? error.name);
         previews.clearAll();
         return show(() => false);
       }
@@ -2016,7 +2016,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       pods?.doubt();
       return closeBoard(client.boardId);
     }
-    if (!expected) console.error('MonApp live operation:', error.code ?? error.name);
+    if (!expected) console.error('Canevif live operation:', error.code ?? error.name);
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
@@ -2207,7 +2207,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const expected = error instanceof RequestError;
       if (expected && error.code === 'organization_sso_required') return closeExpiredSso(client);
       if (expected && error.code === 'shared_presentation_host_unavailable') presentations.stop(room);
-      if (!expected) console.error('MonApp presentation comment:', error.code ?? error.name);
+      if (!expected) console.error('Canevif presentation comment:', error.code ?? error.name);
       respond({ accepted: false, code: expected ? error.code : 'internal_error' });
     }
   }
@@ -2787,7 +2787,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         read();
       },
     }).then(carried => { if (carried && !answered) forgetOpening(); }, error => { if (!answered) once(error); })
-      .catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
+      .catch(error => { console.error('Canevif live upgrade:', error.code ?? error.name); socket.destroy(); });
   }
   /** Vrai si cette page garde ce qu’elle a lu : la liste des personnes et l’échéance de sa preuve d’identité sont alors remises à jour. */
   function sameRights(boardId, { user, hash }, principal, opened) {
@@ -2806,7 +2806,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (error.code === 'board_moving' || error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
-    console.error('MonApp live upgrade:', error.code ?? error.name);
+    console.error('Canevif live upgrade:', error.code ?? error.name);
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
 
@@ -2827,7 +2827,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.lease = pods?.hold(boardId);
       try { resumeWorkshops(room, saved); } catch (error) {
         // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
-        console.error('MonApp live workshop:', error.code ?? error.name);
+        console.error('Canevif live workshop:', error.code ?? error.name);
         abandonWorkshops(room);
         rooms.delete(boardId);
         workshops.forget(boardId);
@@ -2882,7 +2882,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const recoveryTimer = setInterval(() => {
     if (versionOptions?.maintenanceAllowed?.() === false || versionOptions?.tends?.() === false) return;
     try { store.pruneDeletedObjects(); } catch (error) {
-      console.error('MonApp deleted-object recovery cleanup:', error.code ?? error.name);
+      console.error('Canevif deleted-object recovery cleanup:', error.code ?? error.name);
     }
   }, 5000).unref();
   const heartbeat = setInterval(() => {
@@ -2892,7 +2892,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const hash of [...sessions.keys()]) {
         if (!store.sessionInfo(hash)) endSession(hash);
       }
-    } catch (error) { console.error('MonApp session check:', error.code ?? error.name); }
+    } catch (error) { console.error('Canevif session check:', error.code ?? error.name); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);

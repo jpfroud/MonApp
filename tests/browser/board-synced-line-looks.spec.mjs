@@ -36,7 +36,7 @@ test('the linked copy of an area bends its connectors like the original', async 
   const { board: target } = await json(await page.request.post('/api/boards/import', { data: { name: 'Copie', objects: [] } }), 201);
   const { draftScope } = await json(await page.request.get(`/api/boards/${target.id}`));
   const { user } = await json(await page.request.get('/api/auth/me'));
-  await json(await page.request.post(`/api/boards/${target.id}/synced-copies`, { headers: { 'X-MonApp-Account': user.id },
+  await json(await page.request.post(`/api/boards/${target.id}/synced-copies`, { headers: { 'X-Canevif-Account': user.id },
     data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: zone.id, draftScope, x: 100, y: 100 } }), 201);
   const boxes = [];
   for (const { id } of [source, target]) {

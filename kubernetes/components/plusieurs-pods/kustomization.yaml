@@ -7,12 +7,12 @@ patches:
   - patch: | # Plus rien ne se partage par un volume : la clé des liens visiteurs vient du Secret canevif-cles.
       apiVersion: v1
       kind: PersistentVolumeClaim
-      metadata: { name: monapp-data }
+      metadata: { name: canevif-data }
       $patch: delete
   - path: canevif.yaml
-  - target: { kind: StatefulSet, name: monapp-postgres }
+  - target: { kind: StatefulSet, name: canevif-postgres }
     patch: | # 16 connexions par pod au pire, 10 pods et 5 de passage, 10 gardées pour l’exploitation.
       - { op: add, path: /spec/template/spec/containers/0/env, value: [{ name: POSTGRESQL_MAX_CONNECTIONS, value: '250' }] }
-  - target: { kind: NetworkPolicy, name: monapp-postgres }
+  - target: { kind: NetworkPolicy, name: canevif-postgres }
     patch: |
-      - { op: add, path: /spec/ingress/0/from/-, value: { podSelector: { matchLabels: { app.kubernetes.io/name: monapp-schema } } } }
+      - { op: add, path: /spec/ingress/0/from/-, value: { podSelector: { matchLabels: { app.kubernetes.io/name: canevif-schema } } } }

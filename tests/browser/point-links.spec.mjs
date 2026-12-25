@@ -86,7 +86,7 @@ test('au clavier seul, Alt, Maj et une flèche créent la suite reliée de ce c�
   await page.addInitScript(prefix => {
     const { getItem } = Storage.prototype;
     Storage.prototype.getItem = function (key) { return key.startsWith(prefix) ? 'false' : getItem.call(this, key); };
-  }, 'monapp.canvas-connection-points.v2:');
+  }, 'canevif.canvas-connection-points.v2:');
   const board = await areaBoard(page, { objects: [note] }, view);
   const added = async () => (await scene(page, board.id)).filter(({ id }) => id !== note.id);
   await canvas(page).focus();
@@ -142,7 +142,7 @@ const others = {
   texte: item('text', 'Phrase', -90, -20, 180, 40),
   forme: item('rect', 'Forme', -80, -60, 160, 120, { shape: 'diamond', fill: '#eaddca', stroke: '#564824', strokeWidth: 3 }),
   image: { ...item('image', undefined, -60, -45, 120, 90), url: pixel },
-  tableau: item('table', 'monapp-table/1\n[["Nom","Statut"],["Accueil",""]]', -100, -60, 200, 120),
+  tableau: item('table', 'canevif/table\n[["Nom","Statut"],["Accueil",""]]', -100, -60, 200, 120),
   carte: item('card', 'Tâche', -114, -62, 228, 125),
 };
 for (const [name, source] of Object.entries(others)) test(`le clic vaut pour ${name === 'image' || name === 'forme' || name === 'carte' ? 'une' : 'un'} ${name}`, async ({ page }) => {

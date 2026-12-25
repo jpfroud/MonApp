@@ -4,7 +4,7 @@
  *   node scripts/load-organization-live.mjs --database /tmp/organisation --people 500,1000,2000 [--profile soutenu]
  *
  * « ordinaire » : une écriture toutes les cinq secondes et deux positions de curseur par seconde, en moyenne par personne connectée.
- * `--pods 1,2,4` rejoue chaque palier avec ce nombre de pods sur une même base PostgreSQL (MONAPP_KEYS donne leurs clés) ; les personnes d’un tableau
+ * `--pods 1,2,4` rejoue chaque palier avec ce nombre de pods sur une même base PostgreSQL (CANEVIF_KEYS donne leurs clés) ; les personnes d’un tableau
  * arrivent par des pods différents, comme derrière une Route.
  * « soutenu » : le rythme de scripts/load.mjs, deux écritures et dix positions par seconde, sans pause.
  */
@@ -120,8 +120,8 @@ async function serving(database, pods) {
   if (pods === undefined) return startOrganizationServer(database);
   const all = [];
   for (let rank = 0; rank < pods; rank++) {
-    all.push(await startOrganizationServer(database, { env: { MONAPP_KEYS: process.env.MONAPP_KEYS }, podEnv: {
-      MONAPP_POD_NAME: `pod-${rank}`, MONAPP_POD_IP: '127.0.0.1', MONAPP_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) } }));
+    all.push(await startOrganizationServer(database, { env: { CANEVIF_KEYS: process.env.CANEVIF_KEYS }, podEnv: {
+      CANEVIF_POD_NAME: `pod-${rank}`, CANEVIF_POD_IP: '127.0.0.1', CANEVIF_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) } }));
   }
   return { url: all[0].url, urls: all.map(({ url }) => url), async close() { for (const pod of all) await pod.close(); },
     async usage() {

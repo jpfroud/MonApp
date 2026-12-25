@@ -97,7 +97,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setLargeWorkshopAvailable(false);
     void request<{ link: VisitorLink | null; token?: string; noteCommentsAvailable?: true; largeWorkshopAvailable?: true; maxHours?: number }>(path, 'GET', undefined,
       AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
-      { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1', 'X-MonApp-Visitor-Link-Capacity': '1' })
+      { 'X-Canevif-Account': accountId, 'X-Canevif-Visitor-Note-Comments': '1', 'X-Canevif-Visitor-Link-Capacity': '1' })
       .then(result => {
         if (current.signal.aborted) return;
         setLink(result.link);
@@ -159,7 +159,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setReplacement(null);
     const comments = contribute && commentsAvailable && settings.noteComments;
     const capacity = largeWorkshopAvailable ? settings.capacity : 50;
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     // La fermeture de la fenêtre n’annule pas un changement déjà demandé : son adresse serait perdue.
     const send = <T,>(target: string, method: string, body?: unknown) => request<T>(target, method, body, AbortSignal.timeout(8000), headers);
     const report = (change: () => void) => { if (!current.signal.aborted) change(); };
@@ -216,7 +216,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setReplacement(null);
     let saved = false;
     try {
-      const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+      const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', body, AbortSignal.timeout(8000), { 'X-Canevif-Account': accountId });
       if (current.signal.aborted) return true;
       expiryChecked.current = null;
       setLink(result.link);

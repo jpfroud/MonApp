@@ -88,7 +88,7 @@ Chaque ligne nomme les parcours qui portent la tâche, tous verts sur `7b23d29d`
 
 ### Outils
 
-- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 7000, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec. Sans nom, toute la suite, environ 20 minutes. Une plage qui contient un port refusé par Chromium (5060, 5061, 6000…) est refusée.
+- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 7000, `CANEVIF_ACTION_TIMEOUT=5000`), une ligne par échec. Sans nom, toute la suite, environ 20 minutes. Une plage qui contient un port refusé par Chromium (5060, 5061, 6000…) est refusée.
 - `scripts/agent/browser-suite.sh nom:ligne` rejoue un seul scénario : un gros fichier se découpe ainsi en parallèle.
 - `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
 - Un échec qui passe seul se prouve en ralentissant : dans une copie du parcours, `context.routeWebSocket` livre les messages du direct 250 ms plus tard, ou quatre exécutions tournent ensemble avec `--repeat-each`. Un parcours agit dès que le serveur a répondu, avant que la page ne le montre ; l’échec ne dit donc pas à lui seul que l’application a tort.

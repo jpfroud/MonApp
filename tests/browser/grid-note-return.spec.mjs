@@ -31,7 +31,7 @@ test('un post-it revient à côté d’une grille verrouillée depuis, et dans l
   await f.expectOrder(...without('Un', 'Deux', 'Trois'));
   const { draftScope, revision, objects } = await f.read();
   const current = objects.find(object => object.id === grid.id);
-  const removed = await page.request.post(`${f.path}/grid-areas`, { headers: { 'X-MonApp-Account': f.user.id }, data: { id: randomUUID(), draftScope, observedRevision: revision,
+  const removed = await page.request.post(`${f.path}/grid-areas`, { headers: { 'X-Canevif-Account': f.user.id }, data: { id: randomUUID(), draftScope, observedRevision: revision,
     areas: [{ id: grid.id, expected: { x: current.x, y: current.y, w: current.w, h: current.h, text: current.text, noteIds: current.gridArea.noteIds }, next: null }],
     notes: current.gridArea.noteIds.map(id => { const { x, y, w, h } = objects.find(object => object.id === id);
       return { id, expected: { x, y, w, h, parentId: grid.id }, outside: { x, y, parentId: null } }; }) } });

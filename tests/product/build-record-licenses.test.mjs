@@ -16,8 +16,8 @@ const iconNotices = Object.fromEntries(await Promise.all(['lucide-react-1.83.0.t
 const expression = '(Apache-2.0 AND BSD-3-Clause)';
 
 async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, icons = iconNotices, container = true } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'monapp-build-record-'));
-  assert.match(relative(tmpdir(), directory), /^monapp-build-record-[a-zA-Z0-9]+$/u);
+  const directory = await mkdtemp(join(tmpdir(), 'canevif-build-record-'));
+  assert.match(relative(tmpdir(), directory), /^canevif-build-record-[a-zA-Z0-9]+$/u);
   t.after(() => rm(directory, { recursive: true, force: true }));
   const files = [
     'dist/index.html', 'server/index.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
@@ -33,7 +33,7 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
   const path = join(directory, 'dependency');
   await mkdir(path);
   await writeFile(join(path, 'package.json'), JSON.stringify({ name, version, license }));
-  const input = JSON.stringify([{ name: 'monapp', version: '0.1.0', dependencies: { [name]: { path, version } } }]);
+  const input = JSON.stringify([{ name: 'canevif', version: '0.1.0', dependencies: { [name]: { path, version } } }]);
   const result = spawnSync(process.execPath, [script, ...(container ? ['--container'] : [])], { cwd: directory, input, encoding: 'utf8' });
   return { directory, result };
 }
@@ -98,7 +98,7 @@ test('build record keeps the prior Apache selection for the reviewed DOMPurify a
   const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
   const component = bom.components.find(({ name }) => name === 'dompurify');
   assert.deepEqual(component.licenses, [{ license: { id: 'Apache-2.0' } }]);
-  assert.deepEqual(component.properties, [{ name: 'monapp:license:declared', value: declared }]);
+  assert.deepEqual(component.properties, [{ name: 'canevif:license:declared', value: declared }]);
 });
 
 test('the hosted build ships and checks every file of the release inventory', async t => {
@@ -106,7 +106,7 @@ test('the hosted build ships and checks every file of the release inventory', as
   assert.equal(result.status, 0, result.stderr);
   const inventory = (await readFile(join(directory, '.local/build-record/sha256.txt'), 'utf8')).trim().split('\n').map(line => line.slice(66));
   const workflow = await readFile(new URL('../../.github/workflows/product.yml', import.meta.url), 'utf8');
-  const shipped = workflow.match(/name: monapp-production\r?\n(?:.*\r?\n)*? +path: \|\r?\n((?: {12}\S+\r?\n)+)/u)[1].trim().split(/\s+/u);
+  const shipped = workflow.match(/name: canevif-production\r?\n(?:.*\r?\n)*? +path: \|\r?\n((?: {12}\S+\r?\n)+)/u)[1].trim().split(/\s+/u);
   const checked = workflow.match(/for file in (.+?); do/u)[1].split(' ');
   for (const file of inventory) {
     assert.ok(shipped.some(path => path.endsWith('/') ? file.startsWith(path) : path === file), `${file} manque à l’artefact`);

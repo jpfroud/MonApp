@@ -54,7 +54,7 @@ export async function requestPrivateMode(boardId: string, accountId: string, sig
   const patience = body && (body.length > 32_000 || ['close', 'reveal-own'].includes(action.action)) ? 60_000 : 8_000;
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop`, {
     credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
-    headers: { 'X-MonApp-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Canevif-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
     ...(action && { method: 'POST', body }),
   });
   const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects' | 'contents'>
@@ -72,7 +72,7 @@ export async function requestPrivateMode(boardId: string, accountId: string, sig
 /** Contenu d’une image ou d’un tableau de cette personne, que l’état périodique ne redonne pas. */
 export async function requestPrivateContent(boardId: string, accountId: string, noteId: string, signal: AbortSignal): Promise<{ content: string; object: PrivateObject }> {
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop/${encodeURIComponent(noteId)}`, {
-    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), headers: { 'X-MonApp-Account': accountId } });
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), headers: { 'X-Canevif-Account': accountId } });
   const data = await response.json().catch(() => null) as { content: string; object: PrivateObject } | null;
   if (!response.ok || !data?.object) throw new PrivateRequestError(response.status, getApiError(data, t('Ce contenu privé n’a pas pu être relu.')), (data as { code?: string } | null)?.code);
   return data;

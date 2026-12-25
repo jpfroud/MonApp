@@ -1,4 +1,4 @@
-.monapp-canvas {
+.canevif-canvas {
   position: relative;
   width: 100%;
   height: 100%;
@@ -12,7 +12,7 @@
 /* Le repère suit la vue du tableau : une unité CSS vaut une unité du canevas. */
 .canvas-world { position: absolute; z-index: 1; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
 
-.monapp-canvas__surface {
+.canevif-canvas__surface {
   position: absolute;
   inset: 0;
   display: block;
@@ -24,9 +24,9 @@
   -webkit-user-select: none;
 }
 
-.monapp-canvas__surface[hidden] { display: none; }
+.canevif-canvas__surface[hidden] { display: none; }
 
-.monapp-canvas__sticky-sketch {
+.canevif-canvas__sticky-sketch {
   position: absolute;
   z-index: 3;
   /* Sous les barres flottantes du haut. */
@@ -47,17 +47,17 @@
   box-shadow: var(--shadow);
 }
 
-.monapp-canvas__sticky-sketch .button {
+.canevif-canvas__sticky-sketch .button {
   min-height: 32px;
 }
 
-.monapp-canvas__sticky-sketch button[aria-pressed='true'] {
+.canevif-canvas__sticky-sketch button[aria-pressed='true'] {
   border-color: #007c78;
   color: #005e5c;
   background: #e8f6f4;
 }
 
-.monapp-canvas__object-preview {
+.canevif-canvas__object-preview {
   position: absolute;
   z-index: 2;
   top: 0;
@@ -111,7 +111,7 @@
 
 .canvas-hint .tag-chip { overflow-wrap: anywhere; white-space: normal; }
 
-.monapp-canvas__selection-toolbar {
+.canevif-canvas__selection-toolbar {
   position: absolute;
   z-index: 4;
   top: 0;
@@ -124,19 +124,19 @@
 
 /* The toolbar is repositioned between selections. A delayed inherited visibility transition can steal focus. */
 @media (prefers-reduced-motion: reduce) {
-  .monapp-canvas__selection-toolbar *,
-  .monapp-canvas__selection-toolbar *::before,
-  .monapp-canvas__selection-toolbar *::after { transition-duration: 0s !important; }
+  .canevif-canvas__selection-toolbar *,
+  .canevif-canvas__selection-toolbar *::before,
+  .canevif-canvas__selection-toolbar *::after { transition-duration: 0s !important; }
 }
 
-.monapp-canvas__selection-toolbar[data-positioned] {
+.canevif-canvas__selection-toolbar[data-positioned] {
   visibility: visible;
   pointer-events: auto;
 }
 
-.monapp-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
+.canevif-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
 
-.monapp-canvas__selection-corner {
+.canevif-canvas__selection-corner {
   position: absolute;
   z-index: 3;
   top: 0;
@@ -144,9 +144,9 @@
   visibility: hidden;
 }
 
-.monapp-canvas__selection-corner[data-positioned] { visibility: visible; }
+.canevif-canvas__selection-corner[data-positioned] { visibility: visible; }
 
-.monapp-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
+.canevif-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
   max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
 }
 
@@ -397,7 +397,7 @@
   font-weight: 650;
 }
 
-.monapp-canvas__dimensions {
+.canevif-canvas__dimensions {
   position: absolute;
   z-index: 1;
   top: 0;
@@ -418,7 +418,7 @@
   white-space: nowrap;
 }
 
-.monapp-canvas__editor {
+.canevif-canvas__editor {
   position: absolute;
   z-index: 2;
   resize: none;
@@ -436,28 +436,28 @@
   scrollbar-width: thin;
 }
 
-.monapp-canvas__editor:focus {
+.canevif-canvas__editor:focus {
   outline-width: 2px;
 }
 
 /* Au repos, le champ attend la première touche au milieu de la vue, sans se voir ni prendre un clic. */
-.monapp-canvas__editor[data-typing-field] { top: 50%; left: 50%; opacity: 0; pointer-events: none; }
+.canevif-canvas__editor[data-typing-field] { top: 50%; left: 50%; opacity: 0; pointer-events: none; }
 
 /* Le canevas peint le texte mis en forme ; le champ ne garde que la frappe. */
-.monapp-canvas__editor[data-rich-preview] {
+.canevif-canvas__editor[data-rich-preview] {
   background-color: transparent !important;
   color: transparent !important;
   caret-color: transparent;
 }
-.monapp-canvas__editor[data-rich-preview]::selection { background-color: transparent; color: transparent; }
+.canevif-canvas__editor[data-rich-preview]::selection { background-color: transparent; color: transparent; }
 
-.monapp-canvas__caret-layer { position: absolute; z-index: 3; inset: 0 auto auto 0; pointer-events: none; }
-.monapp-canvas__caret-layer > * { position: absolute; inset: 0 auto auto 0; }
-.monapp-canvas__caret-layer > i { animation: monapp-text-caret 1.06s steps(1) infinite; }
-.monapp-canvas__caret-layer > b { background: #1d6bff57; }
-@keyframes monapp-text-caret { 50% { opacity: 0; } }
+.canevif-canvas__caret-layer { position: absolute; z-index: 3; inset: 0 auto auto 0; pointer-events: none; }
+.canevif-canvas__caret-layer > * { position: absolute; inset: 0 auto auto 0; }
+.canevif-canvas__caret-layer > i { animation: canevif-text-caret 1.06s steps(1) infinite; }
+.canevif-canvas__caret-layer > b { background: #1d6bff57; }
+@keyframes canevif-text-caret { 50% { opacity: 0; } }
 
-.monapp-canvas__draft-notice {
+.canevif-canvas__draft-notice {
   display: flex;
   max-width: 420px;
   align-items: center;
@@ -469,9 +469,9 @@
   color: #fff;
   font-size: 13px;
 }
-.monapp-canvas__draft-notice button { flex: none; min-height: 32px; padding: 4px 11px; border: 0; border-radius: 7px; background: #fff; color: #1d2a35; font: inherit; font-weight: 650; }
+.canevif-canvas__draft-notice button { flex: none; min-height: 32px; padding: 4px 11px; border: 0; border-radius: 7px; background: #fff; color: #1d2a35; font: inherit; font-weight: 650; }
 
-.monapp-minimap {
+.canevif-minimap {
   position: absolute;
   z-index: 1;
   right: 12px;
@@ -489,21 +489,21 @@
   touch-action: none;
 }
 
-.monapp-minimap:active {
+.canevif-minimap:active {
   cursor: grabbing;
 }
 
 /* Un volet occupe ce coin : la carte se range à côté de lui. */
 @media (min-width: 840px) {
-  .has-panel .monapp-minimap { right: calc(var(--board-side-panel-width) + 24px); }
+  .has-panel .canevif-minimap { right: calc(var(--board-side-panel-width) + 24px); }
 }
 
-.monapp-minimap:focus-visible {
+.canevif-minimap:focus-visible {
   outline: 2px solid #007c78;
   outline-offset: 2px;
 }
 
-.monapp-minimap > canvas {
+.canevif-minimap > canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -512,9 +512,9 @@
 }
 
 /* Une fois la carte ouverte, l’infobulle de son bouton la couvrirait. */
-.board-app:has(.monapp-minimap) .board-navigation-area [aria-pressed='true'][data-tooltip]::after { display: none; }
+.board-app:has(.canevif-minimap) .board-navigation-area [aria-pressed='true'][data-tooltip]::after { display: none; }
 
-.monapp-minimap__help {
+.canevif-minimap__help {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -524,9 +524,9 @@
 }
 
 @media (max-width: 839px) {
-  .monapp-minimap { right: 8px; bottom: 122px; width: min(152px, 43vw); max-height: calc(100% - 190px); }
+  .canevif-minimap { right: 8px; bottom: 122px; width: min(152px, 43vw); max-height: calc(100% - 190px); }
 }
 
 /* Texte d’attente d’un nœud de carte mentale, montré choisi : la première lettre le remplace. Rien n’est enregistré. */
 /* La teinte ne couvre que le mot. */
-.monapp-canvas__editor::placeholder { background: linear-gradient(#1d6bff40, #1d6bff40) no-repeat 0 / 2.7em 100%; color: #5b6b78; opacity: 1; }
+.canevif-canvas__editor::placeholder { background: linear-gradient(#1d6bff40, #1d6bff40) no-repeat 0 / 2.7em 100%; color: #5b6b78; opacity: 1; }

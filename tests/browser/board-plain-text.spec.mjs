@@ -13,7 +13,7 @@ async function json(response, status = 200) {
 
 async function importBoard(page, objects, textFormats = []) {
   const { user } = await json(await page.request.get('/api/auth/me'));
-  const { board } = await json(await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: {
+  const { board } = await json(await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: {
     format: 'canevif-board', version: 2, name: 'Copier le texte', scene: { objects, textFormats },
   } }), 201);
   await json(await page.request.put('/api/boards/' + board.id + '/start-view', { data: { x: 0, y: 0, zoom: 1 } }));
@@ -63,11 +63,11 @@ test('right-click exports only visible labels in reading order and keeps the nat
   await canvas.press('Shift+F10');
   await (await item(page, 'Copier')).click();
   const [, native] = await writes(page);
-  expect(native).toMatch(/^MonApp\/1\n/u);
+  expect(native).toMatch(/^Canevif\/1\n/u);
   expect(native).toContain(sticky.id);
   expect(native).toContain('https://example.test/projet');
   await page.evaluate(() => {
-    window.addEventListener('copy', event => { window.nativeText = event.clipboardData?.getData('application/x-monapp-selection'); }, { once: true });
+    window.addEventListener('copy', event => { window.nativeText = event.clipboardData?.getData('application/x-canevif-selection'); }, { once: true });
   });
   await canvas.press('ControlOrMeta+c');
   await expect.poll(() => page.evaluate(() => window.nativeText)).toBe(native);
@@ -103,7 +103,7 @@ test('a single sticky works from keyboard and pointer, refuses clipboard denial 
   const shown = await item(page);
   await expect(shown).toBeVisible();
   const { user } = await json(await page.request.get('/api/auth/me'));
-  await json(await page.request.post(path + '/private-workshop', { headers: { 'X-MonApp-Account': user.id },
+  await json(await page.request.post(path + '/private-workshop', { headers: { 'X-Canevif-Account': user.id },
     data: { action: 'start', anonymous: true, allowOthersToClose: false },
   }));
   await expect(shown).toHaveCount(0);
@@ -158,7 +158,7 @@ test('a reader cannot export stale, mixed or linked content from an open menu', 
     const { draftScope } = await json(await page.request.get(path));
     const linked = { ...original, x: 40 };
     const projection = path + '/synced-copies';
-    await json(await page.request.post(projection, { headers: { 'X-MonApp-Account': user.id }, data: {
+    await json(await page.request.post(projection, { headers: { 'X-Canevif-Account': user.id }, data: {
       id: randomUUID(), draftScope, sourceBoardId: source.split('/').at(-1), sourceObjectId: original.id, x: linked.x, y: linked.y,
     } }), 201);
     const [canvas] = await Promise.all([open(reader, path), reader.waitForResponse(response =>
@@ -195,7 +195,7 @@ test('a live classification change removes plain text and object copy together f
     await Promise.all([registerByApi(page, 'Anne Diffusion'), registerByApi(reader, 'Lou Recette')]);
     const { user } = await json(await page.request.get('/api/auth/me'));
     const { user: member } = await json(await reader.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des idées' },
     }), 201);

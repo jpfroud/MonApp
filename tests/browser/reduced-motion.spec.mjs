@@ -7,7 +7,7 @@ test.use({ viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' });
 async function open(page, scene) {
   await registerByApi(page, 'Anne Sans mouvement');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Fonts': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Fonts': '1' };
   const imported = await page.request.post('/api/boards/import', { headers, data: {
     format: 'canevif-board', version: 2, name: 'Moins d’animations', scene: { textFormats: [], ...scene } } });
   expect(imported.status()).toBe(201);
@@ -57,7 +57,7 @@ test('avec moins d’animations, le curseur d’un texte mis en forme reste fixe
   await canvas.click({ position: { x: box.width / 2, y: box.height / 2 - 10 } });
   await canvas.press('Enter');
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
-  const caret = page.locator('.monapp-canvas__caret-layer > i');
+  const caret = page.locator('.canevif-canvas__caret-layer > i');
   await expect(caret).toHaveCount(1);
   const shades = await caret.evaluate(node => new Promise(resolve => {
     const seen = [];

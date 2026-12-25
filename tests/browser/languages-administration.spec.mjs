@@ -30,7 +30,7 @@ async function studio(browser, execute) {
       return { page, user: (await json(await page.request.get('/api/auth/me'))).user };
     };
     const [ana, max, lea] = [await visit('Ana Stone'), await visit('Max Reed'), await visit('Lea Park')];
-    const headers = { 'X-MonApp-Account': ana.user.id };
+    const headers = { 'X-Canevif-Account': ana.user.id };
     const send = async (method, path, data, status = 200) => json(await ana.page.request.fetch(path, { method, headers, data }), status);
     const { organization } = await send('POST', '/api/organizations', { name: 'North Studio' }, 201);
     const root = `/api/organizations/${organization.id}`;

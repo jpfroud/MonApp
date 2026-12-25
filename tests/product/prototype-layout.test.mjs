@@ -62,7 +62,7 @@ test('legacy interaction is assigned only to the smallest fully containing scree
 test('hotspots use bounded literal names and skip unavailable targets or blank footprints', () => {
   const literal = { ...hotspot, id: 'literal', text: '  <b>Suite</b>\u202e\n étape  ', frameParentId: first.id };
   const long = { ...literal, id: 'long-label', text: '😀'.repeat(150) };
-  const document = { ...literal, id: 'document', type: 'document', text: 'monapp-document/1\n{"title":"privé"}' };
+  const document = { ...literal, id: 'document', type: 'document', text: 'canevif/document\n{"title":"privé"}' };
   const missing = { ...literal, id: 'unavailable', prototypeTargetId: 'missing-frame' };
   const ordinaryLink = { ...literal, id: 'ordinary-link', prototypeTargetId: null, linkUrl: 'https://example.test/' };
   const zero = { ...literal, id: 'zero', w: 0 };
@@ -255,7 +255,7 @@ test('clipboard detaches external, missing, or non-frame targets while preservin
   const stale = { ...hotspot, id: 'stale', prototypeTargetId: other.id };
   const index = new Map([hotspot, last, other].map(object => [object.id, object]));
   assert.equal(detachExternalLinks([hotspot], id => index.get(id))[0].prototypeTargetId, null);
-  const encoded = objects => `MonApp/1\n${JSON.stringify(objects)}`;
+  const encoded = objects => `Canevif/1\n${JSON.stringify(objects)}`;
   const emptyTransfer = { getData: () => '' };
   const decoded = readSelection(emptyTransfer, encoded([hotspot, stale, other]));
   assert.deepEqual(decoded.map(object => object.prototypeTargetId), [null, null, undefined]);

@@ -13,7 +13,7 @@ const gathering = body => said(body).includes('sont une partie d');
 /** Un faux modèle qui relève le premier objet de chaque partie, puis réunit. */
 const reader = final => body => gathering(body) ? `- Relevé de ${contentsOf(body)[0].texte.slice(0, 12)} [${contentsOf(body)[0].n}]\n- Sans renvoi\n- D’une autre partie [${contentsOf(body)[0].n + 5000}]` : final;
 const many = count => Array.from({ length: count }, (_, index) => note(`n${String(index).padStart(4, '0')}`, `Idée ${index} ${'mot '.repeat(60)}`, (index % 20) * 200, Math.floor(index / 20) * 240));
-const small = { MONAPP_AI_CONTEXT_TOKENS: '4096', MONAPP_AI_OUTPUT_TOKENS: '512' };
+const small = { CANEVIF_AI_CONTEXT_TOKENS: '4096', CANEVIF_AI_OUTPUT_TOKENS: '512' };
 
 test('le compte rendu lit tout le tableau, renvoie aux objets et prend les totaux des votes au tableau', async t => {
   const f = await fixture(t, { objects: [note('b', 'Le prix gêne', 200), note('a', 'Bonjour', 0), note('vide', '', 400)], answer: () => JSON.stringify(report) });
@@ -92,7 +92,7 @@ test('une question sur un grand tableau commence par les objets qui en parlent',
 test('les droits se relisent entre deux parties, et chaque partie compte dans les limites', async t => {
   let f;
   let turn = 0;
-  f = await fixture(t, { objects: many(300), env: { ...small, MONAPP_AI_TOTAL_PER_HOUR: '30' }, answer: async body => {
+  f = await fixture(t, { objects: many(300), env: { ...small, CANEVIF_AI_TOTAL_PER_HOUR: '30' }, answer: async body => {
     turn += 1;
     if (turn === 2) await f.ok(f.owner, `${f.at}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
     return reader(JSON.stringify(report))(body);
@@ -118,7 +118,7 @@ test('un vote effacé pendant la lecture arrête le compte rendu : ses totaux ne
 });
 
 test('la limite d’une heure arrête un grand tableau au milieu, sans rien rendre à moitié', async t => {
-  const f = await fixture(t, { objects: many(300), env: { ...small, MONAPP_AI_TOTAL_PER_HOUR: '10' }, answer: reader(JSON.stringify(report)) });
+  const f = await fixture(t, { objects: many(300), env: { ...small, CANEVIF_AI_TOTAL_PER_HOUR: '10' }, answer: reader(JSON.stringify(report)) });
   // Hors d’un espace, la moitié du total : cinq demandes au modèle.
   const { data } = await f.ask(f.editor, 'report');
   assert.deepEqual([data.type, data.code], ['error', 'rate_limited']);
@@ -126,7 +126,7 @@ test('la limite d’une heure arrête un grand tableau au milieu, sans rien rend
 });
 
 test('chaque partie compte pour la personne ; un objet supprimé entre deux parties ne part plus', async t => {
-  const f = await fixture(t, { objects: many(300), env: { ...small, MONAPP_AI_PERSON_PER_HOUR: '5' }, answer: reader(JSON.stringify(report)) });
+  const f = await fixture(t, { objects: many(300), env: { ...small, CANEVIF_AI_PERSON_PER_HOUR: '5' }, answer: reader(JSON.stringify(report)) });
   const { write } = await f.open(f.owner);
   let turn = 0;
   const read = reader(JSON.stringify(report));

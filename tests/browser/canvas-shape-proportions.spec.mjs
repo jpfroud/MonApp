@@ -100,7 +100,7 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   await canvas.press('Control+Alt+Shift+Equal');
   await expect.poll(async () => (await read(note.id)).w).toBeCloseTo(note.w * 1.1, 4);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const preference = `monapp.sticky-size.v1:${JSON.stringify([user.id, board.id])}`;
+  const preference = `canevif.sticky-size.v1:${JSON.stringify([user.id, board.id])}`;
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.w, preference)).toBeCloseTo(154, 4);
   await canvas.dblclick({ position: { x: 230, y: 195 } });
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
@@ -114,7 +114,7 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
   await select(rectangle);
   const { draftScope } = await scene();
   const fixed = await page.request.patch(path + '/appearance/canvas-bounds', {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 360, height: 360 }, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 360, height: 360 }, draftScope },
   });
   expect(fixed.status()).toBe(200);
   // Les dimensions partagées se lisent dans l’apparence du tableau, plus en permanence sur le canevas.

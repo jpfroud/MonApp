@@ -15,7 +15,7 @@ function transfer(entries = []) {
 }
 
 function clipboardText(objects) {
-  return `MonApp/1\n${JSON.stringify(objects)}`;
+  return `Canevif/1\n${JSON.stringify(objects)}`;
 }
 
 test('clipboard expands explicit frame descendants in board order, including locked members', () => {

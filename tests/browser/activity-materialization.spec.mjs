@@ -47,7 +47,7 @@ async function publish(panel, path, label, format, snapshot) {
   ]);
   expect(response.status()).toBe(201);
   const request = response.request();
-  expect((await request.allHeaders())['x-monapp-account']).toBe(snapshot.board.ownerId);
+  expect((await request.allHeaders())['x-canevif-account']).toBe(snapshot.board.ownerId);
   expect(request.postDataJSON()).toEqual({
     format, x: expect.any(Number), y: expect.any(Number), draftScope: snapshot.draftScope,
     requestId: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u),
@@ -126,7 +126,7 @@ test('a lost publication receipt stays recoverable after closing and reopening t
   const boardPath = `/api/boards/${boardId}`;
   const activityPath = `${boardPath}/activities`;
   const before = await readBoard(page, boardPath);
-  const headers = { 'X-MonApp-Account': before.board.ownerId };
+  const headers = { 'X-Canevif-Account': before.board.ownerId };
   const id = randomUUID();
   const prompt = 'Quel est le niveau de préparation ?';
   for (const data of [

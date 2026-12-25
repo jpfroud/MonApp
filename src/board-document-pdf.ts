@@ -3,7 +3,7 @@ import { decodeBoardDocument } from '../server/board-document.mjs';
 import { t } from './i18n/text.ts';
 
 const regularFont = 'NotoSans-Regular.ttf';
-const fontName = 'MonAppDocumentSans';
+const fontName = 'CanevifDocumentSans';
 // NFC singletons with a distinct nonzero glyph in the pinned Noto Sans Regular face.
 // Keep this bounded repertoire independent from the font parser used by jsPDF.
 const supportedRanges = [

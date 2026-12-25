@@ -11,7 +11,7 @@ test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serv
 const view = { x: 0, y: 0, zoom: 1 };
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const groupId = randomUUID();
-const table = (x, y, fields) => item('table', 'monapp-table/1\n[["Nom","Statut"],["Accueil",""]]', x, y, 200, 120, fields);
+const table = (x, y, fields) => item('table', 'canevif/table\n[["Nom","Statut"],["Accueil",""]]', x, y, 200, 120, fields);
 const zone = item('frame', 'Zone', -400, -200, 300, 260);
 const near = item('sticky', 'A', -400, -100, 100, 100), far = item('sticky', 'B', -200, -40, 100, 100);
 const root = item('rect', 'Centre', -400, -100, 160, 56, { mindMapParentId: null, shape: 'rounded-rectangle' });

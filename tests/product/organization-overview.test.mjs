@@ -13,7 +13,7 @@ async function fixture(t) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, member, reader, outsider] = await Promise.all(['Camille', 'Nour', 'Zoé', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, { method = 'GET', body, headers = user && { 'X-MonApp-Account': user.id } } = {}) =>
+  const call = (user, path, { method = 'GET', body, headers = user && { 'X-Canevif-Account': user.id } } = {}) =>
     request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const post = async (user, path, body) => (await call(user, path, { method: 'POST', body })).data;
   const { organization } = await post(owner, '/api/organizations', { name: 'Studio Horizon' });
@@ -149,7 +149,7 @@ test('ordinary members, outsiders and visitors reach none of the administration 
     assert.deepEqual(await outcome(undefined), [401, 'unauthorized']);
     assert.deepEqual(await outcome(member), [403, 'forbidden']);
     assert.deepEqual(await outcome(outsider), [404, 'organization_not_found']);
-    for (const headers of [{}, { 'X-MonApp-Account': member.id }]) {
+    for (const headers of [{}, { 'X-Canevif-Account': member.id }]) {
       assert.deepEqual(await outcome(owner, { headers }), [403, 'administration_account_changed']);
     }
     assert.equal((await call(owner, target)).status, 200);
@@ -172,7 +172,7 @@ test('an administration change comes from the account that prepared it', { timeo
   const writes = [[`${path}/spaces`, 'POST', { name: 'Atelier' }], [`${path}/invites`, 'POST', {}], [access, 'PUT', { role: 'editor' }],
     [access, 'DELETE'], [`${path}/members/${reader.id}`, 'DELETE']];
   for (const [target, method, body] of writes) {
-    const { status, data } = await call(owner, target, { method, body, headers: { 'X-MonApp-Account': member.id } });
+    const { status, data } = await call(owner, target, { method, body, headers: { 'X-Canevif-Account': member.id } });
     assert.deepEqual([status, data.code], [403, 'administration_account_changed'], `${method} ${target}`);
   }
   assert.deepEqual(await people(), before);

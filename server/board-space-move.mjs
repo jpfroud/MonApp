@@ -51,7 +51,7 @@ export function createBoardSpaceMoveReceipts(db, key = randomBytes(32)) {
     ON CONFLICT(board_id) DO UPDATE SET version = version + 1, receipt = excluded.receipt, expires_at = excluded.expires_at`);
 
   function signature(expires, basis, secret = key) {
-    return createHmac('sha256', secret).update('monapp:board-space-move:preview:v1\0')
+    return createHmac('sha256', secret).update('canevif:board-space-move:preview:v1\0')
       .update(JSON.stringify([expires, basis])).digest('base64url');
   }
 

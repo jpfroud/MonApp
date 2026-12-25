@@ -27,7 +27,7 @@ const watch = 100;
  * un retrait. L’adresse se lit comme le fait la route (`requestUrl`, index.mjs) : « /./api/… » mène aussi à un tableau. Illisible, elle est protégée.
  */
 const open = /^\/(?!(?:api|scim)(?:\/|$))|^\/api\/(?:icons|emojis|health|ready)$/u;
-const opens = url => { try { return open.test(new URL(url, 'http://monapp.local').pathname); } catch { return false; } };
+const opens = url => { try { return open.test(new URL(url, 'http://canevif.local').pathname); } catch { return false; } };
 /** Les lectures annoncées par la route (`reads`, asker.mjs), telles que `standing` les attend. */
 const asks = ({ reader, reads }) => reader && reads?.length ? reads.map(read => ({ ...reader, ...read })) : [];
 /** Deux demandes d’une session peuvent parler au nom de comptes différents : chacune a son verdict. */
@@ -40,7 +40,7 @@ const inParts = (items, size) => Array.from({ length: Math.ceil(items.length / s
  * `endSessions(hashes, { renewed })` ferme tout ce que ces sessions tiennent dans ce processus.
  * `carried()` : ce que ce pod ne fait que porter pour le pod du tableau (pod-relay.mjs). Celui-ci revoit la page ; les octets déjà ici sont à nous.
  */
-export function createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried = () => [], wait = patience, report = error => console.error('MonApp pod rights:', error.code ?? error.name) }) {
+export function createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried = () => [], wait = patience, report = error => console.error('Canevif pod rights:', error.code ?? error.name) }) {
   const pending = new Map(); // Numéro de retrait → { seen: pods qui ont confirmé, awaited, reviewed: ce pod l’a appliqué, since, asked }.
   const answers = new Set(); // Réponses en cours : { response, request, leaving: partie, mais pas encore arrivée }.
   let epoch = 0;

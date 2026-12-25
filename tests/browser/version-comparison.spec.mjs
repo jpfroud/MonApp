@@ -65,7 +65,7 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     releaseEdit();
     await expect(panel.getByText(/Le tableau a changé depuis cette comparaison/u)).toBeVisible();
     await expect(panel.getByText(literal, { exact: true })).toHaveCount(0);
-    const cookie = (await successorContext.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await successorContext.cookies(baseURL)).find(item => item.name === 'canevif_session');
     expect(cookie).toBeTruthy();
     peer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
     await peer.open;
@@ -139,7 +139,7 @@ test('an expired organization proof removes an open comparison before a socket c
       }
       if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
         const { purpose, draftScope } = JSON.parse(init.body);
-        if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+        if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
           return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
             keyId: 'clock-test-comparison-key', key, leaseMs: budget }));
         }

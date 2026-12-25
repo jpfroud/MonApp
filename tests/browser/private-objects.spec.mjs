@@ -382,7 +382,7 @@ async function otherDevice(page) {
   return text => second.evaluate(async ([path, text]) => {
     const me = await (await fetch('/api/auth/me')).json();
     const accountId = (me.user ?? me).id;
-    const headers = { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId };
+    const headers = { 'Content-Type': 'application/json', 'X-Canevif-Account': accountId };
     const { round, notes: [note] } = await (await fetch(path, { headers })).json();
     const { object } = await (await fetch(`${path}/${note.id}`, { headers })).json();
     // Un en-tête, un retour, puis les lignes en JSON : la première case seule change.

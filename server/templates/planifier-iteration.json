@@ -79,7 +79,7 @@
     "y": 396,
     "w": 560,
     "h": 428,
-    "text": "monapp-table/1\n[[\"Prénom\",\"Jours\",\"Absences\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Prénom\",\"Jours\",\"Absences\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,
@@ -557,7 +557,7 @@
     "y": 869,
     "w": 1960,
     "h": 166,
-    "text": "monapp-table/1\n[[\"À éclaircir avant de commencer\",\"Une tâche est finie quand…\"],[\"\",\"Elle est relue, essayée et connue de l’équipe\"]]",
+    "text": "canevif/table\n[[\"À éclaircir avant de commencer\",\"Une tâche est finie quand…\"],[\"\",\"Elle est relue, essayée et connue de l’équipe\"]]",
     "points": [
      {
       "x": 2304001,

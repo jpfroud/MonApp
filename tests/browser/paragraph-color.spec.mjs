@@ -12,7 +12,7 @@ test.use({ viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' });
 async function seed(page, object, format) {
   await registerByApi(page, 'Texte et couleurs');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const objects = [object];
   const data = format ? { name: 'Encre enrichie', format: 'canevif-board', version: 2,
     scene: { objects, textFormats: [{ objectId: object.id, format }] } } : { name: 'Encre du paragraphe', objects };
@@ -152,7 +152,7 @@ test('changing global paragraph ink preserves the rich color range and uses the 
   await expect.poll(() => inkFor(page, '#b04a62')).toContain('guide');
   const archive = async () => {
     const response = await page.request.get(board.path + '/native-archive', { headers: { ...board.headers,
-      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1' } });
+      'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1' } });
     expect(response.ok()).toBe(true);
     return response.json();
   };

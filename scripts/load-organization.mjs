@@ -31,10 +31,10 @@ export const percentile = (values, point) => {
 export async function startOrganizationServer(database, { authRateLimit = false, env = {}, podEnv } = {}) {
   const child = fork(fileURLToPath(new URL('./load-organization-server.mjs', import.meta.url)), { env: { ...process.env, NODE_NO_WARNINGS: '1' } });
   child.send({ database, authRateLimit, podEnv, env: {
-    MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
-    MONAPP_OIDC_CLIENT_ID: 'charge', MONAPP_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', MONAPP_OIDC_AUTO_LOGIN: '1',
-    MONAPP_SCIM_DIRECTORY_ID: fixtureDirectory.id, MONAPP_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), MONAPP_SCIM_TOKEN_SHA256: sha256(scimToken),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 86_400_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1', ...env,
+    CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
+    CANEVIF_OIDC_CLIENT_ID: 'charge', CANEVIF_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', CANEVIF_OIDC_AUTO_LOGIN: '1',
+    CANEVIF_SCIM_DIRECTORY_ID: fixtureDirectory.id, CANEVIF_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), CANEVIF_SCIM_TOKEN_SHA256: sha256(scimToken),
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 86_400_000).toISOString(), CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1', ...env,
   } });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('Le serveur d’essai n’a pas démarré.'); })]);
   let sequence = 0;
@@ -61,7 +61,7 @@ export function openSessions(database, indexes) {
     const id = fixtureId('compte', index);
     session.run(sha256(token), id, now + 86_400_000);
     metadata.run(sha256(token), sha256(`public ${index}`).slice(0, 32), now);
-    return { index, id, cookie: `monapp_session=${token}` };
+    return { index, id, cookie: `canevif_session=${token}` };
   });
   commitTransaction(db);
   db.close();
@@ -79,7 +79,7 @@ export function createClient(url) {
         const started = performance.now();
         const outgoing = httpRequest({ agent, hostname, port, path, method, timeout: 120_000, headers: {
           Host: new URL(publicOrigin).host, ...(method !== 'GET' && !scim && { Origin: publicOrigin }), ...(cookie && { Cookie: cookie }),
-          ...(actor && { 'X-MonApp-Account': actor.id }), ...(scim && { Authorization: `Bearer ${scimToken}` }),
+          ...(actor && { 'X-Canevif-Account': actor.id }), ...(scim && { Authorization: `Bearer ${scimToken}` }),
           ...(payload && { 'Content-Type': scim ? 'application/scim+json' : 'application/json', 'Content-Length': Buffer.byteLength(payload) }), ...headers,
         } }, response => {
           const chunks = [];

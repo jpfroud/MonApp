@@ -10,7 +10,7 @@ import { account, request, startServer, temporaryDatabase } from './support.mjs'
 const route = org => '/api/organizations/' + org.id;
 const journal = org => route(org) + '/audit';
 const changes = (org, params = {}) => journal(org) + '/changes?' + new URLSearchParams(params);
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function read(url, path, user, headers = user ? pin(user) : {}) {
   const response = await fetch(url + path, { headers: { ...headers, ...(user && { Cookie: user.cookie }) } });
@@ -21,7 +21,7 @@ async function read(url, path, user, headers = user ? pin(user) : {}) {
 function duplicatePin(url, path, user) {
   return new Promise((resolve, reject) => {
     const pending = httpRequest(url + path, {
-      headers: ['Host', new URL(url).host, 'Cookie', user.cookie, 'X-MonApp-Account', user.id, 'X-MonApp-Account', user.id],
+      headers: ['Host', new URL(url).host, 'Cookie', user.cookie, 'X-Canevif-Account', user.id, 'X-Canevif-Account', user.id],
     }, response => {
       response.setEncoding('utf8');
       let raw = '';

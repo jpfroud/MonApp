@@ -191,7 +191,7 @@ test('le réglage des points : allumé au départ, éteint par le seul interrupt
   // Un navigateur garde l’ancienne valeur éteinte : elle ne compte plus.
   await page.addInitScript(() => {
     const get = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (key) { return key.startsWith('monapp.canvas-connection-points.v1:') ? 'false' : get.call(this, key); };
+    Storage.prototype.getItem = function (key) { return key.startsWith('canevif.canvas-connection-points.v1:') ? 'false' : get.call(this, key); };
   });
   const source = note({ x: -80 });
   const { at } = await setup(page, [source]);

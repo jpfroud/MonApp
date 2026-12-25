@@ -9,7 +9,7 @@ import { createTypingTargets } from '../../server/typing-targets.mjs';
 import { covers, sticky, visitorServer } from '../support/visitor-guests.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
-const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+const negotiated = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
 
 async function ok(promise) {
@@ -29,7 +29,7 @@ async function fixture(t, objects) {
   });
   const [owner, editor, second, reader] = await Promise.all(['Lou', 'Jo', 'Sam', 'Ari'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...negotiated } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...negotiated } });
   const { board: { id } } = await ok(call(owner, '/api/boards/import', 'POST', { name: 'Frappe', objects }));
   const path = `/api/boards/${id}`;
   const grant = (actor, role) => ok(call(owner, `${path}/share`, 'POST', { email: actor.email, role }));
@@ -178,7 +178,7 @@ test('nothing typed under a hidden step, on a locked or on a missing object leav
   const area = object('frame', 'Étape', { x: 0, y: 0, w: 900, h: 700 });
   const inside = object('sticky', 'Dedans', { x: 100, y: 100 });
   const outside = object('sticky', 'Dehors', { x: 2000, y: 100 });
-  const table = object('table', `monapp-table/1\n${JSON.stringify([['a', 'b'], ['c', 'd']])}`, { x: 3000 });
+  const table = object('table', `canevif/table\n${JSON.stringify([['a', 'b'], ['c', 'd']])}`, { x: 3000 });
   const drawing = object('sticky', 'Verrouillé', { x: 4000, locked: true });
   const f = await fixture(t, [area, inside, outside, table, drawing]);
   const [writer, host, reader] = await Promise.all([f.open(f.editor), f.open(f.owner), f.open(f.reader)]);

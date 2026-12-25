@@ -17,7 +17,7 @@ Choisir plusieurs pods pour mettre à jour sans arrêter le service, pour contin
 
 ### Ce que l’Ingress doit faire
 
-Aucun réglage ne vaut pour tous les contrôleurs : les donner en annotations de l’Ingress `monapp`, par un patch.
+Aucun réglage ne vaut pour tous les contrôleurs : les donner en annotations de l’Ingress `canevif`, par un patch.
 
 | Besoin | Sinon |
 |---|---|
@@ -27,7 +27,7 @@ Aucun réglage ne vaut pour tous les contrôleurs : les donner en annotations de
 | Retirer `Forwarded` et `X-Real-IP`, **remplacer** `X-Forwarded-For` par l’adresse du client | Canevif ignore ces en-têtes : toute l’organisation compte pour une seule adresse dans les limites d’essais. Ajouter à la suite, sans remplacer, a le même effet |
 | À plusieurs pods : un cookie qui garde le navigateur sur son pod | Pendant une mise à jour, une page s’ouvre vide : l’ancien pod ne connaît pas les fichiers de la nouvelle version |
 
-Les adresses du contrôleur se déclarent dans `MONAPP_TRUSTED_PROXY_IPS`, une par une ; un contrôleur dont les pods changent d’adresse demande d’y revenir. `nginx`, par exemple, ajoute `X-Real-IP` d’office : à retirer dans sa configuration.
+Les adresses du contrôleur se déclarent dans `CANEVIF_TRUSTED_PROXY_IPS`, une par une ; un contrôleur dont les pods changent d’adresse demande d’y revenir. `nginx`, par exemple, ajoute `X-Real-IP` d’office : à retirer dans sa configuration.
 
 La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il est en place **avant** de passer à plusieurs pods : rien ne le contrôle à votre place. Un navigateur qui bloque les cookies tiers n’a pas cette garantie pour un tableau intégré dans une autre page.
 
@@ -35,7 +35,7 @@ La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il e
 
 ### Préparer une fois
 
-Les clés communes vont dans le Secret `canevif-cles`. `current`, 64 chiffres hexadécimaux, est obligatoire ; le Job d’installation la crée. Une installation qui passe d’un à plusieurs pods y met aussi `visitor-link-key`, la clé de son volume `monapp-data` : sans elle, les liens visiteurs déjà envoyés s’ouvrent toujours, mais leur adresse ne se réaffiche plus. [Détail et changement de clé](postgresql.md#les-clés-communes).
+Les clés communes vont dans le Secret `canevif-cles`. `current`, 64 chiffres hexadécimaux, est obligatoire ; le Job d’installation la crée. Une installation qui passe d’un à plusieurs pods y met aussi `visitor-link-key`, la clé de son volume `canevif-data` : sans elle, les liens visiteurs déjà envoyés s’ouvrent toujours, mais leur adresse ne se réaffiche plus. [Détail et changement de clé](postgresql.md#les-clés-communes).
 
 Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. PostgreSQL redémarre aussi, avec 250 connexions au lieu de 100.
 
@@ -44,13 +44,13 @@ Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. Pos
 L’ordre compte, et `oc apply` n’attend pas la fin d’un Job.
 
 ```bash
-oc create job --from=cronjob/monapp-postgres-sauvegarde sauvegarde-avant-mise-a-jour       # 1. sauvegarder
+oc create job --from=cronjob/canevif-postgres-sauvegarde sauvegarde-avant-mise-a-jour       # 1. sauvegarder
 oc wait --for=condition=complete --timeout=30m job/sauvegarde-avant-mise-a-jour
-oc delete job/monapp-schema job/canevif-cles --ignore-not-found                            # 2. la base et son schéma
-oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (monapp-postgres,monapp-schema,canevif-reglages,canevif-cles)'
-oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=monapp-schema
+oc delete job/canevif-schema job/canevif-cles --ignore-not-found                            # 2. la base et son schéma
+oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)'
+oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema
 oc apply -k kubernetes/chez-nous                                                           # 3. les pods, un par un
-oc rollout status deployment/monapp
+oc rollout status deployment/canevif
 ```
 
 - **Le schéma se change pendant que l’ancienne version sert, si l’étape ne fait qu’ajouter.** Sinon le Job échoue et rien ne change : il faut arrêter le service pour cette version. [Détail](postgresql.md#changer-le-schéma).
@@ -60,7 +60,7 @@ oc rollout status deployment/monapp
 
 **Revenir en arrière** : remettre l’ancienne image, avec `canevif-precedent` égal à l’image à quitter, puis appliquer. L’ancienne version ne démarre que si elle tolère les étapes de schéma posées depuis : [revenir à la version précédente](runbook.md#revenir-à-la-version-précédente).
 
-**Après un arrêt à zéro**, l’autoscaler ne réveille rien : `oc scale deployment/monapp --replicas=2`.
+**Après un arrêt à zéro**, l’autoscaler ne réveille rien : `oc scale deployment/canevif --replicas=2`.
 
 ### Dimensionnement en service
 
@@ -69,10 +69,10 @@ oc rollout status deployment/monapp
 | Mesure | Processeur, moyenne de 400 millièmes de cœur par pod | Un pod débordé plafonne vers 0,6 cœur, car il attend sa base : un seuil en pourcentage d’un cœur ne se déclencherait jamais |
 | Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en moins d’une minute |
 | Retirer | 1 pod toutes les 5 min, après 15 min calmes | Un retrait déplace ses tableaux |
-| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : 16 tiennent ensemble (`MONAPP_PODS_MAX`), et une mise à jour en fait passer jusqu’à 5 de plus |
+| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : 16 tiennent ensemble (`CANEVIF_PODS_MAX`), et une mise à jour en fait passer jusqu’à 5 de plus |
 | `POSTGRESQL_MAX_CONNECTIONS` | 250 | 16 connexions par pod au pire, 5 pods de passage, 10 gardées pour l’exploitation, dont 3 réservées par PostgreSQL. Chacune prend de la mémoire à la base : la mesurer. Avec une base fournie, vérifier son vrai `max_connections` |
 
-La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa monapp` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
+La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa canevif` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
 
 Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau vit dans un seul pod.
 
@@ -82,10 +82,10 @@ Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais épr
 
 1. Vérifier que PostgreSQL suit : processeur, disque, mémoire. Il est seul à écrire.
 2. Porter `POSTGRESQL_MAX_CONNECTIONS` à 16 par pod, pods de passage compris, plus 10. Changer ce réglage redémarre PostgreSQL.
-3. Mettre `MONAPP_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
+3. Mettre `CANEVIF_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
 4. Relever `maxReplicas`.
 
-**Revenir à une version sans `MONAPP_PODS_MAX`** (étape de schéma `0005-places` inconnue d’elle) : ramener d’abord `maxReplicas` à 10 et attendre le départ des pods en trop. Elle n’entre que dans les seize premières places.
+**Revenir à une version sans `CANEVIF_PODS_MAX`** (étape de schéma `0005-places` inconnue d’elle) : ramener d’abord `maxReplicas` à 10 et attendre le départ des pods en trop. Elle n’entre que dans les seize premières places.
 
 Au-delà de la limite, un pod refuse de démarrer et le dit : « 16 pods servent déjà cette base ». Les autres continuent.
 
@@ -119,18 +119,18 @@ Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’�
 
 | Signal | Alerter quand |
 |---|---|
-| `kube_cronjob_status_last_successful_time` de `monapp-postgres-sauvegarde` | Plus de 26 h : la sauvegarde a échoué ou n’a pas eu lieu |
-| Remplissage des volumes `monapp-postgres` et `monapp-postgres-sauvegarde` | Plus de 80 % |
-| `kube_deployment_status_replicas_unavailable` de `monapp` | Plus de 10 min |
+| `kube_cronjob_status_last_successful_time` de `canevif-postgres-sauvegarde` | Plus de 26 h : la sauvegarde a échoué ou n’a pas eu lieu |
+| Remplissage des volumes `canevif-postgres` et `canevif-postgres-sauvegarde` | Plus de 80 % |
+| `kube_deployment_status_replicas_unavailable` de `canevif` | Plus de 10 min |
 | Autoscaler au maximum | Plus de 15 min |
-| Job `monapp-schema` en échec | Aussitôt : ne pas appliquer la suite |
+| Job `canevif-schema` en échec | Aussitôt : ne pas appliquer la suite |
 
 Aucune de ces alertes n’est posée ici : elles dépendent de la supervision du cluster.
 
 **Sortir les archives du cluster.** Elles sont en clair dans leur volume, à côté de la base. Tant qu’elles n’en sortent pas, la perte du stockage emporte tout. Le lieu, le rythme et la clé de chiffrement reviennent à l’exploitation. Un pod de passage les lit :
 
 ```bash
-image=$(oc get statefulset/monapp-postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
+image=$(oc get statefulset/canevif-postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
 oc apply -f - <<YAML
 apiVersion: v1
 kind: Pod
@@ -146,7 +146,7 @@ spec:
       command: [sleep, '3600']
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
       volumeMounts: [{ name: sauvegardes, mountPath: /sauvegardes, readOnly: true }]
-  volumes: [{ name: sauvegardes, persistentVolumeClaim: { claimName: monapp-postgres-sauvegarde } }]
+  volumes: [{ name: sauvegardes, persistentVolumeClaim: { claimName: canevif-postgres-sauvegarde } }]
 YAML
 oc wait --for=condition=Ready pod/lecture-sauvegardes
 archive=$(oc exec lecture-sauvegardes -- bash -c 'ls -1 /sauvegardes | sort | tail -1')

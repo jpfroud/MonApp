@@ -41,7 +41,7 @@ async function fixture(t, { source, now } = {}) {
   t.after(async () => { try { await app.close(); } finally { await db.close(); } });
   const [owner, reader] = await Promise.all(['Lou Grille', 'Camille Lecture'].map(name => account(app.url, name)));
   const callAs = (actor, path, method, body, headers) => request(app.url, path, {
-    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers },
+    cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers },
   });
   const call = (...args) => callAs(owner, ...args);
   const created = source ? await call('/api/boards/import', 'POST', { format: 'canevif-board', version: 3,
@@ -59,7 +59,7 @@ async function fixture(t, { source, now } = {}) {
   }
   async function archive() {
     const { status, data } = await call(path + '/native-archive', 'GET', undefined, {
-      'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1',
+      'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1',
     });
     assert.equal(status, 200);
     return data;
@@ -357,7 +357,7 @@ test('cut leaves document suggestions intact while a document with no suggestion
   const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
   const scope = snapshot.draftScope;
   const endpoint = f.path + '/document-suggestions/' + document.id;
-  const read = () => f.call(endpoint, 'GET', undefined, { 'X-MonApp-Draft-Scope': scope });
+  const read = () => f.call(endpoint, 'GET', undefined, { 'X-Canevif-Draft-Scope': scope });
   const initial = await read();
   assert.equal(initial.status, 200);
   const proposed = await f.call(endpoint, 'POST', { id: randomUUID(), draftScope: scope, generation: initial.data.generation,
@@ -553,8 +553,8 @@ test('a mixed grid batch requires shape negotiation and publishes only the forma
     textFormats: [...textFormats, { objectId: shape.id, format: shapeFormat }] };
   const archive = async () => {
     const response = await f.call(f.path + '/native-archive', 'GET', undefined, {
-      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1',
-      'X-MonApp-Native-Archive-Shape-Labels': '1',
+      'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1',
+      'X-Canevif-Native-Archive-Shape-Labels': '1',
     });
     assert.equal(response.status, 200);
     return response.data;

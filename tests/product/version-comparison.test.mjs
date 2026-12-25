@@ -49,8 +49,8 @@ test('keeps bounded literal labels and all results for later pages', () => {
 });
 
 test('detects changes to grid data without putting serialized cells in a label', () => {
-  const table = object('grid', { type: 'table', text: 'monapp-table/1\n[[\"Enregistré\"]]' });
-  const revised = { ...table, text: 'monapp-table/1\n[[\"Courant\"]]' };
+  const table = object('grid', { type: 'table', text: 'canevif/table\n[[\"Enregistré\"]]' });
+  const revised = { ...table, text: 'canevif/table\n[[\"Courant\"]]' };
   assert.deepEqual(compareVersionObjects([table], scene(revised), describe).modified,
     [{ id: 'grid', before: 'table', after: 'table' }]);
 });

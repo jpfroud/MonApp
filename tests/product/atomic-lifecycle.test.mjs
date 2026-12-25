@@ -210,7 +210,7 @@ test('a stale, altered or restricted connector drop cannot leave an orphan note'
   assert.equal((await rejectBatch(editor, stale)).code, 'object_replaced');
   assert.equal((await applySingle(owner, update(source.id, { text: source.text }))).type, 'op');
   assert.equal((await rejectBatch(editor, command())).code, 'object_replaced');
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const tools = (version, shapes) => f.call(f.path + '/workshop/tools?shapeTools=1', 'PATCH',
     { draftScope: owner.scope, expectedVersion: version, active: true, images: true, drawing: true, shapes }, f.owner, headers);
   const restricted = command(before.revision + 2);
@@ -236,7 +236,7 @@ test('a connector drop checks the current canvas bounds inside the transaction a
   const request = { ...batch(connectedShapeBatchType, editor.scope, connectedShapePair(source, drop, randomUUID(), randomUUID()).map(create)),
     connectedShape: { sourceId: source.id, sourceRevision: before.revision, drop } };
   const resize = (expectedVersion, bounds) => f.call(f.path + '/appearance/canvas-bounds', 'PATCH',
-    { draftScope: owner.scope, expectedVersion, bounds }, f.owner, { 'X-MonApp-Account': f.owner.id });
+    { draftScope: owner.scope, expectedVersion, bounds }, f.owner, { 'X-Canevif-Account': f.owner.id });
   assert.equal((await resize(0, { width: 900, height: 600 })).status, 200);
   editor.live.send(request);
   const verdict = await editor.live.next(frame => frame.id === request.id || frame.op?.id === request.operations[0].id);
@@ -264,7 +264,7 @@ test('a connected shape can replay a receipt while a private workshop blocks new
   const before = await f.snapshot();
 
   const workshop = f.path + '/private-workshop';
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const started = await f.call(workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, f.owner, headers);
   assert.equal(started.status, 200);
   assert.ok(started.data.round.id);

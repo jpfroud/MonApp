@@ -18,7 +18,7 @@ async function openTool(page, name) {
 }
 async function api(page, path, method = 'GET', data) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.fetch(path, { method, data, headers: { 'X-MonApp-Account': user.id } });
+  const response = await page.request.fetch(path, { method, data, headers: { 'X-Canevif-Account': user.id } });
   expect(response.ok(), await response.text()).toBe(true);
   return response.json();
 }

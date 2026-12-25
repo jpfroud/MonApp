@@ -26,7 +26,7 @@ async function clipboard(page) {
 async function start(page, view = { x: 0, y: 0, zoom: 1 }) {
   const kept = await clipboard(page);
   await registerByApi(page, 'Camille Menu');
-  const object = { id: randomUUID(), type: 'table', x: -225, y: -120, w: 450, h: 240, text: `monapp-table/1\n${JSON.stringify(grid)}` };
+  const object = { id: randomUUID(), type: 'table', x: -225, y: -120, w: 450, h: 240, text: `canevif/table\n${JSON.stringify(grid)}` };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Menu de cellule', objects: [object] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();

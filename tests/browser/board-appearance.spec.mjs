@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { armTool, grantByApi, registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const options = view => view.getByRole('button', { name: 'Options du tableau', exact: true });
-const stage = view => view.locator('#board-app .monapp-canvas');
+const stage = view => view.locator('#board-app .canevif-canvas');
 const night = view => view.getByRole('button', { name: 'Nuit', exact: true });
 const grid = view => view.getByRole('combobox', { name: 'Motif de la grille', exact: true });
 const snap = view => view.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true });

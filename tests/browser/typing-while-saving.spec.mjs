@@ -37,7 +37,7 @@ async function open(page, objects) {
     formats: async () => {
       const { user } = await (await page.request.get('/api/auth/me')).json();
       return (await (await page.request.get(`/api/boards/${board.id}/native-archive`, {
-        headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2' },
+        headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2' },
       })).json()).textFormats;
     },
     /** Met la première note en gras ; le geste suivant l’enregistre, et le serveur se tait. */

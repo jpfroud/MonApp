@@ -35,7 +35,7 @@ test('an owner opens the directory catalog for the selected organization', async
     await page.route(url => url.pathname === firstPath || url.pathname === secondPath, async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      calls.push({ path, method: request.method(), account: request.headers()['x-monapp-account'] });
+      calls.push({ path, method: request.method(), account: request.headers()['x-canevif-account'] });
       if (path === secondPath) {
         await emptyCatalog.promise;
         return route.fulfill({ json: { groups: [] } });

@@ -14,7 +14,7 @@ async function fixture(t, objects) {
   let app = await startServer(database.path);
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, reader] = await Promise.all([account(app.url, 'Lou Zone'), account(app.url, 'Camille Lecture')]);
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Dispositions', objects });
   assert.equal(imported.status, 201);
   const path = '/api/boards/' + imported.data.board.id;

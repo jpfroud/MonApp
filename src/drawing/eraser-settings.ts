@@ -6,7 +6,7 @@ export interface EraserSettings { mode: EraserMode; size: number }
 export const eraserSizes = [{ size: 14, label: t('Fine') }, { size: 28, label: t('Moyenne') }, { size: 56, label: t('Large') }] as const;
 export const defaultEraser: EraserSettings = { mode: 'touch', size: 14 };
 
-const key = (userId: string) => `monapp.eraser.v1:${userId}`;
+const key = (userId: string) => `canevif.eraser.v1:${userId}`;
 
 export function readEraser(userId: string): EraserSettings {
   try {

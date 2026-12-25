@@ -43,7 +43,7 @@ function normalizedBrushPresets(value: unknown): BrushPresets {
 }
 
 function brushStorageKey(userId: string) {
-  return `monapp.brush-presets.v1:${userId}`;
+  return `canevif.brush-presets.v1:${userId}`;
 }
 
 export function readBrushPresets(userId: string): BrushPresets {

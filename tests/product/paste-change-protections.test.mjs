@@ -61,7 +61,7 @@ test('a guest’s comment keeps the pasted object it was written on', async t =>
   const [commented, bare] = [note('Commenté'), note('Intact')];
   const id = board(commented, bare);
   const { token, link } = store.visitorLinks.create(id, owner.id, hour, null, 'contribute', { noteComments: true });
-  const guest = visitorSessionHash({ headers: { cookie: `__Host-monapp_visitor=${store.visitorLinks.redeem(token, null).token}` } });
+  const guest = visitorSessionHash({ headers: { cookie: `__Host-canevif_visitor=${store.visitorLinks.redeem(token, null).token}` } });
   const [{ scope }] = store.visitorLinks.liveStates([{ sessionHash: guest, linkId: link.id }]);
   const { createdRevision } = store.visitorLinks.snapshot(guest, null, link.id).contribution.notes.find(target => target.id === commented.id);
   store.visitorLinks.writeComment(guest, link.id, scope, { id: randomUUID(), objectId: commented.id, expectedCreatedRevision: createdRevision, text: 'À garder' });

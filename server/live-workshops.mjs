@@ -78,7 +78,7 @@ const orphanRetries = 30;
  * écriture qui porte cette version ou une plus récente, et reçoit ce qui est alors en base : des changements sans fin ne la retardent pas.
  */
 export function createWorkshopKeeper({ save, alive = () => true, onError = () => false, retryDelay = 1_000,
-  report = error => console.error('MonApp live workshop:', error.code ?? error.name) }) {
+  report = error => console.error('Canevif live workshop:', error.code ?? error.name) }) {
   const boards = new Map(); // Tableau → activité → { wanted, saved, saving, timer, then }.
   const settled = lane => !lane.saving && lane.wanted === lane.saved;
   function forget(boardId) {

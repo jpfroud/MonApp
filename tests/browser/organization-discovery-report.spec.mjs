@@ -18,7 +18,7 @@ test('the organization report filters two completed scans and refreshes the stal
   test.setTimeout(120_000);
   await registerByApi(page, 'Nora Rapport');
   const { user: owner } = await json(await page.request.get('/api/auth/me'));
-  const headers = { 'X-MonApp-Account': owner.id };
+  const headers = { 'X-Canevif-Account': owner.id };
   const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Organisation du rapport' } }), 201);
   const orgPath = `/api/organizations/${organization.id}`;
   const discoveryPath = `${orgPath}/data-discovery`;
@@ -34,7 +34,7 @@ test('the organization report filters two completed scans and refreshes the stal
   const empty = await createBoard('Dossier sans signal', space.id);
   const personal = await createBoard('Dossier Étoile personnel');
   const { draftScope: emptyScope } = await json(await page.request.get(`/api/boards/${empty.id}`));
-  const cookie = (await page.context().cookies(baseURL)).find(candidate => candidate.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(candidate => candidate.name === 'canevif_session');
   expect(Boolean(cookie)).toBe(true);
   const writer = connectBoard(baseURL, matching.id, `${cookie.name}=${cookie.value}`);
 
@@ -54,7 +54,7 @@ test('the organization report filters two completed scans and refreshes the stal
     const note = { id: randomUUID(), type: 'sticky', text: 'ACCORD QUARTZ, texte synthétique réservé', x: 40, y: 50, w: 180, h: 90 };
     const revision = await commit({ kind: 'create', object: note });
     const readScheduled = async (board, scope) => (await json(await page.request.get(`/api/boards/${board.id}/data-discovery`, {
-      headers: { ...headers, 'X-MonApp-Draft-Scope': scope },
+      headers: { ...headers, 'X-Canevif-Draft-Scope': scope },
     }))).scheduled;
     await json(await page.request.put(`${discoveryPath}/schedule`, { headers, data: { expectedVersion: 0, enabled: true } }));
     await expect.poll(() => Promise.all([readScheduled(matching, draftScope), readScheduled(empty, emptyScope)]), { timeout: 20_000 })

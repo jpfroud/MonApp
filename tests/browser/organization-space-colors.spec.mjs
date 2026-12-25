@@ -36,7 +36,7 @@ async function workspace(browser) {
     await registerByApi(page, name);
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const send = async (method, path, data) => {
-      const answer = await page.request.fetch(path, { method, data, headers: { 'X-MonApp-Account': user.id } });
+      const answer = await page.request.fetch(path, { method, data, headers: { 'X-Canevif-Account': user.id } });
       expect(answer.ok(), `${method} ${path} ${answer.status()}`).toBe(true);
       return answer.json();
     };

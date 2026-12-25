@@ -10,8 +10,8 @@ const requestBudget = 8_000;
 const retryFallback = 5_000;
 const loopbackHosts = new Set(['127.0.0.1', '[::1]']);
 const loopbackHttp = /^http:\/\/(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?]|$)/i;
-const verificationIntentKey = 'monapp-oidc-verification';
-const invitationIntentKey = 'monapp-oidc-invitation';
+const verificationIntentKey = 'canevif-oidc-verification';
+const invitationIntentKey = 'canevif-oidc-invitation';
 type BeforeRedirect = () => (() => void) | undefined;
 
 export function forgetIdentityVerification() {
@@ -98,7 +98,7 @@ function postIdentity(action: IdentityAction, body: string, signal: AbortSignal,
   const endpoint = new URL(`/api/auth/oidc/${action}`, window.location.origin);
   return fetch(endpoint, {
     method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', ...(accountId && { 'X-MonApp-Account': accountId }) }, signal, body,
+    headers: { 'Content-Type': 'application/json', ...(accountId && { 'X-Canevif-Account': accountId }) }, signal, body,
   });
 }
 

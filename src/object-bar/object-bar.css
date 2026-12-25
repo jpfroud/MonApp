@@ -138,8 +138,8 @@
 .text-format__font:hover { background: #edf2f6; }
 .text-format__font[aria-pressed='true'] { background: #1d2a35; color: #fff; }
 .text-format__font--sans { font-family: inherit; }
-.text-format__font--serif { font-family: 'MonApp Serif', 'Noto Serif', Georgia, serif; }
-.text-format__font--mono { font-family: 'MonApp Mono', 'Noto Sans Mono', ui-monospace, monospace; }
+.text-format__font--serif { font-family: 'Canevif Serif', 'Noto Serif', Georgia, serif; }
+.text-format__font--mono { font-family: 'Canevif Mono', 'Noto Sans Mono', ui-monospace, monospace; }
 .text-format__more > [role='group'] { margin-block-start: 7px; }
 .text-format__marks { display: flex; gap: 2px; }
 @media (max-width: 599px) {

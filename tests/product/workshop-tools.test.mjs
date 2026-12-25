@@ -32,7 +32,7 @@ async function fixture(t, factory = startServer) {
   const board = `/api/boards/${id}`;
   const endpoint = `${board}/workshop/tools`;
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor?.cookie, method, body,
-    headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+    headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers },
   });
   for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
@@ -76,7 +76,7 @@ test('workshop tools restrict actual writes, preserve earlier receipts and retai
   assert.equal(Object.hasOwn(oldClient.snapshot, 'workshopTools'), false);
   assert.equal((await f.call(null, f.endpoint)).status, 401);
   assert.equal((await f.call(f.outsider, f.endpoint)).status, 404);
-  assert.equal((await f.call(f.owner, f.endpoint, 'GET', undefined, { 'X-MonApp-Account': f.editor.id })).status, 403);
+  assert.equal((await f.call(f.owner, f.endpoint, 'GET', undefined, { 'X-Canevif-Account': f.editor.id })).status, 403);
   assert.equal((await f.save(f.editor, editor.snapshot.draftScope, 0, running)).status, 403);
   assert.deepEqual((await f.save(f.owner, scope, 0, prepared)).data.workshopTools, { ...prepared, version: 1 });
   const before = create(pen());
@@ -110,17 +110,17 @@ test('workshop tools restrict actual writes, preserve earlier receipts and retai
 });
 
 async function startPrevious(entrypoint, dbPath, options) {
-  const { createMonAppServer } = await import(pathToFileURL(entrypoint).href);
-  const app = createMonAppServer({ dbPath, ...options });
+  const { createCanevifServer } = await import(pathToFileURL(entrypoint).href);
+  const app = createCanevifServer({ dbPath, ...options });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
 }
 
-const previous = process.env.MONAPP_WORKSHOP_TOOLS_PREVIOUS;
+const previous = process.env.CANEVIF_WORKSHOP_TOOLS_PREVIOUS;
 
 test('the previous binary cannot commit restricted scene changes while an atelier is active', {
-  skip: previous ? false : 'Set MONAPP_WORKSHOP_TOOLS_PREVIOUS to server/index.mjs of the exact predecessor.',
+  skip: previous ? false : 'Set CANEVIF_WORKSHOP_TOOLS_PREVIOUS to server/index.mjs of the exact predecessor.',
 }, async t => {
   const f = await fixture(t);
   const { snapshot } = await f.open(f.owner);
@@ -185,10 +185,10 @@ test('shape tools are negotiated and restrict new shapes without blocking existi
   assert.equal((await f.send(newerEditor, create(object('rect')))).type, 'op');
 });
 
-const previousShapes = process.env.MONAPP_WORKSHOP_SHAPES_PREVIOUS;
+const previousShapes = process.env.CANEVIF_WORKSHOP_SHAPES_PREVIOUS;
 
 test('the previous workshop binary still enforces shape restrictions and preserves the setting on write', {
-  skip: previousShapes ? false : 'Set MONAPP_WORKSHOP_SHAPES_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
+  skip: previousShapes ? false : 'Set CANEVIF_WORKSHOP_SHAPES_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
 }, async t => {
   const openPrevious = (dbPath, options) => startPrevious(previousShapes, dbPath, options);
   const f = await fixture(t, openPrevious);
@@ -221,10 +221,10 @@ test('the previous workshop binary still enforces shape restrictions and preserv
   assert.equal((await f.scene()).objects.filter(item => item.type === 'sticky').length, 1);
 });
 
-const previousDuplicate = process.env.MONAPP_WORKSHOP_DUPLICATE_PREVIOUS;
-const previousBatch = process.env.MONAPP_WORKSHOP_SHAPE_BATCH_PREVIOUS;
-const previousMixed = process.env.MONAPP_WORKSHOP_SHAPE_MIXED_PREVIOUS;
-const previousPaste = process.env.MONAPP_WORKSHOP_PASTE_PREVIOUS;
+const previousDuplicate = process.env.CANEVIF_WORKSHOP_DUPLICATE_PREVIOUS;
+const previousBatch = process.env.CANEVIF_WORKSHOP_SHAPE_BATCH_PREVIOUS;
+const previousMixed = process.env.CANEVIF_WORKSHOP_SHAPE_MIXED_PREVIOUS;
+const previousPaste = process.env.CANEVIF_WORKSHOP_PASTE_PREVIOUS;
 
 test('a pinned member duplicates exactly one confirmed shape and can redo its original marks', async t => {
   const f = await fixture(t);
@@ -254,7 +254,7 @@ test('a pinned member duplicates exactly one confirmed shape and can redo its or
   const duplicate = (body, actor = f.editor, headers) => f.call(actor, path, 'POST', body, headers);
   assert.equal((await duplicate(input, f.viewer)).status, 403);
   assert.equal((await duplicate(input, f.outsider)).status, 404);
-  assert.equal((await duplicate(input, f.editor, { 'X-MonApp-Account': f.owner.id })).status, 403);
+  assert.equal((await duplicate(input, f.editor, { 'X-Canevif-Account': f.owner.id })).status, 403);
   assert.equal((await duplicate({ ...input, object: { ...source, fill: '#ff1122' } })).status, 400);
   assert.equal((await duplicate({ ...input, draftScope: randomUUID() })).status, 403);
   assert.equal((await duplicate({ ...input, observedRevision: 0 })).status, 409);
@@ -311,7 +311,7 @@ test('a pinned member duplicates exactly one confirmed shape and can redo its or
 });
 
 test('the previous workshop binary retains its shape guard and the proven copy after rollback', {
-  skip: previousDuplicate ? false : 'Set MONAPP_WORKSHOP_DUPLICATE_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
+  skip: previousDuplicate ? false : 'Set CANEVIF_WORKSHOP_DUPLICATE_PREVIOUS to server/index.mjs of the exact workshop predecessor.',
 }, async t => {
   const historical = (dbPath, options) => startPrevious(previousDuplicate, dbPath, options);
   const f = await fixture(t, historical);
@@ -370,7 +370,7 @@ test('a pinned member duplicates a complete group with an atomic receipt across 
   const input = { draftScope: editor.snapshot.draftScope, observedRevision: before.revision, workshopVersion: 1, items: items([rectangle, ellipse, standalone]) };
   assert.equal((await copy(input, f.viewer)).status, 403);
   assert.equal((await copy(input, f.outsider)).status, 404);
-  assert.equal((await copy(input, f.editor, { 'X-MonApp-Account': f.owner.id })).status, 403);
+  assert.equal((await copy(input, f.editor, { 'X-Canevif-Account': f.owner.id })).status, 403);
   assert.equal((await copy({ ...input, draftScope: randomUUID() })).status, 403);
   assert.equal((await copy({ ...input, workshopVersion: 0 })).data.code, 'workshop_tools_changed');
   assert.equal((await copy({ ...input, items: [input.items[0], input.items[0]] })).status, 400);

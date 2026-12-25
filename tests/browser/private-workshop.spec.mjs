@@ -10,7 +10,7 @@ import { holdFor } from './touch-support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 /** Choisit un objet par son adresse, et attend que la page l’ait suivie : le navigateur prévient la page plus tard, surtout WebKit chargé. */
 const selectByAddress = (page, id) => page.evaluate(id => new Promise(done => {
@@ -64,7 +64,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   await registerByApi(member.page, 'Noa Contribution');
   await registerByApi(reader.page, 'Sacha Lecture');
   const { user } = await (await owner.page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const headers = { 'X-Canevif-Account': user.id, Origin: origin };
   const imported = await owner.page.request.post('/api/boards/import', { headers, data: { name: 'Réflexion privée', objects: [
     { id: randomUUID(), type: 'frame', text: 'Idées', x: -400, y: -120, w: 800, h: 420 },
     { id: randomUUID(), type: 'sticky', text: 'Déjà là', x: -380, y: -100, w: 160, h: 160, color: '#cfeee0' }, ...extraObjects] } });
@@ -731,7 +731,7 @@ test('a note started empty keeps what someone else wrote in it when a round star
 
 test('a table cell and a visitor’s note survive the start of a round while someone writes them', async ({ browser }) => {
   test.setTimeout(90_000);
-  const table = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 460, y: -100, w: 320, h: 160, color: '#ffffff' };
+  const table = { id: randomUUID(), type: 'table', text: `canevif/table\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', '']])}`, x: 460, y: -100, w: 320, h: 160, color: '#ffffff' };
   await withWorkshop(browser, undefined, async ({ owner, member, visitor, read }) => {
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
@@ -854,7 +854,7 @@ test('a change or a removal sent after its note was shown, the round still open,
     const before = await read(member, '/private-workshop');
     await page.route(url, route => route.request().method() === 'GET' ? route.fulfill({ json: before }) : route.continue());
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const shown = await page.request.post(`${path}/private-workshop`, { headers: { 'X-MonApp-Account': user.id, Origin: new URL(page.url()).origin },
+    const shown = await page.request.post(`${path}/private-workshop`, { headers: { 'X-Canevif-Account': user.id, Origin: new URL(page.url()).origin },
       data: { action: 'reveal-own', roundId: before.round.id } });
     expect(shown.status()).toBe(200);
 

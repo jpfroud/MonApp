@@ -23,7 +23,7 @@ async function downloadNativeBoard(view) {
   const [download] = await Promise.all([
     view.waitForEvent('download'), button(options, 'Exporter le tableau (JSON)').click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/\.monapp\.json$/u);
+  expect(download.suggestedFilename()).toMatch(/\.canevif\.json$/u);
   return readFile(await download.path());
 }
 
@@ -79,8 +79,8 @@ test('pasting a prototype checkbox keeps its definition and native exports omit 
     await canvas.press('Control+a');
     const copied = await transfer(canvas, 'copy');
     expect(copied.handled).toBe(true);
-    const text = copied.entries.find(([mime]) => mime === 'application/x-monapp-selection')?.[1];
-    const prefix = 'MonApp/1\n';
+    const text = copied.entries.find(([mime]) => mime === 'application/x-canevif-selection')?.[1];
+    const prefix = 'Canevif/1\n';
     expect(text?.startsWith(prefix)).toBe(true);
     const definitions = JSON.parse(text.slice(prefix.length));
     expect(definitions).toEqual(expect.arrayContaining([expect.objectContaining(frame), expect.objectContaining(control)]));

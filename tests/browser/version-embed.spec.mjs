@@ -5,13 +5,13 @@ import { createServer, get } from 'node:https';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi, showBoardOptionsGroup, showObjectProperties, openVersionDetails, sharingView } from './support.mjs';
 
-const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_EMBED_BROWSER_CERTS ?? process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
-const markerCookie = 'monapp_embed_recipe_cookie';
+const markerCookie = 'canevif_embed_recipe_cookie';
 const unavailable = 'Cette publication n’est plus accessible.';
 const historical = 'Zone publiée · Améthyste';
 const privateLive = 'Zone courante · Silex';
@@ -21,13 +21,13 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const frame = page => page.frameLocator('iframe[title="Tableau Canevif"]');
 
 function startEmbedApp(dbPath, publicOrigin, live = false) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
-  const settings = { MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_VERSION_EMBEDS: '1',
-    ...(live && { MONAPP_LIVE_BOARD_EMBEDS: '1' }) };
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
+  const settings = { CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_VERSION_EMBEDS: '1',
+    ...(live && { CANEVIF_LIVE_BOARD_EMBEDS: '1' }) };
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false });
   } finally {
     for (const key of Object.keys(settings)) delete process.env[key];
     Object.assign(process.env, previous);
@@ -73,11 +73,11 @@ function verifyTls(url, ca) {
 
 function observeEmbedFetch() {
   const fetch = window.fetch;
-  window.monappEmbedRecipeFetches = [];
+  window.canevifEmbedRecipeFetches = [];
   window.fetch = function (input, init) {
     const request = new Request(input, init);
     if (new URL(request.url).pathname.startsWith('/api/embeds/')) {
-      window.monappEmbedRecipeFetches.push({ method: request.method, omit: request.credentials === 'omit' });
+      window.canevifEmbedRecipeFetches.push({ method: request.method, omit: request.credentials === 'omit' });
     }
     return fetch.call(this, input, init);
   };
@@ -178,7 +178,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
     const { board } = await seeded.json();
     const boardPath = `/api/boards/${board.id}`;
     const name = 'Version publique de recette';
-    const pin = { 'X-MonApp-Account': board.ownerId };
+    const pin = { 'X-Canevif-Account': board.ownerId };
     const notePath = `${boardPath}/presenter-notes/${shape.id}`;
     const proofNote = await owner.request.get(notePath, { headers: pin });
     expect(proofNote.status()).toBe(200);
@@ -214,7 +214,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
 
     async function verifyTransport(publication, element, method, status, withMarkerCookie) {
       const actual = readRequests.find(item => item.path === publication.readPath && item.method === method && item.status === status);
-      const nativeFetch = await element.evaluate(() => window.monappEmbedRecipeFetches);
+      const nativeFetch = await element.evaluate(() => window.canevifEmbedRecipeFetches);
       const { path: _path, ...wire } = actual ?? {};
       transportChecks.push({ method, status, withMarkerCookie, nativeFetch, wire });
       expect(nativeFetch).toContainEqual({ method, omit: true });
@@ -412,7 +412,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     await expect(embedded.getByRole('alert')).toHaveText(unavailable);
     await expect(embedded.getByTestId('board-canvas')).toHaveCount(0);
     expect(reads.some(entry => entry.status === 404)).toBe(true);
-    const nativeFetch = await embedded.getByRole('alert').evaluate(() => window.monappEmbedRecipeFetches);
+    const nativeFetch = await embedded.getByRole('alert').evaluate(() => window.canevifEmbedRecipeFetches);
     expect(nativeFetch.length).toBeGreaterThan(0);
     expect(nativeFetch.every(entry => entry.method === 'GET' && entry.omit)).toBe(true);
     expect(reads.every(entry => entry.method === 'GET' && entry.hasBearer && !entry.otherCookie && !entry.setsCookie)).toBe(true);

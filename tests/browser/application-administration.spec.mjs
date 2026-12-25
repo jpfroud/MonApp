@@ -11,7 +11,7 @@ import { chooseAccountCommand, manageOrganization, openSpaceMenu } from './home-
 import { registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const entry = 'Administration générale';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const navigation = page => page.getByRole('navigation', { name: 'Navigation de l’administration générale', exact: true });
@@ -61,7 +61,7 @@ async function installation(browser, serve, execute) {
 test('only a designated person finds the general administration, and it suspends, hands over and records', async ({ browser }) => {
   test.setTimeout(90_000);
   await installation(browser, startServer, async ({ people: [admin, owner, member], database }) => {
-    const headers = { 'X-MonApp-Account': owner.user.id };
+    const headers = { 'X-Canevif-Account': owner.user.id };
     const { organization } = await (await owner.page.request.post('/api/organizations', { data: { name: 'Studio Horizon' } })).json();
     const { token } = await (await owner.page.request.post(`/api/organizations/${organization.id}/invites`, { headers, data: {} })).json();
     expect((await member.page.request.post('/api/organization-invites/redeem', { data: { token } })).status()).toBe(200);
@@ -87,7 +87,7 @@ test('only a designated person finds the general administration, and it suspends
     await admin.page.keyboard.press('Enter');
     await expect(admin.page.getByRole('heading', { name: 'Visiteurs', exact: true, level: 1 })).toBeVisible();
     await expect(admin.page.getByText('Ce rôle ne donne accès à aucun tableau')).toBeVisible();
-    await expect(admin.page.getByText('MONAPP_VISITOR_LINKS=1')).toBeVisible();
+    await expect(admin.page.getByText('CANEVIF_VISITOR_LINKS=1')).toBeVisible();
     await look(admin.page, 'visiteurs');
 
     await open(admin.page, 'Espaces');
@@ -149,7 +149,7 @@ test('from closed everywhere to a visitor on an unclassified board, then closed 
   };
   await installation(browser, serve, async ({ people: [admin, owner], database, context }) => {
     manageAdministrators(database.path, { email: admin.user.email });
-    const headers = { 'X-MonApp-Account': owner.user.id };
+    const headers = { 'X-Canevif-Account': owner.user.id };
     const { organization } = await (await owner.page.request.post('/api/organizations', { data: { name: 'Studio Horizon' } })).json();
     const { space } = await (await owner.page.request.post(`/api/organizations/${organization.id}/spaces`, { headers, data: { name: 'Projets' } })).json();
     const { board } = await (await owner.page.request.post('/api/boards', { data: { name: 'Plan', spaceId: space.id } })).json();

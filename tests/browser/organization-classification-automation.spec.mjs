@@ -9,7 +9,7 @@ const policyTitle = 'Classification automatique';
 const reviewTitle = 'Impact de la classification automatique';
 const classificationTitle = 'Classification du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -61,7 +61,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     const { draftScope: ownerScope } = await json(await page.request.get(boardPath));
     const readBoard = async () => json(await editorPage.request.get(boardPath));
 
-    const cookie = (await editorContext.cookies(baseURL)).find(candidate => candidate.name === 'monapp_session');
+    const cookie = (await editorContext.cookies(baseURL)).find(candidate => candidate.name === 'canevif_session');
     expect(Boolean(cookie)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
@@ -74,7 +74,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     expect(committed.type).toBe('op');
 
     await json(await page.request.put(`${rulesPath}/schedule`, { headers, data: { expectedVersion: 0, enabled: true } }));
-    const reportHeaders = { ...headers, 'X-MonApp-Draft-Scope': ownerScope };
+    const reportHeaders = { ...headers, 'X-Canevif-Draft-Scope': ownerScope };
     await expect.poll(async () => (await json(await page.request.get(`${boardPath}/data-discovery`, { headers: reportHeaders }))).scheduled,
       { timeout: 15_000 }).toMatchObject({ current: true, boardRevision: committed.revision, result: { suggestion: { id: high.id } } });
 

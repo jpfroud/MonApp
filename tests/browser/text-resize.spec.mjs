@@ -37,14 +37,14 @@ async function setup(page, { title = false, multiline = false } = {}) {
     ...(title && { fontWeight: 'bold', fontSize: 30 }) };
   const textFormats = [{ objectId: object.id, format: { version: 1, label: { basis: object.text,
     runs: [{ start: 0, end: multiline ? 1 : 7, family: 'mono', underline: true }] } } }];
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const response = await page.request.post('/api/boards/import', { headers,
     data: { name: 'Poignées du texte', format: 'canevif-board', version: 2, scene: { objects: [object], textFormats } } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
   const path = `/api/boards/${board.id}`;
   const archive = async () => (await page.request.get(`${path}/native-archive`, {
-    headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2' },
+    headers: { ...headers, 'X-Canevif-Native-Archive-Version': '2' },
   })).json();
   const url = `/?board=${board.id}#object=${object.id}`;
   await watchText(page);

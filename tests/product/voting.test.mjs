@@ -25,9 +25,9 @@ async function fixture(t) {
     },
     remove: (boardId, id, deleted = 1) => db.prepare('UPDATE board_objects SET deleted = ? WHERE board_id = ? AND id = ?').run(deleted, boardId, id),
     voting: (user, boardId, body, suffix = '') => request(app.url, `/api/boards/${boardId}/voting${suffix}`, {
-      cookie: user.cookie, method: body ? 'POST' : 'GET', body, headers: { 'X-MonApp-Account': user.id } }),
+      cookie: user.cookie, method: body ? 'POST' : 'GET', body, headers: { 'X-Canevif-Account': user.id } }),
     activities: (user, boardId, body, suffix = '') => request(app.url, `/api/boards/${boardId}/activities${suffix}`, {
-      cookie: user.cookie, method: body ? 'POST' : 'GET', body, headers: { 'X-MonApp-Account': user.id } }),
+      cookie: user.cookie, method: body ? 'POST' : 'GET', body, headers: { 'X-Canevif-Account': user.id } }),
     async share(owner, boardId, user, role) {
       const shared = await request(app.url, `/api/boards/${boardId}/share`, { cookie: owner.cookie, method: 'POST', body: { email: user.email, role } });
       assert.equal(shared.status, 200);
@@ -225,7 +225,7 @@ test('no member, owner included, can link a voter to a vote through the API, the
   t.after(() => socket.terminate());
 
   const path = `/api/boards/${board}`;
-  const pinned = (target, options = {}) => request(f.url, target, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, ...options });
+  const pinned = (target, options = {}) => request(f.url, target, { cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, ...options });
   /** Ce qu’une archive et les versions emportent du tableau : rien ne doit y changer entre avant et après le vote. */
   async function exported() {
     const [archive, versions] = await Promise.all([pinned(`${path}/native-archive`), pinned(`${path}/versions`)]);

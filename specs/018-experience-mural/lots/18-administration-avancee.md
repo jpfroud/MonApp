@@ -60,7 +60,7 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
   - serveur : `requireOrganization(…, true)`, `requireOrganizationOwnerWithSso`, `requireOwnedSpaceWithSso`, `requireSpace(…, true)`, `isOwner`, `requireAuditOwner` et cinq tests directs de `server/organizations.mjs` (`requireSpace`, `requireBoardSpace`, `listSpaces`, `boardPlacement`, `boardMoveDestinations`) ;
   - à garder au propriétaire : compte des espaces possédés (20 au plus) et protection de sa ligne au retrait ;
   - écran : `ownsOrganization`, `lostSettings`, l’en-tête d’un salon et la page (`src/App.tsx`), `SpaceMenu.tsx`, `HomeSidebar.tsx`, `CreateDialogs.tsx`, `workspace-api.ts`, `AdminMembers.tsx`.
-- **Deux personnes administrent en même temps** : les rôles dans un salon et les invitations n’ont pas de version. Envoyer le rôle affiché (`expectedRole`), et répondre 409 s’il a changé. L’en-tête `X-MonApp-Account`, facultatif au lot 15 pour quatre écritures, devient obligatoire.
+- **Deux personnes administrent en même temps** : les rôles dans un salon et les invitations n’ont pas de version. Envoyer le rôle affiché (`expectedRole`), et répondre 409 s’il a changé. L’en-tête `X-Canevif-Account`, facultatif au lot 15 pour quatre écritures, devient obligatoire.
 - **Transmettre l’espace** : commande nouvelle, rien ne change le propriétaire aujourd’hui. **Piège** : sous connexion obligatoire par fournisseur d’identité, un propriétaire suspendu ou non lié **empêche toute l’installation de redémarrer** (`server/organization-sso-runtime.mjs`). Vérifier dans la transaction que la personne est active, liée et sous la limite de 20 espaces, sinon 409. Demander son accord.
 - **Données et classification** montre le nom de tableaux conservés ou archivés que l’on ne peut pas ouvrir. Écrire cette exception dans la matrice, ou masquer le nom à un administrateur.
 - **Refus à tester** : un membre se nomme lui-même ; un administrateur touche au propriétaire ou s’avantage ; droit retiré pendant une action ou page ouverte (403, la page se ferme) ; administrateur suspendu par l’annuaire ; preuve d’identité absente ; redémarrage réussi après une transmission sous connexion obligatoire.
@@ -97,7 +97,7 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
   1. « Changer le mot de passe » dans « Mon compte », avec le mot de passe actuel. Les autres sessions du compte se ferment.
   2. Pour un mot de passe perdu, une commande d’exploitation lancée sur le serveur. Elle écrit un mot de passe provisoire, l’affiche une fois et ferme toutes les sessions. La page de connexion dit à qui s’adresser.
   3. Plus tard, l’envoi par e-mail, quand le propriétaire aura choisi un service.
-- **À corriger au passage** : « Fermer les autres sessions » ne dit pas au serveur quel compte est à l’écran. Un onglet resté sur l’ancien compte fermerait les sessions du nouveau. Ajouter l’en-tête `X-MonApp-Account`, et refuser s’il désigne un autre compte.
+- **À corriger au passage** : « Fermer les autres sessions » ne dit pas au serveur quel compte est à l’écran. Un onglet resté sur l’ancien compte fermerait les sessions du nouveau. Ajouter l’en-tête `X-Canevif-Account`, et refuser s’il désigne un autre compte.
 - **À écarter** : un lien créé par l’administrateur d’un espace. Le compte vaut pour toute l’installation : en ouvrant lui-même ce lien, il lirait les tableaux personnels de la personne et ceux de ses autres espaces.
 - **Refus à tester** : mot de passe actuel faux, avec la limite d’essais de la connexion ; compte géré par l’annuaire ou créé par un fournisseur d’identité ; ancienne session, connexion en direct et écriture hors ligne après le changement ; même réponse sur la page de connexion, que l’adresse existe ou non.
 
@@ -170,7 +170,7 @@ Déjà livré par d’autres lots : changer son mot de passe en fermant les autr
 
 ### Matrice des droits, écrite avant le code
 
-« Oui » suppose une session valable, l’en-tête `X-MonApp-Account` du compte affiché et, si l’espace l’exige, une preuve d’identité récente (403 `organization_sso_required` sinon). « Extérieur » : compte qui n’est pas dans l’espace, ancien membre compris. Un visiteur ou une personne sans session reçoit 401 partout.
+« Oui » suppose une session valable, l’en-tête `X-Canevif-Account` du compte affiché et, si l’espace l’exige, une preuve d’identité récente (403 `organization_sso_required` sinon). « Extérieur » : compte qui n’est pas dans l’espace, ancien membre compris. Un visiteur ou une personne sans session reçoit 401 partout.
 
 | Commande | Propriétaire de l’espace | Membre | Extérieur | Exploitant, sur le serveur |
 |---|---|---|---|---|
@@ -187,7 +187,7 @@ Déjà livré par d’autres lots : changer son mot de passe en fermant les autr
 
 ### Choix de réalisation
 
-- **Inscription** : `MONAPP_PASSWORD_REGISTRATION=0` ferme `POST /api/auth/register` avant toute lecture de l’adresse : la réponse ne dit donc plus si elle est prise. Toute valeur autre que `0` ou `1` bloque le démarrage. La connexion par mot de passe reste ouverte : c’est l’entrée du compte de secours.
+- **Inscription** : `CANEVIF_PASSWORD_REGISTRATION=0` ferme `POST /api/auth/register` avant toute lecture de l’adresse : la réponse ne dit donc plus si elle est prise. Toute valeur autre que `0` ou `1` bloque le démarrage. La connexion par mot de passe reste ouverte : c’est l’entrée du compte de secours.
 - **Compte antérieur à l’annuaire** : une commande d’exploitation, `server/manage-accounts.mjs directory`, liste les comptes déjà liés à l’émetteur OIDC de l’annuaire, puis les y rattache sur confirmation. Ce lien vient d’un jeton vérifié, jamais d’une adresse. Un compte qui garde un mot de passe local n’est jamais pris dans un rattachement général, pour ne pas fermer le compte de secours.
 - **Transmission** : deux temps, aperçu puis confirmation avec un reçu, comme un départ volontaire. Le reçu couvre la liste exacte des tableaux : un tableau créé entre-temps donne 409. Les préparations privées sont effacées, et la boîte le dit.
 - **Invitations** : identifiant dérivé de l’empreinte par un second hachage, au format UUID, écrit dans `subject_id` du journal.
@@ -289,7 +289,7 @@ La CI ne prenait que le dernier commit : ces essais, et deux plus anciens, s’y
 
 - Vingt administrateurs au plus, en plus du propriétaire ; vingt et un après une cession, car l’ancien propriétaire le devient toujours.
 - Une proposition vaut sept jours. Elle n’est montrée qu’aux deux personnes concernées, et l’administrateur n’en est pas averti.
-- L’en-tête `X-MonApp-Account` et le rôle affiché ne sont obligatoires que si le contrat est actif : sans lui, le comportement d’avant ne change pas.
+- L’en-tête `X-Canevif-Account` et le rôle affiché ne sont obligatoires que si le contrat est actif : sans lui, le comportement d’avant ne change pas.
 - Une invitation d’invité aura sa propre table, sans ligne parmi les invitations ordinaires. Sinon une image antérieure ferait entrer un membre.
 - La base elle-même empêche d’être à la fois invité et administrateur.
 - Le journal passe à cinq réserves : nominations, cession et retraits ont la leur, qu’un administrateur ne peut pas vider en renommant des salons.
@@ -315,7 +315,7 @@ Seconde lecture des quatre corrections de la première session : **retrait empê
 
 Restaient, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. S’il faut le changer, le faire avant toute activation, sinon il faudra un second contrat.
 
-**Point 6, conception retenue.** Désactiver retire l’appartenance : la cascade emporte salons, accès et administration, et l’essentiel est gardé dans `access` pour être rendu. Pour un tableau possédé, garder `boards.owner_id` et retirer aussi la ligne `owner` de `board_members`, car c’est elle qui donne l’accès : une image antérieure reste fermée. Exclure le propriétaire, soi-même et un compte de l’annuaire. Ne jamais rendre le rôle d’administrateur. Dans `redeemInvite`, traduire l’erreur `monapp_member_suspended` en 403 clair, avec la demande de réactivation. Les déclencheurs existants révoquent déjà les liens visiteurs.
+**Point 6, conception retenue.** Désactiver retire l’appartenance : la cascade emporte salons, accès et administration, et l’essentiel est gardé dans `access` pour être rendu. Pour un tableau possédé, garder `boards.owner_id` et retirer aussi la ligne `owner` de `board_members`, car c’est elle qui donne l’accès : une image antérieure reste fermée. Exclure le propriétaire, soi-même et un compte de l’annuaire. Ne jamais rendre le rôle d’administrateur. Dans `redeemInvite`, traduire l’erreur `canevif_member_suspended` en 403 clair, avec la demande de réactivation. Les déclencheurs existants révoquent déjà les liens visiteurs.
 
 **Point 7.** L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50.
 

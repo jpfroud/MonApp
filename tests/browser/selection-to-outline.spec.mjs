@@ -37,8 +37,8 @@ async function fixture(page, peer, role = 'viewer') {
   expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
   if (peer) await grantByApi(page, id, await registerByApi(peer, 'Camille Atelier'), role);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1',
-    'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Instructions': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Paragraphs': '1',
+    'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Instructions': '1' };
   const scene = async () => {
     const response = await page.request.get(path);
     expect(response.status()).toBe(200);

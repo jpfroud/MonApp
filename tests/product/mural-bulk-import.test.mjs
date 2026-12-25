@@ -13,7 +13,7 @@ async function workspace(t) {
   t.after(async () => { await app.close(); await database.close(); });
   const people = {};
   for (const name of ['owner', 'member', 'colleague', 'outsider']) people[name] = await account(app.url, name);
-  const call = (person, path, method = 'GET', body, headers = { 'X-MonApp-Account': person.id }) => request(app.url, path, { cookie: person.cookie, method, body, headers });
+  const call = (person, path, method = 'GET', body, headers = { 'X-Canevif-Account': person.id }) => request(app.url, path, { cookie: person.cookie, method, body, headers });
   const ok = async (...args) => { const { status, data } = await call(...args); assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${data?.code}`); return data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -49,7 +49,7 @@ test('seul le propriétaire de l’espace importe, et rien ne va à qui n’est 
   assert.equal(code(await f.send({}, f.outsider)), '404 organization_not_found');
   for (const target of ['plan', 'undo']) assert.equal(code(await f.call(f.member, `${f.path}/mural-import/${target}`, 'POST', { murals: [], passId: randomUUID() })), '403 forbidden');
   assert.equal(code(await f.send({}, f.owner, {})), '403 membership_account_changed');
-  assert.equal(code(await f.send({}, f.owner, { 'X-MonApp-Account': f.member.id })), '403 membership_account_changed');
+  assert.equal(code(await f.send({}, f.owner, { 'X-Canevif-Account': f.member.id })), '403 membership_account_changed');
   assert.equal(code(await f.send({ ownerId: f.outsider.id })), '409 mural_owner_unavailable');
   assert.equal(code(await f.send({ ownerId: 'inconnu' })), '409 mural_owner_unavailable');
 

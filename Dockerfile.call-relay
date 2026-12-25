@@ -5,16 +5,16 @@ FROM gcr.io/distroless/cc-debian13@sha256:183a1ca2168a459d8579d0cbaa83b70e85a574
 
 ARG TARGETPLATFORM
 USER 0:0
-WORKDIR /opt/monapp/scripts
+WORKDIR /opt/canevif/scripts
 COPY --from=node --chmod=0555 /usr/local/bin/node /usr/local/bin/node
 COPY --from=livekit --chmod=0555 /livekit-server /livekit-server
 
 # Docker copie ce répertoire dans le volume privé neuf au premier montage côté superviseur.
-RUN ["/usr/local/bin/node", "-e", "const fs = require('node:fs'); if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.platform !== 'linux' || process.arch !== 'x64') throw new Error('MonApp call relay supports linux/amd64 only'); fs.mkdirSync('/opt/monapp/kubernetes/components/appels', { mode: 0o755, recursive: true }); const dir = '/run/monapp-call-control'; fs.mkdirSync(dir, { recursive: true }); fs.chownSync(dir, 10001, 0); fs.chmodSync(dir, 0o750); fs.writeFileSync(dir + '/.volume-seed', '', { mode: 0o444, flag: 'wx' });"]
+RUN ["/usr/local/bin/node", "-e", "const fs = require('node:fs'); if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Canevif call relay supports linux/amd64 only'); fs.mkdirSync('/opt/canevif/kubernetes/components/appels', { mode: 0o755, recursive: true }); const dir = '/run/canevif-call-control'; fs.mkdirSync(dir, { recursive: true }); fs.chownSync(dir, 10001, 0); fs.chmodSync(dir, 0o750); fs.writeFileSync(dir + '/.volume-seed', '', { mode: 0o444, flag: 'wx' });"]
 COPY --chmod=0444 scripts/board-call-relay-supervisor.mjs ./board-call-relay-supervisor.mjs
 COPY --chmod=0444 scripts/board-call-relay-recovery-files.mjs ./board-call-relay-recovery-files.mjs
-COPY --chmod=0444 kubernetes/components/appels/group-call-init.mjs /opt/monapp/kubernetes/components/appels/group-call-init.mjs
+COPY --chmod=0444 kubernetes/components/appels/group-call-init.mjs /opt/canevif/kubernetes/components/appels/group-call-init.mjs
 
 USER 10001:0
 RUN ["/usr/local/bin/node", "--input-type=module", "-e", "await import('./board-call-relay-supervisor.mjs'); await import('./board-call-relay-recovery-files.mjs');"]
-ENTRYPOINT ["/usr/local/bin/node", "/opt/monapp/scripts/board-call-relay-supervisor.mjs"]
+ENTRYPOINT ["/usr/local/bin/node", "/opt/canevif/scripts/board-call-relay-supervisor.mjs"]

@@ -61,7 +61,7 @@ test('la liaison est chiffrée, le certificat et l’hôte vérifiés, et le mot
   const files = await mkdtemp(join(directory, 'fichiers-'));
   const address = ({ user = 'service_canevif', host = 'localhost', passwordFile = password, ca = good.ca, more = '' } = {}) => `postgres://${user}@${host}:${port}/canevif?files=${files}${passwordFile ? `&passwordFile=${passwordFile}` : ''}${ca ? `&ca=${ca}` : ''}${more}`;
   await run(process.execPath, ['server/postgres/manage.mjs', 'migrate', '--account', 'service_canevif'],
-    { cwd: root, env: { ...process.env, MONAPP_POSTGRES_OWNER: address({ user: 'service_proprietaire', passwordFile: await secret('proprietaire', owner) }) } });
+    { cwd: root, env: { ...process.env, CANEVIF_POSTGRES_OWNER: address({ user: 'service_proprietaire', passwordFile: await secret('proprietaire', owner) }) } });
 
   const store = createStore(address());
   t.after(() => store.close());

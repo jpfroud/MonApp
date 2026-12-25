@@ -4,7 +4,7 @@ import { grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup } fro
 import { enterVisit, newId, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 const viewport = { width: 1300, height: 840 };
-const field = page => page.locator('.monapp-canvas__editor');
+const field = page => page.locator('.canevif-canvas__editor');
 async function setDisplayOption(page, name, shown) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
   const option = (await showBoardOptionsGroup(page, 'Affichage')).getByRole('button', { name, exact: true });
@@ -16,7 +16,7 @@ async function setDisplayOption(page, name, shown) {
   if (await options.isVisible()) await page.keyboard.press('Escape');
   await expect(options).toBeHidden();
 }
-const cells = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const cells = rows => `canevif/table\n${JSON.stringify(rows)}`;
 
 /** Anne écrit, Bruno regarde : le texte reçu se lit sur son réseau, et son tableau se compare à l’image près. */
 async function together(page, browser, object, { role = 'editor', prepare } = {}) {

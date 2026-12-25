@@ -3,20 +3,20 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { openBoardSearch, registerByApi, visitorAddress } from './support.mjs';
 import { chooseOrganization, manageOrganization } from './home-support.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 function visitorApp(origin, dbPath) {
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_TRUSTED_PROXY_IPS: undefined, MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
+  const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_TRUSTED_PROXY_IPS: undefined, CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
   const apply = values => {
     for (const [name, value] of Object.entries(values)) {
@@ -26,7 +26,7 @@ function visitorApp(origin, dbPath) {
   };
   try {
     apply(settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false });
   } finally { apply(previous); }
 }
 
@@ -59,7 +59,7 @@ test('opening an organization visitor policy enables contribution on an already-
 
     await registerByApi(member, 'Lou Recette organisation');
     const { user } = await json(await member.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await member.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des contributions' },
     }), 201);

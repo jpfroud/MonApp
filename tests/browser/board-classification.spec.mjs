@@ -60,9 +60,9 @@ test('the organization publishes a draft, future boards get its default, and a d
     }
     const legacy = await makeBoard('Tableau avant le catalogue');
     const readClassification = async id => (await json(await reader.request.get(classificationPath(id), {
-      headers: { 'X-MonApp-Account': viewer.id },
+      headers: { 'X-Canevif-Account': viewer.id },
     }))).classification;
-    const catalogState = async () => (await json(await page.request.get(adminPath, { headers: { 'X-MonApp-Account': owner.id } }))).state;
+    const catalogState = async () => (await json(await page.request.get(adminPath, { headers: { 'X-Canevif-Account': owner.id } }))).state;
     const changes = watchClassification(reader);
     const networkPaths = [];
     reader.on('request', request => networkPaths.push(new URL(request.url()).pathname));

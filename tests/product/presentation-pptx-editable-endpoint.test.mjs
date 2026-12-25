@@ -12,7 +12,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const boardPath = id => '/api/boards/' + id;
 const exportPath = id => boardPath(id) + '/presentation-sequence/editable-export';
-const richExport = { 'X-MonApp-Pptx-Text-Formats': '1' };
+const richExport = { 'X-Canevif-Pptx-Text-Formats': '1' };
 const frame = (text, x = 0) => ({ id: randomUUID(), type: 'frame', text, x, y: 0, w: 400, h: 300 });
 const shape = (text, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', text,
   x: (parent?.x ?? 0) + 35, y: 45, w: 110, h: 80, frameParentId: parent?.id });
@@ -29,7 +29,7 @@ async function fixture(t) {
   app = await startServer(database.path, { secureCookies: false, staticDir: null });
   const [owner, reader, outsider] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, pin = user?.id, headers = {}) => request(app.url, path, {
-    cookie: user?.cookie, method, body, headers: { ...(pin != null && { 'X-MonApp-Account': pin }), ...headers },
+    cookie: user?.cookie, method, body, headers: { ...(pin != null && { 'X-Canevif-Account': pin }), ...headers },
   });
   async function importBoard(objects, presentationSequence) {
     const result = await call(owner, '/api/boards/import', 'POST', { name: 'Présentation de recette', objects, presentationSequence });
@@ -236,7 +236,7 @@ test('an opted-in editable export includes only the format of a published object
   assert.equal(JSON.stringify(projected.data).includes(target.linkUrl), false);
   assert.equal((await f.exportScene(f.owner, id, null, richExport)).status, 403);
   assert.equal((await f.exportScene(f.outsider, id, f.outsider.id, richExport)).status, 404);
-  assert.equal((await f.exportScene(f.owner, id, f.owner.id, { 'X-MonApp-Pptx-Text-Formats': '1, 1' })).status, 400);
+  assert.equal((await f.exportScene(f.owner, id, f.owner.id, { 'X-Canevif-Pptx-Text-Formats': '1, 1' })).status, 400);
 });
 
 test('an editable slide shows a new grid under its title, and never a hidden title', async t => {
@@ -265,7 +265,7 @@ test('un planificateur est refusé à une page qui ne sait pas le dessiner, plut
   const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
   assert.equal(status, 409);
   assert.match(data.message, /planificateur « Planificateur »/u);
-  for (const headers of [{ ...richExport, 'X-MonApp-Pptx-Planners': '2' }, { 'X-MonApp-Pptx-Planners': '1' }]) {
+  for (const headers of [{ ...richExport, 'X-Canevif-Pptx-Planners': '2' }, { 'X-Canevif-Pptx-Planners': '1' }]) {
     assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, headers)).status, 400);
   }
 });
@@ -289,7 +289,7 @@ test('un planificateur donne une diapositive : fond et titre de chaque colonne, 
     assert.equal(moved.status, 200, moved.data?.message);
   }
   const live = (await read()).objects;
-  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-MonApp-Pptx-Planners': '1' });
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Planners': '1' });
   assert.equal(status, 200, data.message);
   assert.equal(data.plannerColumnIds.length, 3);
   const slides = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats, new Set(data.plannerColumnIds));
@@ -355,7 +355,7 @@ test('editable PowerPoint preserves an enriched native ellipse and refuses a leg
       textFormats: [expected, { objectId: ignored.id, format: { ...format, label: {
         basis: ignored.text, defaults: { strikethrough: true },
       } } }] },
-  }, f.owner.id, { 'X-MonApp-Native-Archive-Shape-Labels': '1' });
+  }, f.owner.id, { 'X-Canevif-Native-Archive-Shape-Labels': '1' });
   assert.equal(archived.status, 201, archived.data?.code);
   const id = archived.data.board.id;
   const legacy = await f.exportScene(f.owner, id);

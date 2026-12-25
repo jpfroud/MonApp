@@ -81,7 +81,7 @@ test('open library and search clear their results if the browser now uses anothe
     const results = search.getByRole('list', { name: 'Résultats de recherche' });
     await expect(results).toContainText('Atlas Boréal');
 
-    const replacement = (await otherContext.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const replacement = (await otherContext.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(replacement).toBeTruthy();
     await page.context().addCookies([replacement]);
     const refreshed = ['/api/boards', '/api/organizations'].map(path =>

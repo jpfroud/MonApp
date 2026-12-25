@@ -47,7 +47,7 @@ test('shared outline focus attests one native note without widening legacy state
   });
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const frame = { id: randomUUID(), type: 'frame', text: 'Zone de référence', x: -610, y: 120, w: 440, h: 270 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Cap indigo', x: 120, y: 60, w: 162, h: 110,
     stickySketch: [[[180, 680], [810, 410]]], linkUrl: 'https://example.test/plan-prive' };
@@ -169,7 +169,7 @@ test('shared paragraph focus is negotiated independently and clears when the pin
   });
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers } });
   const frame = { id: randomUUID(), type: 'frame', text: 'Étape de départ', x: -610, y: 120, w: 440, h: 270 };
   const paragraph = { id: randomUUID(), type: 'text', text: 'Décider de la priorité', x: 120, y: 60, w: 260, h: 90 };
   const unpinned = { ...paragraph, id: randomUUID(), text: 'Paragraphe sans repère', x: 420 };
@@ -177,7 +177,7 @@ test('shared paragraph focus is negotiated independently and clears when the pin
     { name: 'Paragraphe en présentation', objects: [frame, paragraph, unpinned] }), 201);
   const path = '/api/boards/' + board.id;
   const outlinePath = path + '/presentation-outline';
-  const paragraphsHeader = { 'X-MonApp-Outline-Paragraphs': '1' };
+  const paragraphsHeader = { 'X-Canevif-Outline-Paragraphs': '1' };
   await Promise.all([[editor, 'editor'], [reader, 'viewer']].map(([actor, role]) =>
     response(call(owner, path + '/share', 'POST', { email: actor.email, role }))));
 
@@ -232,7 +232,7 @@ test('shared paragraph focus is negotiated independently and clears when the pin
   await expectRejection(host, 'outline-paragraph-focus', focus(1, { objectId: unpinned.id }), 'shared_presentation_outline_unavailable');
   await expectRejection(host, 'outline-paragraph-focus', focus(1, { generation: generation + 10 }), 'shared_presentation_outline_unavailable');
 
-  const frames = { ...paragraphsHeader, 'X-MonApp-Outline-Frames': '1' };
+  const frames = { ...paragraphsHeader, 'X-Canevif-Outline-Frames': '1' };
   const pin = (action, expectedVersion) => response(call(owner, outlinePath, 'PATCH', {
     action, expectedVersion, observedRevision: initialScene.revision,
     objectId: frame.id, draftScope: host.snapshot.draftScope, ...(action === 'add' && { kind: 'frame' }),
@@ -298,7 +298,7 @@ async function frameFixture(t, withChild = false) {
     finally { try { await app.close(); } finally { await database.close(); } }
   });
   const [owner, reader] = await Promise.all(['Lou Origine', 'Ari Lecture'].map(name => account(app.url, name)));
-  const headers = { 'X-MonApp-Account': owner.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+  const headers = { 'X-Canevif-Account': owner.id, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' };
   const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers });
   const start = { id: randomUUID(), type: 'frame', text: 'Départ', x: -610, y: 120, w: 440, h: 270 };
   const area = { ...start, id: randomUUID(), text: 'Zone à montrer', x: 120 };

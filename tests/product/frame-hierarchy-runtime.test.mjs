@@ -56,7 +56,7 @@ async function fixture(t, objects) {
 
   async function stage(frameId, method = 'GET', body) {
     const response = await fetch(`${app.url}${path}/frame-stages/${frameId}`, {
-      method, headers: { Cookie: owner.cookie, 'X-MonApp-Account': owner.id, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      method, headers: { Cookie: owner.cookie, 'X-Canevif-Account': owner.id, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     assert.equal(response.status, 200);

@@ -84,7 +84,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
       let completed = false;
       try {
         const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/visitor-comments?${query}`, {
-          credentials: 'same-origin', cache: 'no-store', headers: { 'X-MonApp-Account': accountId },
+          credentials: 'same-origin', cache: 'no-store', headers: { 'X-Canevif-Account': accountId },
           signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]),
         });
         if (!active) return;

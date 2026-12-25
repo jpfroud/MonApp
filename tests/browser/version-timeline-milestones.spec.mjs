@@ -12,7 +12,7 @@ test('a named version previews its frozen milestones and restores them to a priv
   const path = `${boardPath}/timeline-milestones`;
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const original = await (await page.request.get(boardPath)).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const first = { id: randomUUID(), date: '2040-02-29', title: 'Ouverture prévue', color: 'violet' };
   const changed = { ...first, date: '2040-03-07', title: 'Ouverture reportée', color: 'amber' };
   async function publish(expectedVersion, milestone) {

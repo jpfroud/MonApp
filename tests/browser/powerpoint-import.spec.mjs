@@ -55,7 +55,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
       window.fetch = async (url, init) => {
         const response = await regularFetch(url, init);
         if (init?.method !== 'POST' || new URL(url, location.href).pathname !== path) return response;
-        const account = new Headers(init.headers).get('X-MonApp-Account');
+        const account = new Headers(init.headers).get('X-Canevif-Account');
         window.powerPointReceipts.push({ account, request: JSON.parse(init.body), status: response.status, result: await response.clone().json() });
         if (window.powerPointReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette.');
         return response;

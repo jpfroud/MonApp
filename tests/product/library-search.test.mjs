@@ -120,7 +120,7 @@ test('a pinned library read rejects a different or repeated account and keeps un
     const bytes = body === undefined ? undefined : JSON.stringify(body);
     const req = httpRequest(f.url + path, { method, signal: AbortSignal.timeout(5000), headers: {
       Cookie: second.cookie, Origin: f.url,
-      ...(pins !== undefined && { 'X-MonApp-Account': pins }),
+      ...(pins !== undefined && { 'X-Canevif-Account': pins }),
       ...(bytes !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bytes) }),
     } });
     req.end(bytes);
@@ -153,7 +153,7 @@ test('a pinned library read rejects a different or repeated account and keeps un
 test('search follows shared text mutations and inserts note content only on workshop reveal', async (t) => {
   const f = await fixture(t);
   const owner = await f.account('Amin');
-  const path = await f.board(owner, 'Orchidée', [sticky('drawing', 'Pivoine'), { ...sticky('table', 'monapp-table/1\n[["Phi", "Marmotte"]]'), type: 'table' }]);
+  const path = await f.board(owner, 'Orchidée', [sticky('drawing', 'Pivoine'), { ...sticky('table', 'canevif/table\n[["Phi", "Marmotte"]]'), type: 'table' }]);
   const results = async (query) => {
     const response = await f.search(owner, query);
     assert.equal(response.status, 200);

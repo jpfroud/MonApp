@@ -51,7 +51,7 @@ export default function BoardRichTextLinks({ links, label = t('Liens du texte'),
     else if (secretLink(range.href) && event.button < 2) warnThenOpen?.(range.href, event);
   }
 
-  return <div className="monapp-text-links" onBlur={event => {
+  return <div className="canevif-text-links" onBlur={event => {
     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) close();
   }} onKeyDown={event => {
     if (event.key !== 'Escape' || !expanded) return;
@@ -60,7 +60,7 @@ export default function BoardRichTextLinks({ links, label = t('Liens du texte'),
     trigger.current?.focus();
     close();
   }}>
-    <button ref={trigger} className="button button-secondary monapp-text-links__trigger" type="button"
+    <button ref={trigger} className="button button-secondary canevif-text-links__trigger" type="button"
       aria-controls={listId} aria-expanded={expanded} onClick={event => {
         if (authorize?.() === false) { close(); return; }
         keyboardOpening.current = !open && event.detail === 0;
@@ -69,7 +69,7 @@ export default function BoardRichTextLinks({ links, label = t('Liens du texte'),
       }}>
       <Link2 aria-hidden="true" size={16}/> {label}
     </button>
-    <ul ref={list} className="monapp-text-links__list" id={listId} aria-label={t('Destinations du texte')} hidden={!expanded} onKeyDown={event => {
+    <ul ref={list} className="canevif-text-links__list" id={listId} aria-label={t('Destinations du texte')} hidden={!expanded} onKeyDown={event => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       const anchors = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, [role="link"]'));
       const index = anchors.findIndex(anchor => anchor === event.target);
@@ -79,7 +79,7 @@ export default function BoardRichTextLinks({ links, label = t('Liens du texte'),
       anchors[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }}>
       {expanded && (preview ? [preview] : links).map(link => <li key={link.key ?? `${link.start}:${link.end}`}>
-        {guardedActivation ? <button className="monapp-text-links__open" type="button" role="link" onClick={event => {
+        {guardedActivation ? <button className="canevif-text-links__open" type="button" role="link" onClick={event => {
           if (!canFollowLink(link)) return;
           // Une invitation s’utilise en s’ouvrant : l’avertissement vient d’abord, comme depuis une carte.
           if (secretLink(link.href) && warnThenOpen) warnThenOpen(link.href, event);
@@ -89,8 +89,8 @@ export default function BoardRichTextLinks({ links, label = t('Liens du texte'),
             onAuxClick={event => followLink(event, link)} onPointerDown={event => {
               if (event.button === 0) event.preventDefault();
             }}>{link.label.trim() || t('Passage lié')}</a>}
-        <span className="monapp-text-links__destination">{secretLink(link.href) ? siteOf(link.href) : link.href}</span>
-        {link.context && <span className="monapp-text-links__destination">{link.context}</span>}
+        <span className="canevif-text-links__destination">{secretLink(link.href) ? siteOf(link.href) : link.href}</span>
+        {link.context && <span className="canevif-text-links__destination">{link.context}</span>}
       </li>)}
     </ul>
   </div>;

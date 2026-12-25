@@ -175,7 +175,7 @@ async function installOrganizationBoard(page, baseURL, objects, beforeCreate) {
   await beforeCreate?.(organization, space);
   const { board } = await post('/api/boards', { name: 'Reconnexion du connecteur', spaceId: space.id });
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const { name, value } = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+  const { name, value } = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
   const setup = connectBoard(baseURL, board.id, name + '=' + value, [['account', user.id]]);
   try {
     await setup.open;
@@ -313,7 +313,7 @@ for (const withdrawal of ['classification', 'viewer role']) {
       await Promise.all([registerByApi(owner, 'Sol Classification'), registerByApi(editor, 'Claude Édition')]);
       const { user: ownerAccount } = await (await owner.request.get('/api/auth/me')).json();
       const { user: editorAccount } = await (await editor.request.get('/api/auth/me')).json();
-      const headers = { 'X-MonApp-Account': ownerAccount.id };
+      const headers = { 'X-Canevif-Account': ownerAccount.id };
       const label = { id: 'controlled', name: 'Diffusion ciblée', description: '', color: 'amber', guidelineUrl: null };
       let adminPath, memberPath, initialVersion;
       async function publishPolicy(expectedVersion, restrictReplication) {

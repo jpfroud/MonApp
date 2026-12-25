@@ -183,7 +183,7 @@ test('le serveur garde les réglages, les efface à la demande et les refuse san
   const peers = [];
   t.after(async () => { await Promise.all(peers.map(peer => peer.close())); await app.close(); });
   const owner = await account(app.url, 'Trait propriétaire'), reader = await account(app.url, 'Trait lecture');
-  const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const boardId = (await call('/api/boards/import', 'POST', { name: 'Traits', objects: [rect, line] })).data.board.id;
   await call(`/api/boards/${boardId}/share`, 'POST', { email: reader.email, role: 'viewer' });
   const connect = async actor => {

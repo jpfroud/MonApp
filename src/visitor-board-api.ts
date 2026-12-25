@@ -147,11 +147,11 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
     method, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
-      ...(linkId && { 'X-MonApp-Visit': linkId }),
-      ...(scope && { 'X-MonApp-Visit-Scope': scope }),
-      ...(projectionChannel && { 'X-MonApp-Visit-Projection-Channel': projectionChannel }),
-      ...(negotiateEditing && { 'X-MonApp-Visitor-Edits': '1' }),
-      ...(projectionChannel && { 'X-MonApp-Visitor-Wide-Projection': '1' }),
+      ...(linkId && { 'X-Canevif-Visit': linkId }),
+      ...(scope && { 'X-Canevif-Visit-Scope': scope }),
+      ...(projectionChannel && { 'X-Canevif-Visit-Projection-Channel': projectionChannel }),
+      ...(negotiateEditing && { 'X-Canevif-Visitor-Edits': '1' }),
+      ...(projectionChannel && { 'X-Canevif-Visitor-Wide-Projection': '1' }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });

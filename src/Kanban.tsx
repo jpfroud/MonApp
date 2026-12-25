@@ -139,7 +139,7 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
               if (!canEdit || card.locked) { event.preventDefault(); return; }
               drag.current = card.id;
               event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('application/x-monapp-card', card.id);
+              event.dataTransfer.setData('application/x-canevif-card', card.id);
             }} onDragEnd={() => { drag.current = null; }}>
             <button type="button" className="text-button kanban-card-title" ref={button => {
               if (button) cardButtons.current.set(card.id, button);

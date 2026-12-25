@@ -8,7 +8,7 @@ test('pending invitations are listed and revoked by the workspace owner alone', 
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, member, guest, outsider] = await Promise.all(['Nour', 'Camille', 'Luc', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers: { ...(user && { 'X-MonApp-Account': user.id }), Origin: app.url, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers: { ...(user && { 'X-Canevif-Account': user.id }), Origin: app.url, ...headers } });
   async function ok(user, path, method, body, status = 200) {
     const response = await call(user, path, method, body);
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(response.data)}`);
@@ -43,8 +43,8 @@ test('pending invitations are listed and revoked by the workspace owner alone', 
     assert.equal((await call(user, target, 'DELETE')).status, status);
   }
   assert.equal((await call(outsider, `${elsewhere}/${pending.id}`, 'DELETE')).status, 404, 'l’identifiant d’un autre espace ne révoque rien');
-  assert.equal((await call(owner, target, 'DELETE', undefined, { 'X-MonApp-Account': member.id })).status, 403);
-  assert.equal((await call(owner, path, 'GET', undefined, { 'X-MonApp-Account': member.id })).status, 403, 'une page restée sur un autre compte');
+  assert.equal((await call(owner, target, 'DELETE', undefined, { 'X-Canevif-Account': member.id })).status, 403);
+  assert.equal((await call(owner, path, 'GET', undefined, { 'X-Canevif-Account': member.id })).status, 403, 'une page restée sur un autre compte');
   for (const [url, method] of [[path, 'GET'], [target, 'DELETE']]) {
     assert.equal((await request(app.url, url, { cookie: owner.cookie, method, headers: { Origin: app.url } })).status, 403, 'le compte affiché est exigé');
   }

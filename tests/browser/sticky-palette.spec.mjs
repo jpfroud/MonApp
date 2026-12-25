@@ -13,8 +13,8 @@ async function open(page, snap = false) {
   const id = await createBoardByApi(page, 'Couleurs de l’atelier');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   await page.addInitScript(({ userId, id, snap }) => {
-    localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify({ w: 212, h: 128 }));
-    if (snap) localStorage.setItem(`monapp.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true }));
+    localStorage.setItem(`canevif.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify({ w: 212, h: 128 }));
+    if (snap) localStorage.setItem(`canevif.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true }));
   }, { userId: user.id, id, snap });
   expect((await page.request.put(`/api/boards/${id}/start-view`, { data: view })).ok()).toBe(true);
   await page.goto(`/?board=${id}`);
@@ -271,7 +271,7 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
   expect(area.x).toBe(-90);
   // La zone est posée hors de la grille, puis l’aimantation est activée ; le bord gauche sort de sous le panneau.
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  await page.evaluate(userId => localStorage.setItem(`monapp.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true })), user.id);
+  await page.evaluate(userId => localStorage.setItem(`canevif.grid-preferences.v1:${userId}`, JSON.stringify({ style: 'dots', snap: true })), user.id);
   const near = { ...view, x: 72 };
   expect((await page.request.put(`/api/boards/${id}/start-view`, { data: near })).ok()).toBe(true);
   await page.reload();

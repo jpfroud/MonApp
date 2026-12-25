@@ -168,7 +168,7 @@ test('the size of a board covers all that a guest reads, permissions included, w
   const label = { version: 1, label: { basis: 'Idée', runs: [{ start: 0, end: 4, bold: true }] } };
   const everything = Object.fromEntries(['basic-shapes', 'connector-styles', 'connectors', 'free-text', 'free-text-style', 'note-comments', 'note-removal', 'pen', 'round-notes',
     'shape-colors', 'sticky-shape', 'sticky-shape-history', 'sticky-stroke', 'sticky-stroke-history', 'sticky-stroke-width', 'sticky-stroke-width-history', 'sticky-tags',
-    'sticky-tags-history'].map(name => [`X-MonApp-Visitor-${name}`, '1']));
+    'sticky-tags-history'].map(name => [`X-Canevif-Visitor-${name}`, '1']));
   for (const [identify, kind] of [[randomUUID, 'identifiants courts'], [() => `${randomUUID()}-${'i'.repeat(91)}`, 'identifiants longs']]) {
     const parts = Array.from({ length: 30 }, (_, index) => {
       const x = index * 200;

@@ -1,8 +1,8 @@
 /** Langue de repli choisie par l’exploitation, pour un navigateur dont aucune langue n’est offerte. Sans réglage : le français. */
 export function fallbackLanguage(env) {
-  const value = env.MONAPP_DEFAULT_LANGUAGE;
+  const value = env.CANEVIF_DEFAULT_LANGUAGE;
   if (value === undefined || value === '') return undefined;
-  if (!/^[a-z]{2,3}$/u.test(value)) throw new Error('MONAPP_DEFAULT_LANGUAGE requires a language code such as fr or en');
+  if (!/^[a-z]{2,3}$/u.test(value)) throw new Error('CANEVIF_DEFAULT_LANGUAGE requires a language code such as fr or en');
   return value;
 }
 

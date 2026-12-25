@@ -86,7 +86,7 @@ export default function AccountSessions({ request, accountId }: { request: ApiRe
     setStatus('');
     try {
       const path = confirming.sessionId ? `${sessionsPath}/${encodeURIComponent(confirming.sessionId)}` : sessionsPath;
-      const { endedCount } = await request<{ endedCount: number }>(path, 'DELETE', undefined, operation.signal, { 'X-MonApp-Account': accountId });
+      const { endedCount } = await request<{ endedCount: number }>(path, 'DELETE', undefined, operation.signal, { 'X-Canevif-Account': accountId });
       if (operation.signal.aborted) return;
       setStatus(endedCount === 0 ? t('Aucune autre session active.') : plural(endedCount, 'Une session fermée.', '{endedCount} sessions fermées.', { endedCount }));
       setConfirming(null);

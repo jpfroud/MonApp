@@ -94,7 +94,7 @@ test('a connector property palette does not commit an older color draft over a r
   const stroke = button(property, 'Couleur du trait');
   const palette = property.getByRole('group', { name: 'Couleur du trait', exact: true });
   const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const live = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
   try {
     await live.open;
@@ -318,7 +318,7 @@ test('workshop creation restrictions preserve existing connector styling while t
     const before = await (await page.request.get(path)).json();
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const policy = await page.request.patch(path + '/workshop/tools?shapeTools=1', {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: 0, active: true, images: true, drawing: true, shapes: false },
     });
     expect(policy.ok()).toBe(true);

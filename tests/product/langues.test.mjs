@@ -82,8 +82,8 @@ test('la langue vient du choix, puis du navigateur, puis de l’exploitation', (
 
 test('le repli de l’exploitation est un code de langue', () => {
   assert.equal(fallbackLanguage({}), undefined);
-  assert.equal(fallbackLanguage({ MONAPP_DEFAULT_LANGUAGE: 'en' }), 'en');
-  assert.throws(() => fallbackLanguage({ MONAPP_DEFAULT_LANGUAGE: 'en; Path=/' }), /MONAPP_DEFAULT_LANGUAGE/u);
+  assert.equal(fallbackLanguage({ CANEVIF_DEFAULT_LANGUAGE: 'en' }), 'en');
+  assert.throws(() => fallbackLanguage({ CANEVIF_DEFAULT_LANGUAGE: 'en; Path=/' }), /CANEVIF_DEFAULT_LANGUAGE/u);
   assert.match(fallbackLanguageCookie(undefined, false), /^canevif_fallback_language=; Path=\/; Max-Age=0;/u);
   assert.match(fallbackLanguageCookie('en', true), /^canevif_fallback_language=en; .*; Secure$/u);
 });
@@ -151,8 +151,8 @@ test('le serveur donne le repli avec la page, et une phrase à trous avec sa ré
   await writeFile(join(staticDir, 'index.html'), '<!doctype html>');
   await writeFile(join(staticDir, 'page.css'), '');
   context.after(async () => { await database.close(); await rm(staticDir, { recursive: true, force: true }); });
-  const before = process.env.MONAPP_DEFAULT_LANGUAGE;
-  const setting = value => { if (value === undefined) delete process.env.MONAPP_DEFAULT_LANGUAGE; else process.env.MONAPP_DEFAULT_LANGUAGE = value; };
+  const before = process.env.CANEVIF_DEFAULT_LANGUAGE;
+  const setting = value => { if (value === undefined) delete process.env.CANEVIF_DEFAULT_LANGUAGE; else process.env.CANEVIF_DEFAULT_LANGUAGE = value; };
   context.after(() => setting(before));
   const given = async language => {
     setting(language);
@@ -171,5 +171,5 @@ test('le serveur donne le repli avec la page, et une phrase à trous avec sa ré
   install('en', { 'Le nom': 'The name', '{label} doit contenir entre 1 et {max} caractères.': '{label} must be between 1 and {max} characters long.' });
   assert.equal(serverText(chosen.refusal.data.error ?? chosen.refusal.data), 'The name must be between 1 and 100 characters long.');
   assert.deepEqual((await given()).cookies, [null, null]);
-  await assert.rejects(given('../en'), /MONAPP_DEFAULT_LANGUAGE/u);
+  await assert.rejects(given('../en'), /CANEVIF_DEFAULT_LANGUAGE/u);
 });

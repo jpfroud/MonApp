@@ -75,7 +75,7 @@ test('one palette changes compatible notes together and restores their exact mix
   ]);
   const path = `/api/boards/${id}`;
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   async function readBoard() {
     const response = await page.request.get(path, { headers });
     expect(response.status()).toBe(200);

@@ -43,7 +43,7 @@ Sur OpenShift, mettre `["node","server/postgres/manage.mjs","repair"]` à la pla
 
 La rubrique « Visiteurs » montre l’état de chaque condition.
 
-1. **Exploitation** : `MONAPP_VISITOR_LINKS=1`, et `MONAPP_VISITOR_CONTRIBUTION=1` pour laisser modifier. HTTPS est nécessaire.
+1. **Exploitation** : `CANEVIF_VISITOR_LINKS=1`, et `CANEVIF_VISITOR_CONTRIBUTION=1` pour laisser modifier. HTTPS est nécessaire.
 2. **Administration générale** : la règle commune. C’est un maximum ; au départ elle ne limite rien.
 3. **Propriétaire de l’espace** : « Administration › Partage et visiteurs ». Il choisit les classifications ouvertes. Si l’espace n’en publie aucune, il coche « Tableaux sans classification ». En publier une plus tard referme ces liens.
 4. **Connexion obligatoire** : la règle commune, puis le propriétaire de l’espace, doivent l’autoriser.

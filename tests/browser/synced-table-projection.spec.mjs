@@ -32,7 +32,7 @@ test('a linked table opens its full current grid and follows role changes in the
     const { draftScope } = await (await page.request.get(targetPath)).json();
     const marker = randomUUID();
     const linked = await page.request.post(`${targetPath}/synced-copies`, {
-      headers: { 'X-MonApp-Account': user.id }, data: {
+      headers: { 'X-Canevif-Account': user.id }, data: {
         id: marker, sourceBoardId: source.id, sourceObjectId: object.id, draftScope, x: 10, y: 25,
       },
     });
@@ -198,10 +198,10 @@ test('a linked table opens its full current grid and follows role changes in the
     expect(await destination()).toEqual(before);
     expect((await (await page.request.get(sourcePath)).json()).revision).toBe(0);
     const columnFields = await (await page.request.get(`${sourcePath}/table-fields/${object.id}`, {
-      headers: { 'X-MonApp-Table-Relations': '1' },
+      headers: { 'X-Canevif-Table-Relations': '1' },
     })).json();
     expect(columnFields.rowLayout).toEqual(rowLayout);
-    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
     const sourceSnapshot = await writer.next(message => message.type === 'snapshot');

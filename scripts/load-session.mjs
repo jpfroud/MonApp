@@ -64,7 +64,7 @@ function noisyPicture(width, height) {
   return `data:image/png;base64,${Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
 }
 
-const certificates = /MONAPP_OIDC_BROWSER_CERTS=(\S+)/u.exec(execFileSync('scripts/agent/tls-certs.sh', { encoding: 'utf8' }))[1].replaceAll(/['"\\]/gu, '');
+const certificates = /CANEVIF_OIDC_BROWSER_CERTS=(\S+)/u.exec(execFileSync('scripts/agent/tls-certs.sh', { encoding: 'utf8' }))[1].replaceAll(/['"\\]/gu, '');
 const database = await temporaryDatabase();
 const agent = new Agent({ keepAlive: true, maxSockets: 256 });
 let server;
@@ -88,7 +88,7 @@ function call(path, { cookie, account, method = 'GET', body, headers = {} } = {}
   const json = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const request = httpRequest(server.url + path, { method, agent, timeout: 15_000, headers: { Host: server.host, Origin: server.origin,
-      ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
+      ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
       ...(json !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }), ...headers } }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
@@ -269,7 +269,7 @@ async function visit(visitor, link) {
     await wait(Math.max(0, (visitor.nextRead ?? 0) - Date.now()));
     again = false;
     const started = Date.now();
-    const answer = await call('/api/visitors/board', { cookie: visitor.cookie, headers: { ...visitor.headers, 'X-MonApp-Visit-Projection-Channel': visitor.channel } }).catch(error => ({ status: error.message }));
+    const answer = await call('/api/visitors/board', { cookie: visitor.cookie, headers: { ...visitor.headers, 'X-Canevif-Visit-Projection-Channel': visitor.channel } }).catch(error => ({ status: error.message }));
     reading = false;
     if (finishing || visitor.socket !== socket) return;
     visitor.nextRead = Date.now() + (answer.status === 429 ? 60_000 : 700 + Math.random() * 600);
@@ -290,7 +290,7 @@ async function visit(visitor, link) {
     measured.bytes += raw.length;
     const message = JSON.parse(raw.toString()), now = Date.now();
     if (message.type === 'ready') {
-      visitor.headers = { 'X-MonApp-Visit': link.id, 'X-MonApp-Visit-Scope': message.scope, 'X-MonApp-Visitor-Edits': '1', 'X-MonApp-Visitor-Wide-Projection': '1' };
+      visitor.headers = { 'X-Canevif-Visit': link.id, 'X-Canevif-Visit-Scope': message.scope, 'X-Canevif-Visitor-Edits': '1', 'X-Canevif-Visitor-Wide-Projection': '1' };
       visitor.channel = message.projectionChannel;
       for (const greeting of [{ type: 'visitor-identity', name: '', animal: 'cat' }, { type: 'visitor-typing-watch', writes: true }, { type: 'visitor-motion-watch' }]) socket.send(JSON.stringify(greeting));
       void read();

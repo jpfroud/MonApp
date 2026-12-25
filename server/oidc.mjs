@@ -7,7 +7,7 @@ import { emailAddress, RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 
 export const oidcCallbackPath = '/api/auth/oidc/callback';
-const flowCookieName = '__Host-monapp-oidc';
+const flowCookieName = '__Host-canevif-oidc';
 const flowLifetime = 5 * 60 * 1000;
 /** Pour toute l’installation, tous pods confondus : le matin, des milliers de personnes passent en même temps chez leur fournisseur. */
 const maxPending = 4096;
@@ -67,10 +67,10 @@ function mountedClientSecret(path) {
 }
 
 export function oidcOptions(env, secureCookies, test) {
-  const { MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_PUBLIC_ORIGIN: origin,
-    MONAPP_OIDC_CLIENT_SECRET: directSecret, MONAPP_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
-  const automatic = env.MONAPP_OIDC_AUTO_LOGIN;
-  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('MONAPP_OIDC_AUTO_LOGIN requires 0 or 1');
+  const { CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_PUBLIC_ORIGIN: origin,
+    CANEVIF_OIDC_CLIENT_SECRET: directSecret, CANEVIF_OIDC_CLIENT_SECRET_FILE: secretFile } = env;
+  const automatic = env.CANEVIF_OIDC_AUTO_LOGIN;
+  if (automatic !== undefined && automatic !== '0' && automatic !== '1') throw new Error('CANEVIF_OIDC_AUTO_LOGIN requires 0 or 1');
   const autoLogin = automatic === '1';
   if (!autoLogin && issuer === undefined && clientId === undefined && directSecret === undefined && secretFile === undefined && !test) return null;
   if (directSecret !== undefined && secretFile !== undefined) throw new Error('OIDC requires only one client secret source');
@@ -176,7 +176,7 @@ export function createOidc(config, auth, store, state) {
 
   function verificationSession(request) {
     const session = auth.requireSession(request);
-    const pins = request.headersDistinct['x-monapp-account'];
+    const pins = request.headersDistinct['x-canevif-account'];
     if (pins?.length !== 1 || pins[0] !== session.user.id) throw verificationUnavailable();
     return session;
   }
@@ -211,7 +211,7 @@ export function createOidc(config, auth, store, state) {
       if (!incomingCookie(request)) return;
       clearCookie(response);
       // Ce qui précède a réussi. Sans son témoin, une connexion commencée ne sert plus à personne et s’efface d’elle-même.
-      await forget(request).catch(error => console.error('MonApp oidc cleanup:', error.code ?? error.name));
+      await forget(request).catch(error => console.error('Canevif oidc cleanup:', error.code ?? error.name));
     },
     /** Fait le ménage aussitôt. La sûreté n’en dépend pas : lier ou vérifier une identité relit la session dans la base. */
     async endSessions(hashes) {

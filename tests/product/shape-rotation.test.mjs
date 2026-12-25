@@ -53,7 +53,7 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, extra) => request(app.url, path, {
-    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...extra },
+    cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...extra },
   });
   const child = { ...ellipse, id: 'child', frameParentId: frame.id };
   const locked = { ...ellipse, id: 'locked', locked: true };
@@ -102,7 +102,7 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   const generic = patch => ({ id: randomUUID(), kind: 'update', objectId: rect.id, patch });
   assert.equal((await send(peer, generic({ rotation: 20 }))).code, 'invalid_request');
   assert.equal((await send(peer, generic({ groupId: 'attempted-group' }))).code, 'invalid_request');
-  const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '2' });
+  const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '2' });
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.data.objects.find(object => object.id === rect.id), styled);
   const copy = await call(owner, '/api/boards/import', 'POST', { name: 'Copie avec rotation', objects: archive.data.objects });
@@ -135,7 +135,7 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
     expectedFrameLayout: { x: note.x, y: note.y, parentId: null,
       stickyAppearance: { observedRevision: 5, w: note.w, h: note.h, shape: 'rounded-rectangle', strokeWidth: 1 } } };
   assert.equal((await send(author, appearance)).revision, 6);
-  const liveArchive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '2' });
+  const liveArchive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '2' });
   assert.deepEqual(liveArchive.data.objects.find(object => object.id === note.id), {
     ...note, ...appearance.patch, rotationActive: true, rotation: 65,
   });
@@ -154,10 +154,10 @@ test('shape rotation is read-only for viewers and rejects stale geometry or unsu
   assert.deepEqual((await call(owner, `/api/boards/${restored.data.board.id}`)).data.objects.find(object => object.id === rect.id), styled);
 });
 
-const previousLabels = process.env.MONAPP_LABEL_ROTATION_PREVIOUS;
+const previousLabels = process.env.CANEVIF_LABEL_ROTATION_PREVIOUS;
 
 test('a shapes-only binary preserves rotated sticky notes while refusing unsupported angle changes', {
-  skip: previousLabels ? false : 'Set MONAPP_LABEL_ROTATION_PREVIOUS to server/index.mjs of the shapes-only release.',
+  skip: previousLabels ? false : 'Set CANEVIF_LABEL_ROTATION_PREVIOUS to server/index.mjs of the shapes-only release.',
 }, async t => {
   const database = await temporaryDatabase();
   const note = { id: 'note', type: 'sticky', x: 10, y: 10, w: 160, h: 160,
@@ -170,15 +170,15 @@ test('a shapes-only binary preserves rotated sticky notes while refusing unsuppo
   });
   const owner = await account(app.url, 'Réouverture');
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body,
+    cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method, body,
   });
   const stored = await call('/api/boards/import', 'POST', { name: 'Post-it orienté', objects: [note] });
   assert.equal(stored.status, 201);
   const boardId = stored.data.board.id;
   await app.close();
   app = undefined;
-  const { createMonAppServer } = await import(pathToFileURL(previousLabels).href);
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
+  const { createCanevifServer } = await import(pathToFileURL(previousLabels).href);
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   app = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };
@@ -199,10 +199,10 @@ test('a shapes-only binary preserves rotated sticky notes while refusing unsuppo
   assert.deepEqual((await call(`/api/boards/${boardId}`)).data.objects, [note]);
 });
 
-const previous = process.env.MONAPP_SHAPE_ROTATION_PREVIOUS;
+const previous = process.env.CANEVIF_SHAPE_ROTATION_PREVIOUS;
 
 test('the previous binary keeps the markers intact while refusing changes to adopted geometry', {
-  skip: previous ? false : 'Set MONAPP_SHAPE_ROTATION_PREVIOUS to server/index.mjs of the previous release.',
+  skip: previous ? false : 'Set CANEVIF_SHAPE_ROTATION_PREVIOUS to server/index.mjs of the previous release.',
 }, async t => {
   const database = await temporaryDatabase();
   const styled = { ...rect, rotation: 30, rotationActive: true };
@@ -214,7 +214,7 @@ test('the previous binary keeps the markers intact while refusing changes to ado
   });
   const owner = await account(app.url, 'Anne');
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, method, body,
+    cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method, body,
   });
   const result = await call('/api/boards/import', 'POST', { name: 'Retour de version', objects: [styled] });
   assert.equal(result.status, 201);
@@ -223,8 +223,8 @@ test('the previous binary keeps the markers intact while refusing changes to ado
   await app.close();
   app = undefined;
 
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  const old = createMonAppServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
+  const old = createCanevifServer({ dbPath: database.path, staticDir: null, authRateLimit: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   app = { url: `http://127.0.0.1:${old.server.address().port}`, close: old.close };

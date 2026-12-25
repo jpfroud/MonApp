@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previousServer = process.env.MONAPP_OBJECT_CONVERSION_PREVIOUS;
+const previousServer = process.env.CANEVIF_OBJECT_CONVERSION_PREVIOUS;
 const body = 'Réviser le parcours\nAccepter un retour';
 const destination = 'https://links.example.test/parcours';
 const inlineDestination = 'https://links.example.test/retour';
@@ -31,7 +31,7 @@ async function fixture(t, start = startServer) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader, outsider] = await Promise.all(['Lou', 'Jo', 'Sami', 'Camille'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path,
-    { cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers } });
+    { cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers } });
   async function createBoard(name) {
     const made = await call(owner, '/api/boards', 'POST', { name });
     assert.equal(made.status, 201);
@@ -78,13 +78,13 @@ async function fixture(t, start = startServer) {
 
 function startWithNoteGrants(enabled) {
   return (dbPath, options) => {
-    const previous = process.env.MONAPP_BOARD_NOTE_API;
+    const previous = process.env.CANEVIF_BOARD_NOTE_API;
     try {
-      process.env.MONAPP_BOARD_NOTE_API = enabled ? '1' : '';
+      process.env.CANEVIF_BOARD_NOTE_API = enabled ? '1' : '';
       return startServer(dbPath, options);
     } finally {
-      if (previous === undefined) delete process.env.MONAPP_BOARD_NOTE_API;
-      else process.env.MONAPP_BOARD_NOTE_API = previous;
+      if (previous === undefined) delete process.env.CANEVIF_BOARD_NOTE_API;
+      else process.env.CANEVIF_BOARD_NOTE_API = previous;
     }
   };
 }
@@ -175,7 +175,7 @@ test('conversion rejects unauthorized and stale commands and leaves the scene co
   assert.equal((await f.convert(null, first)).status, 401);
   assert.equal((await f.convert(f.reader, first)).status, 403);
   assert.equal((await f.convert(f.outsider, first)).status, 404);
-  assert.equal((await f.convert(f.owner, first, { 'X-MonApp-Account': f.editor.id })).data.code, 'object_conversion_account_changed');
+  assert.equal((await f.convert(f.owner, first, { 'X-Canevif-Account': f.editor.id })).data.code, 'object_conversion_account_changed');
   assert.equal((await f.convert(f.editor, first)).data.code, 'write_scope_changed');
   assert.equal((await f.convert(f.owner, first, undefined, randomUUID())).status, 400);
   const forged = await f.send(owner, { id: randomUUID(), kind: 'update', objectId: object.id, patch: { type: 'sticky' } });
@@ -539,7 +539,7 @@ test('new shape targets retain note dependency checks and the workshop restricti
 });
 
 test('the previous binary reads converted objects and the current binary resumes their inverses', {
-  skip: previousServer ? false : 'Set MONAPP_OBJECT_CONVERSION_PREVIOUS to server/index.mjs of the exact predecessor.',
+  skip: previousServer ? false : 'Set CANEVIF_OBJECT_CONVERSION_PREVIOUS to server/index.mjs of the exact predecessor.',
 }, async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner, true, false, true, true);
@@ -558,8 +558,8 @@ test('the previous binary reads converted objects and the current binary resumes
   const current = await f.scene();
   const restoreEllipse = intent(current, current.objects[3], null, { target: 'ellipse', previousId: direct.requestId });
   await f.restart(async (dbPath, options) => {
-    const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
-    const app = createMonAppServer({ dbPath, ...options });
+    const { createCanevifServer } = await import(pathToFileURL(previousServer).href);
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };

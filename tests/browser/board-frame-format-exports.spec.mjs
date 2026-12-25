@@ -29,7 +29,7 @@ async function json(response, status = 200) {
 
 async function seed(owner, reader, objects) {
   const [{ user }, { user: observer }] = await Promise.all([owner.request.get('/api/auth/me').then(json), reader.request.get('/api/auth/me').then(json)]);
-  const pinned = { headers: { 'X-MonApp-Account': user.id } };
+  const pinned = { headers: { 'X-Canevif-Account': user.id } };
   const { organization } = await json(await owner.request.post('/api/organizations', { ...pinned, data: { name: 'Atelier des exports' } }), 201);
   const org = `/api/organizations/${organization.id}`;
   const { space } = await json(await owner.request.post(`${org}/spaces`, { ...pinned, data: { name: 'Zones' } }), 201);

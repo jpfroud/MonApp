@@ -29,7 +29,7 @@ const holdImage = (page, mime) => page.evaluate(wanted => {
 
 async function open(page, name, objects, board = {}) {
   await registerByApi(page, 'Aline Export');
-  const response = await page.request.post('/api/boards/import', { data: { format: 'monapp-board', version: 1, name, objects, ...board } });
+  const response = await page.request.post('/api/boards/import', { data: { format: 'canevif-board', version: 1, name, objects, ...board } });
   expect(response.ok()).toBe(true);
   const { board: { id } } = await response.json();
   await openAtStartView(page, id);

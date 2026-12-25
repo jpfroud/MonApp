@@ -119,7 +119,7 @@ async function fixture(t, url) {
   const cleanups = [() => database.close(), () => app.close()];
   t.after(async () => { for (const close of cleanups.reverse()) await close(); });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Noa'].map(name => account(app.url, name)));
-  const call = (user, path, method, body, headers) => request(app.url, path, { method, body, cookie: user.cookie, headers: { 'X-MonApp-Account': user.id, ...headers } });
+  const call = (user, path, method, body, headers) => request(app.url, path, { method, body, cookie: user.cookie, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const image = { id: 'repere', type: 'image', x: 0, y: 0, w: 192, h: 192, url };
   const { data: { board } } = await call(owner, '/api/boards/import', 'POST', { name: 'Recadrage', objects: [image, { ...image, id: 'autre', x: 400 }] });
   const base = '/api/boards/' + board.id;
@@ -127,7 +127,7 @@ async function fixture(t, url) {
   const { data: { draftScope } } = await call(editor, base);
   const scene = async () => (await call(owner, base)).data;
   const object = async () => (await scene()).objects.find(({ id }) => id === image.id);
-  const crops = (body, user = editor) => call(user, base + '/image-crops/' + image.id, body ? 'PUT' : 'GET', body, { 'X-MonApp-Draft-Scope': draftScope });
+  const crops = (body, user = editor) => call(user, base + '/image-crops/' + image.id, body ? 'PUT' : 'GET', body, { 'X-Canevif-Draft-Scope': draftScope });
   const crop = async (kept, outputUrl, user) => crops({ requestId: randomUUID(), proof: (await crops()).data.proof ?? '0'.repeat(64), crop: kept, outputUrl }, user);
   const step = (action, previousId) => crops({ requestId: randomUUID(), action, previousId });
   async function open(user) {
@@ -208,21 +208,21 @@ test('une image réécrite par une autre personne, même à l’identique, prot�
   }
 });
 
-const previous = process.env.MONAPP_PICTOGRAM_PREVIOUS_SERVER;
+const previous = process.env.CANEVIF_PICTOGRAM_PREVIOUS_SERVER;
 test('la version précédente retrouve l’icône entière, dans sa couleur, d’une icône recadrée puis recolorée', {
-  skip: previous ? false : 'Définir MONAPP_PICTOGRAM_PREVIOUS_SERVER avec le chemin du serveur précédent.',
+  skip: previous ? false : 'Définir CANEVIF_PICTOGRAM_PREVIOUS_SERVER avec le chemin du serveur précédent.',
 }, async t => {
   const f = await fixture(t, libraryIcon('rocket', ink));
   const editor = await f.open(f.editor);
   await f.crop(region, cropped('rocket'));
   assert.equal((await editor.send(await f.paint(cropped('rocket', blue)))).type, 'op');
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  const old = createMonAppServer({ dbPath: f.database, staticDir: null, secureCookies: false });
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
+  const old = createCanevifServer({ dbPath: f.database, staticDir: null, secureCookies: false });
   old.server.listen(0, '127.0.0.1');
   await once(old.server, 'listening');
   t.after(() => old.close());
   const kept = await request('http://127.0.0.1:' + old.server.address().port, f.base + '/image-crops/repere', { cookie: f.editor.cookie,
-    headers: { 'X-MonApp-Account': f.editor.id, 'X-MonApp-Draft-Scope': f.draftScope } });
+    headers: { 'X-Canevif-Account': f.editor.id, 'X-Canevif-Draft-Scope': f.draftScope } });
   assert.equal(kept.status, 200, kept.data?.message);
   assert.deepEqual([kept.data.originalUrl, kept.data.crop], [libraryIcon('rocket', blue), region]);
 });

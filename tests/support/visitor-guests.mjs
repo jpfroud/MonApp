@@ -14,8 +14,8 @@ export const visitorNotesPath = '/api/visitors/notes';
 /** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
 export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false } = {}) {
   const database = await temporaryDatabase();
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
+  const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
   const previous = new Map(Object.keys(settings).map(name => [name, process.env[name]]));
   const apply = values => {
     for (const [name, value] of values) {
@@ -36,7 +36,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
     const json = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const request = httpRequest(`${app.url}${path}`, { method, timeout: 5000, headers: { Host: host, Origin: origin,
-        ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
+        ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
         ...(json !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }),
         ...Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) } }, response => {
         const chunks = [];
@@ -124,7 +124,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
       const admission = await call('/api/visitors/redeem', { method: 'POST', body: { token } });
       assert.equal(admission.status, 200);
       const { cookie } = admission;
-      const headers = { 'X-MonApp-Visit': id, ...(contributes && { 'X-MonApp-Visit-Scope': await scopeOf(cookie, id) }), 'X-MonApp-Visitor-Edits': '1' };
+      const headers = { 'X-Canevif-Visit': id, ...(contributes && { 'X-Canevif-Visit-Scope': await scopeOf(cookie, id) }), 'X-Canevif-Visitor-Edits': '1' };
       const read = async (extra = {}) => (await call(visitorBoardPath, { cookie, headers: { ...headers, ...extra } })).data;
       const post = (body, extra = {}) => call(visitorNotesPath, { cookie, method: 'POST', body, headers: { ...headers, ...extra } });
       return { cookie, headers, read, post,
@@ -184,7 +184,7 @@ export async function accepted(response) {
   return data;
 }
 
-const outlineFormats = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+const outlineFormats = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
 
 /** Épingle une étape au plan, puis la masque ou la montre : seule la personne qui anime le peut. */
 export function covers({ server, owner, boardId }) {

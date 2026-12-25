@@ -18,7 +18,7 @@ test('the owner changes the shared settings, and only pages that know them hear 
   const [owner, editor, stranger, reader, guide] = await Promise.all(['Lou', 'Jo', 'Léa', 'Noa', 'Sam'].map(name => account(app.url, name)));
   const object = { id: randomUUID(), type: 'sticky', text: 'À garder', x: 0, y: 0, w: 200, h: 140 };
   const { data: { board: { id } } } = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Réglages', objects: [object] } });
-  const call = (actor, path, method, body, pin = actor.id) => request(app.url, `/api/boards/${id}${path}`, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': pin } });
+  const call = (actor, path, method, body, pin = actor.id) => request(app.url, `/api/boards/${id}${path}`, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': pin } });
   assert.equal((await call(owner, '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   const open = async (actor, capable = true) => {
     const connection = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...(capable ? [['boardSettings', '1']] : [])]);
@@ -45,7 +45,7 @@ test('the owner changes the shared settings, and only pages that know them hear 
   }
   assert.equal((await save(owner, { avatars: 'music', draftScope: randomUUID() })).status, 403);
   assert.equal((await request(app.url, `/api/boards/${id}/appearance/settings`, { cookie: owner.cookie, method: 'PATCH', body: { draftScope, expectedVersion: 0, avatars: 'music' },
-    headers: { 'X-MonApp-Account': owner.id, Origin: 'https://ailleurs.example.test' } })).status, 403);
+    headers: { 'X-Canevif-Account': owner.id, Origin: 'https://ailleurs.example.test' } })).status, 403);
   assert.equal((await save(stranger, { avatars: 'music' })).status, 404);
   assert.equal((await save(owner, { avatars: 'music' }, editor.id)).status, 403);
   for (const wrong of [{}, { avatars: 'robots' }, { avatars: '__proto__' }, { linkContent: 'non' }, { avatars: 'music', other: 1 }, { avatars: 'music', expectedVersion: -1 }]) {

@@ -3,7 +3,7 @@ import type { BoardObject } from './model';
 type StickySize = Pick<BoardObject, 'w' | 'h'>;
 
 function storageKey(accountId: string, boardId: string) {
-  return `monapp.sticky-size.v1:${JSON.stringify([accountId, boardId])}`;
+  return `canevif.sticky-size.v1:${JSON.stringify([accountId, boardId])}`;
 }
 
 function validDimension(value: unknown): value is number {

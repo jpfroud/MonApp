@@ -102,7 +102,7 @@ test('access requests reach the bell within five seconds, are settled there, and
 
     const ask = async (person, role) => {
       const { user } = await json(await person.request.get('/api/auth/me'));
-      const response = await person.request.post(`/api/boards/${boardId}/access-requests`, { headers: { 'X-MonApp-Account': user.id }, data: { role } });
+      const response = await person.request.post(`/api/boards/${boardId}/access-requests`, { headers: { 'X-Canevif-Account': user.id }, data: { role } });
       expect(response.ok()).toBe(true);
     };
     await Promise.all([ask(accepted, 'editor'), ask(refused, 'viewer')]);

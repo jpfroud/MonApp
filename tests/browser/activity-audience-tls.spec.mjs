@@ -4,19 +4,19 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, openFacilitation, registerByApi } from './support.mjs';
 import { manageOrganization } from './home-support.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
 
 function application(origin, dbPath) {
-  const previous = { MONAPP_PUBLIC_ORIGIN: process.env.MONAPP_PUBLIC_ORIGIN, MONAPP_ACTIVITY_AUDIENCE: process.env.MONAPP_ACTIVITY_AUDIENCE };
-  process.env.MONAPP_PUBLIC_ORIGIN = origin;
-  process.env.MONAPP_ACTIVITY_AUDIENCE = '1';
-  try { return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false }); }
+  const previous = { CANEVIF_PUBLIC_ORIGIN: process.env.CANEVIF_PUBLIC_ORIGIN, CANEVIF_ACTIVITY_AUDIENCE: process.env.CANEVIF_ACTIVITY_AUDIENCE };
+  process.env.CANEVIF_PUBLIC_ORIGIN = origin;
+  process.env.CANEVIF_ACTIVITY_AUDIENCE = '1';
+  try { return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false }); }
   finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -53,12 +53,12 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     }
     if (request.method === 'PUT' && request.url.endsWith('/activities/audience')) {
       const canonicalOrigin = hasHeader(request, 'origin', origin);
-      const accountPinned = hasHeader(request, 'x-monapp-account', ownerId);
+      const accountPinned = hasHeader(request, 'x-canevif-account', ownerId);
       response.once('finish', () => advances.push({ status: response.statusCode, canonicalOrigin, accountPinned }));
     }
     if (request.method === 'POST' && request.url === '/api/audience/round') {
       const canonicalOrigin = hasHeader(request, 'origin', origin);
-      const originalScope = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      const originalScope = hasHeader(request, 'x-canevif-activity-session', guestScope);
       response.once('finish', () => roundVotes.push({ status: response.statusCode, canonicalOrigin, originalScope }));
     }
     if (request.method === 'GET' && request.url === '/api/audience/round') {
@@ -141,13 +141,13 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     expect(joined.status()).toBe(200);
     expect(mutationOrigins.get('/api/audience/join')).toBe(origin);
     guestScope = (await joined.json()).scope;
-    const guestCookie = (await joined.headerValues('set-cookie')).find(cookie => cookie.startsWith('__Host-monapp_activity='));
+    const guestCookie = (await joined.headerValues('set-cookie')).find(cookie => cookie.startsWith('__Host-canevif_activity='));
     const cookieAttributes = guestCookie?.split(';').slice(1).map(attribute => attribute.trim().toLowerCase()) ?? [];
     expect(cookieAttributes).toEqual(expect.arrayContaining(['secure', 'httponly', 'samesite=strict', 'path=/']));
     expect(cookieAttributes.some(attribute => attribute.startsWith('domain='))).toBe(false);
     const guestCookies = await guestContext.cookies(origin);
-    expect(guestCookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
-    const originalCookie = guestCookies.find(cookie => cookie.name === '__Host-monapp_activity');
+    expect(guestCookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
+    const originalCookie = guestCookies.find(cookie => cookie.name === '__Host-canevif_activity');
     expect(Boolean(originalCookie)).toBe(true);
     const guestActivity = panel(guest);
     await expect(guestActivity.getByText(question, { exact: true })).toBeVisible();
@@ -237,7 +237,7 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
       await expect(guestActivity.getByText(nextQuestion, { exact: true })).toBeVisible();
       expect(roundReads.slice(firstRead)).toContainEqual({ status: 200, conditional: true, matchingTag: false });
       await expect(results).toHaveCount(0);
-      const currentCookie = (await guestContext.cookies(origin)).find(cookie => cookie.name === '__Host-monapp_activity');
+      const currentCookie = (await guestContext.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_activity');
       expect(currentCookie?.value === originalCookie?.value).toBe(true);
       const rating = guestActivity.getByRole('radio', { name: '4', exact: true });
       await expect(rating).not.toBeChecked();
@@ -278,7 +278,7 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
 
 async function prepareTimedPresentation(moderator, origin) {
   const { user } = await (await moderator.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const headers = { 'X-Canevif-Account': user.id, Origin: origin };
   const objects = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
     id: randomUUID(), text, type: 'frame', x: index * 480, y: 0, w: 420, h: 270,
   }));
@@ -288,9 +288,9 @@ async function prepareTimedPresentation(moderator, origin) {
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const path = `/api/boards/${board.id}`;
-  const session = (await moderator.context().cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await moderator.context().cookies(origin)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
-  const socket = connectBoard(origin, board.id, `monapp_session=${session.value}`, [['presentationVeil', '1']]);
+  const socket = connectBoard(origin, board.id, `canevif_session=${session.value}`, [['presentationVeil', '1']]);
   try {
     await socket.open;
     const { draftScope } = await socket.next(message => message.type === 'snapshot');
@@ -329,7 +329,7 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
   const tls = createServer({ key, cert }, (request, response) => {
     if (request.method === 'POST' && request.url === round) {
       const encrypted = Boolean(request.socket.encrypted && request.socket.getProtocol());
-      const pinned = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      const pinned = hasHeader(request, 'x-canevif-activity-session', guestScope);
       const canonicalOrigin = hasHeader(request, 'origin', origin);
       response.once('finish', () => votes.push({ status: response.statusCode, encrypted, pinned, canonicalOrigin }));
     }
@@ -379,8 +379,8 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     expect(joined.status()).toBe(200);
     guestScope = (await joined.json()).scope;
     const guestCookies = await guestContext.cookies(origin);
-    expect(guestCookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(guestCookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+    expect(guestCookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(guestCookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
 
     const activity = panel(guest);
     const timer = activity.getByRole('timer', { name: 'Temps restant pour répondre' });
@@ -419,7 +419,7 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     await expect(choice).toBeChecked();
     await expect(submit).toBeDisabled();
     await expect(results).toHaveCount(0);
-    const pinned = { 'X-MonApp-Activity-Session': guestScope, Origin: origin };
+    const pinned = { 'X-Canevif-Activity-Session': guestScope, Origin: origin };
     const readGuestRound = () => guest.request.get(round, { headers: pinned });
     await expect.poll(async () => {
       const reopened = await readGuestRound();
@@ -471,7 +471,7 @@ test('a guest invited over HTTPS can answer a speed quiz without joining its lea
   const tls = createServer({ key, cert }, (request, response) => {
     if (request.method === 'POST' && request.url === round) {
       const encrypted = Boolean(request.socket.encrypted && request.socket.getProtocol());
-      const pinned = hasHeader(request, 'x-monapp-activity-session', guestScope);
+      const pinned = hasHeader(request, 'x-canevif-activity-session', guestScope);
       const canonicalOrigin = hasHeader(request, 'origin', origin);
       response.once('finish', () => votes.push({ status: response.statusCode, encrypted, pinned, canonicalOrigin }));
     }
@@ -496,7 +496,7 @@ test('a guest invited over HTTPS can answer a speed quiz without joining its lea
     const quiz = await prepareTimedPresentation(moderator, origin);
     socket = quiz.socket;
     const { user } = await (await member.request.get('/api/auth/me')).json();
-    const memberHeaders = { 'X-MonApp-Account': user.id, Origin: origin };
+    const memberHeaders = { 'X-Canevif-Account': user.id, Origin: origin };
     const invite = await moderator.request.post(`${quiz.path}/invite`, { headers: quiz.headers, data: { role: 'viewer' } });
     expect(invite.status()).toBe(201);
     const { token } = await invite.json();
@@ -553,15 +553,15 @@ test('a guest invited over HTTPS can answer a speed quiz without joining its lea
     expect(typeof guestScope).toBe('string');
     expectNoRanking(joinedData);
     const cookies = await guestContext.cookies(origin);
-    expect(cookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(cookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+    expect(cookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(cookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
 
     const guestActivity = panel(guest);
     await expect(guestActivity.getByRole('heading', { name: question, exact: true })).toBeVisible();
     await expect(guestActivity.getByRole('timer', { name: 'Temps restant pour répondre' })).toBeVisible();
     await expect(guestActivity.getByText(/Bonus de vitesse|Barème fixe|points par bonne réponse/u)).toHaveCount(0);
     await expect(button(guestActivity, 'Participer au classement')).toHaveCount(0);
-    const audienceHeaders = { 'X-MonApp-Activity-Session': guestScope, Origin: origin };
+    const audienceHeaders = { 'X-Canevif-Activity-Session': guestScope, Origin: origin };
     const readGuestRound = () => guest.request.get(round, { headers: audienceHeaders });
     const currentRound = await readGuestRound();
     expect(currentRound.status()).toBe(200);
@@ -640,7 +640,7 @@ test('a member offline before a timed quiz expires keeps the accepted ballot aft
   let memberId;
   const voteStatuses = [];
   const tls = createServer({ key, cert }, (request, response) => {
-    if (request.method === 'POST' && request.url === activityPath && hasHeader(request, 'x-monapp-account', memberId)) {
+    if (request.method === 'POST' && request.url === activityPath && hasHeader(request, 'x-canevif-account', memberId)) {
       response.once('finish', () => voteStatuses.push(response.statusCode));
     }
     app.server.emit('request', request, response);
@@ -662,7 +662,7 @@ test('a member offline before a timed quiz expires keeps the accepted ballot aft
     const identity = await member.request.get('/api/auth/me');
     expect(identity.status()).toBe(200);
     memberId = (await identity.json()).user.id;
-    const memberHeaders = { 'X-MonApp-Account': memberId, Origin: origin };
+    const memberHeaders = { 'X-Canevif-Account': memberId, Origin: origin };
     const invite = await moderator.request.post(`${quiz.path}/invite`, { headers: quiz.headers, data: { role: 'viewer' } });
     expect(invite.status()).toBe(201);
     const { token } = await invite.json();
@@ -796,7 +796,7 @@ test('an organization owner enables activity invitations and retracts the mobile
     const boardId = (await boardResponse.json()).board.id;
     const boardPath = `/api/boards/${boardId}`;
     const policyPath = `${orgPath}/activity-audience-policy`;
-    const headers = { 'X-MonApp-Account': ownerId, Origin: origin };
+    const headers = { 'X-Canevif-Account': ownerId, Origin: origin };
     const round = await owner.request.post(`${boardPath}/activities`, { headers,
       data: { action: 'start', id: crypto.randomUUID(), kind: 'text', prompt: 'Quelle préparation vous aide ?', settings: {} } });
     expect(round.status()).toBe(200);
@@ -837,8 +837,8 @@ test('an organization owner enables activity invitations and retracts the mobile
     await expect(panel(guest).getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
     expect(unrelated).toEqual([]);
     const cookies = await guestContext.cookies(origin);
-    expect(cookies.some(cookie => cookie.name === '__Host-monapp_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(cookies.some(cookie => cookie.name === 'monapp_session')).toBe(false);
+    expect(cookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
+    expect(cookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
 
     const revoked = await owner.request.put(policyPath, { headers, data: { enabled: false, expectedVersion: 1 } });
     expect(revoked.status()).toBe(200);

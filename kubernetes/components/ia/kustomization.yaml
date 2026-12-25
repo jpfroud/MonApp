@@ -1,17 +1,17 @@
-# IA compatible OpenAI. La clé est dans le Secret canevif-ai (api-key) ; adresse et modèle : MONAPP_AI_BASE_URL et MONAPP_AI_MODEL, dans les réglages.
+# IA compatible OpenAI. La clé est dans le Secret canevif-ai (api-key) ; adresse et modèle : CANEVIF_AI_BASE_URL et CANEVIF_AI_MODEL, dans les réglages.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
+      metadata: { name: canevif }
       spec:
         template:
           spec:
             containers:
-              - name: monapp
-                env: [{ name: MONAPP_AI_KEY_FILE, value: /run/secrets/canevif-ai/api-key }]
+              - name: canevif
+                env: [{ name: CANEVIF_AI_KEY_FILE, value: /run/secrets/canevif-ai/api-key }]
                 volumeMounts: [{ name: canevif-ai, mountPath: /run/secrets/canevif-ai, readOnly: true }]
             volumes:
               - { name: canevif-ai, secret: { secretName: canevif-ai, optional: false, defaultMode: 0440 } }

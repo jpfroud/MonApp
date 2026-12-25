@@ -13,10 +13,10 @@ import { WebSocket } from 'ws';
 
 const context = ['--context', process.env.EPREUVES_CONTEXTE ?? 'kind-canevif-epreuves', '--namespace', 'canevif'];
 const kube = (...args) => execFileSync('kubectl', [...context, ...args], { encoding: 'utf8' }).trim();
-const sql = text => kube('exec', 'monapp-postgres-0', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
+const sql = text => kube('exec', 'canevif-postgres-0', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
 const origin = process.env.CANEVIF_URL ?? 'https://canevif.test:30443';
 const base = { Host: new URL(origin).host, Origin: origin };
-const names = JSON.parse(kube('get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp).map(({ metadata }) => metadata.name);
+const names = JSON.parse(kube('get', 'pods', '-l', 'app.kubernetes.io/name=canevif', '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp).map(({ metadata }) => metadata.name);
 assert.ok(names.length >= 2, 'il faut deux pods');
 // Le certificat est celui du cluster jetable, joint ici par une adresse de passage.
 const tls = { rejectUnauthorized: false, servername: new URL(origin).hostname };
@@ -33,7 +33,7 @@ try {
   const [a, b] = pods;
   const call = ({ port }, method, path, { cookie, account, body } = {}) => new Promise((resolve, reject) => {
     const data = body && JSON.stringify(body);
-    https.request({ host: '127.0.0.1', port, path, method, agent: false, ...tls, headers: { ...base, ...cookie && { Cookie: cookie }, ...account && { 'X-MonApp-Account': account },
+    https.request({ host: '127.0.0.1', port, path, method, agent: false, ...tls, headers: { ...base, ...cookie && { Cookie: cookie }, ...account && { 'X-Canevif-Account': account },
       ...data && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } } }, async response => {
       const chunks = [];
       for await (const chunk of response) chunks.push(chunk);

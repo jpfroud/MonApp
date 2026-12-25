@@ -19,7 +19,7 @@ export function watchView(view: { readonly current: GuideView }, moved: () => vo
     const { target } = event;
     if (!(target instanceof Element)) return;
     const onBoard = holdsBoardFocus(target) || target === document.body;
-    if (!onBoard && !target.closest('.board-navigation-area, .monapp-minimap')) return;
+    if (!onBoard && !target.closest('.board-navigation-area, .canevif-minimap')) return;
     if (event instanceof PointerEvent) {
       const { pointerId, clientX, clientY, type } = event;
       if (type === 'pointerdown') {

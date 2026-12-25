@@ -96,7 +96,7 @@ test('Visio imports foreground pages in order with metric positions, editable sh
         if (init?.method !== 'POST' || new URL(url, location.href).pathname !== path) return response;
         const { name, importId } = JSON.parse(init.body);
         window.visioReceipts.push({ name, importId, status: response.status, result: await response.clone().json(),
-          account: new Headers(init.headers).get('X-MonApp-Account') });
+          account: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.visioReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette.');
         return response;
       };

@@ -28,7 +28,7 @@ async function fixture(t, { typed = true, formula = false, relations = false } =
 
   const [owner, editor, colleague] = await Promise.all(['Aksel', 'Mila', 'Sara'].map(name => account(app.url, name)));
   const call = (actor, path, options = {}) => request(app.url, path, { cookie: actor.cookie, ...options, headers: {
-    'X-MonApp-Account': actor.id, ...options.headers,
+    'X-Canevif-Account': actor.id, ...options.headers,
   } });
   const object = { id: randomUUID(), type: 'table', x: 25, y: 40, w: 480, h: 220,
     text: formula ? formulaCells('12,5', '25', relations) : cells('12,5') };
@@ -63,7 +63,7 @@ async function fixture(t, { typed = true, formula = false, relations = false } =
   const tablePath = (marker = copy) => targetPath + '/synced-copies/' + marker + '?view=table';
   const edit = (actor, body, marker, options) => call(actor, tablePath(marker), { method: 'PATCH', body, ...options });
   async function draft(actor, text, id = randomUUID()) {
-    const [targetBoard, view] = await Promise.all([call(actor, targetPath), call(actor, tablePath(), { headers: { 'X-MonApp-Table-Relations': '1' } })]);
+    const [targetBoard, view] = await Promise.all([call(actor, targetPath), call(actor, tablePath(), { headers: { 'X-Canevif-Table-Relations': '1' } })]);
     assert.equal(targetBoard.status, 200);
     assert.equal(view.status, 200);
     return { id, draftScope: targetBoard.data.draftScope, expectedText: view.data.table.text, expectedTableFields: view.data.table.columnFields, text };
@@ -176,7 +176,7 @@ test('linked grid writes require current dual grants and locks and compare text 
 
   const colleagueScope = (await f.call(f.colleague, f.targetPath)).data.draftScope;
   await forbidden(f.edit(f.colleague, { ...initial, draftScope: colleagueScope }), 404, 'synced_copy_source_unavailable');
-  await forbidden(f.edit(f.editor, initial, undefined, { headers: { 'X-MonApp-Account': f.owner.id } }), 403, 'synced_copy_account_changed');
+  await forbidden(f.edit(f.editor, initial, undefined, { headers: { 'X-Canevif-Account': f.owner.id } }), 403, 'synced_copy_account_changed');
   await forbidden(f.edit(f.editor, { ...initial, draftScope: randomUUID() }), 403, 'write_scope_changed');
   await forbidden(f.edit(f.editor, { ...initial, expectedTableFields: null }), 400, 'invalid_request');
   await forbidden(f.edit(f.editor, { ...initial, text: serializeTableText([['Mesure', 'Valeur']]) }), 400, 'invalid_request');
@@ -268,7 +268,7 @@ test('linked grid edits preserve dependencies and formulas under both current gr
   assert.deepEqual((await f.archive(f.sourcePath)).tableRowLayouts, [{ objectId: f.object.id, rowLayout }]);
   assert.equal(Object.hasOwn(await f.archive(f.targetPath), 'tableRowLayouts'), false);
 
-  const projection = await f.call(f.colleague, f.tablePath(), { headers: { 'X-MonApp-Table-Relations': '1' } });
+  const projection = await f.call(f.colleague, f.tablePath(), { headers: { 'X-Canevif-Table-Relations': '1' } });
   assert.equal(projection.status, 404);
   assert.deepEqual(Object.keys(projection.data).sort(), ['code', 'message']);
   await f.restart();
@@ -315,7 +315,7 @@ test('linked formulas reject altered calculations, publish one recalculation and
   assert.deepEqual(await f.archive(f.sourcePath), exported);
 });
 
-const presentationHeaders = { 'X-MonApp-Table-Presentation': '1', 'X-MonApp-Table-Relations': '1' };
+const presentationHeaders = { 'X-Canevif-Table-Presentation': '1', 'X-Canevif-Table-Relations': '1' };
 const readLayout = (f, actor = f.owner, marker = f.copy) => f.call(actor, f.tablePath(marker), { headers: presentationHeaders });
 const saveLayout = (f, actor, body, marker = f.copy, headers) =>
   f.call(actor, f.tablePath(marker).replace('?view=table', '?view=table-presentation'), { method: 'PUT', body, headers });
@@ -334,7 +334,7 @@ test('only the destination owner can remember the strict layout of one live link
   const input = await layoutInput(f);
   const [beforeSource, beforeTarget] = await Promise.all([f.archive(f.sourcePath), f.archive(f.targetPath)]);
   assert.equal(input.expectedTag, null);
-  assert.equal((await saveLayout(f, f.owner, input, f.copy, { 'X-MonApp-Account': f.editor.id })).status, 403);
+  assert.equal((await saveLayout(f, f.owner, input, f.copy, { 'X-Canevif-Account': f.editor.id })).status, 403);
   const { data: editorBoard } = await f.call(f.editor, f.targetPath);
   assert.equal((await saveLayout(f, f.editor, { ...input, draftScope: editorBoard.draftScope })).status, 403);
   assert.equal((await saveLayout(f, f.owner, input, alternate)).data.code, 'synced_table_presentation_changed');
@@ -374,9 +374,9 @@ test('only the destination owner can remember the strict layout of one live link
   assert.notEqual(cleared.data.savedPresentation.tag, saved.tag);
 });
 
-const linkedLayoutLegacy = process.env.MONAPP_T247_T246_SUPPORT;
+const linkedLayoutLegacy = process.env.CANEVIF_T247_T246_SUPPORT;
 test('linked layout survives a real T246 cell write and stays bound to its generation after rollback', {
-  skip: linkedLayoutLegacy ? false : 'Set MONAPP_T247_T246_SUPPORT to the verified T246 support.mjs.',
+  skip: linkedLayoutLegacy ? false : 'Set CANEVIF_T247_T246_SUPPORT to the verified T246 support.mjs.',
 }, async t => {
   const f = await fixture(t);
   const input = await layoutInput(f);

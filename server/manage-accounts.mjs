@@ -17,7 +17,7 @@ import { emailAddress, personName } from './validation.mjs';
 const printable = text => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\uFFFD');
 
 function openDatabase(address) {
-  if (!address) throw new Error('Donner la base : MONAPP_DB ou --db.');
+  if (!address) throw new Error('Donner la base : CANEVIF_DB ou --db.');
   const db = openAddress(address);
   db.exec('PRAGMA busy_timeout = 5000');
   return db;
@@ -29,10 +29,10 @@ function inTransaction(db) {
 
 /** L’annuaire de cette installation, tel que le serveur le lit au démarrage. */
 export function configuredDirectory(env) {
-  const secureCookies = env.MONAPP_SECURE_COOKIES === '1';
+  const secureCookies = env.CANEVIF_SECURE_COOKIES === '1';
   const directory = scimOptions(env, secureCookies, oidcOptions(env, secureCookies));
   if (!directory?.oidcIssuer) {
-    throw new Error('Le rattachement demande un annuaire SCIM configuré avec MONAPP_SCIM_BIND_OIDC_SUBJECT=1.');
+    throw new Error('Le rattachement demande un annuaire SCIM configuré avec CANEVIF_SCIM_BIND_OIDC_SUBJECT=1.');
   }
   return directory;
 }
@@ -130,7 +130,7 @@ const usage = `Usage, sur le serveur, avec la configuration de l’installation 
   node server/manage-accounts.mjs administrator --email <adresse> --add       en désigner une ; --remove pour la retirer
   node server/manage-accounts.mjs administrator --email <adresse> --reactivate  lever la suspension d’un compte
   node server/manage-accounts.mjs administrator --reset-settings              rendre les réglages généraux à leur état de départ
-Option commune : --db <adresse postgres://…>, MONAPP_DB par défaut.`;
+Option commune : --db <adresse postgres://…>, CANEVIF_DB par défaut.`;
 
 async function main() {
   const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: {
@@ -139,7 +139,7 @@ async function main() {
     organization: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, 'owner-gone': { type: 'boolean' },
     add: { type: 'boolean' }, remove: { type: 'boolean' }, 'reset-settings': { type: 'boolean' }, reactivate: { type: 'boolean' },
   } });
-  const path = values.db ?? process.env.MONAPP_DB;
+  const path = values.db ?? process.env.CANEVIF_DB;
   const given = Object.keys(values).filter(name => name !== 'db');
   if (command === 'administrator' && !rest.length) {
     const asked = given.toSorted().join(' ');

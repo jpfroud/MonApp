@@ -5,27 +5,27 @@ kind: Component
 components: [../sans-sauvegarde]
 patches:
   - { target: { kind: ConfigMap, name: canevif-cles-script }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-cles-script }, $patch: delete }' }
-  - { target: { kind: ConfigMap, name: monapp-postgres$ }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: monapp-postgres }, $patch: delete }' }
-  - { target: { kind: ConfigMap, name: monapp-postgres-ca }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: monapp-postgres-ca }, $patch: delete }' }
+  - { target: { kind: ConfigMap, name: canevif-postgres$ }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres }, $patch: delete }' }
+  - { target: { kind: ConfigMap, name: canevif-postgres-ca }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres-ca }, $patch: delete }' }
   - patch: |
       apiVersion: apps/v1
       kind: StatefulSet
-      metadata: { name: monapp-postgres }
+      metadata: { name: canevif-postgres }
       $patch: delete
   - patch: |
       apiVersion: v1
       kind: Service
-      metadata: { name: monapp-postgres }
+      metadata: { name: canevif-postgres }
       $patch: delete
   - patch: |
       apiVersion: v1
       kind: PersistentVolumeClaim
-      metadata: { name: monapp-postgres }
+      metadata: { name: canevif-postgres }
       $patch: delete
   - patch: |
       apiVersion: networking.k8s.io/v1
       kind: NetworkPolicy
-      metadata: { name: monapp-postgres }
+      metadata: { name: canevif-postgres }
       $patch: delete
   - patch: |
       apiVersion: batch/v1
@@ -55,15 +55,15 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
+      metadata: { name: canevif }
       spec:
         template:
           spec:
             initContainers:
               - name: schema
-                env: [{ name: MONAPP_POSTGRES_OWNER, value: 'postgres://canevif_proprietaire@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' }]
+                env: [{ name: CANEVIF_POSTGRES_OWNER, value: 'postgres://canevif_proprietaire@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' }]
             containers:
-              - name: monapp
-                env: [{ name: MONAPP_DB, value: 'postgres://canevif@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/monapp' }]
+              - name: canevif
+                env: [{ name: CANEVIF_DB, value: 'postgres://canevif@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif' }]
             volumes:
               - { name: canevif-postgres-ca, secret: null, configMap: { name: autorite-base, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

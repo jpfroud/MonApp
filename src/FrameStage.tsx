@@ -57,7 +57,7 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
   useEffect(() => {
     const controller = new AbortController();
     lifecycle.current = controller;
-    void request<StageSnapshot>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': userId }).then(next => {
+    void request<StageSnapshot>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': userId }).then(next => {
       if (controller.signal.aborted) return;
       setSnapshot(next);
       setDenied(false);
@@ -107,7 +107,7 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
     setNotice('');
     try {
       const next = await request<StageSnapshot>(path, 'PUT', { ...draft, draftScope, notes },
-        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': userId });
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': userId });
       if (controller.signal.aborted) return;
       setSnapshot(next);
       discard();
@@ -141,7 +141,7 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
     setFailure('');
     try {
       const { receipt } = await request<{ receipt: { publishedCount: number } }>(path, 'POST', { ...next, draftScope },
-        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': userId });
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': userId });
       if (controller.signal.aborted) return;
       discard();
       attempt.current = null;

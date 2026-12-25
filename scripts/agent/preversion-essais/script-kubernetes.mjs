@@ -27,8 +27,8 @@ const current = unpack(files, 'nouvelle version'), older = unpack(oldFiles, 'anc
 const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
 
 // Depuis une version d’avant la onzième, tout change de nom : une coupure est permise, et chacun se reconnecte.
-const passage = readFileSync(join(older, 'canevif-kubernetes.ps1'), 'utf8').includes(`${sealedName}-postgres`) && sealedName !== 'monapp';
-const named = () => passage && !kube('-n', space, 'get', 'deployment', 'monapp', '--ignore-not-found', '-o', 'name') ? sealedName : 'monapp';
+const passage = readFileSync(join(older, 'canevif-kubernetes.ps1'), 'utf8').includes(`${sealedName}-postgres`) && sealedName !== 'canevif';
+const named = () => passage && !kube('-n', space, 'get', 'deployment', 'canevif', '--ignore-not-found', '-o', 'name') ? sealedName : 'canevif';
 
 // Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
 const inside = docker('inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', node);
@@ -58,7 +58,7 @@ const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.
 let headers;
 const enter = async path => {
   const { status, cookies, body } = await call(base, 'POST', path, { body: person });
-  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], [named() === 'monapp' ? 'X-MonApp-Account' : `X-${sealedName}-Account`]: body.user.id };
+  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], [named() === 'canevif' ? 'X-Canevif-Account' : `X-${sealedName}-Account`]: body.user.id };
   return status;
 };
 const board = async name => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); return status === 201 ? { id: body.board.id, name } : undefined; };
@@ -105,7 +105,7 @@ try {
     check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
   }
   const gone = await play(current, ['-Desinstaller']);
-  check('désinstallation : les données restent', gone.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('monapp-postgres'), gone.text);
+  check('désinstallation : les données restent', gone.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('canevif-postgres'), gone.text);
   await delay(3000);
   const returned = await play(current, []);
   check('réinstallé : mêmes données, même compte', returned.status === 0 && await enter('/api/auth/login') === 200 && await intact(kept), returned.text);

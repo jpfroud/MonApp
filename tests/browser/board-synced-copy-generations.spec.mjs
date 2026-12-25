@@ -71,12 +71,12 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     await Promise.all([grantByApi(owner, source.id, readerEmail, 'viewer'), grantByApi(owner, targetId, readerEmail, 'viewer')]);
     const { draftScope } = await json(await owner.request.get(targetPath));
     const { copyId, revision } = await json(await owner.request.post(copiesPath, {
-      headers: { 'X-MonApp-Account': ownerUser.id }, data: {
+      headers: { 'X-Canevif-Account': ownerUser.id }, data: {
         id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
       },
     }), 201);
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     async function writer(boardId) {
       const live = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
@@ -117,7 +117,7 @@ test('a late linked projection cannot repaint an ordinary object recreated under
       await sourceCommitted.promise;
       try {
         const response = await route.fetch({ timeout: 5_000 });
-        heldPayload = { status: response.status(), format: await route.request().headerValue('x-monapp-projection'), body: await response.json() };
+        heldPayload = { status: response.status(), format: await route.request().headerValue('x-canevif-projection'), body: await response.json() };
         await releaseOld.promise;
         try { await route.fulfill({ response }); }
         catch (error) { deliveryFailure = error; }
@@ -185,7 +185,7 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     expect(await canvas.getAttribute('data-delayed-paints')).toBeNull();
 
     releaseNew.resolve();
-    expect(await json(await reader.request.get(copiesPath, { headers: { 'X-MonApp-Account': readerUser.id } }))).toEqual({ copies: [] });
+    expect(await json(await reader.request.get(copiesPath, { headers: { 'X-Canevif-Account': readerUser.id } }))).toEqual({ copies: [] });
   } finally {
     sourceCommitted.resolve();
     releaseOld.resolve();

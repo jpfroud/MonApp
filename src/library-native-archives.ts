@@ -9,7 +9,7 @@ export async function downloadLibraryNativeArchives(boardIds: string[], accountI
   report: (progress: number) => void) {
   const response = await fetch('/api/boards/native-archive-batch', {
     method: 'POST', credentials: 'same-origin', signal,
-    headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
+    headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': accountId },
     body: JSON.stringify({ boardIds }),
   });
   if (!response.ok) {

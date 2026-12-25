@@ -1,4 +1,4 @@
-const key = (accountId: string, boardId: string) => `monapp:mind-map-folds:${accountId}:${boardId}`;
+const key = (accountId: string, boardId: string) => `canevif:mind-map-folds:${accountId}:${boardId}`;
 
 /** Branches repliées par cette personne dans ce navigateur. Seuls les identifiants des nœuds sont gardés. */
 export function readFoldedBranches(accountId: string, boardId: string): ReadonlySet<string> {

@@ -1,9 +1,9 @@
 import { get } from 'node:http';
 import { get as getSecure } from 'node:https';
 
-const publicOrigin = process.env.MONAPP_PUBLIC_ORIGIN;
+const publicOrigin = process.env.CANEVIF_PUBLIC_ORIGIN;
 const headers = publicOrigin ? { Host: new URL(publicOrigin).host } : {};
-const secure = process.env.MONAPP_HTTPS === '1';
+const secure = process.env.CANEVIF_HTTPS === '1';
 const request = (secure ? getSecure : get)({
   hostname: '127.0.0.1',
   port: Number(process.env.PORT ?? 4173),

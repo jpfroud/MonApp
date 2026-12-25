@@ -31,8 +31,8 @@ async function prepare(owner, count = 3) {
   const path = '/api/boards/' + board.id;
   const endpoint = path + '/presentation-outline';
   const { user } = await (await owner.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1',
-    'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Instructions': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Frames': '1',
+    'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Instructions': '1' };
   const scene = async () => {
     const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
     return { revision, draftScope, objects };

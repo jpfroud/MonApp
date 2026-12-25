@@ -347,7 +347,7 @@ test('Tableau dynamique : après « Passer », la saisie suit sa colonne quand q
   await expect(cell(page)).toHaveAccessibleName('Cellule A3');
   await page.keyboard.type('Alice');
 
-  const session = (await page.context().cookies(baseURL)).find(({ name }) => name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(({ name }) => name === 'canevif_session');
   const other = connectBoard(baseURL, id, `${session.name}=${session.value}`);
   try {
     await other.open;

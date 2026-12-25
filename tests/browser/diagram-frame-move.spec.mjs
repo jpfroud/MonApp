@@ -58,7 +58,7 @@ function selectedColorCenter(view) {
 function draftsFor(view, boardId) {
   return view.evaluate(async boardId => {
     const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-drafts');
+      const open = indexedDB.open('canevif-drafts');
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
     });
@@ -145,7 +145,7 @@ test('a concurrent position change is kept and the diagram shows the refusal', a
   const scene = await freshDiagram(page);
   const { board, endpoint, shape } = scene;
   const before = await boardState(page, endpoint);
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, board.id, session.name + '=' + session.value);
   try {
@@ -263,7 +263,7 @@ test('a reader and a connection without the capability keep consultation only', 
 });
 
 async function liveEditor(context, baseURL, boardId) {
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, boardId, session.name + '=' + session.value);
   await live.open;

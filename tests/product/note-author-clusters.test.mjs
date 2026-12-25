@@ -37,7 +37,7 @@ async function fixture(t, names) {
   async function call(actor, path, { method = 'GET', body, pin = actor.id } = {}) {
     const response = await fetch(`${app.url}${path}`, {
       method, signal: AbortSignal.timeout(5_000), body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');

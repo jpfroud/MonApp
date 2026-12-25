@@ -76,7 +76,7 @@ test('the private version preview paints the saved range formatting', async ({ p
   await register(page, 'Kim Formats');
   const identity = await page.request.get('/api/auth/me');
   const { user } = await identity.json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const note = { id: randomUUID(), type: 'sticky', text: 'Atelier', x: -110, y: -70, w: 220, h: 140 };
   const format = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 7, color: '#6238a6' }] } };
   const imported = await page.request.post('/api/boards/import', { headers, data: {
@@ -116,7 +116,7 @@ test('the private version preview paints the saved range formatting', async ({ p
     page.waitForResponse(response => new URL(response.url()).pathname === `${path}/${version.id}`),
     openVersionDetails(page, 'Palette de l’atelier'),
   ]);
-  expect((await preview.request().allHeaders())['x-monapp-version-text-formats']).toBe('1');
+  expect((await preview.request().allHeaders())['x-canevif-version-text-formats']).toBe('1');
   expect((await preview.json()).textFormats).toEqual([{ objectId: note.id, format }]);
   await expect(dialog.getByTestId('board-canvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.versionLabels)).toContain('#6238a6');
@@ -142,21 +142,21 @@ test('a private version paints a saved ellipse label and reports when shape styl
     };
     const network = window.fetch.bind(window);
     window.fetch = (input, init) => {
-      if (!window.readLegacyVersion || !new Headers(init?.headers).has('X-MonApp-Version-Shape-Labels')) return network(input, init);
+      if (!window.readLegacyVersion || !new Headers(init?.headers).has('X-Canevif-Version-Shape-Labels')) return network(input, init);
       const headers = new Headers(init.headers);
-      headers.delete('X-MonApp-Version-Shape-Labels');
+      headers.delete('X-Canevif-Version-Shape-Labels');
       return network(input, { ...init, headers });
     };
   });
   await register(page, 'Kim Version de forme');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const shape = { id: randomUUID(), type: 'ellipse', text: 'Étiquette', x: -110, y: -70, w: 220, h: 140 };
   const textFormats = [{ objectId: shape.id, format: { version: 1, label: { basis: shape.text,
     runs: [{ start: 0, end: shape.text.length, color: '#6238a6' }],
   } } }];
   const imported = await page.request.post('/api/boards/import', {
-    headers: { ...headers, 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    headers: { ...headers, 'X-Canevif-Native-Archive-Shape-Labels': '1' },
     data: { name: 'Historique de forme', format: 'canevif-board', version: 2, scene: { objects: [shape], textFormats } },
   });
   expect(imported.status()).toBe(201);

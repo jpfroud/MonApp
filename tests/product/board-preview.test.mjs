@@ -254,7 +254,7 @@ test('the preview follows the rights of the board and never shows private work',
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, reader, outsider] = await Promise.all(['Iris', 'Alix', 'Camille', 'Robin'].map(name => account(app.url, name)));
   const call = (actor, path, { method = 'GET', body, pin = actor?.id } = {}) =>
-    request(app.url, path, { cookie: actor?.cookie, method, body, headers: pin && { 'X-MonApp-Account': pin } });
+    request(app.url, path, { cookie: actor?.cookie, method, body, headers: pin && { 'X-Canevif-Account': pin } });
   const shared = object('sticky', randomUUID(), { w: 160, h: 160, text: 'Idée commune' });
   const { board } = (await call(owner, '/api/boards/import', { method: 'POST', body: { name: 'Titre privé', objects: [shared],
     comments: [{ id: randomUUID(), objectId: shared.id, parentId: null, text: 'Commentaire interne', resolved: false }] } })).data;

@@ -21,14 +21,14 @@ const ask = { messages: [{ role: 'system', content: 'Règles' }, { role: 'user',
 const schema = { type: 'object', properties: {} };
 
 async function files(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'monapp-ai-'));
+  const directory = await mkdtemp(join(tmpdir(), 'canevif-ai-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return async (name, content) => { const path = join(directory, name); await writeFile(path, content); return path; };
 }
 async function server(t, options, env = {}) {
   const llm = await startFakeLlm(options);
   t.after(llm.close);
-  const { settings, problems } = readAiConfig({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', ...env });
+  const { settings, problems } = readAiConfig({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'petit-modele', ...env });
   assert.deepEqual(problems, []);
   const provider = createChatProvider(settings.models.get(settings.first));
   t.after(provider.close);
@@ -39,25 +39,25 @@ const fails = (promise, reason) => assert.rejects(promise, error => { assert.equ
 test('sans réglage, l’IA n’existe pas ; un réglage incomplet se dit sans arrêter Canevif', async t => {
   assert.deepEqual(readAiConfig({}), { configured: false, problems: [] });
   assert.equal(createAssistant({}).enabled, false);
-  const partial = readAiConfig({ MONAPP_AI_MODEL: 'm' });
+  const partial = readAiConfig({ CANEVIF_AI_MODEL: 'm' });
   assert.equal(partial.configured, true);
   assert.equal(partial.settings, undefined);
-  assert.match(partial.problems.join(), /MONAPP_AI_BASE_URL manque/u);
+  assert.match(partial.problems.join(), /CANEVIF_AI_BASE_URL manque/u);
   const file = await files(t);
-  const base = { MONAPP_AI_BASE_URL: 'https://llm.exemple.fr/v1/', MONAPP_AI_MODEL: 'm' };
+  const base = { CANEVIF_AI_BASE_URL: 'https://llm.exemple.fr/v1/', CANEVIF_AI_MODEL: 'm' };
   assert.equal(readAiConfig(base).settings.models.get('principal').url.href, 'https://llm.exemple.fr/v1');
   for (const [env, expected] of [
-    [{ MONAPP_AI_BASE_URL: 'http://llm.exemple.fr/v1' }, /HTTPS est exigé/u],
-    [{ MONAPP_AI_BASE_URL: 'https://moi:secret@llm.exemple.fr/v1' }, /ni identifiant/u],
-    [{ MONAPP_AI_BASE_URL: 'file:///etc/passwd' }, /https:/u],
-    [{ MONAPP_AI_KEY_FILE: '/nulle/part' }, /introuvable/u],
-    [{ MONAPP_AI_KEY_FILE: await file('vide', '\n') }, /vide/u],
-    [{ MONAPP_AI_CA_FILE: await file('ca', 'rien') }, /certificat PEM/u],
-    [{ MONAPP_AI_HEADERS_FILE: await file('h', '{"Host":"ailleurs"}') }, /en-têtes/u],
-    [{ MONAPP_AI_HEADERS_FILE: await file('h2', '{"X-A":"b\\r\\nX: y"}') }, /en-têtes/u],
-    [{ MONAPP_AI_EXTRA_BODY: '{"tools":[]}' }, /EXTRA_BODY/u],
-    [{ MONAPP_AI_UNSUPPORTED: 'magie' }, /UNSUPPORTED/u],
-    [{ MONAPP_AI_CONTEXT_TOKENS: '12' }, /CONTEXT_TOKENS/u],
+    [{ CANEVIF_AI_BASE_URL: 'http://llm.exemple.fr/v1' }, /HTTPS est exigé/u],
+    [{ CANEVIF_AI_BASE_URL: 'https://moi:secret@llm.exemple.fr/v1' }, /ni identifiant/u],
+    [{ CANEVIF_AI_BASE_URL: 'file:///etc/passwd' }, /https:/u],
+    [{ CANEVIF_AI_KEY_FILE: '/nulle/part' }, /introuvable/u],
+    [{ CANEVIF_AI_KEY_FILE: await file('vide', '\n') }, /vide/u],
+    [{ CANEVIF_AI_CA_FILE: await file('ca', 'rien') }, /certificat PEM/u],
+    [{ CANEVIF_AI_HEADERS_FILE: await file('h', '{"Host":"ailleurs"}') }, /en-têtes/u],
+    [{ CANEVIF_AI_HEADERS_FILE: await file('h2', '{"X-A":"b\\r\\nX: y"}') }, /en-têtes/u],
+    [{ CANEVIF_AI_EXTRA_BODY: '{"tools":[]}' }, /EXTRA_BODY/u],
+    [{ CANEVIF_AI_UNSUPPORTED: 'magie' }, /UNSUPPORTED/u],
+    [{ CANEVIF_AI_CONTEXT_TOKENS: '12' }, /CONTEXT_TOKENS/u],
   ]) {
     const { settings, problems } = readAiConfig({ ...base, ...env });
     assert.equal(settings, undefined);
@@ -69,8 +69,8 @@ test('sans réglage, l’IA n’existe pas ; un réglage incomplet se dit sans a
 test('la clé, les en-têtes et les réglages du serveur partent avec la demande ; un nouveau Secret sert aussitôt', async t => {
   const file = await files(t);
   const path = await file('cle', `${key}\n`);
-  const { llm, provider } = await server(t, {}, { MONAPP_AI_KEY_FILE: path, MONAPP_AI_HEADERS_FILE: await file('en-tetes', '{"X-Equipe":"atelier"}'),
-    MONAPP_AI_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}' });
+  const { llm, provider } = await server(t, {}, { CANEVIF_AI_KEY_FILE: path, CANEVIF_AI_HEADERS_FILE: await file('en-tetes', '{"X-Equipe":"atelier"}'),
+    CANEVIF_AI_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}' });
   assert.deepEqual(await provider.complete(ask), { text: 'Prêt.', cut: false });
   const [{ headers, body, path: asked }] = llm.calls;
   assert.equal(asked, '/v1/chat/completions');
@@ -110,7 +110,7 @@ test('chaque option que le serveur refuse est retirée, puis oubliée', async t 
 });
 
 test('chaque panne a sa raison, et rien de la réponse n’en sort', async t => {
-  const { llm, provider } = await server(t, {}, { MONAPP_AI_TIMEOUT_SECONDS: '5' });
+  const { llm, provider } = await server(t, {}, { CANEVIF_AI_TIMEOUT_SECONDS: '5' });
   for (const [answer, reason] of [
     [{ status: 401, body: { error: { message: `Incorrect API key provided: ${key}` } } }, 'key_refused'],
     [{ status: 429 }, 'provider_busy'],
@@ -135,7 +135,7 @@ test('chaque panne a sa raison, et rien de la réponse n’en sort', async t => 
   llm.answer = () => ({ raw: response => { response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Début' } }] })}\n\n`); } });
   await fails(provider.complete(ask), 'cut');
-  const { llm: other, provider: plain } = await server(t, {}, { MONAPP_AI_THINKING: 'none' });
+  const { llm: other, provider: plain } = await server(t, {}, { CANEVIF_AI_THINKING: 'none' });
   other.answer = llm.answer;
   assert.deepEqual(await plain.complete(ask), { text: 'Début', cut: true });
   llm.answer = () => ({ text: 'x'.repeat(250_000) });
@@ -143,7 +143,7 @@ test('chaque panne a sa raison, et rien de la réponse n’en sort', async t => 
 });
 
 test('annuler coupe la demande au modèle ; un serveur muet rend un délai dépassé', async t => {
-  const { llm, provider } = await server(t, { answer: () => new Promise(() => {}) }, { MONAPP_AI_TIMEOUT_SECONDS: '5' });
+  const { llm, provider } = await server(t, { answer: () => new Promise(() => {}) }, { CANEVIF_AI_TIMEOUT_SECONDS: '5' });
   const stop = new AbortController();
   const cancelled = provider.complete(ask, stop.signal);
   setTimeout(() => stop.abort(new Error('annulé')), 50);
@@ -155,7 +155,7 @@ test('annuler coupe la demande au modèle ; un serveur muet rend un délai dépa
 
 test('sans TLS, un nom déclaré interne doit mener au réseau interne', async t => {
   for (const host of ['192.0.2.1', 'public.example.test']) {
-    const { settings } = readAiConfig({ MONAPP_AI_BASE_URL: `http://${host}/v1`, MONAPP_AI_MODEL: 'm', MONAPP_AI_PLAIN_HTTP_HOSTS: host });
+    const { settings } = readAiConfig({ CANEVIF_AI_BASE_URL: `http://${host}/v1`, CANEVIF_AI_MODEL: 'm', CANEVIF_AI_PLAIN_HTTP_HOSTS: host });
     // Le système rend une adresse publique pour ce nom.
     const lookup = (_host, _options, done) => done(null, [{ address: '192.0.2.1', family: 4 }]);
     const provider = createChatProvider(settings.models.get('principal'), { lookup });
@@ -210,7 +210,7 @@ test('une réponse absurde est redemandée une fois, puis abandonnée ; le journ
   const llm = await startFakeLlm({ answer: () => 'Bien sûr ! Voici mes idées.' });
   t.after(llm.close);
   const logs = [];
-  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_PERSON_PER_HOUR: '2' }, { log: entry => logs.push(entry) });
+  const assistant = createAssistant({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'm', CANEVIF_AI_PERSON_PER_HOUR: '2' }, { log: entry => logs.push(entry) });
   t.after(assistant.close);
   const run = async () => {
     const leave = assistant.enter('p');
@@ -234,7 +234,7 @@ test('à plusieurs pods, les limites par heure valent pour tous ensemble', async
   const limited = async (settings, asks) => {
     const now = () => performance.now();
     const ledger = memoryLedger(now);
-    const pods = [0, 1].map(() => createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', ...settings }, { log() {}, limits: memoryLimits(now, ledger) }));
+    const pods = [0, 1].map(() => createAssistant({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'm', ...settings }, { log() {}, limits: memoryLimits(now, ledger) }));
     t.after(() => pods.forEach(pod => pod.close()));
     const run = async (pod, person, space) => {
       const leave = pods[pod].enter(person);
@@ -245,10 +245,10 @@ test('à plusieurs pods, les limites par heure valent pour tous ensemble', async
     await assert.rejects(run(...asks.at(-1)), { status: 429, code: 'rate_limited' });
     assert.equal(llm.calls.length - before, asks.length - 1, 'la demande refusée n’atteint pas le modèle');
   };
-  await limited({ MONAPP_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's2'], [0, 'r', 's3']]);
-  await limited({ MONAPP_AI_PERSON_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'p', 's2'], [0, 'p', 's3']]);
-  await limited({ MONAPP_AI_SPACE_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's'], [0, 'r', 's']]);
-  await limited({ MONAPP_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p'], [1, 'q']]);
+  await limited({ CANEVIF_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's2'], [0, 'r', 's3']]);
+  await limited({ CANEVIF_AI_PERSON_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'p', 's2'], [0, 'p', 's3']]);
+  await limited({ CANEVIF_AI_SPACE_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's'], [0, 'r', 's']]);
+  await limited({ CANEVIF_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p'], [1, 'q']]);
 });
 
 test('un droit retiré ou un objet supprimé pendant que les pods comptent : rien n’en part vers le modèle', async t => {
@@ -259,7 +259,7 @@ test('un droit retiré ou un objet supprimé pendant que les pods comptent : rie
   let changed = false;
   // Le changement arrive pendant l’attente du dernier compteur.
   ledger.take = async (...args) => { const answer = await take(...args); if (ledger.trips === 3) changed = true; return answer; };
-  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm' }, { log() {}, limits: memoryLimits(() => performance.now(), ledger) });
+  const assistant = createAssistant({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'm' }, { log() {}, limits: memoryLimits(() => performance.now(), ledger) });
   t.after(assistant.close);
   const run = async beforeNext => {
     const leave = assistant.enter('p');
@@ -278,7 +278,7 @@ test('un droit retiré ou un objet supprimé pendant que les pods comptent : rie
 test('une reprise compte dans la part des tableaux personnels, et relit les droits avant de repartir', async t => {
   const llm = await startFakeLlm({ answer: () => 'hum' });
   t.after(llm.close);
-  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_TOTAL_PER_HOUR: '4' }, { log() {} });
+  const assistant = createAssistant({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'm', CANEVIF_AI_TOTAL_PER_HOUR: '4' }, { log() {} });
   t.after(assistant.close);
   const run = async (person, more) => {
     const leave = assistant.enter(person);
@@ -299,12 +299,12 @@ test('une balise de réflexion écrite sur le tableau n’atteint pas le modèle
 test('la vérification dit ce qui marche et ce qui manque, sans la clé', async t => {
   const file = await files(t);
   assert.equal((await diagnoseAi(createAssistant({}))).state, 'off');
-  const wrong = await diagnoseAi(createAssistant({ MONAPP_AI_BASE_URL: 'http://llm.exemple.fr' }));
+  const wrong = await diagnoseAi(createAssistant({ CANEVIF_AI_BASE_URL: 'http://llm.exemple.fr' }));
   assert.equal(wrong.state, 'error');
   assert.equal(wrong.steps.length, 2);
   const llm = await startFakeLlm({ answer: body => typeof body.messages.at(-1).content === 'string' && body.messages.at(-1).content.includes('nombres') ? '{"n":[1,2,3]}' : 'prêt' });
   t.after(llm.close);
-  const env = { MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', MONAPP_AI_KEY_FILE: await file('cle', key) };
+  const env = { CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'petit-modele', CANEVIF_AI_KEY_FILE: await file('cle', key) };
   const assistant = createAssistant(env);
   t.after(assistant.close);
   const good = await diagnoseAi(assistant);
@@ -342,7 +342,7 @@ test('la réflexion d’un modèle ne sort jamais, quel que soit son chemin, et 
   assert.ok(leaked.every(text => !/PENSEE|SECRETE|THINK/u.test(text)));
   // Les champs libres de l’exploitation la coupent.
   const quiet = body => body.chat_template_kwargs?.enable_thinking === false;
-  const { provider } = await server(t, { traits: { thinking: 'unopened', quiet } }, { MONAPP_AI_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}' });
+  const { provider } = await server(t, { traits: { thinking: 'unopened', quiet } }, { CANEVIF_AI_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}' });
   assert.equal((await provider.complete(ask)).text, 'Prêt.');
   assert.equal(provider.traits().thinks, false);
   assert.match(thoughts, /PENSEE/u);
@@ -370,7 +370,7 @@ test('plusieurs modèles : un par défaut, un autre pour une fonction, chacun so
   t.after(() => Promise.all([small.close(), large.close()]));
   const models = [{ name: 'rapide', label: 'Assistant rapide', baseUrl: small.url, model: 'petit', keyFile: await file('a', 'cle-a') },
     { name: 'grand', label: 'Synthèse', baseUrl: large.url, model: 'grand', keyFile: await file('b', 'cle-b'), headersFile: await file('h', '{"X-Equipe":"b"}'), contextTokens: 32768, extraBody: { reasoning_effort: 'none' } }];
-  const from = async value => ({ MONAPP_AI_SECRETS_DIR: tmpdir(), MONAPP_AI_MODELS_FILE: await file('modeles.json', typeof value === 'string' ? value : JSON.stringify(value)) });
+  const from = async value => ({ CANEVIF_AI_SECRETS_DIR: tmpdir(), CANEVIF_AI_MODELS_FILE: await file('modeles.json', typeof value === 'string' ? value : JSON.stringify(value)) });
   const assistant = createAssistant(await from({ default: 'rapide', functions: { themes: 'grand' }, models }), { log() {} });
   t.after(assistant.close);
   assert.deepEqual(assistant.labels, Object.fromEntries(Object.keys(features).map(name => [name, name === 'themes' ? 'Synthèse' : 'Assistant rapide'])));
@@ -393,7 +393,7 @@ test('plusieurs modèles : un par défaut, un autre pour une fonction, chacun so
     assert.match(problems.join('\n'), expected);
     assert.doesNotMatch(problems.join('\n'), /sk-secret/u);
   }
-  assert.match(readAiConfig({ ...await from({ models }), MONAPP_AI_MODEL: 'm' }).problems.join(), /retirez MONAPP_AI_MODEL/u);
+  assert.match(readAiConfig({ ...await from({ models }), CANEVIF_AI_MODEL: 'm' }).problems.join(), /retirez CANEVIF_AI_MODEL/u);
 });
 
 test('un modèle parti en boucle de blancs est arrêté, et l’aperçu reste léger', async t => {
@@ -418,7 +418,7 @@ test('les tableaux personnels ne prennent ni toutes les places ni tout le quota,
   const llm = await startFakeLlm({ answer: () => new Promise(() => {}) });
   t.after(llm.close);
   const build = total => {
-    const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_TOTAL_PER_HOUR: total }, { log() {} });
+    const assistant = createAssistant({ CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'm', CANEVIF_AI_TOTAL_PER_HOUR: total }, { log() {} });
     t.after(assistant.close);
     return async (person, space, signal) => {
       const leave = assistant.enter(person);

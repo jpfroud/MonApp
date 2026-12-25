@@ -62,7 +62,7 @@ test('stroke filters distinguish visible borders and native object types and upd
     await type('Lignes et connecteurs').click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(line.text);
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await live.open;
     const { draftScope, revision } = await live.next(frame => frame.type === 'snapshot');

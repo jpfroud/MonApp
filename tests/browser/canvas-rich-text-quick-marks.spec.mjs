@@ -19,7 +19,7 @@ test('whole-label quick marks and the detailed format menu agree with inherited 
     { start: 2, end: 4, italic: true, color: '#174b86' },
   ] } };
   const imported = await page.request.post('/api/boards/import', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { format: 'canevif-board', version: 2, name: 'Marques cohérentes', scene: { objects: [note, plain],
       textFormats: [{ objectId: note.id, format: original }] } },
   });
@@ -27,7 +27,7 @@ test('whole-label quick marks and the detailed format menu agree with inherited 
   const { board } = await imported.json();
   const archive = async () => {
     const response = await page.request.get(`/api/boards/${board.id}/native-archive`, {
-      headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2' },
+      headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2' },
     });
     expect(response.ok()).toBe(true);
     return response.json();

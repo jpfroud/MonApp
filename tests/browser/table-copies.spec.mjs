@@ -8,7 +8,7 @@ test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
-const mime = 'application/x-monapp-selection';
+const mime = 'application/x-canevif-selection';
 
 /** Le presse-papiers sans permission : l’événement est envoyé au canevas, avec son contenu ou pour le recevoir. */
 const clipboardEvent = (page, type, content) => canvas(page).evaluate((surface, { type, mime, content }) => {
@@ -149,7 +149,7 @@ test.describe('sur un écran large', () => {
     const board = await areaBoard(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Libre', 100, -200, null], ['Tableau', -400, -200, null, complete]];
     await page.keyboard.press('Control+a');
-    const version = content => JSON.parse(content.slice('MonApp/1\n'.length)).version;
+    const version = content => JSON.parse(content.slice('Canevif/1\n'.length)).version;
     expect(version(await clipboardEvent(page, 'copy'))).toBe(4);
     await board.expectContents(rows);
     // Mis en forme, un contenu coupé attend le presse-papiers du système avant de partir.

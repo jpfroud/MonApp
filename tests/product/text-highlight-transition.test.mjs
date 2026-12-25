@@ -6,22 +6,22 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previousServer = process.env.MONAPP_HIGHLIGHT_PREVIOUS_SERVER;
+const previousServer = process.env.CANEVIF_HIGHLIGHT_PREVIOUS_SERVER;
 const yellow = '#ffe45c';
 const flags = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richTextShapeLabels', '1'], ['richCopy', '1']];
 const format = (basis, ...runs) => ({ version: 1, label: { basis, runs } });
 const sticky = (text, x) => ({ id: randomUUID(), type: 'sticky', x, y: 0, w: 160, h: 160, text, color: '#ffe066' });
 
 test('un serveur d’avant sert, modifie et supprime des textes surlignés, puis la nouvelle version retrouve les autres', {
-  skip: previousServer ? false : 'Indiquer dans MONAPP_HIGHLIGHT_PREVIOUS_SERVER le server/index.mjs de 63cd2828 ou e45dd7c.', timeout: 60_000 }, async t => {
+  skip: previousServer ? false : 'Indiquer dans CANEVIF_HIGHLIGHT_PREVIOUS_SERVER le server/index.mjs de 63cd2828 ou e45dd7c.', timeout: 60_000 }, async t => {
   const database = await temporaryDatabase();
   const closers = [];
   t.after(async () => { for (const close of closers.reverse()) await close(); await database.close(); });
   const run = async previous => {
     let app;
     if (previous) {
-      const { createMonAppServer } = await import(pathToFileURL(previousServer).href);
-      const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
+      const { createCanevifServer } = await import(pathToFileURL(previousServer).href);
+      const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
       old.server.listen(0, '127.0.0.1');
       await once(old.server, 'listening');
       app = { url: `http://127.0.0.1:${old.server.address().port}`, close: () => old.close() };
@@ -33,7 +33,7 @@ test('un serveur d’avant sert, modifie et supprime des textes surlignés, puis
   };
   let server = await run();
   const owner = await account(server.url, 'Camille');
-  const call = (path, method = 'GET', body, headers) => request(server.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, ...headers } });
+  const call = (path, method = 'GET', body, headers) => request(server.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id, ...headers } });
   const notes = Object.fromEntries(['intact', 'réécrit', 'gras', 'supprimé', 'déplacé'].map((text, index) => [text, sticky(`${text} un deux`, index * 200)]));
   const { data: { board } } = await call('/api/boards/import', 'POST', { name: 'Retour', objects: Object.values(notes) });
   const path = `/api/boards/${board.id}`;
@@ -86,7 +86,7 @@ test('un serveur d’avant sert, modifie et supprime des textes surlignés, puis
   assert.deepEqual(read(notes['déplacé']), format(notes['déplacé'].text, { start: 0, end: 2, italic: true }, marks(notes['déplacé'])));
   assert.deepEqual(read(notes.gras), format(notes.gras.text, { start: 0, end: 2, bold: true }, marks(notes.gras)));
   assert.equal(read(notes['réécrit']), null);
-  const preview = await call(`${path}/versions/${version.id}`, 'GET', undefined, { 'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1', 'X-MonApp-Text-Highlights': '1' });
+  const preview = await call(`${path}/versions/${version.id}`, 'GET', undefined, { 'X-Canevif-Version-Text-Formats': '1', 'X-Canevif-Version-Shape-Labels': '1', 'X-Canevif-Text-Highlights': '1' });
   assert.equal(preview.data.textFormats.filter(entry => JSON.stringify(entry).includes(yellow)).length, 5);
   await rich(live, notes.intact, read(notes.intact), null);
   await live.peer.close(); await server.close();

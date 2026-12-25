@@ -155,7 +155,7 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const lockPath = path + '/object-lock/' + source.id;
-  const accountPin = { 'X-MonApp-Account': user.id };
+  const accountPin = { 'X-Canevif-Account': user.id };
   const lock = await page.request.get(lockPath, { headers: accountPin });
   expect(lock.status()).toBe(200);
   const { generation, token } = await lock.json();

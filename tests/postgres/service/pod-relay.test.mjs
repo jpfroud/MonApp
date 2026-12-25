@@ -128,7 +128,7 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     assert.ok(!answer.includes('HTTP/1.1'));
     // Une adresse détournée ne fait pas passer un jeton inventé pour une session.
     const { port } = new URL(b.url);
-    for (const path of [`/api/v1/../boards/${board}`, `/api/v1/../boards/${board}/membership`]) assert.equal(await new Promise(resolve => http.get({ host: '127.0.0.1', port, path, headers: { Authorization: `Bearer monapp_note_${randomBytes(32).toString('base64url')}` } }, response => { response.resume(); resolve(response.statusCode); })), 401, path);
+    for (const path of [`/api/v1/../boards/${board}`, `/api/v1/../boards/${board}/membership`]) assert.equal(await new Promise(resolve => http.get({ host: '127.0.0.1', port, path, headers: { Authorization: `Bearer canevif_note_${randomBytes(32).toString('base64url')}` } }, response => { response.resume(); resolve(response.statusCode); })), 401, path);
     // Le port public ignore la marque du relais.
     const marked = await fetch(`${a.url}/api/boards/${board}`, { headers: { 'x-canevif-relay': JSON.stringify({ client: '192.0.2.1' }) } });
     assert.equal(marked.status, 401);
@@ -137,10 +137,10 @@ describe('relais entre pods', { concurrency: 4 }, () => {
   test('un pod dont la clé diffère ne démarre pas, et le dit sans rien en montrer ; une rotation passe pod par pod', options, async t => {
     const base = await serviceBase(t);
     const [old, next, other] = Array.from({ length: 3 }, () => randomBytes(32).toString('hex'));
-    const pod = (name, current, accepted) => serve(t, base.address(), name, { MONAPP_KEYS: keyFolder(current, accepted) });
+    const pod = (name, current, accepted) => serve(t, base.address(), name, { CANEVIF_KEYS: keyFolder(current, accepted) });
     let latest = await pod('pod-a', old);
     const differs = async starting => assert.rejects(starting, error => {
-      assert.match(error.message, /MONAPP_KEYS : ce pod n’a pas la même clé que pod-[a-z0-9]+\./u);
+      assert.match(error.message, /CANEVIF_KEYS : ce pod n’a pas la même clé que pod-[a-z0-9]+\./u);
       for (const secret of [old, next, other]) assert.ok(!error.message.includes(secret.slice(0, 12)));
       return true;
     });

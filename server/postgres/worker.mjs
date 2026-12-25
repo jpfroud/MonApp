@@ -124,7 +124,7 @@ async function recover(connection) {
       if (error.code === 'postgres_in_use') { connection.evicted = error; return; }
       // Un mot de passe ou un certificat refusé ne se répare pas seul : son code se dit, une fois par cause.
       const cause = error.code ?? error.name;
-      if (cause !== told) console.error('MonApp database reconnection:', told = cause);
+      if (cause !== told) console.error('Canevif database reconnection:', told = cause);
     }
     await pause(delay);
   }

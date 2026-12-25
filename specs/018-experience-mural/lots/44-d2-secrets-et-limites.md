@@ -8,7 +8,7 @@
 
 | Sujet | Avant | Maintenant |
 |---|---|---|
-| Clés des aperçus, reçus, repères d’auteur et liens visiteurs | Tirées par chaque processus, ou dans un fichier | Les mêmes, ou celles d’un Secret (`MONAPP_KEYS`), relues par tous les pods. Rotation sans coupure en trois redémarrages. Clé absente ou mal formée : démarrage refusé, sans montrer sa valeur |
+| Clés des aperçus, reçus, repères d’auteur et liens visiteurs | Tirées par chaque processus, ou dans un fichier | Les mêmes, ou celles d’un Secret (`CANEVIF_KEYS`), relues par tous les pods. Rotation sans coupure en trois redémarrages. Clé absente ou mal formée : démarrage refusé, sans montrer sa valeur |
 | Mots de passe, connexions d’entreprise, entrées par une adresse, recherches, visites, lectures lourdes, aperçus, jetons de lecture et de notes | Comptés dans la mémoire du pod | Comptés dans la base, une fois pour tous |
 | Volume servi par lien visiteur | Compté par fil, annoncé aux autres | Relu dans le journal du tableau, donc exact partout |
 | Connexion d’entreprise commencée | Dans la mémoire du pod | Dans la base, chiffrée par le témoin du seul navigateur. Finit sur n’importe quel pod, une fois, en cinq minutes |
@@ -44,7 +44,7 @@ Au rythme livré, 3 000 personnes entrent en une demi-minute par un seul pod. La
 - **Limites dans la base, pas dans un autre service** (Redis) : rien de plus à installer ni à surveiller.
 - **Tables hors du journal de PostgreSQL** : un arrêt brutal de la base remet les compteurs à zéro, comme un redémarrage de Canevif le faisait déjà.
 - **4 096 connexions d’entreprise en attente pour toute l’installation**, au lieu de 1 024 par pod. Deux demandes au même instant peuvent dépasser ce nombre de quelques unités.
-- **Plafonds par adresse réseau inchangés** : 500 mots de passe et 510 connexions d’entreprise en cinq minutes. Une entreprise entière derrière une seule adresse les atteint : régler `MONAPP_TRUSTED_PROXY_IPS`.
+- **Plafonds par adresse réseau inchangés** : 500 mots de passe et 510 connexions d’entreprise en cinq minutes. Une entreprise entière derrière une seule adresse les atteint : régler `CANEVIF_TRUSTED_PROXY_IPS`.
 - **Adresses distinctes d’une audience** : le plafond de 4 096, qui protégeait la mémoire, n’a plus d’objet ; les plafonds par adresse et pour l’installation restent.
 - **`openshift/postgres/cles.sh` inchangé** : il ne sert qu’à Compose, où un seul pod n’a besoin d’aucune clé.
 

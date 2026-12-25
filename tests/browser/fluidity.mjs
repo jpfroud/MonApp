@@ -39,7 +39,7 @@ export function watchFrames(page, { hz } = {}) {
     }
     const prototype = CanvasRenderingContext2D.prototype;
     const { drawImage, clearRect, lineTo } = prototype;
-    const overlay = context => context.canvas.getAttribute('aria-hidden') === 'true' && context.canvas.classList.contains('monapp-canvas__surface');
+    const overlay = context => context.canvas.getAttribute('aria-hidden') === 'true' && context.canvas.classList.contains('canevif-canvas__surface');
     // Le curseur d’une autre personne est la seule image posée sur la couche des curseurs.
     prototype.drawImage = function (...args) {
       if (overlay(this)) log.cursor = [args[1] + 2, args[2] + 2];

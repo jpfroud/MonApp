@@ -16,16 +16,16 @@ const run = promisify(execFile);
 const command = fileURLToPath(new URL('../../server/manage-accounts.mjs', import.meta.url));
 const userSchema = 'urn:ietf:params:scim:schemas:core:2.0:User';
 const patchSchema = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
-const directoryEnv = { MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
-  MONAPP_OIDC_CLIENT_ID: 'charge', MONAPP_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', MONAPP_SCIM_DIRECTORY_ID: fixtureDirectory.id,
-  MONAPP_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), MONAPP_SCIM_TOKEN_SHA256: 'a'.repeat(64), MONAPP_SCIM_TOKEN_EXPIRES_AT: '2030-01-01T00:00:00Z',
-  MONAPP_SCIM_BIND_OIDC_SUBJECT: '1' };
+const directoryEnv = { CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
+  CANEVIF_OIDC_CLIENT_ID: 'charge', CANEVIF_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', CANEVIF_SCIM_DIRECTORY_ID: fixtureDirectory.id,
+  CANEVIF_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), CANEVIF_SCIM_TOKEN_SHA256: 'a'.repeat(64), CANEVIF_SCIM_TOKEN_EXPIRES_AT: '2030-01-01T00:00:00Z',
+  CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1' };
 
 test('l’inscription fermée refuse tout nouveau compte sans rien dire de l’adresse, et laisse entrer le compte de secours', async t => {
   assert.equal(passwordRegistrationOpen({}), true);
-  assert.equal(passwordRegistrationOpen({ MONAPP_PASSWORD_REGISTRATION: '1' }), true);
-  assert.equal(passwordRegistrationOpen({ MONAPP_PASSWORD_REGISTRATION: '0' }), false);
-  for (const value of ['', 'non', 'false']) assert.throws(() => passwordRegistrationOpen({ MONAPP_PASSWORD_REGISTRATION: value }), /MONAPP_PASSWORD_REGISTRATION/u);
+  assert.equal(passwordRegistrationOpen({ CANEVIF_PASSWORD_REGISTRATION: '1' }), true);
+  assert.equal(passwordRegistrationOpen({ CANEVIF_PASSWORD_REGISTRATION: '0' }), false);
+  for (const value of ['', 'non', 'false']) assert.throws(() => passwordRegistrationOpen({ CANEVIF_PASSWORD_REGISTRATION: value }), /CANEVIF_PASSWORD_REGISTRATION/u);
 
   const database = await temporaryDatabase();
   let app = await startServer(database.path);
@@ -130,7 +130,7 @@ test('un compte SSO né avant l’import est rattaché par son identité, puis l
 
   const session = await signIn('avant-import');
   assert.equal(session.status, 200);
-  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('monapp_session='));
+  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('canevif_session='));
   assert.equal((await client.call('/api/boards', { cookie })).status, 200);
   const suspended = await client.call(`/scim/v2/Users/${early.id}`, { scim: true, method: 'PATCH',
     body: { schemas: [patchSchema], Operations: [{ op: 'replace', path: 'active', value: false }] } });
@@ -142,5 +142,5 @@ test('un compte SSO né avant l’import est rattaché par son identité, puis l
 
 test('le rattachement exige un annuaire lié à l’identité SSO', () => {
   assert.equal(configuredDirectory(directoryEnv).oidcIssuer, fixtureDirectory.oidcIssuer);
-  assert.throws(() => configuredDirectory({ ...directoryEnv, MONAPP_SCIM_BIND_OIDC_SUBJECT: undefined }), /MONAPP_SCIM_BIND_OIDC_SUBJECT/u);
+  assert.throws(() => configuredDirectory({ ...directoryEnv, CANEVIF_SCIM_BIND_OIDC_SUBJECT: undefined }), /CANEVIF_SCIM_BIND_OIDC_SUBJECT/u);
 });

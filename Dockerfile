@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
-ARG MONAPP_NODE_IMAGE=node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+ARG CANEVIF_NODE_IMAGE=node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
-ARG MONAPP_RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13@sha256:aab9cf53da97798026be648b5437aedac7ea65ef03cdc43b2a5f362e07f4f603
+ARG CANEVIF_RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13@sha256:aab9cf53da97798026be648b5437aedac7ea65ef03cdc43b2a5f362e07f4f603
 
-FROM ${MONAPP_NODE_IMAGE} AS base
+FROM ${CANEVIF_NODE_IMAGE} AS base
 ARG TARGETPLATFORM
-RUN ["node", "-e", "if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.platform !== 'linux' || process.arch !== 'x64') { console.error('MonApp container build supports linux/amd64 only.'); process.exit(1); }"]
-WORKDIR /opt/monapp
+RUN ["node", "-e", "if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.platform !== 'linux' || process.arch !== 'x64') { console.error('Canevif container build supports linux/amd64 only.'); process.exit(1); }"]
+WORKDIR /opt/canevif
 
 FROM base AS toolchain
 RUN npm install --global pnpm@11.25.0 --ignore-scripts --no-audit --no-fund
@@ -24,23 +24,23 @@ FROM toolchain AS runtime-dependencies
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 
 FROM runtime-dependencies AS runtime-artifact
-COPY --from=build /opt/monapp/dist ./dist
+COPY --from=build /opt/canevif/dist ./dist
 COPY server ./server
 COPY scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
-COPY scripts/build-record.mjs /tmp/monapp-build-record.mjs
-RUN pnpm list --prod --depth Infinity --json > /tmp/monapp-dependencies.json \
-    && node /tmp/monapp-build-record.mjs --container < /tmp/monapp-dependencies.json
+COPY scripts/build-record.mjs /tmp/canevif-build-record.mjs
+RUN pnpm list --prod --depth Infinity --json > /tmp/canevif-dependencies.json \
+    && node /tmp/canevif-build-record.mjs --container < /tmp/canevif-dependencies.json
 
-RUN mkdir -p /var/lib/monapp && chgrp 0 /var/lib/monapp && chmod 2770 /var/lib/monapp
+RUN mkdir -p /var/lib/canevif && chgrp 0 /var/lib/canevif && chmod 2770 /var/lib/canevif
 
 FROM gcr.io/distroless/cc-debian13@sha256:183a1ca2168a459d8579d0cbaa83b70e85a574616c44bee6f923f740f945756c AS cc
 
-FROM ${MONAPP_RUNTIME_IMAGE} AS production
-WORKDIR /opt/monapp
+FROM ${CANEVIF_RUNTIME_IMAGE} AS production
+WORKDIR /opt/canevif
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4173 \
-    MONAPP_SECURE_COOKIES=1
+    CANEVIF_SECURE_COOKIES=1
 
 # Complete non-directory entries of the three signed Debian amd64 package layers.
 COPY --parents --from=cc [ \
@@ -67,11 +67,11 @@ COPY --parents --from=cc [ \
     "/./var/lib/dpkg/status.d/libstdc++6.md5sums", \
     "/" ]
 
-COPY --from=runtime-artifact /opt/monapp ./
+COPY --from=runtime-artifact /opt/canevif ./
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
-COPY --from=runtime-artifact /var/lib/monapp /var/lib/monapp
+COPY --from=runtime-artifact /var/lib/canevif /var/lib/canevif
 USER 0:0
-RUN ["/usr/local/bin/node", "-e", "require('node:fs').chmodSync('/var/lib/monapp', 0o2770)"]
+RUN ["/usr/local/bin/node", "-e", "require('node:fs').chmodSync('/var/lib/canevif', 0o2770)"]
 USER 1000:0
 EXPOSE 4173
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \

@@ -31,7 +31,7 @@ Les droits, la classification, l’expiration et le retrait du jeton sont revér
 
 Le candidat R4 propose `GET /api/organizations/{orgId}/audit/changes`. Les essais locaux couvrent le rejeu, la rétention, les droits et la reprise depuis T269. [Recette du journal](../quality/product-recipe.md#reprise-de-la-lecture-du-journal)
 
-Utilisez une session de propriétaire active, son en-tête unique `X-MonApp-Account` égal à l’identifiant du compte connecté et, lorsque l’organisation l’exige, une preuve SSO fraîche. Le service vérifie ces droits à chaque ouverture et chaque page. Les réponses privées portent `Cache-Control: no-store`.
+Utilisez une session de propriétaire active, son en-tête unique `X-Canevif-Account` égal à l’identifiant du compte connecté et, lorsque l’organisation l’exige, une preuve SSO fraîche. Le service vérifie ces droits à chaque ouverture et chaque page. Les réponses privées portent `Cache-Control: no-store`.
 
 | Requête | Résultat |
 | --- | --- |
@@ -45,18 +45,18 @@ Un repère indisponible produit `409 audit_checkpoint_changed`. Conservez le poi
 
 ## Lire un tableau depuis un client MCP local
 
-Configurez votre client MCP pour lancer `node` avec le chemin du script `scripts/monapp-mcp.mjs` en argument. Le script utilise le transport `stdio` du protocole MCP 2025‑11‑25. Transmettez les variables suivantes dans l’environnement du processus.
+Configurez votre client MCP pour lancer `node` avec le chemin du script `scripts/canevif-mcp.mjs` en argument. Le script utilise le transport `stdio` du protocole MCP 2025‑11‑25. Transmettez les variables suivantes dans l’environnement du processus.
 
 | Variable | Valeur |
 | --- | --- |
-| `MONAPP_MCP_ORIGIN` | L’origine HTTPS MonApp sans chemin. Pour une instance locale, utilisez l’adresse HTTP de boucle locale `127.0.0.1` ou `[::1]` avec son port. |
-| `MONAPP_MCP_BOARD_ID` | L’identifiant du tableau autorisé à la création du jeton. |
-| `MONAPP_MCP_READ_TOKEN` | Le jeton de lecture injecté depuis votre gestionnaire de secrets. |
-| `MONAPP_MCP_TEXT` | `1` pour autoriser les extraits textuels. Par défaut, la liste donne les types, la géométrie et les identifiants. |
+| `CANEVIF_MCP_ORIGIN` | L’origine HTTPS Canevif sans chemin. Pour une instance locale, utilisez l’adresse HTTP de boucle locale `127.0.0.1` ou `[::1]` avec son port. |
+| `CANEVIF_MCP_BOARD_ID` | L’identifiant du tableau autorisé à la création du jeton. |
+| `CANEVIF_MCP_READ_TOKEN` | Le jeton de lecture injecté depuis votre gestionnaire de secrets. |
+| `CANEVIF_MCP_TEXT` | `1` pour autoriser les extraits textuels. Par défaut, la liste donne les types, la géométrie et les identifiants. |
 
 `board_read` lit le nom et la révision du tableau. `board_list_items` lit une page et accepte `cursor`. `board_list_changes` accepte `after` ou `cursor` et renvoie la même fenêtre que le flux REST. Avec l’option de texte, la passerelle renvoie la description du tableau et jusqu’à 240 caractères par libellé d’objet simple. Les cellules de grille et les représentations internes des documents, blocs de code et graphiques restent hors des extraits.
 
-Chaque appel relit l’API MonApp avec le même jeton. Le retrait du jeton et les restrictions de classification ou de SSO s’appliquent aux lectures suivantes. Le délai HTTP par appel est de cinq secondes, avec deux lectures simultanées au plus. Si le client cesse de lire les réponses, la passerelle se ferme après deux secondes de blocage. Les outils MCP lisent uniquement ce tableau et utilisent les mêmes curseurs que l’API. Le client qui lance le processus reçoit les résultats et peut les transmettre selon sa propre configuration. Autorisez les extraits seulement pour un client et un fournisseur approuvés pour ces données.
+Chaque appel relit l’API Canevif avec le même jeton. Le retrait du jeton et les restrictions de classification ou de SSO s’appliquent aux lectures suivantes. Le délai HTTP par appel est de cinq secondes, avec deux lectures simultanées au plus. Si le client cesse de lire les réponses, la passerelle se ferme après deux secondes de blocage. Les outils MCP lisent uniquement ce tableau et utilisent les mêmes curseurs que l’API. Le client qui lance le processus reçoit les résultats et peut les transmettre selon sa propre configuration. Autorisez les extraits seulement pour un client et un fournisseur approuvés pour ces données.
 
 ## Création de notes par un script
 

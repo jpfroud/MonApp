@@ -45,7 +45,7 @@ async function downloadArchive(page) {
     button(page, 'Exporter le tableau (JSON)').click(),
   ]);
   const filename = download.suggestedFilename();
-  expect(filename).toMatch(/\.monapp\.json$/u);
+  expect(filename).toMatch(/\.canevif\.json$/u);
   const bytes = await readFile(await download.path());
   return { filename, bytes, json: JSON.parse(bytes.toString('utf8')) };
 }
@@ -63,7 +63,7 @@ async function importFile(page, file, userId) {
   ]);
   expect(response.status()).toBe(201);
   const request = response.request();
-  expect((await request.allHeaders())['x-monapp-account']).toBe(userId);
+  expect((await request.allHeaders())['x-canevif-account']).toBe(userId);
   const submitted = request.postDataJSON();
   expect(submitted.importId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
   const { board } = await response.json();

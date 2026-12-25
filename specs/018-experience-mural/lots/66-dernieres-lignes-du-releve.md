@@ -47,7 +47,7 @@
 - **Listes écrites dans le texte (« • », « 1. »), styles rangés dans l’étape du plan** avec la version de la consigne. Autre option : une colonne de plus, exclue par le schéma. Une ancienne consigne dont les lignes commencent par « 1. » s’affiche donc en liste. Retour : retirer `marks` et `InstructionEditor`.
 - **Édition dans le volet du plan**, pas dans une fenêtre comme Mural : le plan reste visible. Retour : ouvrir `OutlineInstruction` dans `Dialog`.
 - **Catégories d’icônes chargées à l’approche**, pas toutes d’un coup : 2 600 dessins à l’ouverture ralentiraient un téléphone. Retour : remettre les sections repliables dans `IconBrowser`.
-- **Colonnes du planificateur envoyées seulement à une page qui l’annonce** (`X-MonApp-Pptx-Planners`). Autre option : les envoyer à toutes, mais une page ancienne aurait fait une diapositive par colonne. Retour : retirer l’en-tête, le refus d’avant revient.
+- **Colonnes du planificateur envoyées seulement à une page qui l’annonce** (`X-Canevif-Pptx-Planners`). Autre option : les envoyer à toutes, mais une page ancienne aurait fait une diapositive par colonne. Retour : retirer l’en-tête, le refus d’avant revient.
 - **Empreinte du contenu rangée avec la preuve de l’auteur** pour les nouveaux types. Autre option : une colonne ou un déclencheur de plus, exclus par le schéma. Si la version précédente change l’objet, l’empreinte ne correspond plus et l’auteur devient inconnu. Retour : retirer `objects=all`, les lectures d’avant reviennent.
 - **Étiquette sous l’objet**, pas dedans comme sur un post-it : elle couvrirait le titre d’une zone, une cellule ou une image. Retour : `last-editor-badge.ts`.
 - **Changer l’arrière-plan d’un texte compte comme une modification**, comme la couleur d’un post-it.

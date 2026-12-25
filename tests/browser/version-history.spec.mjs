@@ -149,7 +149,7 @@ test('the owner names, renames and deletes versions, and is told what a deletion
   await expect(name).toBeFocused();
   // Une autre fenêtre du propriétaire a renommé la version entre-temps : rien n’est écrasé.
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   expect((await page.request.patch(`${path}/versions/${complete.id}`, { headers, data: { name: 'Version du matin', expectedName: 'Avant le tri' } })).status()).toBe(200);
   await name.fill('Version complète');
   await name.press('Enter');
@@ -183,7 +183,7 @@ test('a version deleted or renamed in another tab leaves the history open on a s
   const { path, complete, save } = await fixture(page, [sticky('Clients', 0, 0), sticky('Délais', 180, 0)]);
   const kept = await save('Après le tri');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const history = await showVersion(page, 'Avant le tri');
   await versionActions(page, 'Avant le tri').click();
   await page.getByRole('menuitem', { name: 'Renommer', exact: true }).click();

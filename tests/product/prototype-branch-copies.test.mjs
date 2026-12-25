@@ -22,7 +22,7 @@ const scene = [source, checkbox, unchecked, from, checked, switchScreen, root];
 
 function transfer(objects) {
   const content = new Map();
-  if (objects) content.set('text/plain', 'MonApp/1\n' + JSON.stringify(objects));
+  if (objects) content.set('text/plain', 'Canevif/1\n' + JSON.stringify(objects));
   return { setData: (key, value) => content.set(key, value), getData: key => content.get(key) ?? '' };
 }
 

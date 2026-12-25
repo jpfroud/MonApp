@@ -70,8 +70,8 @@ for (const zoom of zooms) {
       frame: { id: randomUUID(), type: 'frame', x: 50, y: 0, w: 600, h: 200, fontSize: 24, fill: '#ffffff', text: 'Zone des idées' },
       child: { ...root, id: randomUUID(), x: -400, text: 'Une branche', mindMapParentId: root.id },
       code: { id: randomUUID(), type: 'code', x: 50, y: 300, w: 300, h: 200, text: 'const reponse = 42;\nreturn reponse;' },
-      table: { id: randomUUID(), type: 'table', x: 400, y: 300, w: 420, h: 150, fontSize: 24, strokeWidth: 0, text: `monapp-table/1\n${JSON.stringify([['Rôle', 'Échéance'], ['Notes', 'mardi']])}` },
-      link: { id: randomUUID(), type: 'table', x: 400, y: 480, w: 420, h: 90, fontSize: 24, strokeWidth: 0, text: `monapp-table/1\n${JSON.stringify([['Voir https://example.test/plan']])}` },
+      table: { id: randomUUID(), type: 'table', x: 400, y: 300, w: 420, h: 150, fontSize: 24, strokeWidth: 0, text: `canevif/table\n${JSON.stringify([['Rôle', 'Échéance'], ['Notes', 'mardi']])}` },
+      link: { id: randomUUID(), type: 'table', x: 400, y: 480, w: 420, h: 90, fontSize: 24, strokeWidth: 0, text: `canevif/table\n${JSON.stringify([['Voir https://example.test/plan']])}` },
     };
     const { canvas, view } = await openBoard(page, Object.values(kinds), zoom);
     const { frame } = kinds;
@@ -97,7 +97,7 @@ test('a large overview keeps the text of its notes and follows their changes', a
   const points = async () => (await ink(canvas, view(), [inside(written), inside(empty)])).map(mark => mark.points > 0);
   await expect.poll(points).toEqual([true, false]);
 
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const writer = connectBoard(baseURL, id, `${session.name}=${session.value}`);
   try {
     await writer.open;

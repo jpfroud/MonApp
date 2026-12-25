@@ -8,8 +8,8 @@ import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
-const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1' };
-const everyKind = { ...negotiated, 'X-MonApp-Outline-Objects': '1' };
+const negotiated = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1' };
+const everyKind = { ...negotiated, 'X-Canevif-Outline-Objects': '1' };
 
 async function status(promise, expected, code) {
   const { status, data } = await promise;
@@ -30,7 +30,7 @@ async function fixture(t, objects) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Robin'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers } });
   const { board: { id } } = await status(call(owner, '/api/boards/import', 'POST', { name: 'Étapes masquées', objects }), 201);
   const path = `/api/boards/${id}`;
   for (const [actor, role] of [[editor, 'editor'], [reader, 'viewer']]) {
@@ -704,7 +704,7 @@ test('a malformed, unpinned or outdated hide command is refused without touching
   await status(send({ ...command, generation: generation + 1 }), 409, 'presentation_outline_object_changed');
   await status(f.cover(f.owner, 'hide', free), 409, 'presentation_outline_object_changed');
   await status(send({ ...command, draftScope: randomUUID() }), 403, 'write_scope_changed');
-  await status(send(command, { 'X-MonApp-Account': f.editor.id }), 403);
+  await status(send(command, { 'X-Canevif-Account': f.editor.id }), 403);
   await status(f.call(f.owner, `${f.outlinePath}/covers`), 404);
   assert.deepEqual(await f.covered(), []);
 

@@ -337,7 +337,7 @@
   "Ellipses": "Ellipses",
   "En attente": "Pending",
   "En lecture et en modification.": "For viewing and editing.",
-  "En lecture seulement. Pour la modification, la personne qui exploite Canevif ajoute MONAPP_VISITOR_CONTRIBUTION=1 sur le serveur.": "For viewing only. To allow editing, whoever runs Canevif adds MONAPP_VISITOR_CONTRIBUTION=1 on the server.",
+  "En lecture seulement. Pour la modification, la personne qui exploite Canevif ajoute CANEVIF_VISITOR_CONTRIBUTION=1 sur le serveur.": "For viewing only. To allow editing, whoever runs Canevif adds CANEVIF_VISITOR_CONTRIBUTION=1 on the server.",
   "En réactivant, vous rendrez leurs salons et tableaux encore présents.": "Reactivating them gives back their rooms and the boards that still exist.",
   "En réactivant, vous rendrez ses salons et tableaux encore présents.": "Reactivating this person gives back their rooms and the boards that still exist.",
   "En échec": "Failed",
@@ -486,7 +486,7 @@
     "one": "The person you choose becomes its owner and can open it.",
     "other": "The person you choose becomes their owner and can open them."
   },
-  "La personne qui exploite Canevif l’ouvre sur le serveur, avec MONAPP_VISITOR_LINKS=1. Rien ne s’ouvre d’ici avant ce geste.": "Whoever runs Canevif opens this on the server, with MONAPP_VISITOR_LINKS=1. Nothing can be opened from here until then.",
+  "La personne qui exploite Canevif l’ouvre sur le serveur, avec CANEVIF_VISITOR_LINKS=1. Rien ne s’ouvre d’ici avant ce geste.": "Whoever runs Canevif opens this on the server, with CANEVIF_VISITOR_LINKS=1. Nothing can be opened from here until then.",
   "La planification a changé. Actualisez-la avant de confirmer.": "The schedule has changed. Refresh it before confirming.",
   "La planification est momentanément indisponible.": "The schedule is temporarily unavailable.",
   "La planification reçue est illisible.": "The schedule received can’t be read.",

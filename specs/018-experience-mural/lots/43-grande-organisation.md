@@ -14,7 +14,7 @@
 - Plafonds d’un espace, **à garder**, `server/organizations.mjs` : 200 membres, 200 tableaux actifs, 50 invitations, 20 salons, 100 tableaux par salon.
 - **Annuaire** : 200 groupes de 200 membres (`server/scim-groups-protocol.mjs`, `scim-groups-directory.mjs`), 20 groupes par tableau et par salon, 16 tableaux par groupe.
 - Les listes de membres, de salons et de tableaux sont lues entières, sans page.
-- L’annuaire SCIM est lié à **un seul espace** (`MONAPP_SCIM_ORGANIZATION_ID`) et y ajoute chaque compte : vérifier si le plafond de cet espace limite alors à 200 le total des comptes importés.
+- L’annuaire SCIM est lié à **un seul espace** (`CANEVIF_SCIM_ORGANIZATION_ID`) et y ajoute chaque compte : vérifier si le plafond de cet espace limite alors à 200 le total des comptes importés.
 - Un compte créé au premier accès SSO n’entre dans aucun espace ; il a ses tableaux personnels et ceux qu’on lui partage.
 - Une seule instance, une base SQLite (WAL) sur un volume, 2 processeurs et 2 Gio au plus dans le modèle OpenShift. Les seuls essais de charge portent sur un tableau, avec des éditeurs simulés.
 
@@ -37,7 +37,7 @@ Aucune donnée réelle, aucun fournisseur réel : annuaire et SSO d’essai du d
 Mesures et limites : [`docs/operations/capacite.md`](../../../docs/operations/capacite.md), prises dans un conteneur de session, pas sur OpenShift.
 
 - **Base d’essai et mesures rejouables** : `scripts/organization-fixture.mjs`, `load-organization.mjs`, `load-organization-live.mjs`, `load-organization-arrivals.mjs`.
-- **Annuaire** : la création échouait au 201e compte de l’installation. Elle continue désormais sans espace, donc avec moins de droits. `MONAPP_SCIM_ENROLL_MEMBERS=0` évite de remplir l’espace. Groupes : 2 000 de 2 000 membres. Lectures ramenées de 119–188 ms à moins de 10 ms à 45 000 comptes.
+- **Annuaire** : la création échouait au 201e compte de l’installation. Elle continue désormais sans espace, donc avec moins de droits. `CANEVIF_SCIM_ENROLL_MEMBERS=0` évite de remplir l’espace. Groupes : 2 000 de 2 000 membres. Lectures ramenées de 119–188 ms à moins de 10 ms à 45 000 comptes.
 - **Recherche** : de 0,2–0,6 s à 20–35 ms à 200 000 tableaux, mêmes résultats sur 234 recherches comparées.
 - **Connexions du matin** : 60 connexions SSO par adresse en cinq minutes, portées à 510 ; les parcours à mot de passe local gardent leurs limites.
 - Accueil, ouverture, Partager et administration étaient déjà sous 7 ms : rien n’a été changé.

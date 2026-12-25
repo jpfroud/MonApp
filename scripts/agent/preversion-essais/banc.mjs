@@ -28,13 +28,13 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 export function database(tag, image) {
   const compose = (...args) => execFileSync('docker', ['compose', '--project-name', tag, '--project-directory', root, '-f', join(root, 'compose.yaml'), ...args], { env: { ...process.env, CANEVIF_IMAGE: image }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   compose('up', '--detach', '--wait', '--wait-timeout', '180', 'postgres');
-  const { MONAPP_DB } = JSON.parse(compose('config', '--format', 'json')).services.monapp.environment;
+  const { CANEVIF_DB } = JSON.parse(compose('config', '--format', 'json')).services.canevif.environment;
   const address = docker('inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', compose('ps', '-q', 'postgres'));
   return {
     /** L'étape de schéma, serveur arrêté, avec le compte propriétaire : à jouer avant chaque image. */
     migrate: (by = image, ...more) => execFileSync('docker', ['compose', '--project-name', tag, '--project-directory', root, '-f', join(root, 'compose.yaml'), 'run', '--rm', '--no-deps', '-T', 'schema', 'node', 'server/postgres/manage.mjs', 'migrate', ...more],
       { env: { ...process.env, CANEVIF_IMAGE: by }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
-    options: ['--add-host', `postgres:${address}`, '--mount', `type=volume,source=${tag}_monapp-cles,target=/run/canevif,readonly`, '--env', `MONAPP_DB=${MONAPP_DB}`],
+    options: ['--add-host', `postgres:${address}`, '--mount', `type=volume,source=${tag}_canevif-cles,target=/run/canevif,readonly`, '--env', `CANEVIF_DB=${CANEVIF_DB}`],
     drop: () => { try { compose('down', '--volumes', '--timeout', '10'); } catch { /* Déjà retiré. */ } },
   };
 }
@@ -46,7 +46,7 @@ export const healthy = (port, host) => new Promise(resolve => {
 
 // Un lien visiteur exige une adresse HTTPS : ce relais la fournit devant le conteneur, comme le routeur d'OpenShift.
 export async function secureFront(target) {
-  const folder = process.env.MONAPP_OIDC_BROWSER_CERTS;
+  const folder = process.env.CANEVIF_OIDC_BROWSER_CERTS;
   if (!folder) throw new Error('Lancer d’abord : eval "$(scripts/agent/tls-certs.sh)"');
   const front = createTlsServer({ key: readFileSync(join(folder, 'server.key')), cert: readFileSync(join(folder, 'server.pem')) }, (incoming, outgoing) => {
     const relay = request({ host: '127.0.0.1', port: target, method: incoming.method, path: incoming.url, headers: incoming.headers }, answered => {
@@ -111,7 +111,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
   const maintain = async (image, ...command) => {
     await stop();
     return docker('run', '--rm', '--network', 'none', '--read-only', '--cap-drop=ALL', '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777',
-      '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, ...store.options, image, ...command);
+      '--mount', `type=volume,source=${tag},target=/var/lib/canevif`, ...store.options, image, ...command);
   };
   const serve = async (image, changed = {}) => {
     if (running) return;
@@ -119,8 +119,8 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
     store ??= database(tag, image);
     store.migrate(image);
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
-      '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, ...store.options,
-      ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
+      '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/canevif`, ...store.options,
+      ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { CANEVIF_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
     serving = true;
     for (let tries = 0; tries < 120; tries += 1) {
       if (await healthy(port, new URL(base).host)) return leave();
@@ -131,7 +131,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
     throw new Error(`Serveur muet : ${(stdout + stderr).trim()}`);
   };
   const call = async (who, method, path, data, more = {}) => {
-    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id, Origin: base, ...more }, ...(data !== undefined && { data }) });
+    const response = await who.page.request.fetch(path, { method, headers: { 'X-Canevif-Account': who.user.id, Origin: base, ...more }, ...(data !== undefined && { data }) });
     const text = await response.text();
     try { return { status: response.status(), body: JSON.parse(text) }; } catch { return { status: response.status(), body: text.slice(0, 200) }; }
   };
@@ -151,7 +151,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
       await page.goto('/api/health');
     }
     const [owner, ...members] = people;
-    const imported = await call(owner, 'POST', '/api/boards/import', archive ?? { name: 'Essai de retour', objects }, archive && { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
+    const imported = await call(owner, 'POST', '/api/boards/import', archive ?? { name: 'Essai de retour', objects }, archive && { 'X-Canevif-Native-Archive-Cell-Formats': '1' });
     if (imported.status !== 201) throw new Error(`Import refusé : ${answer(imported)}`);
     const { id } = imported.body.board;
     const path = `/api/boards/${id}`;

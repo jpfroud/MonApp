@@ -24,7 +24,7 @@ hook.deregister();
 
 const rows = [['Tâche', 'Qui', 'État'], ['Affiche', 'Ana', 'Prêt'], ['Salle', 'Luc', 'À voir'], ['Repas', 'Zoé', 'Prêt']];
 const table = (style = emptyTableStyle, cells = rows) => ({ id: '9a3b9e0c-37a5-4c4b-a4a2-3e8a1a6c7b10', type: 'table', x: 0, y: 0, w: 450, h: 320,
-  text: `monapp-table/1\n${JSON.stringify(cells)}`, points: writeTableStyle(style) });
+  text: `canevif/table\n${JSON.stringify(cells)}`, points: writeTableStyle(style) });
 const measure = (_, text) => text.length * 8;
 const after = (object, change) => previewTable(object, settleTable(object, change, measure), writeTableStyle);
 const layout = object => layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h });

@@ -147,8 +147,8 @@ for (const [late, when] of [[false, ''], [true, ', même si le dessin tarde']]) 
   test(`un refus rend le nom saisi avec sa couleur, et Entrée le renvoie${when}`, async ({ page, baseURL }) => {
     const first = note('Un', -300);
     const { board, link, scene } = await fixture(page, [first]);
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
-    const peer = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
+    const peer = connectBoard(baseURL, board.id, `canevif_session=${session.value}`);
     try {
       await peer.open;
       const { draftScope } = await peer.next(message => message.type === 'snapshot');

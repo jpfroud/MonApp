@@ -189,7 +189,7 @@ test('the board owner publishes captured and imported covers while stale tabs an
     expect(secondTag).not.toBe(firstTag);
     expect(replaced.cover.tag).toBe(secondTag);
     expect((await request.get(path)).status()).toBe(404);
-    const denied = await reader.request.put(path, { headers: { 'X-MonApp-Account': viewer.id },
+    const denied = await reader.request.put(path, { headers: { 'X-Canevif-Account': viewer.id },
       data: { expectedTag: secondTag, image: null, draftScope: 'viewer-fixture' } });
     expect(denied.status()).toBe(403);
     expect(await readCover(reader.request, path, refreshed)).toBe(secondTag);

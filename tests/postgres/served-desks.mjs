@@ -2,4 +2,4 @@
 import { deskCount as asked } from '../../server/board-desks.mjs';
 
 export * from '../../server/board-desks.mjs';
-export const deskCount = env => env.MONAPP_BOARD_DESKS === undefined ? 0 : asked(env);
+export const deskCount = env => env.CANEVIF_BOARD_DESKS === undefined ? 0 : asked(env);

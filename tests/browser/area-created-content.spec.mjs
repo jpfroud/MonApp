@@ -37,7 +37,7 @@ test('un post-it mis en forme et collé dans la zone lui appartient, avec sa mis
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+i');
   await page.mouse.click(...at(300, 340));
-  await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+  await expect(page.locator('.canevif-canvas__editor')).toHaveCount(0);
   await page.mouse.click(...at(-225, -25));
   await expect(page.getByRole('button', { name: 'Étiquettes du post-it', exact: true })).toBeVisible();
   await page.keyboard.press('Control+c');

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { createBoardVersionCaptureExecutor, createBoardVersionReader } from '../../server/board-version-capture.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { createStore } from '../../server/store.mjs';
 import { request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -23,7 +23,7 @@ async function fixture(t) {
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     store.replaceSession(null, tokenHash, account.id, Date.now(), Date.now() + 60_000);
-    return { ...account, tokenHash, cookie: `monapp_session=${token}` };
+    return { ...account, tokenHash, cookie: `canevif_session=${token}` };
   }
   const owner = user('Propriétaire en cours de capture');
   function create(objects = [], options) {
@@ -229,7 +229,7 @@ test('a warmed reader uses one worker without keeping SQLite open between reques
 test('HTTP disconnect and server shutdown cancel a running version reader before it can commit', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
   const id = f.create([frame('Capture interrompue', 0)]);
-  const app = createMonAppServer({ dbPath: f.database.path, staticDir: null });
+  const app = createCanevifServer({ dbPath: f.database.path, staticDir: null });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;

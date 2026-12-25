@@ -11,7 +11,7 @@ async function fixture(t) {
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, reader, outsider] = await Promise.all(['Nour', 'Camille', 'Luc', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, Origin: app.url } });
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, Origin: app.url } });
   async function ok(user, path, method, body, status = 200) {
     const response = await call(user, path, method, body);
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(response.data)}`);

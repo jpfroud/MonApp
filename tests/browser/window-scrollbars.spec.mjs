@@ -34,7 +34,7 @@ async function fullBoard(page) {
     text: `Idée ${index + 1}, avec assez de mots pour tenir sur plusieurs lignes`, fill: '#fff2a8' }));
   for (let index = 0; index < 14; index++) objects.push({ id: randomUUID(), type: 'frame', x: index * 700 - 900, y: 900, w: 600, h: 400, text: `Étape ${index + 1}` });
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.post('/api/boards/import', { data: { name: 'Atelier', objects }, headers: { 'X-MonApp-Account': user.id } });
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Atelier', objects }, headers: { 'X-Canevif-Account': user.id } });
   expect(response.ok(), await response.text()).toBe(true);
   return { id: (await response.json()).board.id, objects };
 }

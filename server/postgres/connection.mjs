@@ -1,5 +1,5 @@
 /**
- * Une base PostgreSQL, choisie par MONAPP_DB=postgres://…, qui répond au stockage comme la connexion SQLite de Node.
+ * Une base PostgreSQL, choisie par CANEVIF_DB=postgres://…, qui répond au stockage comme la connexion SQLite de Node.
  *
  * Toutes les lignes sont dans PostgreSQL. Une base SQLite vide, le témoin (frozen.mjs), répond sur le schéma et nomme les colonnes.
  * Les transactions du stockage passent par round-trips.mjs. Le pont des essais (tests/postgres/sqlite.mjs) hérite de cette classe :

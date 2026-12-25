@@ -11,15 +11,15 @@ import { createStore } from '../../../server/store.mjs';
 import { commitPolicy } from '../../../scripts/prepare-organization-sso.mjs';
 import { node, query, serviceBase } from './support.mjs';
 
-const publicOrigin = 'https://monapp.recette.example.test';
+const publicOrigin = 'https://canevif.recette.example.test';
 const issuer = 'https://idp.recette.example.test/oidc';
-const clientId = 'monapp-operator-fixture';
+const clientId = 'canevif-operator-fixture';
 const secret = randomUUID();
-const settings = { MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_SECURE_COOKIES: '1',
-  MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: secret };
+const settings = { CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_SECURE_COOKIES: '1',
+  CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: secret };
 const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ publicOrigin, issuer, clientId }) };
 const runtime = { organizationSsoRuntime: true, organizationSsoProfile: profile };
-const ordinary = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MONAPP_')));
+const ordinary = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CANEVIF_')));
 
 async function fixture(t, contracts = ['organization-sso']) {
   const base = await serviceBase(t, { contracts });
@@ -35,7 +35,7 @@ async function fixture(t, contracts = ['organization-sso']) {
   async function prepare(changes = {}, { env = {}, apply = false } = {}) {
     const options = { organization: organization.id, owner: owner.id, 'max-auth-age-seconds': 180, 'expected-version': 0, ...changes };
     const args = ['scripts/prepare-organization-sso.mjs', ...Object.entries(options).flatMap(([name, value]) => [`--${name}`, String(value)]), ...apply ? ['--apply'] : []];
-    const { stdout, code = 0 } = await node(args, { env: { ...ordinary, ...settings, MONAPP_DB: base.address(), ...env } }).catch(error => error);
+    const { stdout, code = 0 } = await node(args, { env: { ...ordinary, ...settings, CANEVIF_DB: base.address(), ...env } }).catch(error => error);
     for (const value of [secret, subject, owner.id, organization.id, profile.fingerprint]) assert.equal(stdout.includes(value), false, 'le compte rendu ne nomme personne');
     const report = JSON.parse(stdout);
     assert.equal(code, report.reason ? 1 : 0);
@@ -73,10 +73,10 @@ test('propriétaire, version, profil et liaison sont vérifiés avant toute écr
     [{ organization: randomUUID() }, {}, 'organization_not_found'],
     [{ owner: f.other.id }, {}, 'organization_sso_runtime_owner_unavailable'],
     [{ 'max-auth-age-seconds': 604801 }, {}, 'invalid_arguments'],
-    [{ 'expected-version': 3 }, { MONAPP_SECURE_COOKIES: '0' }, 'organization_sso_runtime_config_invalid'],
-    [{ 'expected-version': 3 }, { MONAPP_OIDC_ISSUER: `${issuer}-autre` }, 'organization_sso_runtime_owner_unavailable'],
-    [{ 'expected-version': 3 }, { MONAPP_DB: '/tmp/monapp.sqlite' }, 'postgres_location_invalid'],
-    [{ 'expected-version': 3 }, { MONAPP_DB: f.base.owner }, 'postgres_account_too_powerful'],
+    [{ 'expected-version': 3 }, { CANEVIF_SECURE_COOKIES: '0' }, 'organization_sso_runtime_config_invalid'],
+    [{ 'expected-version': 3 }, { CANEVIF_OIDC_ISSUER: `${issuer}-autre` }, 'organization_sso_runtime_owner_unavailable'],
+    [{ 'expected-version': 3 }, { CANEVIF_DB: '/tmp/canevif.sqlite' }, 'postgres_location_invalid'],
+    [{ 'expected-version': 3 }, { CANEVIF_DB: f.base.owner }, 'postgres_account_too_powerful'],
     [{}, {}, 'policy_version_conflict'],
   ]) {
     assert.deepEqual(await f.prepare(changes, { env, apply: true }), { scope: accepted.scope, prepared: false, reason });
@@ -112,12 +112,12 @@ test('un service en marche, un déclencheur étranger ou un contrat absent font 
 test('le secret OIDC vient d’une seule source lisible, et le fichier donne la même empreinte', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   const file = join(f.base.files, 'client-secret');
-  const env = { MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file };
+  const env = { CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file };
   const refused = async changes => assert.equal((await f.prepare({}, { env: { ...env, ...changes }, apply: true })).reason, 'organization_sso_runtime_config_invalid');
   await refused({});
-  await refused({ MONAPP_OIDC_CLIENT_SECRET_FILE: undefined });
+  await refused({ CANEVIF_OIDC_CLIENT_SECRET_FILE: undefined });
   await writeFile(file, `${secret}\n`);
-  await refused({ MONAPP_OIDC_CLIENT_SECRET: secret });
+  await refused({ CANEVIF_OIDC_CLIENT_SECRET: secret });
   assert.deepEqual(await f.policies(), []);
   assert.equal((await f.prepare({}, { env, apply: true })).prepared, true);
   assert.equal((await f.policies())[0].profile_fingerprint, profile.fingerprint);

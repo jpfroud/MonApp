@@ -3,20 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://atelier-recette.example.test:8443';
 const host = new URL(origin).host;
 const foreignOrigin = 'https://exterieur-recette.example.test';
-const cookieName = '__Host-monapp_activity';
+const cookieName = '__Host-canevif_activity';
 const joinPath = '/api/audience/join';
 const roundPath = '/api/audience/round';
 const sessionPath = '/api/audience/session';
 
 function withAudienceEnvironment(settings, start) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
@@ -30,8 +30,8 @@ function withAudienceEnvironment(settings, start) {
 function call(base, path, { method = 'GET', body, cookie, account, scope, ifNoneMatch, requestOrigin = origin } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: host, ...(requestOrigin !== null && { Origin: requestOrigin }),
-    ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
-    ...(scope && { 'X-MonApp-Activity-Session': scope }),
+    ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
+    ...(scope && { 'X-Canevif-Activity-Session': scope }),
     ...(ifNoneMatch && { 'If-None-Match': ifNoneMatch }),
     ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) };
   return new Promise((resolve, reject) => {
@@ -82,21 +82,21 @@ function expectRoundTtl(data) {
 
 test('guest activities require a canonical HTTPS origin and secure cookies', () => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_ACTIVITY_AUDIENCE: '1' }, true],
-    [{ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_ACTIVITY_AUDIENCE: '1' }, true],
+    [{ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withAudienceEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
+    assert.throws(() => withAudienceEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
       /requires secure cookies and a canonical HTTPS public origin/u);
   }
 });
 
 test('guest quiz ranking cannot be enabled without the HTTPS audience', () => {
-  assert.throws(() => withAudienceEnvironment({ MONAPP_AUDIENCE_QUIZ_RANKING: '1', MONAPP_PUBLIC_ORIGIN: origin },
-    () => createMonAppServer({ dbPath: ':memory:', secureCookies: true })), /requires MONAPP_ACTIVITY_AUDIENCE/u);
+  assert.throws(() => withAudienceEnvironment({ CANEVIF_AUDIENCE_QUIZ_RANKING: '1', CANEVIF_PUBLIC_ORIGIN: origin },
+    () => createCanevifServer({ dbPath: ':memory:', secureCookies: true })), /requires CANEVIF_ACTIVITY_AUDIENCE/u);
 });
 
 test('guest quiz ranking routes are unavailable by default even when the ordinary audience is enabled', async t => {
-  const app = await withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin },
+  const app = await withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin },
     () => startServer(':memory:', { secureCookies: true, staticDir: null }));
   t.after(() => app.close());
   await expectStatus(call(app.url, '/api/audience/quiz-ranking'), 404);
@@ -115,8 +115,8 @@ test('guest quiz ranking routes are unavailable by default even when the ordinar
 
 test('a guest quiz ranking is published separately and stays bound to its invitation after restart', { timeout: 25_000 }, async t => {
   const database = await temporaryDatabase();
-  const start = (dbPath = database.path) => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_AUDIENCE_QUIZ_RANKING: '1',
-    MONAPP_PUBLIC_ORIGIN: origin }, () => startServer(dbPath, { secureCookies: true, staticDir: null }));
+  const start = (dbPath = database.path) => withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_AUDIENCE_QUIZ_RANKING: '1',
+    CANEVIF_PUBLIC_ORIGIN: origin }, () => startServer(dbPath, { secureCookies: true, staticDir: null }));
   let app = await start();
   let socket;
   let editorSocket;
@@ -336,8 +336,8 @@ test('a guest quiz ranking is published separately and stays bound to its invita
 
 test('a guest bonus correction with the ranking disabled preserves the ballot and blocks publication on return', { timeout: 25_000 }, async t => {
   const database = await temporaryDatabase();
-  const start = enabled => withAudienceEnvironment({ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin,
-    ...(enabled && { MONAPP_AUDIENCE_QUIZ_RANKING: '1' }) },
+  const start = enabled => withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin,
+    ...(enabled && { CANEVIF_AUDIENCE_QUIZ_RANKING: '1' }) },
   () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start(true);
   let socket;
@@ -441,7 +441,7 @@ test('a guest bonus correction with the ranking disabled preserves the ballot an
 test('guest activity HTTP sessions, ballots and closed aggregate remain isolated and durable', { timeout: 18_000 }, async t => {
   const database = await temporaryDatabase();
   const start = (enabled = true) => withAudienceEnvironment({
-    MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', ...(enabled && { MONAPP_ACTIVITY_AUDIENCE: '1' }),
+    CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', ...(enabled && { CANEVIF_ACTIVITY_AUDIENCE: '1' }),
   }, () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start();
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -624,7 +624,7 @@ test('guest activity HTTP sessions, ballots and closed aggregate remain isolated
 
 test('only the owner can advance a live audience from a closed activity to the next open activity on the same board', { timeout: 12_000 }, async t => {
   const database = await temporaryDatabase();
-  const start = () => withAudienceEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1' },
+  const start = () => withAudienceEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_ACTIVITY_AUDIENCE: '1' },
     () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app;
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -744,8 +744,8 @@ test('only the owner can advance a live audience from a closed activity to the n
 
 async function organizationAudienceFixture(t, { ranking = false } = {}) {
   const database = await temporaryDatabase();
-  const start = () => withAudienceEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1',
-    ...(ranking && { MONAPP_AUDIENCE_QUIZ_RANKING: '1' }) },
+  const start = () => withAudienceEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_ACTIVITY_AUDIENCE: '1',
+    ...(ranking && { CANEVIF_AUDIENCE_QUIZ_RANKING: '1' }) },
     () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start();
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });

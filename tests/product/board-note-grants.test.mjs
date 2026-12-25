@@ -26,20 +26,20 @@ async function fixture(t) {
   async function restart(enabled = true) {
     await Promise.all(sockets.splice(0).map(socket => socket.close()));
     await app?.close();
-    const previous = process.env.MONAPP_BOARD_NOTE_API;
+    const previous = process.env.CANEVIF_BOARD_NOTE_API;
     try {
-      process.env.MONAPP_BOARD_NOTE_API = enabled ? '1' : '';
+      process.env.CANEVIF_BOARD_NOTE_API = enabled ? '1' : '';
       app = await startServer(database.path, { staticDir: null, secureCookies: false, boardNoteGrantNow: () => time });
     } finally {
-      if (previous === undefined) delete process.env.MONAPP_BOARD_NOTE_API;
-      else process.env.MONAPP_BOARD_NOTE_API = previous;
+      if (previous === undefined) delete process.env.CANEVIF_BOARD_NOTE_API;
+      else process.env.CANEVIF_BOARD_NOTE_API = previous;
     }
   }
   await restart();
   const owner = await account(app.url, 'Propriétaire des notes');
   const viewer = await account(app.url, 'Lecteur des notes');
   const memberCall = (actor, path, options = {}) => request(app.url, path, {
-    cookie: actor.cookie, ...options, headers: { 'X-MonApp-Account': actor.id, Origin: app.url, ...options.headers },
+    cookie: actor.cookie, ...options, headers: { 'X-Canevif-Account': actor.id, Origin: app.url, ...options.headers },
   });
   const create = async actor => {
     const result = await memberCall(actor, '/api/boards', { method: 'POST', body: { name: 'Tableau de recette' } });
@@ -55,7 +55,7 @@ async function fixture(t) {
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('set-cookie'), null);
-    if (response.status === 401) assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="MonApp"');
+    if (response.status === 401) assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="Canevif"');
     return { status: response.status, data: await response.json() };
   }
   async function item(id, objectId, token, { method = 'GET', key, expected, body } = {}) {
@@ -91,7 +91,7 @@ test('note token availability follows the local transport on HTTP and WebSocket'
 
   const local = new URL(f.url);
   const host = 'tableau-lan.example.test:' + local.port;
-  const headers = { Host: host, Origin: 'http://' + host, Cookie: f.owner.cookie, 'X-MonApp-Account': f.owner.id };
+  const headers = { Host: host, Origin: 'http://' + host, Cookie: f.owner.cookie, 'X-Canevif-Account': f.owner.id };
   async function getViaLanHost(path) {
     const response = await new Promise((resolve, reject) => {
       const outgoing = httpRequest(new URL(path, local), { headers, signal: AbortSignal.timeout(4_000) }, resolve);
@@ -132,14 +132,14 @@ test('the owner issues a creation-only bearer and a single canonical write reach
   assert.equal((await f.memberCall(f.owner, boardRoute(id))).data.boardNoteGrants, true);
   assert.equal((await f.memberCall(f.viewer, boardRoute(id))).data.boardNoteGrants, undefined);
   assert.equal((await f.issue(id, f.viewer)).status, 403);
-  const badPin = await f.memberCall(f.owner, grantsRoute(id), { method: 'POST', body: grantInput, headers: { 'X-MonApp-Account': f.viewer.id } });
+  const badPin = await f.memberCall(f.owner, grantsRoute(id), { method: 'POST', body: grantInput, headers: { 'X-Canevif-Account': f.viewer.id } });
   assert.equal(badPin.data.code, 'note_grant_account_changed');
   assert.equal((await f.issue(id, f.owner, { ...grantInput, lifetime: '24h' })).status, 400);
 
   const created = await f.issue(id);
   assert.equal(created.status, 201);
   const { grant, token } = created.data;
-  assert.ok(/^monapp_note_[a-zA-Z0-9_-]{43}$/u.test(token));
+  assert.ok(/^canevif_note_[a-zA-Z0-9_-]{43}$/u.test(token));
   assert.equal(Date.parse(grant.expiresAt) - Date.parse(grant.createdAt), hour);
   const listed = await f.memberCall(f.owner, grantsRoute(id));
   assert.deepEqual(listed.data, { grants: [grant] });
@@ -219,7 +219,7 @@ test('explicit management applies one guarded update and delete to a note from t
   assert.equal(managed.status, 201);
   assert.equal(managed.data.grant.scope, 'manage-created');
   const { grant, token } = managed.data;
-  assert.match(token, /^monapp_note_manage_[a-zA-Z0-9_-]{43}$/u);
+  assert.match(token, /^canevif_note_manage_[a-zA-Z0-9_-]{43}$/u);
   const ordinary = await f.post(id, creationOnly);
   assert.equal(ordinary.status, 201);
   assert.equal((await f.item(id, ordinary.data.objectId, creationOnly)).data.code, 'note_grant_scope');

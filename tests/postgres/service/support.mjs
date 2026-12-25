@@ -1,4 +1,4 @@
-/** Bases de service d’essai : le serveur y entre par MONAPP_DB=postgres://…, sans pont. Se joue par tests/postgres/run.sh. */
+/** Bases de service d’essai : le serveur y entre par CANEVIF_DB=postgres://…, sans pont. Se joue par tests/postgres/run.sh. */
 import { execFile, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';

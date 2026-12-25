@@ -46,7 +46,7 @@ test('board-wide comment notifications follow the viewer across tabs and respect
     const boardId = await createBoardByApi(page, 'Revue des essais');
     await grantByApi(page, boardId, email, 'viewer');
     const { user } = await read(await reader.request.get('/api/auth/me'));
-    const account = { 'X-MonApp-Account': user.id };
+    const account = { 'X-Canevif-Account': user.id };
     const boardPath = `/api/boards/${boardId}`;
     const commentsPath = `${boardPath}/comments`;
     const followsPath = `${boardPath}/comment-follows`;
@@ -78,7 +78,7 @@ test('board-wide comment notifications follow the viewer across tabs and respect
       reader.waitForResponse(response => new URL(response.url()).pathname === followsPath && response.request().method() === 'PATCH'),
       followAll(preferences).click(),
     ]);
-    expect(await patched.request().headerValue('X-MonApp-Account')).toBe(user.id);
+    expect(await patched.request().headerValue('X-Canevif-Account')).toBe(user.id);
     expect(patched.request().postDataJSON()).toEqual({ followAll: true });
     expect(await read(patched)).toEqual({ followAll: true, mutedCommentIds: [] });
     await expect(followAll(preferences)).toBeChecked();

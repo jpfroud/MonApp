@@ -10,7 +10,7 @@ test('an invitation is described to its bearer without being accepted, and only 
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, guest, other] = await Promise.all(['Nour', 'Camille', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, body, pin = user?.id, method = 'POST') => request(app.url, `/api${path}`, { cookie: user?.cookie, method, body, headers: { ...(pin && { 'X-MonApp-Account': pin }), Origin: app.url } });
+  const call = (user, path, body, pin = user?.id, method = 'POST') => request(app.url, `/api${path}`, { cookie: user?.cookie, method, body, headers: { ...(pin && { 'X-Canevif-Account': pin }), Origin: app.url } });
   const created = async (path, body) => { const { status, data } = await call(owner, path, body); assert.equal(status, 201, JSON.stringify(data)); return data; };
   const { organization } = await created('/organizations', { name: 'Studio Horizon' });
   const { board } = await created('/boards', { name: 'Atelier' });

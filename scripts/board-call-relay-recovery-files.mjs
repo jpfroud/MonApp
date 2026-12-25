@@ -127,7 +127,7 @@ export function createRelayRecoveryFiles({ configPath, projectionPath, tempRoot 
       const issuer = randomUUID();
       const key = randomBytes(32).toString('hex');
       config.keys = { [issuer]: key };
-      const privateDir = createDirectory(join(tempRoot, 'monapp-relay-'), 0o700);
+      const privateDir = createDirectory(join(tempRoot, 'canevif-relay-'), 0o700);
       const configFile = createFile(join(privateDir.path, 'livekit.json'), JSON.stringify(config) + '\n', 0o600);
       const snapshot = createDirectory(join(projectionPath, `..${Date.now()}-`), 0o700);
       const credentials = [issuer, key].map((value, index) => createFile(join(snapshot.path, credentialNames[index]), value, 0o640));

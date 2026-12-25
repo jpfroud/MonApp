@@ -27,15 +27,15 @@ Tables ajoutées par l’étape `0002-pods` : `cv_pods`, `cv_leases`, `cv_news`,
 
 | Variable | Rôle |
 |---|---|
-| `MONAPP_POD_PORT` | Port interne, 4174. Absente : un seul pod, rien de tout ceci n’est chargé |
-| `MONAPP_POD_NAME`, `MONAPP_POD_IP` | Nom et adresse du pod |
-| `MONAPP_KEYS` | Clés communes, obligatoires. Le réglage d’essai `MONAPP_PODS_TRIAL` a disparu avec l’[étape D8](44-d8-epreuves.md) |
+| `CANEVIF_POD_PORT` | Port interne, 4174. Absente : un seul pod, rien de tout ceci n’est chargé |
+| `CANEVIF_POD_NAME`, `CANEVIF_POD_IP` | Nom et adresse du pod |
+| `CANEVIF_KEYS` | Clés communes, obligatoires. Le réglage d’essai `CANEVIF_PODS_TRIAL` a disparu avec l’[étape D8](44-d8-epreuves.md) |
 
 Un Canevif seul et des pods se refusent l’un l’autre sur une même base. Seize pods au plus.
 
 ## Interface pour D3, D4 et D7
 
-`createMonAppServer` rend `pods`, vide quand un seul pod sert.
+`createCanevifServer` rend `pods`, vide quand un seul pod sert.
 
 ### `server/pods.mjs`
 

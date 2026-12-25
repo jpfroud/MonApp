@@ -4,14 +4,14 @@ import { chooseContextCommand, contextCommand, createBoardByApi, registerByApi, 
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
-const mime = 'application/x-monapp-selection';
-const header = 'MonApp/1\n';
+const mime = 'application/x-canevif-selection';
+const header = 'Canevif/1\n';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 async function archive(page, boardId, owner) {
   const response = await page.request.get(`/api/boards/${boardId}/native-archive`, {
-    headers: { ...owner, 'X-MonApp-Native-Archive-Version': '3' },
+    headers: { ...owner, 'X-Canevif-Native-Archive-Version': '3' },
   });
   expect(response.status()).toBe(200);
   return response.json();
@@ -20,7 +20,7 @@ async function archive(page, boardId, owner) {
 async function fixture(page, { withFree = false, withPrototype = false } = {}) {
   await registerByApi(page, 'Anne Copie en grille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const owner = { 'X-MonApp-Account': user.id };
+  const owner = { 'X-Canevif-Account': user.id };
   const frame = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -178.1, y: 120, w: 420, h: 100 };
   const note = (text, offset) => ({ id: randomUUID(), type: 'sticky', text, x: frame.x + 20 + offset,
     y: frame.y + 20, w: 164, h: 60, frameParentId: frame.id });

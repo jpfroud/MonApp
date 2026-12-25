@@ -9,7 +9,7 @@ import { temporaryDatabase } from '../product/support.mjs';
 import { openFacilitation, presentInWindow, registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Vote en cours', exact: true });
 const invitation = page => page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Commencer à voter', exact: true }) });
@@ -68,7 +68,7 @@ async function openVote(browser, size, cleanup, extra = [], memberRole = 'viewer
   await registerByApi(owner, 'Nour Animation');
   await registerByApi(member, 'Mina Lectrice');
   const { user } = await (await owner.request.get('/api/auth/me')).json();
-  const account = { 'X-MonApp-Account': user.id, Origin: origin };
+  const account = { 'X-Canevif-Account': user.id, Origin: origin };
   const note = (text, x, y, color) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 130, h: 130, color });
   const objects = [note('Simplifier l’accueil', -145, -145, '#fff1a8'), note('Mode hors ligne', 15, -145, '#cfeee0'),
     note('Export en PDF', -145, 15, '#ffd9cf'), note('Raccourcis clavier', 15, 15, '#d8e6ff'), ...extra];

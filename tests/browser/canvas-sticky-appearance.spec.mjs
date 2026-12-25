@@ -279,7 +279,7 @@ test('opening sticky details never moves or resizes the toolbar on a desktop', a
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   const canvas = page.getByTestId('board-canvas');
   await addNote(page, board, canvas, { x: 410, y: 290 }, 'Atelier mobile', defaultSize);
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   const initial = await toolbar.boundingBox();
   expect(initial).toBeTruthy();
 
@@ -318,7 +318,7 @@ for (const { name, key, bold, position } of [
   await expect(editor).toBeFocused();
   if (bold) await page.keyboard.press('Control+b');
   await page.keyboard.type('Atelier mobile');
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   await expect(button(toolbar, 'Lien du texte')).toBeVisible();
   await expect(button(toolbar, 'Gras')).toHaveAttribute('aria-pressed', String(Boolean(bold)));
   // Chaque largeur peinte compte : un bouton qui part puis revient déplace les autres sous le pointeur.
@@ -362,7 +362,7 @@ for (const command of ['reaction', 'lock']) test(`creation controls remain in pl
   await expect.poll(() => typeof publishSticky).toBe('function');
   await editor.press('Escape');
   await expect(editor).toHaveCount(0);
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   const reaction = toolbar.getByRole('button', { name: 'Réactions du post-it', exact: true });
   const lockOptions = toolbar.getByRole('button', { name: 'Options de verrouillage', exact: true });
   await expect(reaction).toBeVisible();

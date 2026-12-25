@@ -76,7 +76,7 @@ export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = 
 export type Openings = Readonly<Record<string, number>>;
 const openingLimit = 60;
 type OpeningKind = 'boards' | 'rooms';
-const openingsKey = (accountId: string, kind: OpeningKind) => `monapp:recent-${kind}:${accountId}`;
+const openingsKey = (accountId: string, kind: OpeningKind) => `canevif:recent-${kind}:${accountId}`;
 
 export function parseOpenings(raw: string | null): Openings {
   try {

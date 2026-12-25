@@ -1,4 +1,4 @@
-# MonApp — Architecture de la première version
+# Canevif — Architecture de la première version
 
 La version locale est un monolithe modulaire avec éditeur React et Canvas 2D, serveur Node.js 24 et PostgreSQL. Le serveur ordonne les opérations pour chaque tableau et les clients actualisent la vue par WebSocket. Le choix d’hébergement reste à qualifier. [Décision technique](../adr/0002-architecture-tableau-local.md) · [Critères de validation](../plans/current.md)
 
@@ -7,7 +7,7 @@ La version locale est un monolithe modulaire avec éditeur React et Canvas 2D, s
 | Option | Gain | Coût et preuve à obtenir |
 |---|---|---|
 | TypeScript, interface React, rendu WebGL avec PixiJS, synchronisation côté serveur et PostgreSQL | Contrôle de l’interface, des droits, de la persistance et de la diffusion. Modèle extensible par famille d’objet. | Construire et éprouver l’éditeur et le protocole. Mesurer la densité visible, le délai de validation et la capacité d’un tableau chargé. |
-| SDK tldraw et son moteur de synchronisation | Éditeur et synchronisation disponibles comme base de travail. | Valider la licence de production, l’identité visuelle, les formats spécialisés, la gouvernance et la charge de MonApp. |
+| SDK tldraw et son moteur de synchronisation | Éditeur et synchronisation disponibles comme base de travail. | Valider la licence de production, l’identité visuelle, les formats spécialisés, la gouvernance et la charge de Canevif. |
 | Rendu séparé et réplication par CRDT avec Yjs | Candidat pour l’édition hors connexion ou le texte riche partagé. | Définir la validation des opérations métier et la révocation des droits. Mesurer le coût des mises à jour et de la reprise sur un tableau chargé. |
 
 Le rendu WebGL et PostgreSQL restent des options pour les profils de charge ou de déploiement qui les justifient. Le modèle d’objet et le protocole sont séparés du rendu. Les mesures guideront un changement de moteur ou de stockage. [PixiJS](https://pixijs.com/8.x/guides/components/renderers) · [tldraw sync](https://tldraw.dev/docs/sync) · [Licence tldraw](https://tldraw.dev/community/license) · [Yjs](https://docs.yjs.dev/api/document-updates)

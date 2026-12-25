@@ -67,7 +67,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, session.name + '=' + session.value);
     await writer.open;
@@ -78,7 +78,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
     const roster = count => reader.getByRole('group', { name: `Présence : ${count} ${count === 1 ? 'personne' : 'personnes'}`, exact: true });
     const main = reader.getByTestId('board-canvas');
-    const cursor = reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
+    const cursor = reader.locator('canvas.canevif-canvas__surface[aria-hidden="true"]');
     await expect(main).toBeVisible();
     await expect(roster(2)).toBeVisible();
 
@@ -86,7 +86,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     await expect.poll(() => sampleCursor(cursor)).toEqual([true, false]);
     await settledPaint(reader);
     const before = await reader.evaluate(() => ({ sceneClears: window.__presenceSceneClears, commits: window.__presenceBoardCommits }));
-    if (process.env.MONAPP_TEST_PRESENCE_COMMITS === '1') expect(before.commits).toBeGreaterThan(0);
+    if (process.env.CANEVIF_TEST_PRESENCE_COMMITS === '1') expect(before.commits).toBeGreaterThan(0);
 
     // Sans carte graphique, un calque plein écran coûte la moitié des images : il ne couvre que les environs du curseur.
     expect(await cursor.evaluate(canvas => canvas.clientWidth * canvas.clientHeight / canvas.parentElement.clientWidth / canvas.parentElement.clientHeight)).toBeLessThan(.4);
@@ -132,7 +132,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     await expect(reader.getByRole('alert')).toHaveText('Vous n’avez plus accès à ce tableau.');
     await expect(cursor).toHaveCount(0);
 
-    if (process.env.MONAPP_TEST_PRESENCE_COMMITS === '1') {
+    if (process.env.CANEVIF_TEST_PRESENCE_COMMITS === '1') {
       expect(after.commits, 'A remote pointer move should not commit BoardEditor').toBe(before.commits);
     }
   } finally {
@@ -170,7 +170,7 @@ test('hiding my cursor clears its location and chat, survives reconnection and k
     });
     await Promise.all([page.goto(`/?board=${board.id}`), reader.goto(`/?board=${board.id}`)]);
     await Promise.all([expect(page.locator('#connection-status')).toContainText('En direct'), expect(reader.locator('#connection-status')).toContainText('En direct')]);
-    const cursor = actor => actor.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
+    const cursor = actor => actor.locator('canvas.canevif-canvas__surface[aria-hidden="true"]');
     const move = async (actor, offset) => {
       const surface = await actor.getByTestId('board-canvas').boundingBox();
       await actor.mouse.move(surface.x + surface.width / 2 + offset, surface.y + surface.height / 2);
@@ -318,7 +318,7 @@ test('un diagramme ou une présentation retire le curseur des autres écrans, et
     await grantByApi(page, id, email, 'viewer');
     await reader.goto('/?board=' + id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    const cursorShown = () => reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]').evaluate(canvas => {
+    const cursorShown = () => reader.locator('canvas.canevif-canvas__surface[aria-hidden="true"]').evaluate(canvas => {
       if (canvas.hidden) return false;
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       return data.some((value, index) => index % 4 === 3 && value >= 128);

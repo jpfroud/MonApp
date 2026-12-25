@@ -42,7 +42,7 @@ test('each gesture of a member keeps its number of database calls, whatever the 
   const app = await startServer(database.path);
   const people = await Promise.all(['Nour', 'Luc'].map(name => account(app.url, name)));
   const [owner, editor] = people;
-  const headers = { 'X-MonApp-Account': owner.id };
+  const headers = { 'X-Canevif-Account': owner.id };
   const call = (path, body, method = body ? 'POST' : 'GET') => request(app.url, path, { cookie: owner.cookie, method, body, headers });
   const { data: { board } } = await call('/api/boards', { name: 'Atelier' });
   const path = `/api/boards/${board.id}`;
@@ -102,7 +102,7 @@ test('a gesture on six hundred objects does not call the database once per objec
   const app = await startServer(database.path);
   const owner = await account(app.url, 'Nour');
   const objects = identifiers(599).map((id, index) => note(id, index));
-  const { data: { board } } = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', headers: { 'X-MonApp-Account': owner.id }, body: { name: 'Grand atelier', objects } });
+  const { data: { board } } = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', headers: { 'X-Canevif-Account': owner.id }, body: { name: 'Grand atelier', objects } });
   const writer = connectBoard(app.url, board.id, owner.cookie);
   t.after(async () => { await writer.close(); await app.close(); await database.close(); });
   await writer.open;

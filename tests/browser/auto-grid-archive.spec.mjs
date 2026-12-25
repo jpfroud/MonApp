@@ -21,7 +21,7 @@ async function fixture(page) {
   const identity = await page.request.get('/api/auth/me');
   expect(identity.status()).toBe(200);
   const { user } = await identity.json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const note = (text, y) => ({ id: randomUUID(), type: 'sticky', text, x: -124, y, w: 164, h: 60, fill: '#bde9e1' });
   const first = note('Idée Z prioritaire', 120);
   const second = note('Idée A secondaire', 260);
@@ -127,7 +127,7 @@ test('a downloaded V3 archive keeps grid order and formatting and can be edited 
   const exportMenu = await openExport(page, 'Exporter le tableau (JSON)');
   const [download] = await Promise.all([page.waitForEvent('download'), button(exportMenu, 'Exporter le tableau (JSON)').click()]);
   const filename = download.suggestedFilename();
-  expect(filename).toMatch(/\.monapp\.json$/u);
+  expect(filename).toMatch(/\.canevif\.json$/u);
   const file = await readFile(await download.path());
   const archive = JSON.parse(file.toString('utf8'));
   const portable = { gridAreas: [{ objectId: f.grid.id, noteIds: [f.first.id, f.second.id] }],
@@ -145,7 +145,7 @@ test('a downloaded V3 archive keeps grid order and formatting and can be edited 
     button(dialog, 'Importer').click(),
   ]);
   expect(imported.status()).toBe(201);
-  expect((await imported.request().allHeaders())['x-monapp-account']).toBe(f.headers['X-MonApp-Account']);
+  expect((await imported.request().allHeaders())['x-canevif-account']).toBe(f.headers['X-Canevif-Account']);
   expect(imported.request().postDataJSON()).toMatchObject({ version: 3, scene: portable });
   const { board: copy } = await imported.json();
   expect(copy.id).not.toBe(f.board.id);

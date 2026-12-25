@@ -17,7 +17,7 @@ export default function BoardInformation({ board, accountId }: { board: BoardSum
 
   useEffect(() => {
     const reading = new AbortController();
-    const get = <T,>(path: string) => request<T>(path, reading.signal, 'GET', undefined, { 'X-MonApp-Account': accountId });
+    const get = <T,>(path: string) => request<T>(path, reading.signal, 'GET', undefined, { 'X-Canevif-Account': accountId });
     get<{ board: BoardSummary; members: Member[] }>(`/api/boards/${encodeURIComponent(id)}?metadata=1`).then(setRead, () => undefined);
     // Un invité ne lit pas toujours le nom de l’espace : l’emplacement reste alors sans nom.
     if (organizationId) void Promise.allSettled([

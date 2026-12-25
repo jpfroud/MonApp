@@ -39,7 +39,7 @@ function withSavedHighlights(scene: LibraryScene, saved: readonly SavedHighlight
 }
 
 function access(accountId: string) {
-  return { 'X-MonApp-Account': accountId };
+  return { 'X-Canevif-Account': accountId };
 }
 
 export function listLibrary(accountId: string, signal: AbortSignal) {

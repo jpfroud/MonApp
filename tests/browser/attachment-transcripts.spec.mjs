@@ -14,7 +14,7 @@ async function readAccount(page) {
 
 async function writerHeaders(page, path) {
   const [account, board] = await Promise.all([readAccount(page), page.request.get(path).then(response => response.json())]);
-  return { 'X-MonApp-Account': account.id, 'X-MonApp-Draft-Scope': board.draftScope };
+  return { 'X-Canevif-Account': account.id, 'X-Canevif-Draft-Scope': board.draftScope };
 }
 
 async function openPlayer(page, boardId) {
@@ -48,7 +48,7 @@ test('editors review a concurrent caption before publishing and readers receive 
     const id = randomUUID();
     const clip = await readFile(new URL('../support/short-board-clip.webm', import.meta.url));
     const upload = await page.request.put(`${path}/attachments/${id}`, { data: clip, headers: {
-      ...ownerHeaders, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(clipName),
+      ...ownerHeaders, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(clipName),
     } });
     expect(upload.status()).toBe(201);
     const captions = `${path}/attachment-transcripts/${id}`;

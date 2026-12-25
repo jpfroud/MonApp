@@ -47,7 +47,7 @@ export default function ArchivedBoardView({ Canvas, archive, accountId, request,
     setError('');
     try {
       const { board } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(archive.id)}/restore`, 'POST',
-        space ? { returnToSpaceId: space.id } : {}, signal, { 'X-MonApp-Account': accountId });
+        space ? { returnToSpaceId: space.id } : {}, signal, { 'X-Canevif-Account': accountId });
       if (!signal.aborted) restored(space && board.spaceId !== space.id
         ? t('Le salon «\u00a0{name}\u00a0» n’a pas pu reprendre ce tableau. Il est revenu hors de tout salon, pour vous seul.', { name: space.name }) : undefined);
     } catch (failure) {

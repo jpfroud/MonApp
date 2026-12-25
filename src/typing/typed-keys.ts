@@ -18,7 +18,7 @@ export function receivedText(text: string) {
 
 /** Le curseur est sur le tableau : sur le canevas, ou sur le champ qui attend pour lui. */
 export function holdsBoardFocus(target: EventTarget | null): target is HTMLElement {
-  return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface')
+  return target instanceof HTMLCanvasElement && target.classList.contains('canevif-canvas__surface')
     || target instanceof HTMLTextAreaElement && target.hasAttribute(restingField);
 }
 
@@ -91,7 +91,7 @@ export function plainAhead(text: string) {
 export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
   // Sur Mac, Ctrl+F avance le curseur d’une lettre : seul Cmd+F cherche.
   return (onMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey) && !altKey && !shiftKey && key.toLowerCase() === 'f'
-    && target instanceof Element && target.matches('.monapp-canvas__editor, .table-cells__field');
+    && target instanceof Element && target.matches('.canevif-canvas__editor, .table-cells__field');
 }
 
 /** Aller d’objet en objet au clavier : le champ invisible ferait parler un lecteur d’écran à chaque pas. */

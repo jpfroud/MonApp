@@ -14,7 +14,7 @@ async function selectRange(editor, start, end) {
 for (const modifier of ['Control', 'Meta']) test(`copying a text style with ${modifier} preserves the target text, link, and neighboring marks`, async ({ page, baseURL }) => {
   await registerByApi(page, 'Anne Style de plage');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const source = { id: randomUUID(), type: 'sticky', text: 'Le mot source demeure', x: -250, y: -130, w: 200, h: 130,
     textColor: '#113355' };
   const target = { id: randomUUID(), type: 'sticky', text: 'Avant Cible Apres', x: 100, y: -130, w: 200, h: 130 };
@@ -64,7 +64,7 @@ for (const modifier of ['Control', 'Meta']) test(`copying a text style with ${mo
   };
 
   await edit(source);
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(cookie).toBeDefined();
   const peer = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
   try {

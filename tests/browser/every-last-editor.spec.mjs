@@ -19,7 +19,7 @@ for (const [label, width, height] of [['ordinateur', 1440, 900], ['téléphone',
     const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Éditeurs', objects } })).json();
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const editors = async () => (await (await page.request.get(`/api/boards/${board.id}/note-last-editors?badges=all`,
-      { headers: { 'X-MonApp-Account': user.id } })).json()).editors;
+      { headers: { 'X-Canevif-Account': user.id } })).json()).editors;
     await openAtStartView(page, board.id);
     const canvas = page.getByTestId('board-canvas');
     const ink = (x, y, w, h) => canvas.evaluate((node, area) => {

@@ -165,7 +165,7 @@ test('la zone de destination et les objets pris bleuissent pendant le geste, et 
   const { canvas } = await start(page, [area('Zone', -100, -400, 700, 700), note('A', -600, -200)]);
   const mouse = await pointer(page, canvas);
   await mouse.click({ x: -550, y: -150 });
-  const bar = page.locator('.monapp-canvas__selection-toolbar');
+  const bar = page.locator('.canevif-canvas__selection-toolbar');
   await expect(bar).toHaveCSS('opacity', '1');
   const free = await pixel(page, mouse.at({ x: -585, y: -110 }));
   await mouse.press({ x: -550, y: -150 }, { x: -80, y: -150 });
@@ -391,7 +391,7 @@ test('une zone en grille posée dans une zone la suit, et revient avec elle', as
     });
   }), board);
   const { ownerId } = (await (await page.request.get(`/api/boards/${board}`)).json()).board;
-  const made = await page.request.post(`/api/boards/${board}/grid-areas`, { headers: { 'X-MonApp-Account': ownerId }, data: { id: randomUUID(), ...scope,
+  const made = await page.request.post(`/api/boards/${board}/grid-areas`, { headers: { 'X-Canevif-Account': ownerId }, data: { id: randomUUID(), ...scope,
     areas: [{ id: randomUUID(), expected: null, next: { x: -500, y: -200, w: 400, text: 'Grille', noteIds: [first.id, second.id] } }],
     notes: [first, second].map(({ id }) => { const { x, y, w, h } = objects.find(object => object.id === id); return { id, expected: { x, y, w, h, parentId: null } }; }) } });
   expect(made.status()).toBe(200);

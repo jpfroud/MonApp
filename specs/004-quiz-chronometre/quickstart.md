@@ -7,12 +7,12 @@ Les commandes ci-dessous sont celles de la recette à lancer après ajout des te
 Depuis la racine du worktree, utiliser Node 24, pnpm 11.25.0 et un chemin Windows ASCII pour les fichiers temporaires. Sur le poste vérifié, le premier node.exe du PATH est Node 23. Le bin du runtime Codex possède Node 24.22.3. Les commandes suivantes ajustent seulement le terminal PowerShell de recette et ses sous-processus.
 
 ~~~powershell
-$monappNode24 = Get-Command node.exe -All | Where-Object {
-  $monappNodeCandidate = $_.Source
-  (& $monappNodeCandidate --version) -match '^v24\.'
+$canevifNode24 = Get-Command node.exe -All | Where-Object {
+  $canevifNodeCandidate = $_.Source
+  (& $canevifNodeCandidate --version) -match '^v24\.'
 } | Select-Object -First 1
-if (-not $monappNode24) { throw 'Node 24 requis.' }
-$env:Path = (Split-Path -Parent $monappNode24.Source) + ';' + $env:Path
+if (-not $canevifNode24) { throw 'Node 24 requis.' }
+$env:Path = (Split-Path -Parent $canevifNode24.Source) + ';' + $env:Path
 node --version
 pnpm --version
 pnpm install --frozen-lockfile
@@ -22,15 +22,15 @@ pnpm build
 Utiliser le certificat HTTPS local et la même chaîne de confiance que la matrice CI. Choisir un port libre du poste. Une nouvelle exécution reçoit son propre dossier de certificat.
 
 ~~~powershell
-$monappRun = Join-Path (Get-Location).Path ('.local\quiz-chronometer-' + [guid]::NewGuid().ToString('N'))
-if ($monappRun -notmatch '^[\x20-\x7e]+$') { throw 'Utiliser un worktree et des fixtures Windows en ASCII.' }
-$monappCert = Join-Path $monappRun 'oidc'
-$null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $monappCert
-$env:MONAPP_OIDC_BROWSER_CERTS = $monappCert
-$env:NODE_EXTRA_CA_CERTS = Join-Path $monappCert 'ca.pem'
-$env:MONAPP_ALL_BROWSERS = '1'
-$env:MONAPP_TEST_PORT = '4297'
-if (Get-NetTCPConnection -State Listen -LocalPort ([int]$env:MONAPP_TEST_PORT) -ErrorAction SilentlyContinue) {
+$canevifRun = Join-Path (Get-Location).Path ('.local\quiz-chronometer-' + [guid]::NewGuid().ToString('N'))
+if ($canevifRun -notmatch '^[\x20-\x7e]+$') { throw 'Utiliser un worktree et des fixtures Windows en ASCII.' }
+$canevifCert = Join-Path $canevifRun 'oidc'
+$null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $canevifCert
+$env:CANEVIF_OIDC_BROWSER_CERTS = $canevifCert
+$env:NODE_EXTRA_CA_CERTS = Join-Path $canevifCert 'ca.pem'
+$env:CANEVIF_ALL_BROWSERS = '1'
+$env:CANEVIF_TEST_PORT = '4297'
+if (Get-NetTCPConnection -State Listen -LocalPort ([int]$env:CANEVIF_TEST_PORT) -ErrorAction SilentlyContinue) {
   throw 'Choisir un port de recette libre.'
 }
 ~~~
@@ -51,9 +51,9 @@ Un sous-cas prépare une requête avant la limite et la libère dans la file apr
 ## Parcours navigateur
 
 ~~~powershell
-foreach ($monappBrowser in @('chromium','firefox','webkit')) {
-  pnpm test:e2e --project $monappBrowser tests/browser/presentation-quiz.spec.mjs tests/browser/activity-audience-tls.spec.mjs tests/browser/organization-sso-runtime.spec.mjs
-  if ($LASTEXITCODE -ne 0) { throw ("Parcours en échec pour " + $monappBrowser) }
+foreach ($canevifBrowser in @('chromium','firefox','webkit')) {
+  pnpm test:e2e --project $canevifBrowser tests/browser/presentation-quiz.spec.mjs tests/browser/activity-audience-tls.spec.mjs tests/browser/organization-sso-runtime.spec.mjs
+  if ($LASTEXITCODE -ne 0) { throw ("Parcours en échec pour " + $canevifBrowser) }
 }
 ~~~
 

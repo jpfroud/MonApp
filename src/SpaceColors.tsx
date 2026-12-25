@@ -20,7 +20,7 @@ export function SpaceColorsProvider({ boardId, accountId, active, request, child
   const refresh = useMemo(() => (signal: AbortSignal) => {
     const turn = ++latest.current;
     void request(`/boards/${encodeURIComponent(boardId)}/space-colors`, 'GET', undefined, AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
-      { 'X-MonApp-Account': accountId, 'Cache-Control': 'no-cache' }).then(answer => {
+      { 'X-Canevif-Account': accountId, 'Cache-Control': 'no-cache' }).then(answer => {
       const read = (answer as { colors?: unknown }).colors;
       if (turn === latest.current && Array.isArray(read) && read.every(isColor)) setColors(read);
     }).catch((error: unknown) => {

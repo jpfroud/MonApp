@@ -24,7 +24,7 @@ export function AccessNotices({ notices = none, accountId, request, openBoard, c
     setStatus('');
     try {
       await request(`/boards/${encodeURIComponent(item.boardId)}/access-requests/${encodeURIComponent(item.id)}`, 'PATCH',
-        accept ? { action: 'approve', role: item.requestedRole } : { action: 'dismiss' }, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+        accept ? { action: 'approve', role: item.requestedRole } : { action: 'dismiss' }, AbortSignal.timeout(8000), { 'X-Canevif-Account': accountId });
       setStatus(accept ? t('{name} a maintenant accès à « {boardName} ».', { name: item.requester.name, boardName: item.boardName }) : t('Demande refusée. La personne n’en est pas avertie.'));
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(''); changed(); }

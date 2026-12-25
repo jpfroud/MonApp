@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi, showObjectProperties } from './support.mjs';
@@ -11,7 +11,7 @@ const button = (view, name) => view.getByRole('button', { name, exact: true });
 
 async function browserWithCopiesEdge(browser, intercept, run) {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
   const edge = createServer((request, response) => {
     if (!intercept(request, response)) app.server.emit('request', request, response);
   });
@@ -48,7 +48,7 @@ test('linked projections and locations respect short SSO leases and flush on liv
       response.end(JSON.stringify({ copies: [{ id: locationsPath.split('/').pop() }], materials: [] }));
       return true;
     }
-    response.setHeader('X-MonApp-View-Lease-Ms', projection ? budget : '1600');
+    response.setHeader('X-Canevif-View-Lease-Ms', projection ? budget : '1600');
     return false;
   }, async page => {
     await registerByApi(page, 'Malo Baux SSO');
@@ -65,7 +65,7 @@ test('linked projections and locations respect short SSO leases and flush on liv
     const id = randomUUID();
     copiesPath = targetPath + '/synced-copies';
     locationsPath = copiesPath + '/' + id;
-    const created = await page.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+    const created = await page.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
       id, draftScope, sourceBoardId: source.id, sourceObjectId: original.id, x: -90, y: -55,
     } });
     expect(created.status()).toBe(201);
@@ -120,7 +120,7 @@ async function verifyLinkedTableLease(browser, presentation) {
         return true;
       }
       first = false;
-      response.setHeader('X-MonApp-View-Lease-Ms', '3500');
+      response.setHeader('X-Canevif-View-Lease-Ms', '3500');
     }
     return false;
   }, async page => {
@@ -142,7 +142,7 @@ async function verifyLinkedTableLease(browser, presentation) {
       const { draftScope } = await (await page.request.get(targetPath)).json();
       const id = randomUUID();
       const copiesPath = targetPath + '/synced-copies';
-      const created = await page.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+      const created = await page.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
         id, draftScope, sourceBoardId: source.id, sourceObjectId: original.id, x: -90, y: -55,
       } });
       expect(created.status()).toBe(201);

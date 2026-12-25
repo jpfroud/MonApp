@@ -4,7 +4,7 @@ PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-pl
 
 À 120 éditeurs sur un tableau, une modification est confirmée en 0,1 à 0,2 s (p95, réseau de 1 ms vers la base, 80 ms vers les pages) ; 0,3 s dans une passe lancée juste après le remplissage de la base.
 
-**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit. Avec le même projet Compose, l’ancien fichier `monapp.sqlite` reste dans le volume `monapp-data` : il garde les anciennes données. Le supprimer à la main, une fois sûr de ne plus en avoir besoin.
+**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit. Avec le même projet Compose, l’ancien fichier `canevif.sqlite` reste dans le volume `canevif-data` : il garde les anciennes données. Le supprimer à la main, une fois sûr de ne plus en avoir besoin.
 
 ## Essayer sur un poste
 
@@ -23,7 +23,7 @@ Les mots de passe et le certificat se fabriquent au premier démarrage, dans des
 | Canevif | 450 Mio | 900 Mio |
 | PostgreSQL | 60 Mio | 80 Mio |
 
-Prévoir 2 Gio libres pour Docker. `MONAPP_BOARD_DESKS=1` réduit la mémoire de Canevif sur un petit poste, au prix d’un seul tableau à la fois.
+Prévoir 2 Gio libres pour Docker. `CANEVIF_BOARD_DESKS=1` réduit la mémoire de Canevif sur un petit poste, au prix d’un seul tableau à la fois.
 
 ## OpenShift
 
@@ -44,9 +44,9 @@ Taille et mémoire de la base, dans votre copie d’`exemple/` :
 
 ```yaml
 patches:
-  - target: { kind: PersistentVolumeClaim, name: monapp-postgres }
+  - target: { kind: PersistentVolumeClaim, name: canevif-postgres }
     patch: '- { op: replace, path: /spec/resources/requests/storage, value: 50Gi }'
-  - target: { kind: StatefulSet, name: monapp-postgres }
+  - target: { kind: StatefulSet, name: canevif-postgres }
     patch: |
       - { op: replace, path: /spec/template/spec/containers/0/resources/requests/memory, value: 4Gi }
       - { op: replace, path: /spec/template/spec/containers/0/resources/limits/memory, value: 4Gi }
@@ -56,11 +56,11 @@ Ce que la base Kubernetes contient :
 
 | Ressource | Rôle |
 |---|---|
-| StatefulSet `monapp-postgres`, un pod | Jamais deux PostgreSQL sur le même volume. Image figée par empreinte, UID du projet, racine en lecture seule |
-| Volume `monapp-postgres` | Les données. Distinct de `monapp-data`, qui garde la clé des liens visiteurs |
+| StatefulSet `canevif-postgres`, un pod | Jamais deux PostgreSQL sur le même volume. Image figée par empreinte, UID du projet, racine en lecture seule |
+| Volume `canevif-postgres` | Les données. Distinct de `canevif-data`, qui garde la clé des liens visiteurs |
 | Service interne et certificat | Sur OpenShift, le certificat et son autorité viennent du cluster (« service serving certificates ») ; ailleurs, le Job les fabrique |
 | Règles réseau | Canevif et la sauvegarde joignent la base, personne d’autre ; la base ne joint personne |
-| Tâche `monapp-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. Heure et durée se changent par un patch ; la pièce `sans-sauvegarde` la retire |
+| Tâche `canevif-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. Heure et durée se changent par un patch ; la pièce `sans-sauvegarde` la retire |
 | Init `schema` du pod Canevif | Installe l’étape de schéma qui manque, avec le compte propriétaire. Le service ne voit pas ce mot de passe |
 
 **Avec une base que l’organisation fournit**, aucun PostgreSQL n’est déployé :
@@ -68,14 +68,14 @@ Ce que la base Kubernetes contient :
 ```yaml
 components: [../components/base-fournie, ../components/adresse]
 patches:
-  - target: { kind: Deployment, name: monapp }
+  - target: { kind: Deployment, name: canevif }
     patch: |
       - op: replace
         path: /spec/template/spec/initContainers/0/env/0/value
         value: postgres://canevif_proprietaire@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value
-        value: postgres://canevif@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/monapp
+        value: postgres://canevif@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif
 ```
 
 Créer le Secret `canevif-base` avec `owner-password` et `service-password`, et la ConfigMap `autorite-base` avec `ca.crt`. Avec `sortie-fermee`, y ajouter l’adresse de la base. L’équipe des bases prépare :
@@ -93,7 +93,7 @@ PostgreSQL 16 ou plus récent, avec ICU. Le classement `C` est vérifié : un au
 ## L’adresse
 
 ```text
-postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monapp
+postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/canevif
 ```
 
 | Réglage | Sens |
@@ -110,7 +110,7 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 
 | Réglage | Sens |
 |---|---|
-| `MONAPP_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
+| `CANEVIF_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
 
 - **Connexions à prévoir** par pod : le nombre de postes, plus une, plus quatre pour les limites et les connexions d’entreprise en cours (une seule au calme). Et quelques-unes pour l’exploitation. Avec plusieurs pods, jusqu’à six de plus par pod pour les baux et les annonces : seize pods à quatre postes en demandent 240.
 - **Mémoire** : environ 100 Mo de plus par poste, mesurés sur une base vide. Le pod du modèle OpenShift, à 2 Gio, les contient.
@@ -122,7 +122,7 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 
 | Réglage | Sens |
 |---|---|
-| `MONAPP_KEYS` | Dossier où le Secret est monté, en chemin absolu. Sans ce réglage, chaque processus a ses propres clés |
+| `CANEVIF_KEYS` | Dossier où le Secret est monté, en chemin absolu. Sans ce réglage, chaque processus a ses propres clés |
 
 | Clé du Secret | Contenu |
 |---|---|
@@ -137,7 +137,7 @@ umask 077
 cles=$(mktemp -d)
 openssl rand -hex 32 > "$cles/current"
 # Passage d’un pod seul aux clés communes : reprendre aussi son ancien fichier.
-# oc cp monapp-…:/var/lib/monapp/visitor-link-key "$cles/visitor-link-key"
+# oc cp canevif-…:/var/lib/canevif/visitor-link-key "$cles/visitor-link-key"
 oc create secret generic canevif-cles --from-file="$cles"
 rm -r "$cles"
 ```
@@ -150,7 +150,7 @@ rm -r "$cles"
 2. échanger les deux : la nouvelle signe, l’ancienne se relit encore ;
 3. retirer `accepted`. Les liens visiteurs émis sous l’ancienne clé s’ouvrent toujours ; leur adresse ne se réaffiche plus.
 
-Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : arrêter tous les pods, mettre une nouvelle clé sans `accepted`, redémarrer, puis révoquer les liens visiteurs. Pod par pod, c’est refusé : un pod dont la clé diffère de celle des pods en service ne démarre pas et le dit (`MONAPP_KEYS : ce pod n’a pas la même clé…`). S’il ne peut joindre un pod en service par le port interne, il refuse aussi, après une minute. Une clé changée ne ferme aucun lien.
+Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : arrêter tous les pods, mettre une nouvelle clé sans `accepted`, redémarrer, puis révoquer les liens visiteurs. Pod par pod, c’est refusé : un pod dont la clé diffère de celle des pods en service ne démarre pas et le dit (`CANEVIF_KEYS : ce pod n’a pas la même clé…`). S’il ne peut joindre un pod en service par le port interne, il refuse aussi, après une minute. Une clé changée ne ferme aucun lien.
 
 ### Ce que les pods comptent ensemble
 
@@ -158,7 +158,7 @@ Essais de mot de passe, connexions d’entreprise, recherches, visites, lectures
 
 ## Sauvegarder et restaurer
 
-La sauvegarde se fait en service. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
+La sauvegarde se fait en service. Copier aussi `visitor-link-key`, du volume `canevif-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
 ### Avec Compose, Windows compris
 
@@ -168,7 +168,7 @@ Dans ces commandes, `docker compose` porte les mêmes `-f` qu’au démarrage.
 docker compose exec postgres bash /outils/sauvegarder.sh
 mkdir sauvegardes   # la première fois ; de préférence hors du dépôt, dans un dossier privé
 docker compose cp postgres:/sauvegardes/. ./sauvegardes/
-docker compose cp monapp:/var/lib/monapp/visitor-link-key ./sauvegardes/
+docker compose cp canevif:/var/lib/canevif/visitor-link-key ./sauvegardes/
 ```
 
 La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. `cp` la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. **Ce dossier contient tout**, adresses, empreintes de mots de passe et clé des liens visiteurs comprises : en limiter l’accès et le chiffrer. La dernière commande échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
@@ -178,7 +178,7 @@ Restaurer, avec le nom donné par la sauvegarde :
 ```bash
 docker compose cp ./sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump postgres:/sauvegardes/
 docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient au compte du poste ou à root ; elle passe à celui de PostgreSQL
-docker compose stop monapp
+docker compose stop canevif
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
 ```
 
@@ -194,7 +194,7 @@ Refaire les retraits et la [préparation du SSO](sso-installation.md#6-rendre-le
 La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
 
 ```bash
-docker compose stop monapp
+docker compose stop canevif
 docker compose exec postgres psql postgres -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE canevif_avant_… RENAME TO canevif"
 docker compose up -d
 ```
@@ -204,14 +204,14 @@ docker compose up -d
 ```bash
 umask 077
 set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les droits seraient gardés
-oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
+oc exec canevif-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Une archive se fait aussi chaque nuit, dans le volume `monapp-postgres-sauvegarde`. Dans un Secret d’avant ce compte, [ajouter `backup-password`](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus) avant d’appliquer : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Une archive se fait aussi chaque nuit, dans le volume `canevif-postgres-sauvegarde`. Dans un Secret d’avant ce compte, [ajouter `backup-password`](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus) avant d’appliquer : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
 
 ```bash
-oc get cronjob/monapp-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
-oc create job --from=cronjob/monapp-postgres-sauvegarde sauvegarde-avant-mise-a-jour
+oc get cronjob/canevif-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
+oc create job --from=cronjob/canevif-postgres-sauvegarde sauvegarde-avant-mise-a-jour
 oc wait --for=condition=complete job/sauvegarde-avant-mise-a-jour --timeout=10m
 oc logs job/sauvegarde-avant-mise-a-jour   # « Sauvegarde vérifiée : canevif-….dump »
 ```
@@ -219,17 +219,17 @@ oc logs job/sauvegarde-avant-mise-a-jour   # « Sauvegarde vérifiée : canevif-
 Restaurer se fait dans une base neuve, l’ancienne restant à côté :
 
 ```bash
-oc scale deployment/monapp --replicas=0
-oc exec -i monapp-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'SQL'
+oc scale deployment/canevif --replicas=0
+oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'SQL'
 ALTER DATABASE canevif RENAME TO canevif_avant;
 CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
 REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
 SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles WHERE rolname = 'canevif_sauvegarde' \gexec
 SQL
-oc exec -i monapp-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
+oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump
-oc scale deployment/monapp --replicas=1   # l’init « schema » rend ses droits au service et refait les statistiques
+oc scale deployment/canevif --replicas=1   # l’init « schema » rend ses droits au service et refait les statistiques
 ```
 
 La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères se vérifient sans droit de lecture. Pour revenir : arrêter Canevif et échanger les deux noms.
@@ -239,7 +239,7 @@ La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères 
 Certaines fonctions demandent des tables de plus, absentes par défaut : leur seule présence les allume. Elles s’installent Canevif arrêté, base sauvegardée, et ne s’enlèvent pas.
 
 ```bash
-docker compose stop monapp
+docker compose stop canevif
 docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract application-administration
 docker compose up -d
 ```
@@ -247,7 +247,7 @@ docker compose up -d
 Sur OpenShift, l’étape `schema` se joue à chaque démarrage du pod, avant Canevif et avec le compte propriétaire. Changer sa commande suffit ; elle peut rester ainsi. Non essayé sur un vrai cluster.
 
 ```bash
-oc patch deployment/monapp --type=json -p '[{"op":"replace","path":"/spec/template/spec/initContainers/0/command",
+oc patch deployment/canevif --type=json -p '[{"op":"replace","path":"/spec/template/spec/initContainers/0/command",
   "value":["node","server/postgres/manage.mjs","migrate","--contract","application-administration"]}]'
 ```
 
@@ -269,7 +269,7 @@ oc patch deployment/monapp --type=json -p '[{"op":"replace","path":"/spec/templa
 | `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
 
 - **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
-- **Changer un mot de passe** : modifier le Secret, redémarrer `monapp-postgres`, puis `monapp`.
+- **Changer un mot de passe** : modifier le Secret, redémarrer `canevif-postgres`, puis `canevif`.
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
 - **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/` et `compose.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
 

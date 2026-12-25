@@ -25,15 +25,15 @@ images:
   - { name: canevif-precedent, newName: ${3%:*}, newTag: ${3#*:} }
   - { name: quay.io/sclorg/postgresql-16-c9s, newName: canevif-postgres, newTag: epreuves }
 configMapGenerator:
-  - { name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://$nom:$port'] }
+  - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://$nom:$port'] }
 patches:
-  - { target: { kind: Service, name: monapp }, patch: '- { op: replace, path: /spec/ports/0, value: { name: http, port: $port, nodePort: $port, targetPort: http, protocol: TCP } }' }
+  - { target: { kind: Service, name: canevif }, patch: '- { op: replace, path: /spec/ports/0, value: { name: http, port: $port, nodePort: $port, targetPort: http, protocol: TCP } }' }
   - patch: |
       apiVersion: batch/v1
       kind: Job
       metadata: { name: canevif-cles }
       spec: { template: { spec: { containers: [{ name: cles, env: [{ name: CANEVIF_HTTPS_NOM, value: $nom }] }] } } }
-  - { target: { kind: HorizontalPodAutoscaler, name: monapp }, patch: '- { op: replace, path: /spec/maxReplicas, value: 4 }' }
+  - { target: { kind: HorizontalPodAutoscaler, name: canevif }, patch: '- { op: replace, path: /spec/maxReplicas, value: 4 }' }
 YAML
 }
 
@@ -69,9 +69,9 @@ YAML
   k -n kube-system patch deployment metrics-server --type json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' > /dev/null
   k apply -k "$travail/premiere" > /dev/null
   k -n canevif wait --for=condition=complete job/canevif-cles --timeout=300s
-  k -n canevif rollout status statefulset/monapp-postgres --timeout=600s
-  k -n canevif wait --for=condition=complete job/monapp-schema --timeout=600s
-  k -n canevif rollout status deployment/monapp --timeout=600s
+  k -n canevif rollout status statefulset/canevif-postgres --timeout=600s
+  k -n canevif wait --for=condition=complete job/canevif-schema --timeout=600s
+  k -n canevif rollout status deployment/canevif --timeout=600s
   k -n kube-system rollout status deployment/metrics-server --timeout=300s
   # Il démarre parfois sans pouvoir répondre : l’autoscaler n’ajouterait alors jamais de pod. Mieux vaut le savoir ici.
   k wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=90s

@@ -112,7 +112,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, reducedMotion: 'reduce', actionTimeout: 6_000 });
   test.setTimeout(60_000);
   test.beforeEach(async ({ page }) => { seen.clear(); await withoutGuides(page); await english(page); });
-  test.afterEach(() => { if (process.env.MONAPP_TEXTS) console.log(`TEXTS${JSON.stringify([...seen])}`); });
+  test.afterEach(() => { if (process.env.CANEVIF_TEXTS) console.log(`TEXTS${JSON.stringify([...seen])}`); });
 
   test('the menus of notes, shapes, media and tables read in English', ({ page }) => objectMenus(page, names.slice(0, 8)));
 

@@ -168,7 +168,7 @@ test('protects labels used by recoverable boards until the shared cutoff and enf
 });
 
 test('reopens persisted draft and classifications while preserving rollback of an uncommitted assignment', t => {
-  const directory = mkdtempSync(join(tmpdir(), 'monapp-classification-'));
+  const directory = mkdtempSync(join(tmpdir(), 'canevif-classification-'));
   const path = join(directory, 'classification.sqlite');
   const f = fixture(t, path);
   t.after(() => {

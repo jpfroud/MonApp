@@ -4,7 +4,7 @@ import { redoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
-const table = item('table', `monapp-table/1\n${JSON.stringify(Array.from({ length: 3 }, () => ['', '', '']))}`, -500, -250, 600, 360);
+const table = item('table', `canevif/table\n${JSON.stringify(Array.from({ length: 3 }, () => ['', '', '']))}`, -500, -250, 600, 360);
 
 /** Un geste, puis Ctrl+Z sans rien attendre : le tableau revient comme avant et n’en bouge plus, que la réponse du serveur soit arrivée ou non. */
 const gestures = {

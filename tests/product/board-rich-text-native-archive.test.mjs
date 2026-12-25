@@ -29,8 +29,8 @@ test('native label archive reorders canonical receipts and binds valid rich text
   async function call(path, { actor = owner, method = 'GET', body, status = 200,
     pin = actor.id, version, code } = {}) {
     const response = await fetch(app.url + path, { method, signal: AbortSignal.timeout(7_500),
-      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin !== null && { 'X-MonApp-Account': pin }),
-        ...(version !== undefined && { 'X-MonApp-Native-Archive-Version': version }), ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin !== null && { 'X-Canevif-Account': pin }),
+        ...(version !== undefined && { 'X-Canevif-Native-Archive-Version': version }), ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { body: JSON.stringify(body) }) });
     const data = await response.json();
     assert.equal(response.status, status, `${method} ${path}: ${data.code ?? ''}`);

@@ -13,7 +13,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { describe, test } from 'node:test';
 import pg from 'pg';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../../server/index.mjs';
+import { createCanevifServer } from '../../../server/index.mjs';
 import { createStore } from '../../../server/store.mjs';
 import { manageAdministrators } from '../../../server/manage-accounts.mjs';
 import { folder, query, relay, root, serviceBase, until } from './support.mjs';
@@ -26,25 +26,25 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const keys = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
 writeFileSync(join(keys, 'current'), randomBytes(32).toString('hex'), { mode: 0o600 });
 process.once('exit', () => rmSync(keys, { recursive: true, force: true }));
-process.env.MONAPP_KEYS = keys; // Pour le serveur joué dans ce processus.
+process.env.CANEVIF_KEYS = keys; // Pour le serveur joué dans ce processus.
 let doors = 5200 + process.pid % 1000;
 
 async function serve(t, address, name, env) {
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_BOARD_DESKS: '1',
-      MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1', MONAPP_KEYS: keys,
-      MONAPP_PUBLIC_ORIGIN: origin, MONAPP_SECURE_COOKIES: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', ...env } });
+    env: { ...process.env, CANEVIF_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', CANEVIF_BOARD_DESKS: '1',
+      CANEVIF_POD_PORT: String(++doors), CANEVIF_POD_NAME: name, CANEVIF_POD_IP: '127.0.0.1', CANEVIF_KEYS: keys,
+      CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_SECURE_COOKIES: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1', ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { child.said += text; });
-  const url = await until(() => { if (child.exitCode !== null) throw new Error(child.said); return /MonApp · (http\S*:\d+)/u.exec(child.said)?.[1]; }, 30_000);
+  const url = await until(() => { if (child.exitCode !== null) throw new Error(child.said); return /Canevif · (http\S*:\d+)/u.exec(child.said)?.[1]; }, 30_000);
   return { child, name, url: `http://127.0.0.1:${new URL(url).port}` };
 }
 
 function call(server, path, { method = 'GET', person, cookie = person?.cookie, body, headers } = {}) {
   const data = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const sent = httpRequest(server.url + path, { method, headers: { ...!server.plain && { Host: host, Origin: origin }, ...cookie && { Cookie: cookie }, ...person && { 'X-MonApp-Account': person.id },
+    const sent = httpRequest(server.url + path, { method, headers: { ...!server.plain && { Host: host, Origin: origin }, ...cookie && { Cookie: cookie }, ...person && { 'X-Canevif-Account': person.id },
       ...data !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }, ...headers } }, async response => {
       try {
         let raw = '';
@@ -119,13 +119,13 @@ async function scene(t, { through, cut = 'a', contracts = [], more } = {}) {
   const holder = seed.createUser('Espace', `${randomUUID()}@example.test`, 'x');
   const organization = seed.organizations.create(holder.id, 'Recette');
   seed.close();
-  const env = { MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: organization.id,
-    MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'), MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), ...more };
+  const env = { CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: organization.id,
+    CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'), CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), ...more };
   const link = through && await relay(t);
   const a = await serve(t, base.address(cut === 'a' ? link?.directory : undefined), 'pod-a', env);
   const b = await serve(t, base.address(cut === 'b' ? link?.directory : undefined), 'pod-b', env);
   const sql = (text, values) => query(base.name, text, values);
-  const f = { base, link, a, b, sql, directory: env.MONAPP_SCIM_DIRECTORY_ID };
+  const f = { base, link, a, b, sql, directory: env.CANEVIF_SCIM_DIRECTORY_ID };
   f.member = (board, person, role = 'editor') => sql('INSERT INTO board_members (board_id, user_id, role) VALUES ($1, $2, $3)', [board, person.id, role])
     .then(() => role === 'viewer' ? undefined : sql('INSERT INTO board_draft_scopes (board_id, user_id, draft_scope) VALUES ($1, $2, $3)', [board, person.id, randomUUID()]));
   /** Un tableau, son propriétaire et une autre personne. */
@@ -149,7 +149,7 @@ async function listed({ b, sql }) {
   const token = randomBytes(32).toString('base64url');
   await sql('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [digest(token), created.data.id, Date.now() + 3_600_000]);
   await sql("INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES ($1, $2, $3, 'password')", [digest(token), randomBytes(16).toString('hex'), Date.now()]);
-  return { scim, person: { id: created.data.id, cookie: `monapp_session=${token}` } };
+  return { scim, person: { id: created.data.id, cookie: `canevif_session=${token}` } };
 }
 
 /** Les deux pages du même tableau sur le premier pod, le retrait par le second, puis tout ce que la personne tente encore. */
@@ -253,7 +253,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
       const s = await f.board();
       const issued = await done(a, `/api/boards/${s.board}/visitor-link`, { method: 'POST', person: s.owner, body: { durationHours: 1, role: 'contribute' } });
       const entered = await done(a, '/api/visitors/redeem', { method: 'POST', body: { token: issued.data.token } });
-      const look = server => call(server, '/api/visitors/board', { cookie: entered.cookie, headers: { 'X-MonApp-Visit': entered.data.linkId } });
+      const look = server => call(server, '/api/visitors/board', { cookie: entered.cookie, headers: { 'X-Canevif-Visit': entered.data.linkId } });
       const visitor = page(child, a, '/api/visitors/live', entered.cookie);
       await until(() => visitor.socket.readyState === WebSocket.OPEN);
       visitor.send({ type: 'join', linkId: entered.data.linkId });
@@ -314,8 +314,8 @@ describe('droits entre pods', { concurrency: 2 }, () => {
 
   test('sans bail, un pod n’envoie plus rien, avant même de savoir qu’il l’a perdu', options, async t => {
     const base = await serviceBase(t);
-    const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
-      podEnv: { NODE_ENV: 'test', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
+    const app = createCanevifServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
+      podEnv: { NODE_ENV: 'test', CANEVIF_POD_PORT: String(++doors), CANEVIF_POD_NAME: 'pod-a', CANEVIF_POD_IP: '127.0.0.1' } });
     t.after(() => app.close());
     await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
     await until(() => app.pods.alive());
@@ -333,7 +333,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
   });
 
   test('une ouverture lue avant le retrait et finie après lui se relit : la page n’entre pas', options, async t => {
-    const f = await scene(t, { more: { MONAPP_BOARD_DESKS: '2' } });
+    const f = await scene(t, { more: { CANEVIF_BOARD_DESKS: '2' } });
     const s = await f.board();
     const host = await boardPage(t, f.a, s.board, s.owner);
     // Le verrou retient l’ouverture au milieu de ses lectures : le droit est déjà lu, les objets pas encore.
@@ -470,8 +470,8 @@ describe('droits entre pods', { concurrency: 2 }, () => {
 
   test('une page fermée par une cession, sa file encore pleine, ne reçoit pas la suite après un retrait', options, async t => {
     const base = await serviceBase(t);
-    const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
-      podEnv: { NODE_ENV: 'test', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
+    const app = createCanevifServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
+      podEnv: { NODE_ENV: 'test', CANEVIF_POD_PORT: String(++doors), CANEVIF_POD_NAME: 'pod-a', CANEVIF_POD_IP: '127.0.0.1' } });
     t.after(() => app.close());
     await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
     await until(() => app.pods.alive());

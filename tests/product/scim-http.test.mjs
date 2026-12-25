@@ -12,11 +12,11 @@ const origin = 'https://directory.example.test:8443';
 const token = Buffer.alloc(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const environment = () => ({
-  MONAPP_PUBLIC_ORIGIN: origin,
-  MONAPP_SCIM_DIRECTORY_ID: directoryId,
-  MONAPP_SCIM_ORGANIZATION_ID: organizationId,
-  MONAPP_SCIM_TOKEN_SHA256: digest(token),
-  MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 600_000).toISOString(),
+  CANEVIF_PUBLIC_ORIGIN: origin,
+  CANEVIF_SCIM_DIRECTORY_ID: directoryId,
+  CANEVIF_SCIM_ORGANIZATION_ID: organizationId,
+  CANEVIF_SCIM_TOKEN_SHA256: digest(token),
+  CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 600_000).toISOString(),
 });
 const user = { schemas: [scimSchemas.user], userName: 'managed@example.test', displayName: 'Membre de recette', externalId: 'fixture', active: true };
 const patch = { schemas: [scimSchemas.patch], Operations: [{ op: 'replace', path: 'active', value: false }] };
@@ -64,25 +64,25 @@ function fixture(options = scimOptions(environment(), true)) {
 }
 
 test('SCIM configuration stays disabled by default and validates origin, scope, digest, expiry and OIDC', () => {
-  assert.equal(scimOptions({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
+  assert.equal(scimOptions({ CANEVIF_PUBLIC_ORIGIN: origin }, true), null);
   const env = environment();
   const { origin: configured, id, organizationId: configuredOrganization, expiresAt, tokenHash, oidcIssuer } = scimOptions(env, true);
   assert.equal(configured, origin);
   assert.equal(id, directoryId);
   assert.equal(configuredOrganization, organizationId);
-  assert.equal(expiresAt, Date.parse(env.MONAPP_SCIM_TOKEN_EXPIRES_AT));
+  assert.equal(expiresAt, Date.parse(env.CANEVIF_SCIM_TOKEN_EXPIRES_AT));
   assert.equal(tokenHash.length, 32);
   assert.equal(oidcIssuer, null);
-  assert.throws(() => scimOptions({ MONAPP_SCIM_DIRECTORY_ID: directoryId }, true), /UUID/u);
+  assert.throws(() => scimOptions({ CANEVIF_SCIM_DIRECTORY_ID: directoryId }, true), /UUID/u);
   assert.throws(() => scimOptions(env, false), /secure cookies/u);
   for (const invalid of ['http://directory.example.test', 'https://directory.example.test/path', 'https://directory.example.test:443']) {
-    assert.throws(() => scimOptions({ ...env, MONAPP_PUBLIC_ORIGIN: invalid }, true), /HTTPS/u);
+    assert.throws(() => scimOptions({ ...env, CANEVIF_PUBLIC_ORIGIN: invalid }, true), /HTTPS/u);
   }
   for (const invalid of ['2026-02-31T12:00:00Z', '2026-11-29T12:00:00+01:00', '2026-11-29']) {
-    assert.throws(() => scimOptions({ ...env, MONAPP_SCIM_TOKEN_EXPIRES_AT: invalid }, true), /ISO UTC/u);
+    assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_EXPIRES_AT: invalid }, true), /ISO UTC/u);
   }
-  assert.throws(() => scimOptions({ ...env, MONAPP_SCIM_TOKEN_SHA256: 'not-a-digest' }, true), /digest/u);
-  const binding = { ...env, MONAPP_SCIM_BIND_OIDC_SUBJECT: '1' };
+  assert.throws(() => scimOptions({ ...env, CANEVIF_SCIM_TOKEN_SHA256: 'not-a-digest' }, true), /digest/u);
+  const binding = { ...env, CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1' };
   assert.throws(() => scimOptions(binding, true), /OIDC/u);
   assert.equal(scimOptions(binding, true, { issuer: 'https://identity.example.test' }).oidcIssuer, 'https://identity.example.test');
 });
@@ -93,7 +93,7 @@ test('SCIM admits only a single canonical bearer credential and canonical ingres
   const f = fixture();
   for (const authorization of [null, ['Basic bm9uZQ=='], ['Bearer short'], [`Bearer ${'A'.repeat(42)}=`],
     [`Bearer ${Buffer.alloc(32, 1).toString('base64url')}`], [validAuthorization[0], validAuthorization[0]]]) {
-    const denied = await f.call('GET', '/Users', { authorization, headers: { cookie: ['monapp_session=fixture'] } });
+    const denied = await f.call('GET', '/Users', { authorization, headers: { cookie: ['canevif_session=fixture'] } });
     assert.equal(denied.status, 401);
     assert.equal(denied.data.schemas[0], scimSchemas.error);
     assert.equal(denied.data.status, '401');
@@ -105,9 +105,9 @@ test('SCIM admits only a single canonical bearer credential and canonical ingres
 
   const alternate = `${token.slice(0, -1)}B`;
   assert.deepEqual(Buffer.from(alternate, 'base64url'), Buffer.from(token, 'base64url'));
-  const noncanonical = fixture(scimOptions({ ...environment(), MONAPP_SCIM_TOKEN_SHA256: digest(alternate) }, true));
+  const noncanonical = fixture(scimOptions({ ...environment(), CANEVIF_SCIM_TOKEN_SHA256: digest(alternate) }, true));
   assert.equal((await noncanonical.call('GET', '/Users', { authorization: [`Bearer ${alternate}`] })).status, 401);
-  const expired = fixture(scimOptions({ ...environment(), MONAPP_SCIM_TOKEN_EXPIRES_AT: '2020-01-01T00:00:00Z' }, true));
+  const expired = fixture(scimOptions({ ...environment(), CANEVIF_SCIM_TOKEN_EXPIRES_AT: '2020-01-01T00:00:00Z' }, true));
   assert.equal((await expired.call('GET', '/ResourceTypes')).status, 401);
 });
 

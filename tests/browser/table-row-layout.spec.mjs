@@ -18,7 +18,7 @@ test('multiple prerequisites survive filtering, a sorted view, a row deletion an
     expect(response.status()).toBe(201);
     const { board } = await response.json();
     const endpoint = '/api/boards/' + board.id + '/table-fields/' + object.id;
-    const gridFields = () => page.request.get(endpoint, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const gridFields = () => page.request.get(endpoint, { headers: { 'X-Canevif-Table-Relations': '1' } });
     const url = '/?board=' + board.id + '#object=' + object.id;
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await Promise.all([reader.goto(url), page.goto(url)]);

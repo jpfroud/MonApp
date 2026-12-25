@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 // Un nom supprimé mais encore lu dans un minuteur arrête tout le serveur, longtemps après l’action qui l’arme :
 // aucun parcours court ne le voit. Les types ne couvrent pas `server/`, seuls les noms y sont donc contrôlés.
 async function unknownNames(include) {
-  const folder = await mkdtemp(path.join(tmpdir(), 'monapp-names-'));
+  const folder = await mkdtemp(path.join(tmpdir(), 'canevif-names-'));
   try {
     const project = path.join(folder, 'tsconfig.json');
     await writeFile(project, JSON.stringify({

@@ -1,12 +1,12 @@
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: monapp
-  labels: { app.kubernetes.io/name: monapp }
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
   annotations: { haproxy.router.openshift.io/set-forwarded-headers: replace }
 spec:
-  host: canevif.example.test # Vient de MONAPP_PUBLIC_ORIGIN, par components/adresse.
-  to: { kind: Service, name: monapp }
+  host: canevif.example.test # Vient de CANEVIF_PUBLIC_ORIGIN, par components/adresse.
+  to: { kind: Service, name: canevif }
   port: { targetPort: http }
   tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
   # Ce qu’un navigateur prétend de son adresse ne passe pas.

@@ -40,11 +40,11 @@ async function fixture(t) {
     const server = onReplica ? replica : app;
     const response = await fetch(server.url + path, {
       method, redirect: manual ? 'manual' : 'follow', signal: AbortSignal.timeout(5_000), headers: {
-        Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': actor.id }),
+        Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': actor.id }),
         ...(method !== 'GET' && { Origin: server.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
-        ...(frames && { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': frames }),
-        ...(rich && { 'X-MonApp-Synced-Text-Formats': '1' }),
-        ...(relations && { 'X-MonApp-Table-Relations': '1' }),
+        ...(frames && { 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': frames }),
+        ...(rich && { 'X-Canevif-Synced-Text-Formats': '1' }),
+        ...(relations && { 'X-Canevif-Table-Relations': '1' }),
         ...(tag && { 'If-None-Match': tag }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -469,7 +469,7 @@ test('frame drawings preserve local paths and restrict anchors to the final visi
     assert.equal(match.tag, tag);
     assert.equal(match.bytes, 0);
     assert.equal(match.data, undefined);
-    assert.equal(match.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights');
+    assert.equal(match.vary, 'X-Canevif-Projection, X-Canevif-Frame-Projection, X-Canevif-Synced-Text-Formats, X-Canevif-Text-Highlights');
   }
 
   const common = await read(reader, '1');
@@ -553,7 +553,7 @@ test('ranked frame drawings keep the native lanes with the same paint order and 
   const allTags = [legacy.tag, previous.tag, ranked.tag];
   assert.ok(allTags.every(tag => variantTag.test(tag)));
   assert.equal(new Set(allTags).size, 3);
-  assert.equal(ranked.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights');
+  assert.equal(ranked.vary, 'X-Canevif-Projection, X-Canevif-Frame-Projection, X-Canevif-Synced-Text-Formats, X-Canevif-Text-Highlights');
   const retained = await read('3', { tag: ranked.tag, status: 304 });
   assert.equal(retained.tag, ranked.tag);
   assert.equal(retained.bytes, 0);

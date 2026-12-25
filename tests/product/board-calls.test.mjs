@@ -1321,23 +1321,23 @@ test('signal budgets survive an account rejoin and process capacity is released 
 
 
 test('relay settings require explicit valid URLs and a shared secret', () => {
-  const valid = { MONAPP_CALL_TURN_URLS: 'turn:[::1]:3478?transport=udp,turns:relay.example.test:5349?transport=tcp',
-    MONAPP_CALL_TURN_SECRET: 'synthetic-turn-shared-secret-for-this-test' };
+  const valid = { CANEVIF_CALL_TURN_URLS: 'turn:[::1]:3478?transport=udp,turns:relay.example.test:5349?transport=tcp',
+    CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-shared-secret-for-this-test' };
   assert.equal(callTurnCredentials({}), undefined);
-  assert.throws(() => callTurnCredentials({ MONAPP_CALL_TURN_URLS: valid.MONAPP_CALL_TURN_URLS }), /configuration TURN/u);
+  assert.throws(() => callTurnCredentials({ CANEVIF_CALL_TURN_URLS: valid.CANEVIF_CALL_TURN_URLS }), /configuration TURN/u);
   for (const url of ['turn:someone@localhost', 'https://relay.example.test', 'turn:localhost:65536',
     'turns:localhost?transport=udp', 'turn:[aaaa]::', 'turn:localhost?anonymous=1', 'turn:localhost,turn:localhost']) {
-    assert.throws(() => callTurnCredentials({ ...valid, MONAPP_CALL_TURN_URLS: url }), /configuration TURN/u);
+    assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_URLS: url }), /configuration TURN/u);
   }
-  assert.throws(() => callTurnCredentials({ ...valid, MONAPP_CALL_TURN_SECRET: 'weak' }), /configuration TURN/u);
+  assert.throws(() => callTurnCredentials({ ...valid, CANEVIF_CALL_TURN_SECRET: 'weak' }), /configuration TURN/u);
   const credentials = callTurnCredentials(valid);
   assert.equal(credentials('account', 60_000, 60_998), undefined);
-  assert.deepEqual(credentials('account', 60_000, Infinity).parameters.urls, valid.MONAPP_CALL_TURN_URLS.split(','));
+  assert.deepEqual(credentials('account', 60_000, Infinity).parameters.urls, valid.CANEVIF_CALL_TURN_URLS.split(','));
 });
 
 test('call credentials are private to the admitted peer, expire with proof and refresh on call lease', () => {
   const secret = 'synthetic-turn-shared-secret-for-this-test';
-  const issue = callTurnCredentials({ MONAPP_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp', MONAPP_CALL_TURN_SECRET: secret });
+  const issue = callTurnCredentials({ CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp', CANEVIF_CALL_TURN_SECRET: secret });
   const f = fixture(issue);
   const room = f.room();
   const host = f.client(room, 'host', 'editor');

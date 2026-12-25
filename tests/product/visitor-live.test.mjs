@@ -23,8 +23,8 @@ async function fixture(t, initialFactory) {
     try { for (const socket of sockets) socket.terminate(); await app?.close(); }
     finally { await database.close(); }
   });
-  const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
+  const env = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined };
   function start(factory) {
     const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
     try {
@@ -128,16 +128,16 @@ async function fixture(t, initialFactory) {
   return { get app() { return app; }, restart, dbPath: database.path, sockets, call, account, visitor, deniedUpgrade };
 }
 
-const pin = (linkId, scope) => ({ 'X-MonApp-Visit': linkId, ...(scope && { 'X-MonApp-Visit-Scope': scope }) });
+const pin = (linkId, scope) => ({ 'X-Canevif-Visit': linkId, ...(scope && { 'X-Canevif-Visit-Scope': scope }) });
 const note = (id, fields = {}) => ({ id, type: 'sticky', text: 'Note', x: 0, y: 0, w: 188, h: 160, ...fields });
 
-const freeTextHeader = { 'X-MonApp-Visitor-Free-Text': '1' };
-const freeTextStyleHeader = { 'X-MonApp-Visitor-Free-Text-Style': '1' };
+const freeTextHeader = { 'X-Canevif-Visitor-Free-Text': '1' };
+const freeTextStyleHeader = { 'X-Canevif-Visitor-Free-Text-Style': '1' };
 
 async function freeTextStyleFixture(t, previous) {
   const f = await fixture(t, previous);
   const owner = await f.account('Membre atelier style texte');
-  const account = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const account = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const text = note('paragraph-style', { type: 'text', text: 'Texte enrichi' });
   const locked = note('paragraph-locked', { type: 'text', locked: true });
   const grouped = note('paragraph-grouped', { type: 'text', groupId: 'mixed' });
@@ -198,7 +198,7 @@ test('guest free-text style capability fences individual edits, history, links a
   assert.notEqual(legacy.version, initial.version);
   assert.equal(legacy.contribution.freeTextStyle, undefined);
   assert.equal((await read(a, freeTextStyleHeader)).contribution.freeTextStyle, undefined);
-  assert.equal((await read(a, { ...freeTextHeader, 'X-MonApp-Visitor-Free-Text-Style': ['1', '1'] })).contribution.freeTextStyle, undefined);
+  assert.equal((await read(a, { ...freeTextHeader, 'X-Canevif-Visitor-Free-Text-Style': ['1', '1'] })).contribution.freeTextStyle, undefined);
   assert.equal((await read(a, undefined, initial.version)).unchanged, true);
 
   const color = change('textColor', null, '#345678');
@@ -221,7 +221,7 @@ test('guest free-text style capability fences individual edits, history, links a
   assert.equal((await read()).revision, initial.revision);
 
   const projection = await read(a, { ...freeTextHeader, ...freeTextStyleHeader,
-    'X-MonApp-Visit-Projection-Channel': a.ready.projectionChannel });
+    'X-Canevif-Visit-Projection-Channel': a.ready.projectionChannel });
   assert.match(projection.projectionBasis, /^[a-f0-9]{64}$/u);
   a.live.socket.send(JSON.stringify({ type: 'projection-base', basis: projection.projectionBasis }));
   const ordinaryMove = await confirm({ id: randomUUID(), kind: 'update', objectId: other.id, expectedCreatedRevision: generations.get(other.id),
@@ -263,7 +263,7 @@ test('guest free-text style capability fences individual edits, history, links a
   assert.deepEqual(scene.data.objects.find(object => object.id === text.id), { ...text, ...move.patch,
     fontStyle: 'italic', fontWeight: 'bold', textAlign: 'right', textColor: '#456789' });
   const archive = await f.call(`${path}/native-archive`, { ...account, extraHeaders: { ...account.extraHeaders,
-    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+    'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } });
   assert.deepEqual(archive.data.textFormats, [{ objectId: text.id, format }]);
   member.send({ type: 'breakout-start', draftScope: memberInitial.draftScope,
     rooms: rooms.map(room => ({ frameId: room.id, name: room.text })), assignments: [], lockNavigation: true });
@@ -284,11 +284,11 @@ test('guest free-text style capability fences individual edits, history, links a
   assert.equal((await submit(color)).status, 401);
 });
 
-for (const variable of ['MONAPP_FREE_TEXT_STYLE_PREVIOUS_55', 'MONAPP_FREE_TEXT_STYLE_PREVIOUS_B101']) {
+for (const variable of ['CANEVIF_FREE_TEXT_STYLE_PREVIOUS_55', 'CANEVIF_FREE_TEXT_STYLE_PREVIOUS_B101']) {
   test(`guest free-text style survives rolling downgrade with ${variable}`, {
     timeout: 30_000, skip: process.env[variable] ? false : `Set ${variable} to the exact historical server/index.mjs`,
   }, async t => {
-    const { createMonAppServer: previous } = await import(pathToFileURL(process.env[variable]).href);
+    const { createCanevifServer: previous } = await import(pathToFileURL(process.env[variable]).href);
     const { f, account, path, text, a, read, submit, confirm, change, history, initial } = await freeTextStyleFixture(t, previous);
     assert.equal(initial.contribution.freeTextStyle, undefined);
     await f.restart(undefined, true);
@@ -315,13 +315,13 @@ for (const variable of ['MONAPP_FREE_TEXT_STYLE_PREVIOUS_55', 'MONAPP_FREE_TEXT_
 }
 const notice = type => message => message.type === type;
 
-const connectorCapability = { 'X-MonApp-Visitor-Connectors': '1' };
-const connectorSnapshotCapabilities = { ...connectorCapability, 'X-MonApp-Visitor-Basic-Shapes': '1' };
+const connectorCapability = { 'X-Canevif-Visitor-Connectors': '1' };
+const connectorSnapshotCapabilities = { ...connectorCapability, 'X-Canevif-Visitor-Basic-Shapes': '1' };
 
 async function guestConnectorFixture(t, additionalScene = {}) {
   const f = await fixture(t);
   const owner = await f.account('Membre de recette des connecteurs');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const from = note('ancre-post-it', { x: -180, y: 25 });
   const to = { id: 'ancre-rectangle', type: 'rect', x: 120, y: 80, w: 140, h: 90 };
   const spare = { id: 'ancre-ellipse', type: 'ellipse', x: 240, y: 210, w: 100, h: 80 };
@@ -391,7 +391,7 @@ test('guest round notes negotiate creation only and keep native history, project
   const f = await guestConnectorFixture(t);
   const guest = await f.issue('contribute');
   const active = await f.connect(guest);
-  const caps = { 'X-MonApp-Visitor-Round-Notes': '1' };
+  const caps = { 'X-Canevif-Visitor-Round-Notes': '1' };
   const submit = (body, extra = caps) => f.post(guest, active.ready.scope, body, extra);
   const snapshot = async (extra = caps, version) => (await f.get(guest, extra, version)).data;
   const legacy = await snapshot({});
@@ -404,18 +404,18 @@ test('guest round notes negotiate creation only and keep native history, project
   const create = { id: randomUUID(), kind: 'create', object };
   assert.equal((await f.post(guest, '0'.repeat(64), create, caps)).status, 401);
   for (const value of [undefined, '0', ['1', '1']]) {
-    assert.equal((await submit(create, value ? { 'X-MonApp-Visitor-Round-Notes': value } : {})).status, 400);
+    assert.equal((await submit(create, value ? { 'X-Canevif-Visitor-Round-Notes': value } : {})).status, 400);
   }
   for (const fields of [{ shape: 'rectangle' }, { shape: null }, { locked: true }, { frameParentId: f.nested.frameParentId },
     { type: 'text', color: undefined }, { type: 'ellipse' }]) {
-    assert.equal((await submit({ ...create, object: { ...object, ...fields } }, { ...caps, 'X-MonApp-Visitor-Free-Text': '1' })).status, 400);
+    assert.equal((await submit({ ...create, object: { ...object, ...fields } }, { ...caps, 'X-Canevif-Visitor-Free-Text': '1' })).status, 400);
   }
   assert.equal((await snapshot()).revision, current.revision);
   const created = await submit(create);
   assert.equal(created.status, 200, created.data.code);
   assert.deepEqual((await submit(create)).data, { ...created.data, duplicate: true });
   assert.equal((await submit({ ...create, object: { ...object, shape: undefined } })).status, 409);
-  const projected = await snapshot({ ...caps, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel });
+  const projected = await snapshot({ ...caps, 'X-Canevif-Visit-Projection-Channel': active.ready.projectionChannel });
   assert.equal(projected.contribution.roundNotes, true);
   assert.equal(projected.contribution.history.undo, create.id);
   assert.deepEqual(projected.objects.find(item => item.id === object.id), object);
@@ -455,7 +455,7 @@ test('guest round notes negotiate creation only and keep native history, project
   assert.equal((await f.memberCall()).data.revision, before.revision);
 });
 
-const removalCapability = { 'X-MonApp-Visitor-Note-Removal': '1' };
+const removalCapability = { 'X-Canevif-Visitor-Note-Removal': '1' };
 
 test('guest note removal restores native rich text and fences stale commands and receipts', { timeout: 20_000 }, async t => {
   const richNote = note('post-it-enrichi-a-retirer', { text: 'Réserve', y: 170 });
@@ -519,7 +519,7 @@ test('guest note removal restores native rich text and fences stale commands and
   const memberHistory = (await f.memberCall('/history')).data.history;
   assert.equal(memberHistory.find(item => item.revision === deleted.data.revision)?.restorable, true);
 
-  const projectionHeaders = { ...removalCapability, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel };
+  const projectionHeaders = { ...removalCapability, 'X-Canevif-Visit-Projection-Channel': active.ready.projectionChannel };
   const projected = await f.get(guest, projectionHeaders);
   assert.match(projected.data.projectionBasis, /^[a-f0-9]{64}$/u);
   active.send({ type: 'projection-base', basis: projected.data.projectionBasis });
@@ -614,12 +614,12 @@ test('guest connectors publish one native object and preserve v9 history through
   const from = f.anchor(initial.data, f.from);
   const to = f.anchor(initial.data, f.to);
   assert.ok(from.createdRevision < 0 && to.createdRevision < 0);
-  const old = await f.get(guest, { 'X-MonApp-Visitor-Basic-Shapes': '1' }, initial.data.version);
+  const old = await f.get(guest, { 'X-Canevif-Visitor-Basic-Shapes': '1' }, initial.data.version);
   assert.equal(old.status, 200);
   assert.notEqual(old.data.version, initial.data.version);
   assert.equal(old.data.contribution.connectors, undefined);
   assert.equal(old.data.contribution.notes.find(item => item.id === from.objectId).connectorAnchor, undefined);
-  assert.equal((await f.get(guest, { 'X-MonApp-Visitor-Connectors': ['1', '1'] })).data.contribution.connectors, undefined);
+  assert.equal((await f.get(guest, { 'X-Canevif-Visitor-Connectors': ['1', '1'] })).data.contribution.connectors, undefined);
 
   const create = f.command(from, to);
   const created = await send(create);
@@ -662,7 +662,7 @@ test('guest connectors publish one native object and preserve v9 history through
   assert.deepEqual(archive.data.objects.find(object => object.id === connector.id), connector);
 
   assert.match(active.ready.projectionChannel, /^[a-f0-9]{64}$/u);
-  const projectionHeaders = { ...connectorSnapshotCapabilities, 'X-MonApp-Visit-Projection-Channel': active.ready.projectionChannel };
+  const projectionHeaders = { ...connectorSnapshotCapabilities, 'X-Canevif-Visit-Projection-Channel': active.ready.projectionChannel };
   const projected = await f.get(guest, projectionHeaders);
   assert.equal(projected.status, 200);
   assert.equal(projected.data.revision, createdAt);
@@ -765,7 +765,7 @@ test('guest connectors recheck role, published anchors and incarnations before w
   assertRejected(await send(f.command(from, from)), [400, 409]);
   assertRejected(await send({ ...f.command(from, to), text: 'Champ absent du contrat' }), [400]);
   assertRejected(await send(f.command(from, to), {}), [400]);
-  assertRejected(await send(f.command(from, to), { 'X-MonApp-Visitor-Connectors': ['1', '1'] }), [400]);
+  assertRejected(await send(f.command(from, to), { 'X-Canevif-Visitor-Connectors': ['1', '1'] }), [400]);
   assertRejected(await send(f.command(from, to), undefined, 'f'.repeat(64)), [401]);
   assert.deepEqual(await read(), scopeBeforeDenials);
 
@@ -826,7 +826,7 @@ test('guest connectors recheck role, published anchors and incarnations before w
   assert.deepEqual(await read(), final);
 });
 
-const connectorStylesCapabilities = { ...connectorSnapshotCapabilities, 'X-MonApp-Visitor-Connector-Styles': '1' };
+const connectorStylesCapabilities = { ...connectorSnapshotCapabilities, 'X-Canevif-Visitor-Connector-Styles': '1' };
 
 async function guestConnectorStyleFixture(t) {
   const f = await guestConnectorFixture(t);
@@ -874,7 +874,7 @@ test('guest connector styles preserve exact optional fields and scoped v10 recei
   assert.equal(added.status, 200, added.data?.code);
   assert.equal((await f.get(connectorSnapshotCapabilities)).contribution.history.undo, earlier.id);
 
-  const projectionHeaders = { ...connectorStylesCapabilities, 'X-MonApp-Visit-Projection-Channel': f.live.ready.projectionChannel };
+  const projectionHeaders = { ...connectorStylesCapabilities, 'X-Canevif-Visit-Projection-Channel': f.live.ready.projectionChannel };
   async function attest() {
     const offered = await f.get(projectionHeaders);
     assert.match(offered.projectionBasis, /^[a-f0-9]{64}$/u);
@@ -958,7 +958,7 @@ test('guest connector styles reject stale fields, anchors and connector identity
   await reject(f.edit('lineRoute', null, 'invalid'), 400);
   await reject(f.edit('strokeWidth', 4.5, 33), 400);
   await reject(f.edit('stroke', null, 'transparent'), 400);
-  await reject(f.edit('linePattern', null, 'dotted'), 400, { 'X-MonApp-Visitor-Connector-Styles': '1' });
+  await reject(f.edit('linePattern', null, 'dotted'), 400, { 'X-Canevif-Visitor-Connector-Styles': '1' });
   await reject(f.edit('linePattern', null, 'dotted'), 401, undefined, null);
   await reject(f.edit('linePattern', null, 'dotted'), 401, undefined, 'f'.repeat(64));
   await reject(f.edit('linePattern', null, 'dotted'), 403, { ...connectorStylesCapabilities, Origin: 'https://other.example.test' });
@@ -1043,7 +1043,7 @@ test('a guest connector supports anchors at opposite coordinate limits with a bo
 test('visitor and reader share the same link-free rich text projection across revisions', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
-  const accountPin = { 'X-MonApp-Account': owner.id };
+  const accountPin = { 'X-Canevif-Account': owner.id };
   const sticky = note('styled-sticky', { text: 'Note lisible\nLigne suivante', linkUrl: destination });
   const label = note('styled-text', { type: 'text', text: 'Texte lisible' });
   const linkOnly = note('destination-only');
@@ -1219,7 +1219,7 @@ test('guest free-text permissions count toward the snapshot byte limit', { timeo
   assert.equal(ordinary.status, 200);
   assert.equal(ordinary.data.objects.length, objectCount);
   const optIn = await f.call(snapshots, { cookie: admitted.cookie,
-    extraHeaders: { ...pin(link.id), 'X-MonApp-Visitor-Free-Text': '1' } });
+    extraHeaders: { ...pin(link.id), 'X-Canevif-Visitor-Free-Text': '1' } });
   assert.equal(optIn.status, 413);
   assert.equal(optIn.data.code, 'visitor_board_too_large');
 });
@@ -1229,7 +1229,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const owner = await f.account('Lou');
   const boardObjects = [note('plain-import', { linkUrl: destination }), note('rich-import'), note('locked-import', { locked: true }),
     note('group-a', { groupId: 'made-by-owner' }), note('group-b', { groupId: 'made-by-owner' })];
-  const imported = await f.call('/api/boards/import', { cookie: owner.cookie, method: 'POST', extraHeaders: { 'X-MonApp-Account': owner.id },
+  const imported = await f.call('/api/boards/import', { cookie: owner.cookie, method: 'POST', extraHeaders: { 'X-Canevif-Account': owner.id },
     body: { format: 'canevif-board', version: 2, name: 'Recette direct visiteur',
       scene: { objects: boardObjects, textFormats: [{ objectId: 'rich-import', format: { version: 1,
         label: { basis: 'Note', runs: [{ start: 0, end: 4, link: destination }] } } }] } } });
@@ -1242,7 +1242,7 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   const ownerState = await member.next(notice('snapshot'));
   assert.equal(ownerState.visitorContribution, true);
   const delegated = await f.call(path + '/read-grants', { cookie: owner.cookie, method: 'POST',
-    extraHeaders: { 'X-MonApp-Account': owner.id }, body: { label: 'Flux témoin', lifetime: '1h' } });
+    extraHeaders: { 'X-Canevif-Account': owner.id }, body: { label: 'Flux témoin', lifetime: '1h' } });
   assert.equal(delegated.status, 201);
 
   const issued = await f.call(path + '/visitor-link', { cookie: owner.cookie, method: 'POST', body: { role: 'contribute', durationHours: 1 } });
@@ -1374,7 +1374,7 @@ test('a guest updates only the effective sticky color and keeps undo, replay and
   const plain = note(randomUUID());
   const decorated = note(randomUUID(), { color: '#f9e1a9', fill: '#f5c8d3' });
   const format = { version: 1, label: { basis: decorated.text, runs: [{ start: 0, end: 4, underline: true }] } };
-  const accountPin = { 'X-MonApp-Account': owner.id };
+  const accountPin = { 'X-Canevif-Account': owner.id };
   const ownerAccess = { cookie: owner.cookie, extraHeaders: accountPin };
   const imported = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
     body: { format: 'canevif-board', version: 2, name: 'Recette couleur', scene: {
@@ -1469,7 +1469,7 @@ test('a guest updates only the effective sticky color and keeps undo, replay and
   const changedDecorated = { ...decorated, fill: mint };
   assert.deepEqual((await reload(guest)).objects.find(object => object.id === decorated.id), changedDecorated);
   const archive = await f.call(path + '/native-archive', { ...ownerAccess,
-    extraHeaders: { ...accountPin, 'X-MonApp-Native-Archive-Version': '2' } });
+    extraHeaders: { ...accountPin, 'X-Canevif-Native-Archive-Version': '2' } });
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.data.textFormats, [{ objectId: decorated.id, format }]);
 
@@ -1538,7 +1538,7 @@ test('a guest resizes one sticky with an exact geometry guard, durable history a
   const f = await fixture(t);
   const owner = await f.account('Dimensions de recette');
   const target = note(randomUUID(), { text: 'Post-it de recette', color: '#bde9e1' });
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const created = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST', body: { name: 'Recette dimensions', objects: [target] } });
   assert.equal(created.status, 201);
   const boardId = created.data.board.id;
@@ -1672,7 +1672,7 @@ test('a guest resizes one sticky with an exact geometry guard, durable history a
 test('a guest updates individual sticky text styles with reversible absent values and no link edits', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const sticky = note('styled-sticky', { w: 221, h: 151, color: '#bde9e1' });
   const locked = note('locked-sticky', { locked: true });
   const label = note('separate-text', { type: 'text' });
@@ -1769,7 +1769,7 @@ test('a guest updates individual sticky text styles with reversible absent value
   assert.equal((await snapshot()).revision, last.revision);
   assert.deepEqual(last.objects.find(item => item.id === sticky.id), { ...sticky, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'left', textColor: '#333333' });
   const native = await f.call(path + '/native-archive', { ...ownerAccess, extraHeaders: { ...ownerAccess.extraHeaders,
-    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+    'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } });
   assert.equal(native.status, 200);
   assert.deepEqual(native.data.textFormats, [{ objectId: sticky.id, format }]);
   assert.equal((await f.call(path + '/visitor-link/' + link.id, { ...ownerAccess, method: 'DELETE' })).status, 200);
@@ -1779,7 +1779,7 @@ test('a guest updates individual sticky text styles with reversible absent value
 test('a guest rich draft keeps canonical links while formatting a selection and retains no-link text editing', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Lou');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const linked = note('selection-linked', { text: 'Alpha Bravo' });
   const plain = note('selection-plain');
   delete plain.text;
@@ -1885,7 +1885,7 @@ test('a guest rich draft keeps canonical links while formatting a selection and 
 test('guest free-text capability gates typed writes, scoped receipts and both history heads', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Membre de recette texte');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const sticky = note('free-text-sticky');
   const linkedText = note('free-text-linked', { type: 'text', text: 'Alpha Bravo' });
   const locked = note('free-text-locked', { type: 'text', locked: true });
@@ -1912,7 +1912,7 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
     return (await live.next(notice('ready'))).scope;
   }
   const scope = await connect();
-  const freeTextHeader = { 'X-MonApp-Visitor-Free-Text': '1' };
+  const freeTextHeader = { 'X-Canevif-Visitor-Free-Text': '1' };
   const read = async (enable = true, version, customHeaders) => {
     const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
       cookie, extraHeaders: { ...pin(link.id), ...(enable && freeTextHeader), ...customHeaders },
@@ -1936,7 +1936,7 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   assert.equal((await read(true, legacy.version)).unchanged, undefined);
   assert.deepEqual(initial.contribution.notes, legacy.contribution.notes);
   assert.equal(Object.hasOwn(legacy.contribution, 'freeText'), false);
-  assert.equal(Object.hasOwn((await read(false, undefined, { 'X-MonApp-Visitor-Free-Text': ['1', '1'] })).contribution, 'freeText'), false);
+  assert.equal(Object.hasOwn((await read(false, undefined, { 'X-Canevif-Visitor-Free-Text': ['1', '1'] })).contribution, 'freeText'), false);
   assert.deepEqual(initial.contribution.freeText.history, { undo: false, redo: false });
   const [permission] = initial.contribution.freeText.objects;
   assert.deepEqual(initial.contribution.freeText.objects.map(object => object.id), [linkedText.id]);
@@ -1948,7 +1948,7 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   const object = note(randomUUID(), { type: 'text', text: 'Texte libre' });
   const create = { id: randomUUID(), kind: 'create', object };
   assert.equal((await submit(create, false)).status, 400);
-  assert.equal((await submit(create, false, { 'X-MonApp-Visitor-Free-Text': ['1', '1'] })).status, 400);
+  assert.equal((await submit(create, false, { 'X-Canevif-Visitor-Free-Text': ['1', '1'] })).status, 400);
   assert.equal((await submit({ ...create, object: { ...object, color: '#ffeeee' } })).status, 400);
   const creation = await confirm(create);
   assert.deepEqual((await read()).contribution.history, { undo: create.id, redo: null });
@@ -1956,7 +1956,7 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   assert.deepEqual((await read()).contribution.freeText.history, { undo: true, redo: false });
   assert.equal((await submit(create, false)).status, 400);
   assert.deepEqual((await confirm(create)), { ...creation, duplicate: true });
-  assert.equal((await submit(create, true, { 'X-MonApp-Visit-Scope': 'f'.repeat(64) })).status, 401);
+  assert.equal((await submit(create, true, { 'X-Canevif-Visit-Scope': 'f'.repeat(64) })).status, 401);
 
   const move = { id: randomUUID(), kind: 'update', objectType: 'text', objectId: object.id, expectedCreatedRevision: creation.createdRevision,
     expected: { x: 0, y: 0 }, patch: { x: 30, y: 50 } };
@@ -1995,7 +1995,7 @@ test('guest free-text capability gates typed writes, scoped receipts and both hi
   assert.equal((await submit({ ...rich, id: randomUUID(), textFormat: null })).data.code, 'rich_text_changed');
   assert.deepEqual((await read()).textFormats, [{ objectId: linkedText.id, format: styled }]);
   const archive = await f.call(path + '/native-archive', { ...ownerAccess, extraHeaders: { ...ownerAccess.extraHeaders,
-    'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' } });
+    'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' } });
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.data.textFormats, [{ objectId: linkedText.id, format: format(linkedText.text, [
     { start: 0, end: 5, bold: true, link: destination }, { start: 5, end: 6, bold: true }, { start: 6, end: 11, bold: true, link: hidden },
@@ -2101,7 +2101,7 @@ test('guest basic shape permissions count toward the snapshot byte limit', { tim
   assert.equal(ordinary.status, 200);
   assert.equal(ordinary.data.objects.length, objectCount);
   const optIn = await f.call(snapshots, { cookie: redeemed.cookie,
-    extraHeaders: { ...pin(link.id), 'X-MonApp-Visitor-Basic-Shapes': '1' } });
+    extraHeaders: { ...pin(link.id), 'X-Canevif-Visitor-Basic-Shapes': '1' } });
   assert.equal(optIn.status, 413);
   assert.equal(optIn.data.code, 'visitor_board_too_large');
 });
@@ -2109,7 +2109,7 @@ test('guest basic shape permissions count toward the snapshot byte limit', { tim
 test('guest basic shape capability gates geometry, v7 history and durable scoped receipts', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Membre de recette formes');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const rect = note('basic-existing', { type: 'rect' });
   const ellipse = note('basic-legacy-ellipse', { type: 'ellipse', shape: 'rounded-rectangle' });
   const castEllipse = note('basic-rect-ellipse', { type: 'rect', shape: 'ellipse' });
@@ -2145,8 +2145,8 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
     return { live, scope: (await live.next(notice('ready'))).scope };
   }
   let { live, scope } = await connect();
-  const shapes = { 'X-MonApp-Visitor-Basic-Shapes': '1' };
-  const text = { 'X-MonApp-Visitor-Free-Text': '1' };
+  const shapes = { 'X-Canevif-Visitor-Basic-Shapes': '1' };
+  const text = { 'X-Canevif-Visitor-Free-Text': '1' };
   const both = { ...shapes, ...text };
   const read = async (capability = shapes, version, visitor = actor, status = 200) => {
     const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
@@ -2170,7 +2170,7 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
   assert.notEqual(initial.version, old.version);
   assert.equal((await read(shapes, initial.version)).unchanged, true);
   assert.equal(Object.hasOwn(old.contribution, 'basicShapes'), false);
-  assert.equal(Object.hasOwn((await read({ 'X-MonApp-Visitor-Basic-Shapes': ['1', '1'] })).contribution, 'basicShapes'), false);
+  assert.equal(Object.hasOwn((await read({ 'X-Canevif-Visitor-Basic-Shapes': ['1', '1'] })).contribution, 'basicShapes'), false);
   assert.equal(Object.hasOwn(initial.contribution, 'freeText'), false);
   assert.deepEqual(initial.contribution.notes, old.contribution.notes);
   assert.deepEqual(initial.contribution.basicShapes.history, { undo: null, redo: null });
@@ -2318,7 +2318,7 @@ test('guest basic shape capability gates geometry, v7 history and durable scoped
 test('guest shape colors isolate fields, remove absent values and keep v8 receipts scoped', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const owner = await f.account('Membre de recette couleurs des formes');
-  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-MonApp-Account': owner.id } };
+  const ownerAccess = { cookie: owner.cookie, extraHeaders: { 'X-Canevif-Account': owner.id } };
   const rect = note('shape-color-target', { type: 'rect', stroke: '#294c68a0' });
   const ellipse = note('named-color-ellipse', { type: 'ellipse', fill: 'seagreen' });
   const seeded = await f.call('/api/boards/import', { ...ownerAccess, method: 'POST',
@@ -2350,8 +2350,8 @@ test('guest shape colors isolate fields, remove absent values and keep v8 receip
   const b = await admit();
   const oldMember = await member();
   const newerMember = await member(['noteStyleResets', '1'], ['noteTextStyleResets', '1']);
-  const shapes = { 'X-MonApp-Visitor-Basic-Shapes': '1' };
-  const colors = { 'X-MonApp-Visitor-Shape-Colors': '1' };
+  const shapes = { 'X-Canevif-Visitor-Basic-Shapes': '1' };
+  const colors = { 'X-Canevif-Visitor-Shape-Colors': '1' };
   const both = { ...shapes, ...colors };
   const read = async (capability = both, version) => {
     const response = await f.call(snapshots + (version ? '?version=' + encodeURIComponent(version) : ''), {
@@ -2375,7 +2375,7 @@ test('guest shape colors isolate fields, remove absent values and keep v8 receip
   assert.deepEqual(initial.contribution.shapeColors.history, { undo: null, redo: null });
   assert.equal(Object.hasOwn(initialShapes.contribution, 'shapeColors'), false);
   assert.equal(Object.hasOwn((await read(colors)).contribution, 'shapeColors'), false);
-  assert.equal(Object.hasOwn((await read({ ...shapes, 'X-MonApp-Visitor-Shape-Colors': ['1', '1'] })).contribution, 'shapeColors'), false);
+  assert.equal(Object.hasOwn((await read({ ...shapes, 'X-Canevif-Visitor-Shape-Colors': ['1', '1'] })).contribution, 'shapeColors'), false);
   assert.equal((await read(both, initial.version)).unchanged, true);
   const generation = object => initial.contribution.basicShapes.objects.find(permission => permission.id === object.id).createdRevision;
   const change = (object, shapeColor, before, after) => ({ id: randomUUID(), kind: 'update', objectType: object.type, shapeColor,
@@ -2811,7 +2811,7 @@ test('a contributing visitor follows the tools kept for the participants', { tim
   const attempts = {
     sticky: { body: () => ({ id: randomUUID(), kind: 'create', object: note(randomUUID()) }), headers: {} },
     text: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'text', text: 'Titre', x: 10, y: 20, w: 200, h: 60 } }), headers: freeTextHeader },
-    shapes: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'rect', x: 40, y: 260, w: 140, h: 90, stroke: '#243e52', fill: '#ffffffff' } }), headers: { 'X-MonApp-Visitor-Basic-Shapes': '1' } },
+    shapes: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'rect', x: 40, y: 260, w: 140, h: 90, stroke: '#243e52', fill: '#ffffffff' } }), headers: { 'X-Canevif-Visitor-Basic-Shapes': '1' } },
   };
   for (const tool of Object.keys(attempts)) {
     await hide([tool]);
@@ -2845,7 +2845,7 @@ test('a guest is told that a grid note stays in place, and keeps contributing', 
   assert.equal(organized.status, 200, JSON.stringify(organized.data));
   const guest = await f.issue('contribute');
   const active = await f.connect(guest);
-  const capabilities = { ...removalCapability, 'X-MonApp-Visitor-Note-Resize': '1' };
+  const capabilities = { ...removalCapability, 'X-Canevif-Visitor-Note-Resize': '1' };
   const snapshot = async () => (await f.get(guest, capabilities)).data;
   const before = await snapshot();
   const { createdRevision, removable } = before.contribution.notes.find(item => item.id === target.id);

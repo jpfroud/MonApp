@@ -8,7 +8,7 @@
 import { asking, unasked } from './asker.mjs';
 import { visitHolds } from './visitor-links.mjs';
 
-export function createLastingAnswers({ store, every = 1000, report = error => console.error('MonApp lasting answers:', error.code ?? error.name) }) {
+export function createLastingAnswers({ store, every = 1000, report = error => console.error('Canevif lasting answers:', error.code ?? error.name) }) {
   const answers = new Set(); // { response, request, since }
   let timer;
 

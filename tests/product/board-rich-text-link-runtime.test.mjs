@@ -101,9 +101,9 @@ test('pinned link clients keep two links, lists and the object link independent 
   assert.equal(JSON.stringify(listProjection).includes(one), false);
 
   const path = `${route(board.id)}/native-archive`;
-  const pinned = { 'X-MonApp-Account': f.owner.id };
-  const version = { 'X-MonApp-Native-Archive-Version': '2' };
-  const withLinks = { 'X-MonApp-Native-Archive-Links': '1' };
+  const pinned = { 'X-Canevif-Account': f.owner.id };
+  const version = { 'X-Canevif-Native-Archive-Version': '2' };
+  const withLinks = { 'X-Canevif-Native-Archive-Links': '1' };
   const old = await f.call(path);
   assert.equal(old.status, 200);
   assert.equal(Object.hasOwn(old.data, 'textFormats'), false);
@@ -169,7 +169,7 @@ test('invalid range URLs fail atomically in rich edits and native imports, leavi
     const rejected = formats(object.text, { runs: [{ start: 0, end: 1, link }] });
     await refused(author, edit(object, accepted.revision, approved, rejected), 'invalid_request');
     const result = await f.call('/api/boards/import', 'POST', { format: 'canevif-board', version: 2, name: 'Lien invalide',
-      scene: { objects: [object], textFormats: [{ objectId: object.id, format: rejected }] } }, { 'X-MonApp-Account': f.owner.id });
+      scene: { objects: [object], textFormats: [{ objectId: object.id, format: rejected }] } }, { 'X-Canevif-Account': f.owner.id });
     assert.equal(result.status, 400);
   }
   const library = await f.call('/api/boards');

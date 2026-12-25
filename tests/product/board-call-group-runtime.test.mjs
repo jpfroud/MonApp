@@ -11,10 +11,10 @@ import { startBoardCallGroup } from '../../server/board-call-group-runtime.mjs';
 import { createBoardCallSupervisorClient } from '../../server/board-call-supervisor-client.mjs';
 
 const enabled = {
-  MONAPP_BOARD_GROUP_CALLS: '1',
-  MONAPP_BOARD_CALLS: '1',
-  MONAPP_PUBLIC_ORIGIN: 'https://board.example.test',
-  MONAPP_SECURE_COOKIES: '1',
+  CANEVIF_BOARD_GROUP_CALLS: '1',
+  CANEVIF_BOARD_CALLS: '1',
+  CANEVIF_PUBLIC_ORIGIN: 'https://board.example.test',
+  CANEVIF_SECURE_COOKIES: '1',
 };
 
 function fixture() {
@@ -62,7 +62,7 @@ function fixture() {
 test('the default and explicit disabled modes do not touch the private relay or its secrets', async () => {
   const f = fixture();
   for (const flag of [undefined, '0']) {
-    assert.equal(await startBoardCallGroup({ ...enabled, MONAPP_BOARD_GROUP_CALLS: flag }, f.options), undefined);
+    assert.equal(await startBoardCallGroup({ ...enabled, CANEVIF_BOARD_GROUP_CALLS: flag }, f.options), undefined);
   }
   assert.deepEqual(f.inputs, []);
   assert.deepEqual(f.leases, []);
@@ -82,8 +82,8 @@ test('an absent supervisor or a refused initial lease keeps the group unavailabl
 
 test('an invalid group option fails closed without selecting the direct mode', async () => {
   const f = fixture();
-  for (const env of [{ ...enabled, MONAPP_BOARD_GROUP_CALLS: 'true' }, { ...enabled, MONAPP_BOARD_CALLS: '0' },
-    { ...enabled, MONAPP_PUBLIC_ORIGIN: 'http://board.example.test' }, { ...enabled, MONAPP_SECURE_COOKIES: '0' }]) {
+  for (const env of [{ ...enabled, CANEVIF_BOARD_GROUP_CALLS: 'true' }, { ...enabled, CANEVIF_BOARD_CALLS: '0' },
+    { ...enabled, CANEVIF_PUBLIC_ORIGIN: 'http://board.example.test' }, { ...enabled, CANEVIF_SECURE_COOKIES: '0' }]) {
     const runtime = await startBoardCallGroup(env, f.options);
     assert.equal(runtime.adapter.groupRelay.available(), false);
     assert.equal(runtime.adapter.groupRelay.open({ boardId: 'board', generation: 'generation' }), null);
@@ -101,7 +101,7 @@ test('a configured runtime uses a single exact instance and lease before opening
     const { groupRelay, signal } = runtime.adapter;
     assert.equal(groupRelay.available(), true);
     assert.equal(signal.relayOrigin, 'http://media:7880');
-    assert.deepEqual(f.inputs, ['/run/secrets/monapp-call-group/api-key', '/run/secrets/monapp-call-group/api-secret']);
+    assert.deepEqual(f.inputs, ['/run/secrets/canevif-call-group/api-key', '/run/secrets/canevif-call-group/api-secret']);
     assert.equal(f.leases.length, 1);
     assert.equal(f.leases[0].id, f.instance);
     assert.ok(f.leases[0].holderId);
@@ -374,8 +374,8 @@ test('a shorter concurrent stop budget reaches the same supervisor incarnation',
 });
 
 test('the private client and supervisor agree on the instance, its holder and the stop acknowledgement', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'monapp-group-client-'));
-  const endpoint = process.platform === 'win32' ? "\\\\.\\pipe\\monapp-call-test-" + randomUUID() : join(directory, 'relay.sock');
+  const directory = await mkdtemp(join(tmpdir(), 'canevif-group-client-'));
+  const endpoint = process.platform === 'win32' ? "\\\\.\\pipe\\canevif-call-test-" + randomUUID() : join(directory, 'relay.sock');
   const child = new EventEmitter();
   child.kill = signal => {
     queueMicrotask(() => child.emit('exit', null, signal));

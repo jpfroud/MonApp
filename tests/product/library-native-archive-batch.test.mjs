@@ -18,7 +18,7 @@ async function fixture(t) {
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, editor] = await Promise.all(['Lou Sauvegarde', 'Iris Sauvegarde'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path, {
-    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id },
+    cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id },
   });
   const submit = (actor, body) => call(actor, boardsPath + '/import', 'POST', body);
   const scene = { objects: [note], textFormats, gridAreas: [] };
@@ -33,7 +33,7 @@ async function fixture(t) {
   const batch = (actor, body, pin = actor?.id) => fetch(app.url + batchPath, {
     method: 'POST', signal: AbortSignal.timeout(6000),
     headers: { 'Content-Type': 'application/json', ...(actor && { Cookie: actor.cookie }),
-      ...(pin == null ? {} : { 'X-MonApp-Account': pin }) },
+      ...(pin == null ? {} : { 'X-Canevif-Account': pin }) },
     body: JSON.stringify(body),
   });
   const grant = (boardId) => call(owner, boardsPath + '/' + boardId + '/share', 'POST', { email: editor.email, role: 'editor' });
@@ -159,7 +159,7 @@ test('classification preserves the owner’s archive and rejects a mixed selecti
   const allowed = await f.batch(f.owner, selection);
   assert.equal(allowed.status, 200);
   const [entry] = Object.entries(unzipSync(new Uint8Array(await allowed.arrayBuffer())));
-  assert.match(entry[0], /^01 - .+\.monapp\.json$/u);
+  assert.match(entry[0], /^01 - .+\.canevif\.json$/u);
   assert.doesNotMatch(entry[0], /[/\\\p{C}]/u);
   assert.equal(JSON.parse(strFromU8(entry[1])).name, name);
 });

@@ -61,8 +61,8 @@ function waitForProjection(page, path, matches = () => true) {
 }
 
 async function expectSketchProjection(response, copyId, source, original, sketch) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('11');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-frame-projection')).toBe('11');
   expect(await response.headerValue('cache-control')).toBe('no-store');
   const { copies, materials } = await response.json();
   expect(copies).toEqual([{ id: copyId, material: 0 }]);
@@ -101,7 +101,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await json(await owner.request.put(targetPath + '/start-view', { data: { x: 0, y: 0, zoom: 1 } }));
       const { draftScope } = await json(await owner.request.get(targetPath));
       const { copyId } = await json(await owner.request.post(copiesPath, {
-        headers: { 'X-MonApp-Account': user.id },
+        headers: { 'X-Canevif-Account': user.id },
         data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: -70, y: -160 },
       }), 201);
       const persisted = await json(await reader.request.get(targetPath));
@@ -144,7 +144,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
 
-      const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+      const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
       expect(cookie).toBeTruthy();
       writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`, [['account', user.id]]);
       await writer.open;
@@ -176,7 +176,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       const masked = waitForProjection(reader, copiesPath, async response => (await response.json()).materials?.length === 0);
       await json(await owner.request.delete(sourcePath + '/share?email=' + encodeURIComponent(email)));
       const revoked = await masked;
-      expect(await revoked.request().headerValue('x-monapp-frame-projection')).toBe('11');
+      expect(await revoked.request().headerValue('x-canevif-frame-projection')).toBe('11');
       expect(await revoked.json()).toEqual({ copies: [{ id: copyId }], materials: [] });
       await expectPaint(canvas, neutral, []);
       await expect(result).toHaveCount(0);

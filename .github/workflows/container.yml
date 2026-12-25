@@ -1,4 +1,4 @@
-name: MonApp Linux container
+name: Canevif Linux container
 
 on:
   workflow_call:
@@ -26,8 +26,8 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build the Linux image
-        run: docker build --target production --tag monapp-container:ci .
+        run: docker build --target production --tag canevif-container:ci .
       - name: Verify the non-root runtime, persisted data and forced restart
-        run: node scripts/check-container.mjs monapp-container:ci
+        run: node scripts/check-container.mjs canevif-container:ci
       - name: Run Compose with its own PostgreSQL, then back it up and restore it
-        run: scripts/check-compose-postgres.sh monapp-container:ci
+        run: scripts/check-compose-postgres.sh canevif-container:ci

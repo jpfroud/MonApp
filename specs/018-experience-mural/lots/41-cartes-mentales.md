@@ -18,7 +18,7 @@
 
 **Dans le code.** `createMindMapBranch` (`src/mind-map.ts`) ne regarde que les enfants du même parent, d’où la superposition ; `mermaidMindmapObjects` (`src/mermaid-mindmap.ts`) range déjà un arbre sans recouvrement : en tirer une fonction commune. Ajout : `addMindMapBranch` (`src/App.tsx`, 7 014). Touches : `onKeyboard` (`src/Canvas.tsx`, 7 415). Déplacement : `prepareMove` (6 358). Suppression : `removeSelected` (`src/App.tsx`, 10 815). Repli : `collapsedMindMapBranches` (3 473), dans la page. Points 1 à 8 : aucune donnée nouvelle. Point 9 : une liaison n’est pas un objet, seulement `mindMapParentId` sur le nœud enfant ; son étiquette serait un champ facultatif de ce nœud. `server/validation.mjs` (156) refuse de changer ce parent : une commande qui refuse les boucles, et un drapeau de `snapshot`.
 
-**À confirmer par le propriétaire.** Style, épaisseur et couleur des liaisons : écrits, éteints par `MONAPP_MIND_MAP_BRANCH_STYLES` ; à allumer selon `docs/operations/rolling.md`.
+**À confirmer par le propriétaire.** Style, épaisseur et couleur des liaisons : écrits, éteints par `CANEVIF_MIND_MAP_BRANCH_STYLES` ; à allumer selon `docs/operations/rolling.md`.
 
 **Décisions prises en autonomie.**
 - Un nœud déplacé emporte ses descendants. Écarté : le déplacer seul. C’est la lecture qui accorde les deux phrases de l’aide.

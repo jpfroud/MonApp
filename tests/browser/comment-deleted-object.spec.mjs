@@ -3,7 +3,7 @@ import { answer, bubble, button, card, drag, expectTip, field, message, panel, p
 import { commentOption, openAtStartView, redoReady, slowReceipts, undoReady } from './support.mjs';
 
 const surface = view => view.getByTestId('board-canvas');
-const selectionTools = view => view.locator('.monapp-canvas__selection-toolbar[data-positioned]');
+const selectionTools = view => view.locator('.canevif-canvas__selection-toolbar[data-positioned]');
 const middle = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
 async function select(view, { x, y }) {

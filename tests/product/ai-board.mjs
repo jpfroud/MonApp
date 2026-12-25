@@ -6,7 +6,7 @@ import { startFakeLlm } from './fake-llm.mjs';
 /** Un tableau, ses personnes et un faux LLM, pour les essais de l’IA. */
 export const note = (id, text, x = 0, y = 0) => ({ id, type: 'sticky', text, x, y, w: 160, h: 160 });
 export const code = ({ status, data }) => `${status} ${data?.code ?? ''}`.trim();
-export const everyKind = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+export const everyKind = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
 
 export async function fixture(t, { ai = true, env = {}, answer, organization: inSpace = false, objects = [] } = {}) {
   const database = await temporaryDatabase();
@@ -16,10 +16,10 @@ export async function fixture(t, { ai = true, env = {}, answer, organization: in
   const sockets = [];
   t.after(async () => { for (const live of sockets) await live.close(); await app?.close(); await llm.close(); await database.close(); });
   app = await startServer(database.path, { staticDir: null, aiOptions: { log: entry => logs.push(entry),
-    env: ai ? { MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'petit-modele', ...env } : {} } });
+    env: ai ? { CANEVIF_AI_BASE_URL: llm.url, CANEVIF_AI_MODEL: 'petit-modele', ...env } : {} } });
   const people = {};
   for (const name of ['owner', 'editor', 'reader', 'outsider']) people[name] = await account(app.url, `${name} Secret`);
-  const call = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id, ...headers } });
+  const call = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id, ...headers } });
   const ok = async (...args) => { const answered = await call(...args); assert.ok(answered.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${code(answered)}`); return answered.data; };
   let board;
   let path;
@@ -54,7 +54,7 @@ export async function fixture(t, { ai = true, env = {}, answer, organization: in
   /** Rend la réponse HTTP, ou les lignes reçues. */
   async function ask(person, feature, objectIds, { options, prompt, draftScope, signal, language, pin = person.id } = {}) {
     const scope = draftScope ?? (await call(person, at)).data.draftScope ?? randomUUID();
-    const response = await fetch(`${app.url}${at}/ai/${feature}`, { method: 'POST', signal, headers: { Cookie: person.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-MonApp-Account': pin }), ...(language && { 'Accept-Language': language }) },
+    const response = await fetch(`${app.url}${at}/ai/${feature}`, { method: 'POST', signal, headers: { Cookie: person.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-Canevif-Account': pin }), ...(language && { 'Accept-Language': language }) },
       body: JSON.stringify({ draftScope: scope, objectIds, ...(options && { options }), ...(prompt !== undefined && { prompt }) }) });
     const text = await response.text();
     if (response.status !== 200) return { status: response.status, data: JSON.parse(text) };

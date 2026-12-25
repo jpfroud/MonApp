@@ -10,7 +10,7 @@ async function fixture(page, { text = 'Post-it de départ', list = [], empty = f
   const identity = await page.request.get('/api/auth/me');
   expect(identity.status()).toBe(200);
   const { user } = await identity.json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const note = { id: randomUUID(), type: 'sticky', text, x: -320, y: -70, w: 166, h: 104, fill: '#bde9e1' };
   const scene = { objects: empty ? [] : [note], textFormats: list.length ? [{ objectId: note.id,
     format: { version: 1, label: { basis: text, runs: [], list } } }] : [] };
@@ -143,7 +143,7 @@ test('Tab indents an existing rich list before considering a new sticky note', a
   await expect(field).toHaveCount(0);
   await expect.poll(async () => {
     const reply = await page.request.get(board.path + '/native-archive', { headers: {
-      ...board.headers, 'X-MonApp-Native-Archive-Version': '2',
+      ...board.headers, 'X-Canevif-Native-Archive-Version': '2',
     } });
     expect(reply.status()).toBe(200);
     const archive = await reply.json();

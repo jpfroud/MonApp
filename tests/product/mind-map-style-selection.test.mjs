@@ -76,9 +76,9 @@ function command(scene, field, choices) {
 }
 
 async function historicalFactory(modulePath) {
-  const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
+  const { createCanevifServer } = await import(pathToFileURL(modulePath).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -100,8 +100,8 @@ async function fixture(t, objects, textFormats = [], factory = startServer) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader] = await Promise.all(['Célia Carte', 'Noa Édition', 'Lou Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, extraHeaders) => request(app.url, path, { cookie: actor.cookie, method, body, headers: {
-    'X-MonApp-Account': actor.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Version': '2',
-    'X-MonApp-Native-Archive-Links': '1', ...extraHeaders,
+    'X-Canevif-Account': actor.id, 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Version': '2',
+    'X-Canevif-Native-Archive-Links': '1', ...extraHeaders,
   } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Carte mentale', format: 'canevif-board', version: 2,
     scene: { objects, textFormats } });
@@ -366,7 +366,7 @@ test('collective font replaces only family, preserves empty label defaults and p
   const styled = await f.scene();
   assert.deepEqual(styled.objects, before.objects);
   const archive = async () => {
-    const response = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined, { 'X-MonApp-Native-Archive-Links': '1' });
+    const response = await f.call(f.owner, f.path + '/native-archive', 'GET', undefined, { 'X-Canevif-Native-Archive-Links': '1' });
     assert.equal(response.status, 200);
     return response;
   };
@@ -505,7 +505,7 @@ test('sticky family admits 200 imported notes with long identifiers and rejects 
   await reject(writer.client, extra, 'invalid_request');
 });
 
-for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_2C']) {
+for (const variable of ['CANEVIF_MIND_MAP_STYLE_PREVIOUS_55', 'CANEVIF_MIND_MAP_STYLE_PREVIOUS_B101', 'CANEVIF_MIND_MAP_STYLE_PREVIOUS_2C']) {
   test('sticky collective family remains readable and rejects reuse as individual edits across the exact prior server ' + variable, {
     timeout: 20_000, skip: !process.env[variable],
   }, async t => {
@@ -545,7 +545,7 @@ for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_ST
   });
 }
 
-const priorFontServer = process.env.MONAPP_STICKY_RICH_FONT_PREVIOUS;
+const priorFontServer = process.env.CANEVIF_STICKY_RICH_FONT_PREVIOUS;
 test('pre-existing mind-map family receipts stay replayable without granting the old server the sticky family envelope', {
   timeout: 20_000, skip: !priorFontServer,
 }, async t => {
@@ -696,7 +696,7 @@ test('an object family batch admits 200 imported text and shape labels with long
   assert.equal((await f.scene()).revision, before.revision + 400);
 });
 
-const priorObjectFontServer = process.env.MONAPP_OBJECT_RICH_FONT_PREVIOUS;
+const priorObjectFontServer = process.env.CANEVIF_OBJECT_RICH_FONT_PREVIOUS;
 test('the exact prior 2c14539 server reads newly formatted text and shapes while refusing the unfamiliar group command', {
   timeout: 20_000, skip: !priorObjectFontServer,
 }, async t => {
@@ -783,7 +783,7 @@ test('collective font admits 200 imported nodes and bounds the complete reversib
   assert.deepEqual(restored.objects, before.objects);
 });
 
-for (const variable of ['MONAPP_MIND_MAP_STYLE_PREVIOUS_55', 'MONAPP_MIND_MAP_STYLE_PREVIOUS_B101']) {
+for (const variable of ['CANEVIF_MIND_MAP_STYLE_PREVIOUS_55', 'CANEVIF_MIND_MAP_STYLE_PREVIOUS_B101']) {
   test(`mind-map style preserves exact values and receipts across rolling downgrade via ${variable}`, {
     timeout: 20_000, skip: !process.env[variable],
   }, async t => {

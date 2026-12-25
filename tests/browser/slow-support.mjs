@@ -27,7 +27,7 @@ export async function openBoard(page, member, extra = [], textFormats = []) {
   const [left, right, apart] = [note('Gauche', -300, { groupId }), note('Droite', -160, { groupId }), note('À part', 160, { fill: '#cbdcfa' })];
   const objects = [left, right, apart, ...extra];
   const created = await page.request.post('/api/boards/import', textFormats.length ? {
-    headers: { 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    headers: { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' },
     data: { format: 'canevif-board', version: 2, name: 'Réponses lentes', scene: { objects, textFormats } },
   } : { data: { name: 'Réponses lentes', objects } });
   expect(created.status()).toBe(201);

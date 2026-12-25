@@ -12,7 +12,7 @@ import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { createBoardByApi, grantByApi, openAtStartView, registerByApi, openExport } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
 const grid = (page, name) => panel(page).getByRole('group', { name, exact: true });
@@ -235,7 +235,7 @@ test('quand l’animateur retire les images, le panneau des icônes encore ouver
     await show(editor);
     const scene = async () => (await page.request.get('/api/boards/' + id)).json();
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const limited = await page.request.patch(`/api/boards/${id}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+    const limited = await page.request.patch(`/api/boards/${id}/workshop/tools`, { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope: (await scene()).draftScope, expectedVersion: 0, active: true, images: false, drawing: true } });
     expect(limited.status()).toBe(200);
     await expect(button(editor, 'Icônes')).toHaveCount(0);
@@ -316,7 +316,7 @@ test('de loin, une icône ou une forme sans fond garde son dessin, seule ou parm
     const imported = await page.request.post('/api/boards/import', { data: { name: 'De loin', objects } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
-    const view = await page.request.put(`/api/boards/${board.id}/start-view`, { headers: { 'X-MonApp-Account': user.id }, data: { x: 0, y: 0, zoom: 0.3 } });
+    const view = await page.request.put(`/api/boards/${board.id}/start-view`, { headers: { 'X-Canevif-Account': user.id }, data: { x: 0, y: 0, zoom: 0.3 } });
     expect(view.status()).toBe(200);
     await page.goto('/?board=' + board.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -731,7 +731,7 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     const owner = await view({ width: 1100, height: 820 });
     await registerByApi(owner, 'Atelier des icônes');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+    const headers = { 'X-Canevif-Account': user.id, Origin: origin };
     const objects = [image(randomUUID(), libraryIcon('rocket', '#d03a54'), -150), image(randomUUID(), firstIcon('star', '#7742c8'), 30),
       { ...image(randomUUID(), encodeCroppedIcon('house', iconPaths.get('house'), '#087b74', { left: 0, top: 30, width: 110, height: 150 }), 0), y: 130, w: 110, h: 150 }];
     const imported = await owner.request.post('/api/boards/import', { headers, data: { name: 'Repères', objects } });

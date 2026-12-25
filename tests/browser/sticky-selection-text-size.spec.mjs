@@ -161,7 +161,7 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await page.evaluate(() => {
     window.toolbarVisibilityTransitions = 0;
     document.addEventListener('transitionrun', event => {
-      if (event.propertyName === 'visibility' && event.target.closest('.monapp-canvas__selection-toolbar')) {
+      if (event.propertyName === 'visibility' && event.target.closest('.canevif-canvas__selection-toolbar')) {
         window.toolbarVisibilityTransitions += 1;
       }
     });

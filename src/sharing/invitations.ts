@@ -41,7 +41,7 @@ export function useInvitations({ boardId, accountId, request, enabled, members }
   useEffect(() => {
     if (!enabled) { setInvitations([]); return; }
     const controller = new AbortController();
-    void request<{ invitations: Invitation[] }>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId })
+    void request<{ invitations: Invitation[] }>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': accountId })
       .then(result => {
         if (controller.signal.aborted) return;
         setInvitations(result.invitations.map(item => ({ ...item, ...known(accountId, item.id) })));
@@ -58,7 +58,7 @@ export function useInvitations({ boardId, accountId, request, enabled, members }
     return () => window.removeEventListener('focus', refresh);
   }, [enabled, refresh]);
 
-  const send = <T,>(method: string, body?: unknown) => request<T>(path, method, body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+  const send = <T,>(method: string, body?: unknown) => request<T>(path, method, body, AbortSignal.timeout(8000), { 'X-Canevif-Account': accountId });
   return {
     invitations, failed, refresh,
     /** L’invitation préparée ici pour cette adresse, même employée depuis : la liste, relue à chaque arrivée, ne la montre alors plus. */

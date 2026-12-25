@@ -38,7 +38,7 @@ async function fixture(t) {
   const boardId = imported.data.board.id;
   const path = `/api/boards/${boardId}`;
   const call = (actor, suffix, method = 'GET', body, headers = {}, url = app.url) => request(url, path + suffix, {
-    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers },
+    cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers },
   });
   assert.equal((await call(owner, '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   assert.equal((await call(owner, '/share', 'POST', { email: viewer.email, role: 'viewer' })).status, 200);
@@ -56,7 +56,7 @@ async function fixture(t) {
     return installed;
   }
   const statePath = target => `/object-lock/${target.id}?v3=1`;
-  const scopeHeaders = live => ({ 'X-MonApp-Draft-Scope': live.snapshot.draftScope });
+  const scopeHeaders = live => ({ 'X-Canevif-Draft-Scope': live.snapshot.draftScope });
   const read = (actor, live, target, url) => call(actor, statePath(target), 'GET', undefined, scopeHeaders(live), url);
   const command = (live, generation, token = null, mode = 'facilitator') => ({ operationId: randomUUID(), draftScope: live.snapshot.draftScope,
     expectedGeneration: generation, expectedToken: token, mode });
@@ -88,7 +88,7 @@ test('V3 individual placement is negotiated only after migration, preserves perm
   const { generation } = readResult.data;
   assert.equal(readResult.data.mode, 'open');
   assert.equal((await call(owner, statePath(shape))).status, 403);
-  assert.equal((await call(owner, statePath(shape), 'GET', undefined, { ...f.scopeHeaders(live), 'X-MonApp-Account': editor.id })).status, 403);
+  assert.equal((await call(owner, statePath(shape), 'GET', undefined, { ...f.scopeHeaders(live), 'X-Canevif-Account': editor.id })).status, 403);
   assert.equal((await read(viewer, live, shape)).status, 403);
   assert.equal((await read(outsider, live, shape)).status, 404);
   assert.deepEqual((await read(editor, peer, shape)).data, { ordinaryUnlockAllowed: false });
@@ -171,7 +171,7 @@ test('visitor movement followed by undo invalidates the V3 mixed batch preview',
     const confirm = { ...selection, version: send(selection).preview.version, requestId: randomUUID(), mode: 'facilitator' };
     const link = store.visitorLinks.create(board.id, owner.id, 3_600_000, null, 'contribute');
     const { token } = store.visitorLinks.redeem(link.token, null);
-    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
     const linkId = link.link.id;
     const [{ scope }] = store.visitorLinks.liveStates([{ sessionHash, linkId }]);
     const target = store.visitorLinks.snapshot(sessionHash, null, linkId).contribution.notes.find(item => item.id === note.id);

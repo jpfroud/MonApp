@@ -46,7 +46,7 @@ test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed
   const releasePath = `${lockPath}?v3-release=1`;
   const listPath = `${path}/object-lock?v3-release=1`;
   const call = (actor, suffix, method = 'GET', body, headers = {}) => request(app.url, suffix, { cookie: actor.cookie, method, body,
-    headers: { 'X-MonApp-Account': actor.id, ...headers } });
+    headers: { 'X-Canevif-Account': actor.id, ...headers } });
   assert.equal((await call(owner, path + '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
   assert.equal((await call(owner, path + '/share', 'POST', { email: viewer.email, role: 'viewer' })).status, 200);
   async function connect(actor, capable = true) {
@@ -61,8 +61,8 @@ test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed
   assert.equal(writer.snapshot.facilitatorLockV3Release, true);
   assert.equal(collaborator.snapshot.facilitatorLockV3Release, true);
   assert.equal(legacy.snapshot.facilitatorLockV3Release, undefined);
-  const ownerHeaders = { 'X-MonApp-Draft-Scope': writer.snapshot.draftScope };
-  const editorHeaders = { 'X-MonApp-Draft-Scope': collaborator.snapshot.draftScope };
+  const ownerHeaders = { 'X-Canevif-Draft-Scope': writer.snapshot.draftScope };
+  const editorHeaders = { 'X-Canevif-Draft-Scope': collaborator.snapshot.draftScope };
   const change = (mode, generation, token) => ({ operationId: randomUUID(), draftScope: writer.snapshot.draftScope,
     expectedGeneration: generation, expectedToken: token, mode });
   const boardId = imported.data.board.id;
@@ -86,7 +86,7 @@ test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed
   {
     using db = new DatabaseSync(database.path);
     db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)').run(boardId, rect.id, generationOfRect, token);
-    assert.throws(() => db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(rect), boardId, rect.id), /monapp_facilitator_lock/);
+    assert.throws(() => db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(rect), boardId, rect.id), /canevif_facilitator_lock/);
   }
   assert.equal((await call(owner, lockPath, 'PUT', change('open', generationOfRect, token))).status, 404);
   assert.equal((await update(writer, false)).code, 'object_locked');

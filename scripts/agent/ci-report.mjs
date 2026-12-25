@@ -1,4 +1,4 @@
-// Relevé court d’une passe « MonApp product checks », comparée aux précédentes de la branche.
+// Relevé court d’une passe « Canevif product checks », comparée aux précédentes de la branche.
 // node scripts/agent/ci-report.mjs [passe] [--causes]     dernière passe commencée sans argument ; --causes ajoute l’erreur de chaque échec
 // Les journaux lus sont résumés dans .local/ci : une passe terminée n’est téléchargée qu’une fois.
 import { execFile, execFileSync } from 'node:child_process';

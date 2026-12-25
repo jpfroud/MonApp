@@ -4,7 +4,7 @@ import { skinTones, type SkinTone } from './skin-tone';
 export type EmojiPreferences = { recent: readonly string[]; tone: SkinTone };
 export const recentEmojiLimit = 12;
 const untouched: EmojiPreferences = { recent: [], tone: 0 };
-const key = (accountId: string) => `monapp.emoji.v1:${accountId}`;
+const key = (accountId: string) => `canevif.emoji.v1:${accountId}`;
 let unsaved = untouched;
 
 export function readEmojiPreferences(accountId?: string): EmojiPreferences {

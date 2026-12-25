@@ -114,7 +114,7 @@ test('Group projection builds same-service User references and does not echo ext
   const row = { id: uuid(120), displayName: 'Équipe de documentation', externalId: 'Provider/group', members: [one, two],
     createdAt: '2026-02-01T12:00:00.000Z', lastModified: '2026-02-02T13:00:00.000Z', organizationId: uuid(50),
     memberNames: ['Donnée locale'], memberReferences: ['https://elsewhere.example.test/Users/example'] };
-  const base = 'https://monapp.example.test/scim/v2';
+  const base = 'https://canevif.example.test/scim/v2';
   const resource = scimGroupResource(row, `${base}/`);
   assert.deepEqual(resource, {
     schemas: [scimGroupSchema], id: row.id, displayName: row.displayName, externalId: row.externalId,

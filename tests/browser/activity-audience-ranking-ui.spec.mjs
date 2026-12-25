@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { expect, test as base } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 
 const ranking = page => page.getByRole('region', { name: 'Classement du quiz' });
@@ -12,7 +12,7 @@ const entry = { rank: 1, pseudonym: 'Cèdre 123', points: 2000 };
 const mine = { rank: 2, pseudonym: 'Nuage 456', points: 1000 };
 const nextCursor = 'position-opaque.2';
 const publication = { state: 'published', expiresInMs: 300_000, entries: [entry], mine, nextCursor };
-const sessionHeader = 'x-monapp-activity-session';
+const sessionHeader = 'x-canevif-activity-session';
 
 // A loopback service supplies controlled responses to the real UI. Authorization and TLS are tested separately.
 const test = base.extend({ audience: async ({ page }, use) => {
@@ -31,7 +31,7 @@ const test = base.extend({ audience: async ({ page }, use) => {
   });
   const index = await readFile(new URL('../../dist/index.html', import.meta.url));
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path });
+  const app = createCanevifServer({ dbPath: database.path });
   const errors = [];
   let origin;
 

@@ -26,7 +26,7 @@ for (const kind of ['named', 'automatic']) {
     const owner = await account(app.url, 'Lou Historique de grille');
     async function call(path, { method = 'GET', body, status = 200, headers = {} } = {}) {
       const response = await request(app.url, path, {
-        cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id, ...headers },
+        cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id, ...headers },
       });
       assert.equal(response.status, status, response.data?.code);
       return response.data;
@@ -87,7 +87,7 @@ for (const kind of ['named', 'automatic']) {
     const restored = await call(copyPath);
     assert.equal(restored.revision, 0);
     assert.deepEqual(restored.objects, preview.objects);
-    const archive = await call(`${copyPath}/native-archive`, { headers: { 'X-MonApp-Native-Archive-Version': '3' } });
+    const archive = await call(`${copyPath}/native-archive`, { headers: { 'X-Canevif-Native-Archive-Version': '3' } });
     assert.deepEqual(archive.textFormats, [styledNote]);
     await edit(copy.id, restored, { id: 'grid', expected, next: { ...grid, w: 220 } });
     const changedCopy = await call(copyPath);

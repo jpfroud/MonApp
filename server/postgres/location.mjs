@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 /**
- * L’adresse d’une base PostgreSQL, donnée par MONAPP_DB :
+ * L’adresse d’une base PostgreSQL, donnée par CANEVIF_DB :
  *   postgres://COMPTE@HÔTE:PORT/BASE?passwordFile=/…&ca=/…&files=/…
  * — passwordFile : fichier qui contient le mot de passe, monté depuis un Secret. Un mot de passe dans l’adresse est refusé : elle passe dans
  *   les journaux et la liste des processus ;
@@ -12,7 +12,7 @@ import { isAbsolute, join } from 'node:path';
  * — files : dossier de l’application où vit ce qui n’entre pas dans la base, comme la clé des liens visiteurs.
  */
 const known = new Set(['passwordFile', 'ca', 'tls', 'socket', 'files']);
-const wrong = message => Object.assign(new Error(`MONAPP_DB : ${message}`), { code: 'postgres_location_invalid' });
+const wrong = message => Object.assign(new Error(`CANEVIF_DB : ${message}`), { code: 'postgres_location_invalid' });
 
 export function postgresLocation(address) {
   let url;

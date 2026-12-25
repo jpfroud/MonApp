@@ -257,8 +257,8 @@ test('un texte mis en forme, coupé puis collé au clavier, revient entier, espa
   await expect.poll(async () => (await objectsOf(page, id)).length).toBe(1);
   const formats = async () => {
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const archive = await (await page.request.get(`/api/boards/${id}/native-archive`, { headers: { 'X-MonApp-Account': user.id,
-      'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' } })).json();
+    const archive = await (await page.request.get(`/api/boards/${id}/native-archive`, { headers: { 'X-Canevif-Account': user.id,
+      'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' } })).json();
     return JSON.stringify(archive).match(/"runs":\[.*?\]/gu);
   };
   const before = { text: (await objectsOf(page, id))[0].text, formats: await formats() };

@@ -109,7 +109,7 @@ test('classification protects selected text and clears a copied style held by th
     await registerByApi(member, 'Camille Édition');
     const { user } = await json(await page.request.get('/api/auth/me'));
     const { user: editorUser } = await json(await member.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', { headers, data: { name: 'Équipe Fragment' } }), 201);
     const root = `/api/organizations/${organization.id}`;
     const ordinary = { id: 'ordinary', name: 'Interne', description: '', color: 'blue', guidelineUrl: null };
@@ -172,7 +172,7 @@ test('classification protects selected text and clears a copied style held by th
     await expect(editor).toHaveCount(0);
     async function readArchive() {
       return json(await page.request.get(`${boardPath}/native-archive`, { headers: {
-        ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+        ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
       } }));
     }
     const saved = await readArchive();

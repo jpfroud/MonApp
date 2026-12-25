@@ -11,17 +11,17 @@ const lifetimeDays = 397; // Au-delà, certains navigateurs refusent un certific
 const renewalDays = 30;
 const checkEvery = day / 4;
 
-const wrong = message => new Error(`MONAPP_HTTPS : ${message}`);
+const wrong = message => new Error(`CANEVIF_HTTPS : ${message}`);
 
 /** `null` quand Canevif ne sert pas le HTTPS lui-même, ce qui est le cas par défaut. */
 export function httpsConfig(env, dbPath) {
-  if (env.MONAPP_HTTPS === undefined || env.MONAPP_HTTPS === '' || env.MONAPP_HTTPS === '0') return null;
-  if (env.MONAPP_HTTPS !== '1') throw wrong('la valeur doit être 0 ou 1.');
-  if (!env.MONAPP_PUBLIC_ORIGIN) throw wrong('MONAPP_PUBLIC_ORIGIN doit donner l’adresse https:// de Canevif.');
-  if (env.MONAPP_SECURE_COOKIES !== '1') throw wrong('MONAPP_SECURE_COOKIES=1 est nécessaire.');
-  const { MONAPP_HTTPS_CERT_FILE: certFile, MONAPP_HTTPS_KEY_FILE: keyFile } = env;
-  if (Boolean(certFile) !== Boolean(keyFile)) throw wrong('MONAPP_HTTPS_CERT_FILE et MONAPP_HTTPS_KEY_FILE vont ensemble.');
-  const name = new URL(env.MONAPP_PUBLIC_ORIGIN).hostname.replace(/^\[|\]$/gu, '');
+  if (env.CANEVIF_HTTPS === undefined || env.CANEVIF_HTTPS === '' || env.CANEVIF_HTTPS === '0') return null;
+  if (env.CANEVIF_HTTPS !== '1') throw wrong('la valeur doit être 0 ou 1.');
+  if (!env.CANEVIF_PUBLIC_ORIGIN) throw wrong('CANEVIF_PUBLIC_ORIGIN doit donner l’adresse https:// de Canevif.');
+  if (env.CANEVIF_SECURE_COOKIES !== '1') throw wrong('CANEVIF_SECURE_COOKIES=1 est nécessaire.');
+  const { CANEVIF_HTTPS_CERT_FILE: certFile, CANEVIF_HTTPS_KEY_FILE: keyFile } = env;
+  if (Boolean(certFile) !== Boolean(keyFile)) throw wrong('CANEVIF_HTTPS_CERT_FILE et CANEVIF_HTTPS_KEY_FILE vont ensemble.');
+  const name = new URL(env.CANEVIF_PUBLIC_ORIGIN).hostname.replace(/^\[|\]$/gu, '');
   return certFile ? { name, certFile, keyFile } : { name, ownFile: besideDatabase(dbPath, 'https.pem') };
 }
 
@@ -148,7 +148,7 @@ export async function prepareHttps(config, { now = Date.now, every = checkEvery 
       // Une connexion qui n’achève pas son ouverture part au bout de dix secondes, au lieu de deux minutes.
       const server = createServer({ ...options(current), handshakeTimeout: 10_000, ALPNProtocols: ['http/1.1'] }, handler);
       server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
-      const timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('MONAPP_HTTPS') ? error.message : `Canevif HTTPS : ${error.code ?? error.name}`)), every).unref();
+      const timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('CANEVIF_HTTPS') ? error.message : `Canevif HTTPS : ${error.code ?? error.name}`)), every).unref();
       server.once('close', () => clearInterval(timer));
       return server;
     },

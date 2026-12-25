@@ -560,12 +560,12 @@ export function startAutomaticVersions(versions, {
       const expiredBoard = tends() ? versions.expireAutomatic(time) : undefined;
       if (expiredBoard) changed.add(expiredBoard);
     } catch (error) {
-      console.error('MonApp automatic version cleanup:', error.code ?? error.name);
+      console.error('Canevif automatic version cleanup:', error.code ?? error.name);
     }
     try {
       for (const changedBoard of changed) onChange(changedBoard);
     } catch (error) {
-      console.error('MonApp automatic version notification:', error.code ?? error.name);
+      console.error('Canevif automatic version notification:', error.code ?? error.name);
     }
   }
 
@@ -578,7 +578,7 @@ export function startAutomaticVersions(versions, {
       finishDeparture(boardId, departure);
     } catch (error) {
       if (closed) return;
-      if (error.code !== 'version_capture_changed') console.error('MonApp automatic version:', error.code ?? error.name);
+      if (error.code !== 'version_capture_changed') console.error('Canevif automatic version:', error.code ?? error.name);
       // The existing lease is also the durable retry; never defer a replacement job.
       finishDeparture(boardId, departure, anchor.retryAt);
     } finally {
@@ -609,14 +609,14 @@ export function startAutomaticVersions(versions, {
         finishDeparture(boardId, departure);
       }
     } catch (error) {
-      console.error('MonApp automatic version:', error.code ?? error.name);
+      console.error('Canevif automatic version:', error.code ?? error.name);
       if (selected) {
         const { boardId, departure } = selected;
         const retryAt = time + automaticRetryDelay;
         finishDeparture(boardId, departure, retryAt);
         if (!captureExecutor) {
           try { versions.deferAutomatic(boardId, retryAt); } catch (retryError) {
-            console.error('MonApp automatic version retry:', retryError.code ?? retryError.name);
+            console.error('Canevif automatic version retry:', retryError.code ?? retryError.name);
           }
         }
       }

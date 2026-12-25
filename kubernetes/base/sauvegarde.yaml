@@ -2,8 +2,8 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: monapp-postgres-sauvegarde
-  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+  name: canevif-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
 spec:
   accessModes: [ReadWriteOnce]
   volumeMode: Filesystem
@@ -13,11 +13,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: monapp-postgres-sauvegarde
-  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+  name: canevif-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
 spec:
   podSelector:
-    matchLabels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+    matchLabels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
   policyTypes: [Ingress, Egress]
   ingress: []
   egress:
@@ -25,14 +25,14 @@ spec:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: openshift-dns } }
       ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }, { protocol: UDP, port: 5353 }, { protocol: TCP, port: 5353 }]
-    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: monapp-postgres } } }]
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: canevif-postgres } } }]
       ports: [{ protocol: TCP, port: 5432 }]
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: monapp-postgres-sauvegarde
-  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+  name: canevif-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
 spec:
   schedule: 17 2 * * *
   timeZone: Etc/UTC
@@ -42,13 +42,13 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     metadata:
-      labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+      labels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
     spec:
       backoffLimit: 2
       activeDeadlineSeconds: 7200
       template:
         metadata:
-          labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+          labels: { app.kubernetes.io/name: canevif-postgres-sauvegarde }
         spec:
           automountServiceAccountToken: false
           enableServiceLinks: false
@@ -68,7 +68,7 @@ spec:
               command: [bash, -c, 'for _ in {1..30}; do pg_isready -q && break; sleep 2; done; PGPASSWORD=$(cat /run/secrets/canevif-sauvegarde/backup-password) exec bash /outils/sauvegarder.sh']
               env:
                 - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
-                - { name: PGHOST, value: monapp-postgres.$(CANEVIF_PROJET).svc }
+                - { name: PGHOST, value: canevif-postgres.$(CANEVIF_PROJET).svc }
                 - { name: PGUSER, value: canevif_sauvegarde } # Lit toute la base, n’écrit rien.
                 - { name: PGSSLMODE, value: verify-full }
                 - { name: PGSSLROOTCERT, value: /run/config/canevif-postgres/ca.crt }
@@ -88,8 +88,8 @@ spec:
                 - { name: canevif-sauvegarde, mountPath: /run/secrets/canevif-sauvegarde, readOnly: true }
                 - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
           volumes:
-            - { name: sauvegardes, persistentVolumeClaim: { claimName: monapp-postgres-sauvegarde } }
+            - { name: sauvegardes, persistentVolumeClaim: { claimName: canevif-postgres-sauvegarde } }
             - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
-            - { name: outils, configMap: { name: monapp-postgres-sauvegarde, defaultMode: 0444 } }
+            - { name: outils, configMap: { name: canevif-postgres-sauvegarde, defaultMode: 0444 } }
             - { name: canevif-sauvegarde, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: backup-password, path: backup-password }] } }
-            - { name: canevif-postgres-ca, secret: { secretName: monapp-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }
+            - { name: canevif-postgres-ca, secret: { secretName: canevif-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

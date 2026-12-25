@@ -20,9 +20,9 @@ const batch = (scene, changes) => ({
 });
 
 async function historicalFactory(modulePath) {
-  const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
+  const { createCanevifServer } = await import(pathToFileURL(modulePath).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -47,7 +47,7 @@ async function fixture(t, objects, initialFactory = startServer) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Ari Édition', 'Noa Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, server = app) => request(server.url, path,
-    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Étiquettes d’une sélection', objects });
   assert.equal(imported.status, 201, imported.data?.message);
   const boardId = imported.data.board.id;
@@ -327,7 +327,7 @@ test('the 200-note tag batch carries full-length Unicode labels in a single atom
   assert.deepEqual((await f.scene()).objects, before.objects);
 });
 
-for (const variable of ['MONAPP_STICKY_TAGS_PREVIOUS_FE4', 'MONAPP_STICKY_TAGS_PREVIOUS_B101']) {
+for (const variable of ['CANEVIF_STICKY_TAGS_PREVIOUS_FE4', 'CANEVIF_STICKY_TAGS_PREVIOUS_B101']) {
   test(`tag batch survives a shared-volume rolling downgrade through ${variable}`, {
     timeout: 20_000, skip: process.env[variable] ? false : `Set ${variable} to the exact historical server/index.mjs`,
   }, async t => {

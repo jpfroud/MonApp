@@ -30,7 +30,7 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
           }
           if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
             const { purpose, draftScope } = JSON.parse(init.body);
-            if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+            if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
               return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
                 keyId: 'clock-test-board-key', key, leaseMs: budget }));
             }
@@ -111,7 +111,7 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       await context.setOffline(false);
       const request = page.waitForRequest(item => new URL(item.url()).pathname === '/api/auth/oidc/verify');
       await page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
-      expect(await (await request).headerValue('x-monapp-account')).toBe(user.id);
+      expect(await (await request).headerValue('x-canevif-account')).toBe(user.id);
     } else {
       await expect(page.getByTestId('board-canvas')).toBeVisible();
       await expect(input).toHaveValue('Saisie locale confidentielle');

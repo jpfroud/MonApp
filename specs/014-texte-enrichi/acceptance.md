@@ -1,6 +1,6 @@
 # Recette prévue · Texte enrichi sur le canevas
 
-Utiliser des tableaux et deux comptes synthétiques. Le propriétaire tient le rôle de référence et le second compte passe successivement par les droits éditeur et lecteur. Les essais associent l’identité du build et de chaque image à la révision confirmée, au scénario et au moteur. Lancer les tests produit ciblés, puis Chromium, Firefox et WebKit avec `MONAPP_ALL_BROWSERS=1` et un port isolé. Conserver les échecs et les limites techniques séparément.
+Utiliser des tableaux et deux comptes synthétiques. Le propriétaire tient le rôle de référence et le second compte passe successivement par les droits éditeur et lecteur. Les essais associent l’identité du build et de chaque image à la révision confirmée, au scénario et au moteur. Lancer les tests produit ciblés, puis Chromium, Firefox et WebKit avec `CANEVIF_ALL_BROWSERS=1` et un port isolé. Conserver les échecs et les limites techniques séparément.
 
 | Cas | Montage et résultat attendu | Traçabilité |
 | --- | --- | --- |

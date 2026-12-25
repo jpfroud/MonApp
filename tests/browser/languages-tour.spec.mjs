@@ -80,9 +80,9 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test('an English visitor enters and works without choosing a language', async ({ browser }) => {
     test.setTimeout(90_000);
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
-    process.env.MONAPP_ACTIVITY_AUDIENCE = '1';
+    process.env.CANEVIF_ACTIVITY_AUDIENCE = '1';
     const board = await visitorBoard(browser, { name: 'Roadmap', viewport, objects: [{ id: randomUUID(), type: 'sticky', x: -100, y: 0, w: 150, h: 110, text: 'Alpha' }] })
-      .finally(() => { delete process.env.MONAPP_ACTIVITY_AUDIENCE; });
+      .finally(() => { delete process.env.CANEVIF_ACTIVITY_AUDIENCE; });
     try {
       const guest = await board.open();
       const { address } = await board.link();

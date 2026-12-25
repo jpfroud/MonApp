@@ -69,7 +69,7 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
     if (!organization) return;
     const controller = new AbortController();
     void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution' | 'visitorRefusals'>>(`/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`, 'GET', undefined,
-      AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId })
+      AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': accountId })
       .then(data => { if (!controller.signal.aborted) setPolicy({ scope, links: data.visitorLinks === true, contribution: data.visitorContribution === true, refusals: data.visitorRefusals }); })
       .catch(() => { if (!controller.signal.aborted) setPolicy({ scope, failed: true }); });
     return () => controller.abort();

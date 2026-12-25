@@ -81,8 +81,8 @@ for (const width of [390, 1280]) {
         && new URL(request.url()).pathname === `/api/boards/${boardId}` && new URL(request.url()).search === '?metadata=1');
       const mutation = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === `/api/boards/${boardId}`);
       await button(rename, 'Enregistrer').click();
-      expect((await readback).headers()['x-monapp-account']).toBe(user.id);
-      expect((await mutation).headers()['x-monapp-account']).toBe(user.id);
+      expect((await readback).headers()['x-canevif-account']).toBe(user.id);
+      expect((await mutation).headers()['x-canevif-account']).toBe(user.id);
       await expect(rename).toHaveCount(0);
       await expect(actions(page, updatedName)).toBeFocused();
       await expect(button(page, `Favori « ${updatedName} »`)).toHaveAttribute('aria-pressed', 'true');
@@ -94,7 +94,7 @@ for (const width of [390, 1280]) {
       await expect(menu(member, updatedName).getByRole('menuitem')).toHaveText(['Ouvrir dans un onglet', 'Ajouter aux favoris', 'Partager',
         'Copier le lien du tableau', 'Informations', 'Quitter le tableau']);
       const revoke = await page.request.delete(`/api/boards/${boardId}/share?email=${encodeURIComponent(email)}`,
-        { headers: { 'X-MonApp-Account': user.id } });
+        { headers: { 'X-Canevif-Account': user.id } });
       expect(revoke.status()).toBe(200);
       await member.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(menu(member, updatedName)).toHaveCount(0);

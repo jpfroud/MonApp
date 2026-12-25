@@ -33,7 +33,7 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     const format = { version: 1, cells: [{ rowId: rowLayout.ids[0], columnId: fieldIds[0], format: {
       basis: 'Alpha', runs: [{ start: 0, end: 5, bold: true, link: 'https://links.example.test/grille' }],
     } }] };
-    const headers = { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Cell-Formats': '1' };
+    const headers = { 'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Cell-Formats': '1' };
     const { board } = await json(page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Copie indépendante', scene: {
         objects: [source], textFormats: [], ...portableTableFields([{ objectId: source.id, fields, rowLayout }]),
@@ -45,9 +45,9 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
     await grantByApi(page, board.id, editorEmail, 'editor');
     const readBoard = () => json(page.request.get(path));
-    const readFields = (actor, user, id) => json(actor.request.get(path + '/table-fields/' + id, { headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Table-Relations': '1' } }));
+    const readFields = (actor, user, id) => json(actor.request.get(path + '/table-fields/' + id, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Table-Relations': '1' } }));
     const archive = () => json(page.request.get(path + '/native-archive', { headers: {
-      ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
     } }));
 
     let view;
@@ -152,8 +152,8 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
     const format = { version: 1, cells: [{ rowId: rowLayout.ids[0], columnId: fieldIds[0], format: {
       basis: 'Alpha', runs: [{ start: 0, end: 5, bold: true, link: 'https://links.example.test/grille' }],
     } }] };
-    const headers = { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Cell-Formats': '1',
-      'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+    const headers = { 'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Cell-Formats': '1',
+      'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' };
     const { board } = await json(page.request.post('/api/boards/import', { headers, data: {
       format: 'canevif-board', version: 2, name: 'Copie groupée des grilles', scene: { objects: grids, textFormats: [],
         ...portableTableFields(grids.map(object => ({ objectId: object.id, fields, rowLayout }))),
@@ -255,7 +255,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
       const expectedCopy = { ...grids[index], id: item.objectId, x: grids[index].x + 834, y: grids[index].y, locked: false };
       expect(copied.objects.find(object => object.id === item.objectId)).toEqual(expectedCopy);
       expect(await json(page.request.get(path + '/table-fields/' + item.objectId, { headers: {
-        'X-MonApp-Account': owner.id, 'X-MonApp-Table-Relations': '1',
+        'X-Canevif-Account': owner.id, 'X-Canevif-Table-Relations': '1',
       } }))).toEqual({ generation: item.generation, fields, rowLayout });
     }
     const copiedFormats = (await archive()).tableTextFormats;

@@ -31,7 +31,7 @@ Le brouillon de couleur d'un post-it créé dans cette session reste ouvert pend
 
 Le déplacement du focus demandé lors du repositionnement de la barre conserve le contrôle d'origine. Si la personne avance déjà vers une autre commande avant la mesure de la barre, son choix de focus est respecté. Entrée active ainsi la commande actuellement ciblée, y compris le sélecteur personnalisé.
 
-Le client de recette a également été servi avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les douze parcours ciblés ont réussi sur Chromium, Firefox et WebKit au fil des passes et du rejeu ciblé après adaptation du témoin de retrait du panneau. Ils couvrent le glisser, le toucher, la modification des deux champs du fond, la réouverture après un changement concurrent, le contour de forme et le retour à l'absence de remplissage. Le mode de recette `MONAPP_VISITOR_COLOR_PREVIOUS_SERVER` désigne le fichier `server/index.mjs` du checkout historique, tandis que le rendu utilise le `dist` candidat.
+Le client de recette a également été servi avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les douze parcours ciblés ont réussi sur Chromium, Firefox et WebKit au fil des passes et du rejeu ciblé après adaptation du témoin de retrait du panneau. Ils couvrent le glisser, le toucher, la modification des deux champs du fond, la réouverture après un changement concurrent, le contour de forme et le retour à l'absence de remplissage. Le mode de recette `CANEVIF_VISITOR_COLOR_PREVIOUS_SERVER` désigne le fichier `server/index.mjs` du checkout historique, tandis que le rendu utilise le `dist` candidat.
 
 [Recette HTTPS de création et de note](../../tests/browser/visitor-tools.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-editing.spec.mjs) · [Contrat de contribution](contracts/contribution.md)
 
@@ -55,7 +55,7 @@ Complément à [US2](spec.md#us2--travailler-avec-un-membre-depuis-un-navigateur
 
 ### Contrat et plan de vérification
 
-Le contrat initial de création refuse `shape`. Le navigateur demande `X-MonApp-Visitor-Round-Notes: 1` lors de la lecture du tableau et de l’écriture de note. La projection de contribution répond par `roundNotes: true` et inclut cette option dans sa version. Le serveur accepte uniquement `shape: "ellipse"` sur une création `sticky` négociée. Une ancienne version peut donc encore lire les notes et employer le même historique. La forme participe à l’empreinte du reçu. Le serveur conserve ses contrôles de session, d’incarnation, de révision et de verrou.
+Le contrat initial de création refuse `shape`. Le navigateur demande `X-Canevif-Visitor-Round-Notes: 1` lors de la lecture du tableau et de l’écriture de note. La projection de contribution répond par `roundNotes: true` et inclut cette option dans sa version. Le serveur accepte uniquement `shape: "ellipse"` sur une création `sticky` négociée. Une ancienne version peut donc encore lire les notes et employer le même historique. La forme participe à l’empreinte du reçu. Le serveur conserve ses contrôles de session, d’incarnation, de révision et de verrou.
 
 Flux de création et de reprise
 

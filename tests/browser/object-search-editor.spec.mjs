@@ -19,7 +19,7 @@ test('a reader filters native text and shapes by their effective last editor', a
     expect(response.status()).toBe(201);
     const { board } = await response.json();
     await grantByApi(page, board.id, readerEmail, 'viewer');
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     sockets.push(live);
     await live.open;

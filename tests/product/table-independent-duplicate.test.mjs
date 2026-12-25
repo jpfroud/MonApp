@@ -79,7 +79,7 @@ async function fixture(t, now = Date.now) {
     restart(factory = createStore) { store.close(); store = factory(database.path, {}, {}, { now }); } };
 }
 
-const predecessor = process.env.MONAPP_TABLE_COPY_PREVIOUS_STORE;
+const predecessor = process.env.CANEVIF_TABLE_COPY_PREVIOUS_STORE;
 test('a received grid copy and its exact restoration survive a real previous store', { skip: !predecessor }, async t => {
   const f = await fixture(t);
   const { createStore: previous } = await import(pathToFileURL(resolve(predecessor)).href);

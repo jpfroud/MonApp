@@ -46,7 +46,7 @@ async function workshop(t, { through } = {}) {
   t.after(async () => { for (const live of lives) live.socket.terminate(); await app.close(); await database.close(); });
   const [owner, editor] = await Promise.all(['Nour', 'Luc'].map(name => account(app.url, name)));
   const call = async (person, path, method = 'GET', body) => {
-    const { status, data } = await request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+    const { status, data } = await request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
     assert.ok(status < 300, `${method} ${path} : ${status} ${data?.code}`);
     return data;
   };
@@ -253,7 +253,7 @@ test('une personne ne remplit pas la file d’un tableau : au-delà de 32 demand
   const { released } = await f.hold(id, 3_000);
   const first = editor.write({ kind: 'create', object: note() });
   await f.waits();
-  const ask = person => request(f.app.url, `/api/boards/${id}/comments`, { cookie: person.cookie, method: 'POST', body: { text: 'Avis' }, headers: { 'X-MonApp-Account': person.id } });
+  const ask = person => request(f.app.url, `/api/boards/${id}/comments`, { cookie: person.cookie, method: 'POST', body: { text: 'Avis' }, headers: { 'X-Canevif-Account': person.id } });
   const asked = Array.from({ length: 40 }, () => ask(f.editor));
   const settled = ask(f.owner);
   const statuses = (await Promise.all(asked)).map(({ status }) => status);
@@ -273,7 +273,7 @@ test('un regroupement joué par un poste nomme ses zones dans la langue de la pa
   for (const object of notes) await page.answered(page.write({ kind: 'create', object }));
   const preview = async (kind, language, more) => {
     const { status, data } = await request(f.app.url, `/api/boards/${id}/note-${kind}-clusters/preview`, { cookie: f.owner.cookie, method: 'POST',
-      body: { draftScope: page.scope, requestId: randomUUID(), noteIds: notes.map(note => note.id), ...more }, headers: { 'X-MonApp-Account': f.owner.id, 'X-MonApp-Language': language } });
+      body: { draftScope: page.scope, requestId: randomUUID(), noteIds: notes.map(note => note.id), ...more }, headers: { 'X-Canevif-Account': f.owner.id, 'X-Canevif-Language': language } });
     assert.equal(status, 200, data.code);
     return data.preview.groups.map(({ frame }) => frame.text);
   };
@@ -574,7 +574,7 @@ test('une écriture du fil principal renonce plutôt que de dormir sans fin, et 
   const sent = writer.write({ kind: 'create', object: note() });
   await new Promise(resolve => setTimeout(resolve, 300));
   const started = performance.now();
-  const { status } = await request(f.app.url, '/api/boards', { cookie: f.editor.cookie, method: 'POST', body: { name: 'Pendant ce temps' }, headers: { 'X-MonApp-Account': f.editor.id } });
+  const { status } = await request(f.app.url, '/api/boards', { cookie: f.editor.cookie, method: 'POST', body: { name: 'Pendant ce temps' }, headers: { 'X-Canevif-Account': f.editor.id } });
   const waited = performance.now() - started;
   assert.ok(status >= 500 && waited < 33_000, `${status} après ${Math.round(waited)} ms`);
   const quick = await f.join(f.editor, other);
@@ -596,8 +596,8 @@ test('un refus traverse les fils avec son code, ses champs et sa phrase à tradu
 });
 
 test('le nombre de postes se règle, et un fichier SQLite n’en a pas', () => {
-  assert.equal(deskCount({ MONAPP_BOARD_DESKS: '0' }), 0);
+  assert.equal(deskCount({ CANEVIF_BOARD_DESKS: '0' }), 0);
   assert.ok(deskCount({}) >= 2);
-  assert.throws(() => deskCount({ MONAPP_BOARD_DESKS: '99' }), /0 à 8/u);
+  assert.throws(() => deskCount({ CANEVIF_BOARD_DESKS: '99' }), /0 à 8/u);
   assert.equal(deskOptions([{ clock() {} }]), undefined, 'un essai qui prête ses fonctions reste sur place');
 });

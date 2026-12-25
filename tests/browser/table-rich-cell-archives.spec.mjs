@@ -7,7 +7,7 @@ import { openBoardMenu, chooseLibraryImport, registerByApi, openExport, showObje
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const online = page => expect(page.locator('#connection-status')).toContainText('En direct');
 const boardPath = id => `/api/boards/${id}`;
-const cellFormatsHeader = 'x-monapp-native-archive-cell-formats';
+const cellFormatsHeader = 'x-canevif-native-archive-cell-formats';
 
 async function assertRenderedCell(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
@@ -24,7 +24,7 @@ for (const version of [2, 3]) {
     const identity = await page.request.get('/api/auth/me');
     expect(identity.status()).toBe(200);
     const { user } = await identity.json();
-    const headers = { 'x-monapp-account': user.id, [cellFormatsHeader]: '1' };
+    const headers = { 'x-canevif-account': user.id, [cellFormatsHeader]: '1' };
     const basis = 'Préparer l’atelier';
     const table = { id: randomUUID(), type: 'table', x: 30, y: 55, w: 520, h: 300,
       text: serializeTableText([['Projet', 'Échéance'], [basis, '2026-12-05']]) };
@@ -53,7 +53,7 @@ for (const version of [2, 3]) {
       page.waitForRequest(request => new URL(request.url()).pathname === `${boardPath(original.id)}/native-archive` && request.method() === 'GET'),
       button(exporter, 'Exporter le tableau (JSON)').click(),
     ]);
-    expect(await exportRequest.allHeaders()).toMatchObject({ ...headers, 'x-monapp-native-archive-version': '3' });
+    expect(await exportRequest.allHeaders()).toMatchObject({ ...headers, 'x-canevif-native-archive-version': '3' });
     const buffer = await readFile(await download.path());
     const file = JSON.parse(buffer.toString('utf8'));
     expect(file).toMatchObject({ format: 'canevif-board', version, scene: portable });
@@ -93,7 +93,7 @@ for (const version of [2, 3]) {
       expect(copy.id).not.toBe(restored.id);
       await expect.poll(() => new URL(page.url()).searchParams.get('board')).toBe(copy.id);
       await assertRenderedCell(page, copy.id, table.id);
-      const copied = await page.request.get(`${boardPath(copy.id)}/native-archive`, { headers: { ...headers, 'x-monapp-native-archive-version': '3' } });
+      const copied = await page.request.get(`${boardPath(copy.id)}/native-archive`, { headers: { ...headers, 'x-canevif-native-archive-version': '3' } });
       expect(copied.status()).toBe(200);
       await expect(copied.json()).resolves.toMatchObject(portable);
     }

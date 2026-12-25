@@ -242,7 +242,7 @@ test('« Annuler » garde son aspect pendant les enregistrements', async ({ page
 test('le niveau de verrou choisi pendant que le verrou s’enregistre est appliqué, et son menu reste ouvert', async ({ page }) => {
   const { apart, canvas, id, noted, pick, receipts, settle } = await openBoard(page);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const mode = async () => (await (await page.request.get(`/api/boards/${id}/object-lock/${apart.id}`, { headers: { 'X-MonApp-Account': user.id } })).json()).mode;
+  const mode = async () => (await (await page.request.get(`/api/boards/${id}/object-lock/${apart.id}`, { headers: { 'X-Canevif-Account': user.id } })).json()).mode;
   const level = name => page.getByRole('menu', { name: 'Options de verrouillage', exact: true }).getByRole('menuitemradio', { name, exact: true });
   await pick(apart);
   receipts.hold();

@@ -298,7 +298,7 @@ test('during a private round the eraser is not offered, by its button or its key
   const id = await imported(page, [upper, lower]);
   const read = reader(page, id);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const started = await page.request.post(`/api/boards/${id}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+  const started = await page.request.post(`/api/boards/${id}/private-workshop`, { headers: { 'X-Canevif-Account': user.id },
     data: { action: 'start', anonymous: true, allowOthersToClose: false } });
   expect(started.ok()).toBe(true);
   await expect(page.getByText(/mode privé/iu).first()).toBeVisible();

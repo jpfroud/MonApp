@@ -114,7 +114,7 @@ test('the activity log goes back past a hundred lines, and filters by person and
       // Firefox ignore le contenu donné au constructeur de `ClipboardEvent`.
       Object.defineProperty(paste, 'clipboardData', { value: data });
       document.querySelector('[data-testid=board-canvas]').dispatchEvent(paste);
-    }, `MonApp/1\n${JSON.stringify(created)}`);
+    }, `Canevif/1\n${JSON.stringify(created)}`);
     await expect.poll(revision).toBe(106);
 
     await openBoardHistory(page);

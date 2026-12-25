@@ -1,23 +1,23 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: monapp
-  labels: { app.kubernetes.io/name: monapp }
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
 spec:
   maxUnavailable: 1
   unhealthyPodEvictionPolicy: AlwaysAllow
-  selector: { matchLabels: { app.kubernetes.io/name: monapp } }
+  selector: { matchLabels: { app.kubernetes.io/name: canevif } }
 ---
 # Demande un serveur de mesures : OpenShift l’a, un Kubernetes ordinaire souvent pas (metrics-server).
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: monapp
-  labels: { app.kubernetes.io/name: monapp }
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
 spec:
-  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: monapp }
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: canevif }
   minReplicas: 2
-  # 11 au plus : 16 pods tiennent ensemble (MONAPP_PODS_MAX), et une mise à jour en fait passer jusqu’à 5 de plus. Au-delà de 10, 16 connexions de plus par pod.
+  # 11 au plus : 16 pods tiennent ensemble (CANEVIF_PODS_MAX), et une mise à jour en fait passer jusqu’à 5 de plus. Au-delà de 10, 16 connexions de plus par pod.
   maxReplicas: 10
   # Une valeur, pas une part : un pod débordé attend sa base et plafonne vers 0,6 cœur. Mesures : docs/operations/plusieurs-pods.md.
   metrics: [{ type: Resource, resource: { name: cpu, target: { type: AverageValue, averageValue: 400m } } }]

@@ -35,11 +35,11 @@ const mostDesks = 8;
 const overtaken = 500;
 const isReading = ({ kind }) => kind === 'short' || kind === 'long';
 
-/** MONAPP_BOARD_DESKS : nombre de postes ; 0 joue tout dans le fil principal. */
+/** CANEVIF_BOARD_DESKS : nombre de postes ; 0 joue tout dans le fil principal. */
 export function deskCount(env) {
-  const asked = env.MONAPP_BOARD_DESKS;
+  const asked = env.CANEVIF_BOARD_DESKS;
   if (asked === undefined || asked === '') return Math.max(2, Math.min(4, availableParallelism() - 1));
-  if (!/^[0-8]$/u.test(asked)) throw new Error(`MONAPP_BOARD_DESKS attend un nombre de 0 à ${mostDesks}.`);
+  if (!/^[0-8]$/u.test(asked)) throw new Error(`CANEVIF_BOARD_DESKS attend un nombre de 0 à ${mostDesks}.`);
   return Number(asked);
 }
 /** Ce qu’un poste reçoit pour ouvrir le même stockage ; undefined s’il ne peut pas : un essai qui prête ses propres fonctions. */
@@ -47,7 +47,7 @@ export function deskOptions(options) {
   try { return structuredClone(options.map(item => item ?? {})); } catch { return undefined; }
 }
 
-export function createBoardDesks({ store, dbPath, options, count, publishComments = () => {}, forgetScene = () => {}, onLost = () => {}, pods, report = error => console.error('MonApp desks:', error.code ?? error.name) }) {
+export function createBoardDesks({ store, dbPath, options, count, publishComments = () => {}, forgetScene = () => {}, onLost = () => {}, pods, report = error => console.error('Canevif desks:', error.code ?? error.name) }) {
   const desks = new Set();
   const lines = new Map(); // Clé de file → { boardId, jobs, running, writing, held, urgent }.
   const bell = new Int32Array(new SharedArrayBuffer(4));

@@ -26,14 +26,14 @@ import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const environment = {
-  MONAPP_OIDC_ISSUER: 'https://127.0.0.1:4494/mock',
-  MONAPP_OIDC_CLIENT_ID: 'monapp-local-test',
-  MONAPP_OIDC_CLIENT_SECRET: 'fixture-credential',
-  MONAPP_PUBLIC_ORIGIN: 'https://127.0.0.1:4495',
+  CANEVIF_OIDC_ISSUER: 'https://127.0.0.1:4494/mock',
+  CANEVIF_OIDC_CLIENT_ID: 'canevif-local-test',
+  CANEVIF_OIDC_CLIENT_SECRET: 'fixture-credential',
+  CANEVIF_PUBLIC_ORIGIN: 'https://127.0.0.1:4495',
 };
-const issuer = environment.MONAPP_OIDC_ISSUER;
-const clientId = environment.MONAPP_OIDC_CLIENT_ID;
-const origin = environment.MONAPP_PUBLIC_ORIGIN;
+const issuer = environment.CANEVIF_OIDC_ISSUER;
+const clientId = environment.CANEVIF_OIDC_CLIENT_ID;
+const origin = environment.CANEVIF_PUBLIC_ORIGIN;
 const callbackPath = '/api/auth/oidc/callback';
 const callbackUrl = origin + callbackPath;
 const startPath = '/api/auth/oidc/start';
@@ -41,12 +41,12 @@ const linkPath = '/api/auth/oidc/link';
 const configPath = '/api/auth/oidc/config';
 const genericFailure = '/?oidc=error';
 const password = 'Local-fixture-password';
-const appCookie = (lines) => lines.find((line) => line.startsWith('monapp_session='))?.split(';')[0];
-const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-monapp-oidc='))?.split(';')[0];
+const appCookie = (lines) => lines.find((line) => line.startsWith('canevif_session='))?.split(';')[0];
+const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif-oidc='))?.split(';')[0];
 
 function mockProvider(options = {}) {
   return createOidcTestProvider({
-    issuer, clientId, clientSecret: environment.MONAPP_OIDC_CLIENT_SECRET, redirectUri: callbackUrl, ...options,
+    issuer, clientId, clientSecret: environment.CANEVIF_OIDC_CLIENT_SECRET, redirectUri: callbackUrl, ...options,
   });
 }
 
@@ -71,11 +71,11 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
 
   async function call(path, { method = 'GET', cookie, body, crossSite = false, accountId, originHeader, authorization,
     extraHeaders, bytes, binary = false, signal, beforeBody } = {}) {
-    const publicOrigin = new URL(options.oidcTest.env.MONAPP_PUBLIC_ORIGIN);
+    const publicOrigin = new URL(options.oidcTest.env.CANEVIF_PUBLIC_ORIGIN);
     const headers = { Host: publicOrigin.host };
     if (cookie) headers.Cookie = cookie;
     if (authorization !== undefined) headers.Authorization = authorization;
-    if (accountId !== undefined) headers['X-MonApp-Account'] = accountId;
+    if (accountId !== undefined) headers['X-Canevif-Account'] = accountId;
     if (originHeader !== undefined) {
       if (originHeader !== null) headers.Origin = originHeader;
     } else if (method !== 'GET' || crossSite) headers.Origin = crossSite ? new URL(issuer).origin : publicOrigin.origin;
@@ -110,7 +110,7 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
   }
 
   function liveSocket(path, cookie, accounts, query = []) {
-    const publicOrigin = new URL(options.oidcTest.env.MONAPP_PUBLIC_ORIGIN);
+    const publicOrigin = new URL(options.oidcTest.env.CANEVIF_PUBLIC_ORIGIN);
     const url = new URL(path, app.url.replace(/^http/u, 'ws'));
     for (const account of accounts) url.searchParams.append('account', account);
     for (const [name, value] of query) url.searchParams.append(name, value);
@@ -130,7 +130,7 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     return { id: result.data.user.id, name, email, cookie: appCookie(result.cookies) };
   }
   const complete = (path, cookie) => call(path, { cookie, crossSite: true });
-  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('monapp_session='.length)).digest('hex');
+  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('canevif_session='.length)).digest('hex');
   function proofFor(cookie, { includeAuthTime = false, includeFingerprints = false } = {}) {
     const hash = fixtureSessionHash(cookie);
     const db = new DatabaseSync(database.path, { readOnly: true });
@@ -204,7 +204,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const attempt = await callPost(linkPath, { password }, owner.cookie);
   assert.equal(attempt.status, 200);
   assert.equal(attempt.cookies.length, 1);
-  assert.match(attempt.cookies[0], /^__Host-monapp-oidc=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=300$/);
+  assert.match(attempt.cookies[0], /^__Host-canevif-oidc=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=300$/);
   assert.equal(attempt.cache, 'no-store');
   assert.equal(appCookie(attempt.cookies), undefined);
   const path = provider.authorize(attempt.data.authorizationUrl, 'stable-subject', { claims: { email: other.email } });
@@ -232,7 +232,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const cancelledPath = provider.authorize(completedByProvider.data.authorizationUrl, 'stable-subject');
   const localLogin = await callPost('/api/auth/login', { email: other.email, password }, flowCookie(completedByProvider.cookies));
   assert.ok(appCookie(localLogin.cookies));
-  assert.match(localLogin.cookies.find((line) => line.startsWith('__Host-monapp-oidc=')), /Max-Age=0$/);
+  assert.match(localLogin.cookies.find((line) => line.startsWith('__Host-canevif-oidc=')), /Max-Age=0$/);
   assert.equal((await complete(cancelledPath, flowCookie(completedByProvider.cookies))).location, genericFailure);
 
   await restart();
@@ -242,7 +242,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
   assert.equal(login.location, '/');
-  assert.match(login.cookies.find((line) => line.startsWith('monapp_session=')), /SameSite=Strict; .*; Secure$/);
+  assert.match(login.cookies.find((line) => line.startsWith('canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
   assert.deepEqual(proofFor(oidcCookie), { issuer, verifiedAt: now() });
@@ -282,15 +282,15 @@ test('a projected OIDC client secret authenticates both account linking and logi
   const version = join(root, '..2026_12_14');
   mkdirSync(version);
   const key = join(version, 'client-secret');
-  writeFileSync(key, environment.MONAPP_OIDC_CLIENT_SECRET + '\r\n');
+  writeFileSync(key, environment.CANEVIF_OIDC_CLIENT_SECRET + '\r\n');
   symlinkSync(version, join(root, '..data'), process.platform === 'win32' ? 'junction' : 'dir');
   const file = process.platform === 'win32' ? join(root, '..data', 'client-secret') : join(root, 'client-secret');
   if (process.platform !== 'win32') symlinkSync('..data/client-secret', file);
-  await f.restart({ MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file });
+  await f.restart({ CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file });
   writeFileSync(key, 'unused-until-restart');
   await linkVerificationAccount(f, owner, 'projected-subject');
 
-  writeFileSync(key, environment.MONAPP_OIDC_CLIENT_SECRET + '\n');
+  writeFileSync(key, environment.CANEVIF_OIDC_CLIENT_SECRET + '\n');
   await f.restart();
   const start = await f.callPost(startPath, {});
   const callback = f.provider.authorize(start.data.authorizationUrl, 'projected-subject');
@@ -362,9 +362,9 @@ test('invalid callbacks share one public result and prevent replay, expiry and r
 test('OIDC is opt-in, HTTPS-only and refuses unsupported or redirected provider metadata', { timeout: 15_000 }, async (t) => {
   assert.equal(oidcOptions({}, false), null);
   assert.throws(() => oidcOptions(environment, false), /secure cookies/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
   const currentMode = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
@@ -451,7 +451,7 @@ async function startVerification(f, owner) {
   const flow = flowCookie(start.cookies);
   assert.ok(flow);
   assert.equal(appCookie(start.cookies), undefined);
-  assert.ok(start.cookies.some(line => line.startsWith('__Host-monapp-oidc=')
+  assert.ok(start.cookies.some(line => line.startsWith('__Host-canevif-oidc=')
     && line.includes('HttpOnly') && line.includes('Secure') && line.includes('SameSite=Lax')));
   return { authorizationUrl: start.data.authorizationUrl, flow };
 }
@@ -543,9 +543,9 @@ test('OIDC verification proves fresh identity without a member cookie at callbac
   assertVerificationDenied(replay, replay.status, replay.status === 401 ? 'unauthorized' : 'oidc_verification_unavailable');
   assert.equal(success.data.user.id, owner.id);
   assert.equal(success.cache, 'no-store');
-  assert.ok(success.cookies.some(line => line.startsWith('monapp_session=') && line.includes('SameSite=Strict')
+  assert.ok(success.cookies.some(line => line.startsWith('canevif_session=') && line.includes('SameSite=Strict')
     && line.includes('HttpOnly') && line.includes('Secure')));
-  assert.ok(success.cookies.some(line => line.startsWith('__Host-monapp-oidc=') && line.includes('Max-Age=0')));
+  assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif-oidc=') && line.includes('Max-Age=0')));
   const rotated = appCookie(success.cookies);
   assert.ok(rotated && rotated !== owner.cookie && rotated !== siblingCookie);
   assert.deepEqual(f.proofFor(rotated, { includeAuthTime: true }), { issuer, verifiedAt, authTime: assertedAuthentication });
@@ -695,9 +695,9 @@ test('SSO preflight is a pinned owner-only read scoped to one organization', { t
   await linkVerificationAccount(f, owner, subject);
   const scimToken = randomBytes(32).toString('base64url');
   const directory = {
-    MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: org.id,
-    MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1',
+    CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: org.id,
+    CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'),
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1',
   };
   await f.restart(directory);
   for (const active of [true, false]) {
@@ -754,7 +754,7 @@ test('SSO preflight is a pinned owner-only read scoped to one organization', { t
   assert.equal(archived.pendingBoardInvites, 0);
   assert.equal(archived.unexpiredBoardReadGrants, 0);
 
-  await f.restart({ ...directory, MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
+  await f.restart({ ...directory, CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
   const expiredDirectory = (await read(owner)).data.preflight.scope;
   assert.equal(expiredDirectory.scimService, 'expired');
   assert.equal(expiredDirectory.scimManagedActive, 1);
@@ -821,8 +821,8 @@ test('SSO preflight freshness survives the same profile restart and still requir
   assert.deepEqual(await read(), fresh);
 
   for (const profileChange of [
-    { MONAPP_OIDC_CLIENT_ID: 'monapp-second-client' },
-    { MONAPP_PUBLIC_ORIGIN: 'https://127.0.0.1:4496' },
+    { CANEVIF_OIDC_CLIENT_ID: 'canevif-second-client' },
+    { CANEVIF_PUBLIC_ORIGIN: 'https://127.0.0.1:4496' },
   ]) {
     await f.restart(profileChange);
     assert.equal((await f.call('/api/auth/me', { cookie: owner.cookie })).data.user.id, owner.id);
@@ -1726,9 +1726,9 @@ async function protectedAttachmentFixture(t, transcriptionTest) {
   const filePath = id => `${listPath}/${id}`;
   const transcriptPath = id => `${boardPath}/attachment-transcripts/${id}`;
   const pagePath = id => `${boardPath}/attachment-pages/${id}`;
-  const writeHeaders = (draftScope, version) => ({ 'X-MonApp-Draft-Scope': draftScope, ...(version && { 'If-Match': `"${version}"` }) });
+  const writeHeaders = (draftScope, version) => ({ 'X-Canevif-Draft-Scope': draftScope, ...(version && { 'If-Match': `"${version}"` }) });
   const uploadOptions = (draftScope, name, bytes) => ({ method: 'PUT', bytes, extraHeaders: { ...writeHeaders(draftScope),
-    'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(name) } });
+    'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) } });
   async function upload(name, bytes) {
     const response = await call(verifiedOwner, filePath(randomUUID()), uploadOptions(ownerScope, name, bytes));
     assert.equal(response.status, 201, response.data?.code);
@@ -1945,7 +1945,7 @@ function expectPrivateDenial(response, status, code) {
 test('explicit organization SSO runtime restarts without a test bypass and requires the owner to refresh expired proof', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner, boardPath } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   assert.equal((await h.call(owner, boardPath)).status, 200);
   expectPrivateDenial(await h.call(passwordOwner, boardPath), 403, 'organization_sso_required');
   const personal = await h.post(passwordOwner, '/api/boards', { name: 'Tableau personnel de recette' });
@@ -1964,7 +1964,7 @@ test('explicit organization SSO runtime restarts without a test bypass and requi
 test('a pinned audit window rechecks fresh organization proof before resolving either checkpoint', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner, organizationPath, outsider } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const path = organizationPath + '/audit/changes';
   const opening = await h.call(owner, path);
   assert.equal(opening.status, 200);
@@ -2005,7 +2005,7 @@ test('organization retention rechecks current SSO before changing an archive hol
     },
   });
   const { f, board, owner, passwordOwner, organizationPath, outsider } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const retention = organizationPath + '/retention';
   const hold = retention + '/' + board.id;
   expectPrivateDenial(await h.call(passwordOwner, retention), 403, 'organization_sso_required');
@@ -2387,7 +2387,7 @@ test('facilitator lock rechecks organization proof before release and an exact r
   assert.equal(editorScene.status, 200);
   const editorScope = editorScene.data.draftScope;
   assert.ok(editorScope);
-  const editorRead = (actor, scope = editorScope) => h.call(actor, lock, { extraHeaders: { 'X-MonApp-Draft-Scope': scope } });
+  const editorRead = (actor, scope = editorScope) => h.call(actor, lock, { extraHeaders: { 'X-Canevif-Draft-Scope': scope } });
   assert.deepEqual((await editorRead(editor)).data, { ordinaryUnlockAllowed: false });
   expectPrivateDenial(await editorRead(editor, [editorScope, editorScope]), 403, 'write_scope_changed');
   expectPrivateDenial(await editorRead(await h.passwordSession(editor)), 403, 'organization_sso_required');
@@ -2580,7 +2580,7 @@ test('SSO board contributions protect private reads, receipts and writes after r
   await h.post(owner, suggestions, {
     ...suggestion, action: 'propose', target: { kind: 'title' }, expectedText: docTitle, text: 'Proposition de recette',
   });
-  const draftHeader = { 'X-MonApp-Draft-Scope': draftScope };
+  const draftHeader = { 'X-Canevif-Draft-Scope': draftScope };
   assert.equal((await h.call(owner, follows)).status, 200);
   assert.equal((await h.call(owner, notes)).data.note.frameRevision, frameRevision);
   assert.equal((await h.call(owner, chat)).data.messages.length, 1);
@@ -3371,7 +3371,7 @@ test('a linked consultation layout rechecks SSO after reading its bounded public
   await h.post(owner, boardPath + '/synced-copies', { id: copy, sourceBoardId: h.board.id,
     sourceObjectId: object.id, draftScope, x: 200, y: 200 });
   const endpoint = boardPath + '/synced-copies/' + copy;
-  const headers = { 'X-MonApp-Table-Presentation': '1', 'X-MonApp-Table-Relations': '1' };
+  const headers = { 'X-Canevif-Table-Presentation': '1', 'X-Canevif-Table-Relations': '1' };
   const visible = await h.call(owner, endpoint + '?view=table', { extraHeaders: headers });
   assert.equal(visible.status, 200);
   const { copyGeneration, sourceGeneration, tag } = visible.data.table.savedPresentation;
@@ -3390,7 +3390,7 @@ test('a linked consultation layout rechecks SSO after reading its bounded public
   const saved = await h.call(renewed, path, { method: 'PUT', body, binary: true });
   assert.equal(saved.status, 200);
   assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')).savedPresentation.presentation, body.presentation);
-  assert.ok(Number(saved.headers['x-monapp-view-lease-ms']) > 0);
+  assert.ok(Number(saved.headers['x-canevif-view-lease-ms']) > 0);
 });
 
 test('linked copies enforce proof before projection, navigation and writes and invalidate live access', { timeout: 15_000 }, async t => {
@@ -3501,12 +3501,12 @@ test('linked copies enforce proof before projection, navigation and writes and i
 
   const expectedLease = actor => (actor.authTime + maxAge) * 1000 - f.now();
   const project = (actor, location, etag) => call(actor, location.path + '/synced-copies', { extraHeaders: {
-    'X-MonApp-Projection': 'compact', ...(etag && { 'If-None-Match': etag }),
+    'X-Canevif-Projection': 'compact', ...(etag && { 'If-None-Match': etag }),
   } });
   const locate = (actor, location, object) => call(actor, location.path + '/synced-copies/' + object);
   function denied(response, status = 403, code = 'organization_sso_required') {
     assertVerificationDenied(response, status, code);
-    for (const header of ['etag', 'x-monapp-view-lease-ms']) assert.equal(response.headers[header], undefined);
+    for (const header of ['etag', 'x-canevif-view-lease-ms']) assert.equal(response.headers[header], undefined);
     assert.equal(response.cache, 'no-store');
     assert.deepEqual(Object.keys(response.data).sort(), ['code', 'message']);
   }
@@ -3514,18 +3514,18 @@ test('linked copies enforce proof before projection, navigation and writes and i
   assert.equal(active.status, 200);
   assert.deepEqual(active.data.copies, [{ id: copyTarget.id, material: 0 }, { id: tableTarget.id, material: 1 }]);
   assert.equal(active.data.materials[0].content.text, note.text);
-  assert.equal(active.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(active.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   const etag = active.headers.etag;
   assert.ok(etag);
   const conditional = await project(editor, target, etag);
   assert.equal(conditional.status, 304);
-  assert.equal(conditional.headers['x-monapp-view-lease-ms'], active.headers['x-monapp-view-lease-ms']);
+  assert.equal(conditional.headers['x-canevif-view-lease-ms'], active.headers['x-canevif-view-lease-ms']);
   assert.equal(conditional.bytes.length, 0);
   const locations = await locate(editor, target, copyTarget.id);
   assert.equal(locations.status, 200);
   assert.equal(locations.data.navigation.original.boardId, source.id);
   assert.ok(locations.data.navigation.copies.some(item => item.boardId === sibling.id));
-  assert.equal(locations.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(locations.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   denied(await call(passwordEditor, source.path));
   denied(await project(passwordEditor, target, etag));
   denied(await locate(passwordEditor, target, copyTarget.id));
@@ -3534,7 +3534,7 @@ test('linked copies enforce proof before projection, navigation and writes and i
   const tablePath = target.path + '/synced-copies/' + tableTarget.id + '?view=table';
   const initialTable = await call(editor, tablePath);
   assert.equal(initialTable.status, 200);
-  assert.equal(initialTable.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(initialTable.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   assert.equal(initialTable.data.table.text, protectedTable.text);
   assert.equal(initialTable.data.table.adjustable, true);
   const edit = { id: randomUUID(), draftScope: editorScope, expectedText: protectedTable.text,
@@ -3547,7 +3547,7 @@ test('linked copies enforce proof before projection, navigation and writes and i
   assert.equal((await call(editor, source.path)).data.revision, sourceBefore);
   const publishedTable = await writeTable(editor);
   assert.equal(publishedTable.status, 200);
-  assert.equal(publishedTable.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(publishedTable.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   assert.equal(publishedTable.data.table.text, edit.text);
   assert.equal(publishedTable.data.revision, sourceBefore + 1);
   assert.deepEqual((await writeTable(editor)).data, publishedTable.data);
@@ -3702,7 +3702,7 @@ test('SSO guards discovery administration and discards a manual worker result af
   const admin = organizationPath + '/data-discovery';
   const scanPath = boardPath + '/data-discovery';
   const { draftScope } = (await h.call(owner, boardPath)).data;
-  const latest = { extraHeaders: { 'X-MonApp-Draft-Scope': draftScope } };
+  const latest = { extraHeaders: { 'X-Canevif-Draft-Scope': draftScope } };
   const prepare = { method: 'PUT', body: { expectedVersion: 0, rules: [
     { id: 'ssotest', name: 'Règle synthétique', phrases: ['Projet de test'], objectTypes: [] },
   ] } };
@@ -3945,7 +3945,7 @@ async function stageCanvasOperation(connection, actor, operation) {
 async function protectedCanvasRoom(t, { groupCanvasWrites, batchingSetting, needsEditor = false } = {}) {
   const h = await protectedSharingFixture(t, { extras: () => ({ groupCanvasWrites }) });
   if (batchingSetting !== undefined) {
-    await h.f.restart({ MONAPP_CANVAS_WRITE_BATCHING: batchingSetting }, undefined, true);
+    await h.f.restart({ CANEVIF_CANVAS_WRITE_BATCHING: batchingSetting }, undefined, true);
   }
   const actor = needsEditor ? await activityParticipant(h, 'editor') : h.owner;
   const [sender, peer] = await Promise.all([
@@ -4043,7 +4043,7 @@ test('live board embeds use bearer without cookies and stay personal under an ac
     return { staticDir };
   } });
   const { f, owner, passwordOwner, organization, organizationPath, boardPath } = h;
-  await f.restart({ MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const publishInput = () => {
     const token = randomBytes(32).toString('base64url');
     const digest = createHash('sha256').update(`${sealedName}-live-board-embed\0`).update(token).digest('hex');
@@ -4122,8 +4122,8 @@ test('visitor comments remain private through export, import, embeds and transfe
     return { staticDir };
   } });
   const { f, owner, passwordOwner, outsider } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_VERSION_EMBEDS: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_VERSION_EMBEDS: '1' });
   const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de placement', x: 20, y: 30, w: 188, h: 160 };
   const { board } = await h.post(passwordOwner, '/api/boards/import', { name: 'Tableau à transférer', objects: [note] });
   const path = `/api/boards/${board.id}`;
@@ -4131,7 +4131,7 @@ test('visitor comments remain private through export, import, embeds and transfe
   const admitted = await f.callPost('/api/visitors/redeem', { token: issued.token });
   assert.equal(admitted.status, 200);
   const cookie = admitted.cookies[0].split(';', 1)[0];
-  assert.match(cookie, /^__Host-monapp_visitor=/u);
+  assert.match(cookie, /^__Host-canevif_visitor=/u);
   const live = f.visitorLive(cookie);
   await once(live, 'open', { signal: AbortSignal.timeout(5_000) });
   const readyFrame = once(live, 'message', { signal: AbortSignal.timeout(5_000) });
@@ -4141,7 +4141,7 @@ test('visitor comments remain private through export, import, embeds and transfe
   assert.equal(ready.type, 'ready');
   assert.equal(ready.writable, true);
   assert.match(ready.scope, /^[a-f0-9]{64}$/u);
-  const visit = { cookie, extraHeaders: { 'X-MonApp-Visit': issued.link.id, 'X-MonApp-Visit-Scope': ready.scope } };
+  const visit = { cookie, extraHeaders: { 'X-Canevif-Visit': issued.link.id, 'X-Canevif-Visit-Scope': ready.scope } };
   const scene = () => f.call('/api/visitors/board', visit);
   const initial = await scene();
   assert.equal(initial.status, 200);
@@ -4167,7 +4167,7 @@ test('visitor comments remain private through export, import, embeds and transfe
   }
   expectExcluded(await scene());
   expectPrivateDenial(await f.call(memberThread, { cookie }), 401, 'unauthorized');
-  const archive = await h.call(passwordOwner, path + '/native-archive', { extraHeaders: { 'X-MonApp-Native-Archive-Version': '2' } });
+  const archive = await h.call(passwordOwner, path + '/native-archive', { extraHeaders: { 'X-Canevif-Native-Archive-Version': '2' } });
   expectExcluded(archive);
   const { archiveVersion, ...archivedScene } = archive.data;
   assert.equal(archiveVersion, 2);
@@ -4221,7 +4221,7 @@ test('visitor comments remain private through export, import, embeds and transfe
 test('protected organization policy leaves anonymous audiences on personal boards independent', { timeout: 15_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner } = h;
-  await f.restart({ MONAPP_ACTIVITY_AUDIENCE: '1' }, undefined, true);
+  await f.restart({ CANEVIF_ACTIVITY_AUDIENCE: '1' }, undefined, true);
   const protectedId = randomUUID();
   const protectedActivities = `${h.boardPath}/activities`;
   await h.post(owner, protectedActivities, protectedScale(protectedId), 200);
@@ -4236,9 +4236,9 @@ test('protected organization policy leaves anonymous audiences on personal board
   const { code } = await h.post(passwordOwner, `${activities}/audience`, { activityId: id, lifetimeMinutes: 10 });
   const joined = await f.call('/api/audience/join', { method: 'POST', body: { code } });
   assert.equal(joined.status, 200);
-  const cookie = joined.cookies.find(value => value.startsWith('__Host-monapp_activity='))?.split(';')[0];
+  const cookie = joined.cookies.find(value => value.startsWith('__Host-canevif_activity='))?.split(';')[0];
   assert.ok(cookie);
-  const headers = { 'X-MonApp-Activity-Session': joined.data.scope };
+  const headers = { 'X-Canevif-Activity-Session': joined.data.scope };
   const vote = await f.call('/api/audience/round', { cookie, method: 'POST', body: protectedBallot(id, 3), extraHeaders: headers });
   assert.equal(vote.status, 200);
   assert.deepEqual(vote.data.activity.myResponse, { version: 1, value: 3 });
@@ -4378,10 +4378,10 @@ test('a configured media relay rechecks the verified board proof immediately bef
   const h = await protectedSharingFixture(t);
   const { f, board, owner } = h;
   await f.restart({
-    MONAPP_BOARD_CALLS: '1',
-    MONAPP_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
-    MONAPP_CALL_TURN_SECRET: 'synthetic-turn-sso-key-only-for-this-test',
-    MONAPP_ORGANIZATION_SSO_RUNTIME: '1',
+    CANEVIF_BOARD_CALLS: '1',
+    CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
+    CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-sso-key-only-for-this-test',
+    CANEVIF_ORGANIZATION_SSO_RUNTIME: '1',
   });
   const socket = f.live(board.id, owner.cookie, [owner.id]);
   const frames = [];

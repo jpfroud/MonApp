@@ -13,7 +13,7 @@ async function board(t, objects) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const owner = await account(app.url, 'Inès');
-  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
+  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
   const imported = await call('/api/boards/import', 'POST', { name: 'Rotation', objects });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const { id } = imported.data.board;

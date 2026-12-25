@@ -8,7 +8,7 @@ const note = (text, x, y, extra = {}) => ({ id: randomUUID(), type: 'sticky', te
 
 async function boardWith(page, objects, textFormats) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: textFormats
+  const response = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: textFormats
     ? { format: 'canevif-board', version: 2, name: 'Déplacer et copier', scene: { objects, textFormats } } : { name: 'Déplacer et copier', objects } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
@@ -49,7 +49,7 @@ async function expectCopies(page, board, sources, dx, dy) {
 test('a note snaps to its neighbour from the first day, even after an older grid setting; Ctrl lets it go', async ({ page }) => {
   await registerByApi(page, 'Anne Repères');
   const { user: account } = await (await page.request.get('/api/auth/me')).json();
-  await page.addInitScript(id => localStorage.setItem(`monapp.grid-preferences.v1:${id}`, JSON.stringify({ style: 'dots', snap: false, align: false })), account.id);
+  await page.addInitScript(id => localStorage.setItem(`canevif.grid-preferences.v1:${id}`, JSON.stringify({ style: 'dots', snap: false, align: false })), account.id);
   const [fixed, pulled] = [note('Fixe', -300, -100), note('Tirée', 0, 40)];
   const { board, canvas } = await boardWith(page, [fixed, pulled]);
   await drag(page, canvas, { x: 60, y: 60 }, 30, -137);

@@ -25,7 +25,7 @@ async function board(page, browser, objects, people, grid) {
   const { board: { id, ownerId } } = await created.json();
   if (grid) {
     const scene = await (await page.request.get('/api/boards/' + id)).json();
-    const made = await page.request.post(`/api/boards/${id}/grid-areas`, { headers: { 'X-MonApp-Account': ownerId }, data: {
+    const made = await page.request.post(`/api/boards/${id}/grid-areas`, { headers: { 'X-Canevif-Account': ownerId }, data: {
       id: randomUUID(), draftScope: scene.draftScope, observedRevision: scene.revision,
       areas: [{ id: randomUUID(), expected: null, next: { ...grid, noteIds: objects.map(object => object.id) } }],
       notes: objects.map(object => ({ id: object.id, expected: { x: object.x, y: object.y, w: object.w, h: object.h, parentId: null } })) } });

@@ -15,7 +15,7 @@ async function copyForMenu(page) {
     const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData });
     if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
     surface.dispatchEvent(event);
-    return clipboardData.getData('application/x-monapp-selection');
+    return clipboardData.getData('application/x-canevif-selection');
   });
   expect(text).not.toBe('');
   await page.evaluate(text => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => text } }), text);

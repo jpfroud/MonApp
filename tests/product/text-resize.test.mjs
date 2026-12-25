@@ -74,7 +74,7 @@ test('member text resizes reject stale writes and restore the implicit font with
   });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
   const call = (path, method = 'GET', body) => request(app.url, path, {
-    cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id },
+    cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id },
   });
   const locked = { ...paragraph, id: 'locked', locked: true };
   const rect = { ...paragraph, id: 'rect', type: 'rect' };

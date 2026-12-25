@@ -31,7 +31,7 @@ async function fixture(page, member) {
     return board;
   }
   async function retention() {
-    const result = await page.request.get(path + '/retention?limit=50', { headers: { 'X-MonApp-Account': owner.id } });
+    const result = await page.request.get(path + '/retention?limit=50', { headers: { 'X-Canevif-Account': owner.id } });
     expect(result.status()).toBe(200);
     return (await result.json()).boards;
   }
@@ -95,7 +95,7 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     const response = await applied;
     expect(response.status()).toBe(200);
     expect(response.request().postDataJSON()).toEqual({ held: true, expectedVersion: initial.version });
-    expect(response.request().headers()['x-monapp-account']).toBe(f.owner.id);
+    expect(response.request().headers()['x-canevif-account']).toBe(f.owner.id);
     await expect(row.getByText('Sous gel', { exact: true })).toBeVisible();
     await expect(row.locator('time').nth(1)).toHaveAttribute('datetime', initial.recoveryDeadline);
     await expect(page.getByRole('status').filter({ hasText: 'Gel appliqué.' })).toBeVisible();
@@ -127,7 +127,7 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     await expect(btn(member, 'Nouveau tableau')).toBeVisible();
     await expectNoAdministration(member);
     await expect(member.getByText(sectionName, { exact: true })).toHaveCount(0);
-    const denied = await member.request.get(f.path + '/retention', { headers: { 'X-MonApp-Account': f.participant.id } });
+    const denied = await member.request.get(f.path + '/retention', { headers: { 'X-Canevif-Account': f.participant.id } });
     expect(denied.status()).toBe(403);
   } finally { await context.close(); }
 });

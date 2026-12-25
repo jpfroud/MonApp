@@ -21,7 +21,7 @@ async function workspace(t, { installed = true } = {}) {
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'guest', 'outsider']) people[name] = await account(app.url, name);
-  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
   const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${code(answer)}`); return answer.data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -36,17 +36,17 @@ async function workspace(t, { installed = true } = {}) {
   const { board } = await ok(people.owner, '/api/boards', 'POST', { name: 'Partagé', spaceId: space.id });
   const at = `/api/boards/${board.id}`;
   const scopeOf = async person => (await ok(person, at)).draftScope;
-  const raw = (person, target, options = {}) => fetch(`${app.url}${target}`, { ...options, headers: { Cookie: person.cookie, 'X-MonApp-Account': person.id, ...options.headers } });
+  const raw = (person, target, options = {}) => fetch(`${app.url}${target}`, { ...options, headers: { Cookie: person.cookie, 'X-Canevif-Account': person.id, ...options.headers } });
   async function upload(person, name, bytes, target = at) {
     const id = randomUUID();
     const { draftScope } = await ok(person, target);
     const answer = await raw(person, `${target}/attachments/${id}`, { method: 'PUT', body: bytes,
-      headers: { 'X-MonApp-Draft-Scope': draftScope, 'X-MonApp-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' } });
+      headers: { 'X-Canevif-Draft-Scope': draftScope, 'X-Canevif-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' } });
     return { status: answer.status, id, ...(await answer.json()) };
   }
   const file = async (person, id, method = 'GET', section = 'attachments', body) => {
     const answer = await raw(person, `${at}/${section}/${id}`, { method, ...(body !== undefined && { body: typeof body === 'object' && !Buffer.isBuffer(body) ? JSON.stringify(body) : body }),
-      headers: { ...(method !== 'GET' && method !== 'HEAD' && { 'X-MonApp-Draft-Scope': await scopeOf(person), 'If-Match': '"1"',
+      headers: { ...(method !== 'GET' && method !== 'HEAD' && { 'X-Canevif-Draft-Scope': await scopeOf(person), 'If-Match': '"1"',
         'Content-Type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' }) } });
     const bytes = Buffer.from(await answer.arrayBuffer());
     return { status: answer.status, bytes, data: answer.ok ? undefined : bytes.length ? JSON.parse(bytes) : undefined };

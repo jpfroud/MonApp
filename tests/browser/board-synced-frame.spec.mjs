@@ -122,8 +122,8 @@ function waitForProjection(page, path, matches = () => true) {
 }
 
 async function expectFrameHeaders(response) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('11');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-frame-projection')).toBe('11');
   expect(await response.headerValue('cache-control')).toBe('no-store');
 }
 
@@ -170,7 +170,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await grantByApi(owner, target, email, 'viewer');
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     const { draftScope: targetScope } = await json(await owner.request.get(targetPath));
-    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
       id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope: targetScope, x: -265, y: -150,
     } }), 201);
     const targetBefore = await json(await reader.request.get(targetPath));
@@ -212,7 +212,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await expectLabels(canvas, originalLabels);
     await expectStrokes(canvas, strokes);
 
-    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     expect(Boolean(cookie)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
@@ -311,7 +311,7 @@ test('a linked frame paints and clears its descendant sticky sketch', async ({ p
     const { draftScope } = await json(await owner.request.get(targetPath));
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
-    await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id },
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
       data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
 
     const labels = [frame.text, nested.text, note.text];
@@ -324,7 +324,7 @@ test('a linked frame paints and clears its descendant sticky sketch', async ({ p
     await expectLabels(canvas, labels);
     await expectStrokes(canvas, { [sketchInk]: { path: [[120, 126], [180, 174]], width: 1.44, dash: [] } });
 
-    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     expect(cookie).toBeTruthy();
     writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
@@ -361,13 +361,13 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     const { draftScope } = await json(await owner.request.get(targetPath));
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
-    await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id },
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
       data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
     const labels = [frame.text, nested.text, first.text];
     await reader.addInitScript(observeFramePaint, { labels, colors: [] });
     const versions = [];
     await context.route(`**${copiesPath}`, async route => {
-      const version = route.request().headers()['x-monapp-frame-projection'];
+      const version = route.request().headers()['x-canevif-frame-projection'];
       versions.push(version);
       if (version === '1') await route.continue();
       else await route.fulfill({ status: 400, json: { code: 'invalid_request', message: 'Format d’aperçu de zone invalide.' } });
@@ -376,7 +376,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     await reader.bringToFront();
     await reader.goto(`/?board=${target}`);
     const response = await rendered;
-    expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('1');
+    expect(await response.request().headerValue('x-canevif-frame-projection')).toBe('1');
     expect(versions.slice(0, 11)).toEqual(['11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1']);
     await expectLabels(reader.getByTestId('board-canvas'), labels);
   } finally { await context.close(); }

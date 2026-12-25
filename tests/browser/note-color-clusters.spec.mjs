@@ -72,7 +72,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
       await action();
       const response = await responsePromise;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(user.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 

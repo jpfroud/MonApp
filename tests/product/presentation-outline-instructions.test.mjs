@@ -6,13 +6,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
-const previous = process.env.MONAPP_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER;
-const previousParagraphs = process.env.MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER;
-const previousFrames = process.env.MONAPP_OUTLINE_FRAMES_PREVIOUS_SERVER;
-const negotiated = { 'X-MonApp-Outline-Instructions': '1' };
-const mixed = { 'X-MonApp-Outline-Paragraphs': '1' };
-const frameHeader = { 'X-MonApp-Outline-Frames': '1' };
-const allKinds = { ...mixed, ...frameHeader, ...negotiated, 'X-MonApp-Outline-Titles': '1' };
+const previous = process.env.CANEVIF_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER;
+const previousParagraphs = process.env.CANEVIF_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER;
+const previousFrames = process.env.CANEVIF_OUTLINE_FRAMES_PREVIOUS_SERVER;
+const negotiated = { 'X-Canevif-Outline-Instructions': '1' };
+const mixed = { 'X-Canevif-Outline-Paragraphs': '1' };
+const frameHeader = { 'X-Canevif-Outline-Frames': '1' };
+const allKinds = { ...mixed, ...frameHeader, ...negotiated, 'X-Canevif-Outline-Titles': '1' };
 
 async function status(promise, expected, code) {
   const result = await promise;
@@ -29,7 +29,7 @@ async function fixture(t, withParagraph = false, extraObjects = [], gridAreas = 
   const [owner, editor, viewer, outsider] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture', 'Robin Extérieur']
     .map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, {
-    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers },
   });
   const notes = ['Imaginer', 'Décider'].map((text, index) => ({
     id: randomUUID(), type: 'sticky', text, x: index * 190, y: 30, w: 158, h: 110,
@@ -92,9 +92,9 @@ async function fixture(t, withParagraph = false, extraObjects = [], gridAreas = 
 }
 
 async function oldServer(path) {
-  const { createMonAppServer } = await import(pathToFileURL(path).href);
+  const { createCanevifServer } = await import(pathToFileURL(path).href);
   return async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };
@@ -108,7 +108,7 @@ test('speaker instructions have independent concurrent versions and only the aut
   assert.deepEqual(await status(f.read(f.viewer, first), 200), empty);
   await status(f.read(null, first), 401);
   await status(f.read(f.outsider, first), 404);
-  await status(f.read(f.viewer, first, { 'X-MonApp-Account': f.owner.id }), 403);
+  await status(f.read(f.viewer, first, { 'X-Canevif-Account': f.owner.id }), 403);
 
   const firstText = '🟢'.repeat(160) + ' À présenter après la synthèse.';
   const secondText = 'Présenter la décision <ensemble>.\nPuis passer à la suite.';
@@ -149,7 +149,7 @@ test('speaker instructions have independent concurrent versions and only the aut
 });
 
 test('the previous binary can reorder pins without erasing instructions or resurrecting a removed one', {
-  skip: previous ? false : 'Set MONAPP_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
+  skip: previous ? false : 'Set CANEVIF_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const [first, second] = f.outline.steps;
@@ -241,7 +241,7 @@ test('a mixed outline exposes only native visible paragraphs and a legacy client
 });
 
 test('historical server can edit the scene while an atomic database guard protects the mixed outline on rollback', {
-  skip: previousParagraphs ? false : 'Set MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER to the 8e84a1b server/index.mjs.',
+  skip: previousParagraphs ? false : 'Set CANEVIF_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER to the 8e84a1b server/index.mjs.',
 }, async t => {
   const f = await fixture(t, true);
   const { editor, viewer, owner, editorScene, paragraph } = f;
@@ -292,7 +292,7 @@ test('only negotiated free root frames are pinned, versioned and annotated witho
     titlesSupported: true, instructionsSupported: true });
   const add = (object, headers = allKinds, actor = editor) =>
     f.outlineCommand(actor, editorScene, initial, 'add', object.id, { kind: object.type }, headers);
-  for (const headers of [frameHeader, { ...mixed, 'X-MonApp-Outline-Frames': '0' }]) {
+  for (const headers of [frameHeader, { ...mixed, 'X-Canevif-Outline-Frames': '0' }]) {
     await status(f.readOutline(viewer, headers), 400);
     await status(add(area, headers), 400);
   }
@@ -311,7 +311,7 @@ test('only negotiated free root frames are pinned, versioned and annotated witho
     f.outlineCommand(actor, editorScene, manifest, action, area.id, fields, headers);
   assert.deepEqual(await status(change(pinned, 'add', { kind: 'frame' }), 200), { outline: pinned });
   const title = { generation: step.generation, expectedTitleVersion: null, text: 'Accueil' };
-  const legacy = { ...mixed, ...negotiated, 'X-MonApp-Outline-Titles': '1' };
+  const legacy = { ...mixed, ...negotiated, 'X-Canevif-Outline-Titles': '1' };
   await status(change(initial, 'rename', title, legacy), 409, 'presentation_outline_object_changed');
   await status(change(initial, 'remove', {}, mixed), 409, 'presentation_outline_object_changed');
   await status(change(pinned, 'rename', title, allKinds, viewer), 403);
@@ -422,7 +422,7 @@ for (const [title, replacing] of [
 });
 
 test('rolling back to the paragraph server cannot overwrite a frame pin or its metadata', {
-  skip: previousFrames ? false : 'Set MONAPP_OUTLINE_FRAMES_PREVIOUS_SERVER to the 25bd757 server/index.mjs.',
+  skip: previousFrames ? false : 'Set CANEVIF_OUTLINE_FRAMES_PREVIOUS_SERVER to the 25bd757 server/index.mjs.',
 }, async t => {
   const f = await fixture(t, false, [area]);
   const { editor, viewer, editorScene } = f;
@@ -445,7 +445,7 @@ test('rolling back to the paragraph server cannot overwrite a frame pin or its m
 test('la mise en forme d’une consigne suit sa version, survit au plan et reste facultative', async t => {
   const f = await fixture(t);
   const [first, second] = f.outline.steps;
-  const marked = { 'X-MonApp-Outline-Marks': '1' };
+  const marked = { 'X-Canevif-Outline-Marks': '1' };
   const text = '• Lire la question\n• Répondre seul\n1. Voter';
   const marks = [[2, 6, 1], [20, 28, 6]];
   assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, { text: null, version: null, marks: [] });
@@ -463,7 +463,7 @@ test('la mise en forme d’une consigne suit sa version, survit au plan et reste
   }
   await status(f.change(f.editor, { ...f.instruction(first, ' décalé', version), marks }), 400);
   await status(f.change(f.viewer, { ...f.instruction(first, text, version), marks: [] }), 403);
-  await status(f.read(f.viewer, first, { 'X-MonApp-Outline-Marks': '2' }), 400);
+  await status(f.read(f.viewer, first, { 'X-Canevif-Outline-Marks': '2' }), 400);
 
   // Déplacer une étape, en habiller une autre ou redémarrer ne touche pas à celle-ci.
   const { outline } = await status(f.outlineCommand(f.editor, f.editorScene, f.outline, 'move', first.id, { anchorId: second.id, side: 'after' }), 200);

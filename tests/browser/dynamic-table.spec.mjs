@@ -16,7 +16,7 @@ const letters = name => { const bytes = Buffer.from(name); return Array.from({ l
 
 /** Quatre colonnes : texte, choix d’état, personne, case. */
 const followUp = (lines, lanes = false) => ({ id: randomUUID(), type: 'table', x: 0, y: 0, w: 960, h: (lines.length + 1) * 56, stroke: '#c9ccd8', strokeWidth: 1,
-  text: `monapp-table/1\n${JSON.stringify([['Tâche', 'État', 'Qui', 'Vu'], ...lines])}`, points: [at(9500, lanes ? 5 : 1), at(9511, 17), at(9512, 4), at(9513, 2), ...letters('Équipe')] });
+  text: `canevif/table\n${JSON.stringify([['Tâche', 'État', 'Qui', 'Vu'], ...lines])}`, points: [at(9500, lanes ? 5 : 1), at(9511, 17), at(9512, 4), at(9513, 2), ...letters('Équipe')] });
 
 async function openBoard(page, objects, view = { x: 480, y: 200, zoom: 1 }) {
   await registerByApi(page, 'Anne Tableau');
@@ -35,7 +35,7 @@ async function openBoardAgain(page) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 const objects = async (page, id) => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
-const rows = async (page, id) => JSON.parse((await objects(page, id)).find(({ type }) => type === 'table').text.slice('monapp-table/1\n'.length));
+const rows = async (page, id) => JSON.parse((await objects(page, id)).find(({ type }) => type === 'table').text.slice('canevif/table\n'.length));
 /** Clic au milieu d’une cellule, d’après la place du calque ; toutes les colonnes et toutes les lignes sont égales. */
 async function cell(page, row, column, { rows: count, columns }, options) {
   const box = await layer(page).boundingBox();
@@ -294,7 +294,7 @@ test('un post-it posé depuis la bibliothèque devient une ligne, d’une seule 
   const note = (text, x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: 5000, w: 120, h: 120, text, color: '#ffe9a8', ...fields });
   const shelf = { Lot: [note('Deuxième', 140), note('Premier', 0)], 'Étiqueté': [note('Urgent', 0, { tags: ['urgent'] })] };
   for (const [name, notes] of Object.entries(shelf)) {
-    const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-MonApp-Account': user.id }, data: { name, boardId: id, scene: { objects: notes } } });
+    const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-Canevif-Account': user.id }, data: { name, boardId: id, scene: { objects: notes } } });
     expect(kept.status(), await kept.text()).toBe(201);
   }
   const drop = async (name, row) => {
@@ -465,7 +465,7 @@ test.describe('visiteur', () => {
       await expect(lane(guest, 'À faire').getByRole('group', { name: /Flèches gauche et droite/u })).toBeVisible();
       await lane(guest, 'À faire').getByRole('group').focus();
       await guest.keyboard.press('ArrowRight');
-      await expect.poll(async () => JSON.parse((await board.scene()).objects[0].text.slice('monapp-table/1\n'.length))[1][1]).toBe('En cours');
+      await expect.poll(async () => JSON.parse((await board.scene()).objects[0].text.slice('canevif/table\n'.length))[1][1]).toBe('En cours');
       await guest.getByRole('tab', { name: 'Tableau' }).click();
       await guest.waitForTimeout(500);
       await cell(guest, 1, 2, { rows: 2, columns: 4 });

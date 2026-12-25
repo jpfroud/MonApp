@@ -97,14 +97,14 @@ test('a reader sees the confirmed count as another board member adds and removes
 
     await trigger.press('Enter');
     await expect(author.getByRole('status')).toHaveText('0 réactions');
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     collaborator = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await collaborator.open;
     const { draftScope } = await collaborator.next(message => message.type === 'snapshot');
     const op = { id: randomUUID(), kind: 'update', objectId: noteId, patch: { x: 16_000 } };
     collaborator.send({ type: 'op', draftScope, op });
     await collaborator.next(message => message.type === 'op' && message.op.id === op.id);
-    await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeHidden();
+    await expect(page.locator('.canevif-canvas__selection-toolbar')).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(author).toHaveCount(0);
     await expect(page.getByTestId('board-canvas')).toBeFocused();
@@ -126,7 +126,7 @@ test('confirmed reaction chips are painted on visible notes before opening the a
     const { board } = await seeded.json();
     const boardPath = `/api/boards/${board.id}`;
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, board.id, email, 'viewer');
     async function setReaction(objectId, kind, present = true) {
@@ -263,7 +263,7 @@ test('a painted emoji toggles directly and the keyboard panel preserves the same
     const boardPath = `/api/boards/${board.id}`;
     const reactionPath = `${boardPath}/sticky-reactions/${note.id}`;
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, board.id, email, 'editor');
     const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
@@ -339,7 +339,7 @@ test('survoler une réaction nomme les personnes sans ajouter la sienne, au clav
     await grantByApi(page, board.id, editorEmail, 'editor');
     for (const actor of [page, editor]) {
       const { user } = await (await actor.request.get('/api/auth/me')).json();
-      const headers = { 'X-MonApp-Account': user.id };
+      const headers = { 'X-Canevif-Account': user.id };
       const { createdRevision } = await (await actor.request.get(`${reactionPath}?revision=0`, { headers })).json();
       expect((await actor.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
     }
@@ -373,7 +373,7 @@ test('survoler une réaction nomme les personnes sans ajouter la sienne, au clav
     await expect(readerCanvas).not.toHaveCSS('cursor', 'pointer');
     const { user: author } = await (await page.request.get('/api/auth/me')).json();
     const authorReacts = async present => {
-      const headers = { 'X-MonApp-Account': author.id };
+      const headers = { 'X-Canevif-Account': author.id };
       const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
       expect((await page.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present } })).status()).toBe(200);
     };

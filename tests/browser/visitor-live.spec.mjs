@@ -71,7 +71,7 @@ test('changes arrive without reading the board again; a refusal, a lost batch or
     let limited = false;
     board.hooks.intercept = (request, response) => {
       if (request.method !== 'GET' || !request.url.startsWith(visitorBoardPath)) return false;
-      const channel = request.headers['x-monapp-visit-projection-channel'];
+      const channel = request.headers['x-canevif-visit-projection-channel'];
       reads.push({ channel, time: performance.now(), conditional: request.url.includes('version=') });
       if (!limited) return false;
       limited = false;
@@ -343,7 +343,7 @@ test('on an earlier server a read-only page has no live link and still finds wha
   await withBoard(browser, { objects: [idea] }, async board => {
     // Un serveur antérieur ne connaît pas l’annonce de la page et n’ouvre pas le direct en lecture seule.
     board.hooks.intercept = request => {
-      delete request.headersDistinct['x-monapp-visitor-edits'];
+      delete request.headersDistinct['x-canevif-visitor-edits'];
       return false;
     };
     const reader = await board.open();

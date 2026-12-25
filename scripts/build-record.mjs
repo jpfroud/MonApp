@@ -51,7 +51,7 @@ function inventory(dependencies = {}) {
       components.set(reference, {
         type: 'library', name, version, purl: reference, 'bom-ref': reference,
         licenses: [single || reviewed?.selected ? { license: { id: reviewed?.selected ?? license } } : { expression: license }],
-        ...(reviewed?.selected && { properties: [{ name: 'monapp:license:declared', value: license }] }),
+        ...(reviewed?.selected && { properties: [{ name: 'canevif:license:declared', value: license }] }),
       });
     }
     inventory(packageRecord.dependencies);
@@ -71,7 +71,7 @@ for (const { name, version, directory, licenses, notice } of vendoredComponents)
   checkNotice(name, version, notice);
   components.set(reference, {
     type: 'library', name, version, purl: reference, 'bom-ref': reference, licenses: licenses.map(id => ({ license: { id } })),
-    properties: [{ name: 'monapp:vendored', value: directory }],
+    properties: [{ name: 'canevif:vendored', value: directory }],
   });
 }
 const destination = '.local/build-record';

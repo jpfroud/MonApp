@@ -39,7 +39,7 @@ async function fixture(t, { classified = false, seeded = objects } = {}) {
   app = await start();
   const [owner, editor, viewer] = await Promise.all(['Lou Propriétaire', 'Sacha Édition', 'Mina Lecture'].map(name => account(app.url, name)));
   async function call(actor, path, method, body, status) {
-    const response = await request(app.url, path, { cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method, body });
+    const response = await request(app.url, path, { cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method, body });
     assert.equal(response.status, status, response.data?.code);
     return response.data;
   }
@@ -477,11 +477,11 @@ test('connection style checks the current SSO proof and session before fresh wri
 });
 
 test('the exact prior server rejects the dedicated command and shares complete connection style changes safely', {
-  timeout: 20_000, skip: !process.env.MONAPP_CONNECTION_STYLE_PREVIOUS,
+  timeout: 20_000, skip: !process.env.CANEVIF_CONNECTION_STYLE_PREVIOUS,
 }, async t => {
-  const { createMonAppServer } = await import(pathToFileURL(process.env.MONAPP_CONNECTION_STYLE_PREVIOUS).href);
+  const { createCanevifServer } = await import(pathToFileURL(process.env.CANEVIF_CONNECTION_STYLE_PREVIOUS).href);
   const oldServer = async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: 'http://127.0.0.1:' + app.server.address().port, close: app.close };

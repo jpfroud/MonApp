@@ -36,7 +36,7 @@ async function board(owner, name, view) {
   const { board: { id } } = await json(owner.request.post('/api/boards/import', { data: { name, objects: [marker] } }), 201);
   const path = '/api/boards/' + id;
   const { user } = await json(owner.request.get('/api/auth/me'));
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   expect((await owner.request.put(path + '/start-view', { data: view })).status()).toBe(200);
   return {
     id, path, headers,

@@ -18,19 +18,19 @@ test('the first page of a PDF follows the rights of its file, and leaves with it
   for (const [actor, role] of [[editor, 'editor'], [reader, 'viewer']]) assert.equal((await call(`${path}/share`, 'POST', { email: actor.email, role })).status, 200);
 
   const raw = (target, method, { actor = owner, body, headers = {} } = {}) => fetch(`${app.url}${target}`, { method, body,
-    headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5000) });
+    headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5000) });
   const scopeOf = async (actor, target = path) => (await call(target, 'GET', undefined, actor)).data.draftScope ?? randomUUID();
   async function upload(name, bytes) {
     const id = randomUUID();
-    const response = await raw(`${path}/attachments/${id}`, 'PUT', { body: bytes, headers: { 'X-MonApp-Draft-Scope': await scopeOf(owner),
-      'X-MonApp-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' } });
+    const response = await raw(`${path}/attachments/${id}`, 'PUT', { body: bytes, headers: { 'X-Canevif-Draft-Scope': await scopeOf(owner),
+      'X-Canevif-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' } });
     assert.equal(response.status, 201);
     await response.arrayBuffer();
     return id;
   }
   async function draw(id, { actor = owner, body = jpeg, version = 1 } = {}) {
     const response = await raw(`${path}/attachment-previews/${id}`, 'PUT', { actor, body,
-      headers: { 'X-MonApp-Draft-Scope': await scopeOf(actor), 'If-Match': `"${version}"`, 'Content-Type': 'application/octet-stream' } });
+      headers: { 'X-Canevif-Draft-Scope': await scopeOf(actor), 'If-Match': `"${version}"`, 'Content-Type': 'application/octet-stream' } });
     await response.arrayBuffer();
     return response.status;
   }
@@ -81,11 +81,11 @@ test('the first page of a PDF follows the rights of its file, and leaves with it
   assert.equal((await look(file, reader)).status, 404);
   assert.equal((await raw(`${path}/attachments/${file}`, 'GET', { actor: reader })).status, 404);
 
-  const removed = await raw(`${path}/attachments/${file}`, 'DELETE', { headers: { 'X-MonApp-Draft-Scope': await scopeOf(owner), 'If-Match': '"1"' } });
+  const removed = await raw(`${path}/attachments/${file}`, 'DELETE', { headers: { 'X-Canevif-Draft-Scope': await scopeOf(owner), 'If-Match': '"1"' } });
   assert.equal(removed.status, 200);
   assert.equal((await look(file)).status, 404);
   const restored = await raw(`${path}/attachments/${file}`, 'PATCH', { body: JSON.stringify({ action: 'restore' }),
-    headers: { 'X-MonApp-Draft-Scope': await scopeOf(owner), 'If-Match': '"2"', 'Content-Type': 'application/json' } });
+    headers: { 'X-Canevif-Draft-Scope': await scopeOf(owner), 'If-Match': '"2"', 'Content-Type': 'application/json' } });
   assert.equal(restored.status, 200);
   assert.equal((await look(file)).status, 404);
   assert.equal(await draw(file, { version: 3 }), 201);

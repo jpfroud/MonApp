@@ -68,4 +68,4 @@ Un membre déjà autorisé à exporter sélectionne tous les nœuds de la carte 
 - La commande continue de signifier « la sélection ». La découverte d’un descendant sert à confirmer la complétude, sans l’ajouter au fichier. Le choix reste réversible et s’applique aussi aux branches repliées.
 - La disposition, les dimensions, les couleurs, les liens d’objets et l’état de repli ne font pas partie du transfert de carte mentale. La silhouette d’ellipse sert à porter la catégorie cercle de Mermaid.
 - Les libellés hors du profil commun restent un écart connu. La syntaxe d’import existante et la prise en charge générale d’autres variantes Mermaid suivent leur propre périmètre.
-- La recette de référence utilise des données synthétiques dans MonApp et une vérification statique du format Mermaid versionné. [Documentation Mermaid](https://mermaid.js.org/syntax/mindmap.html)
+- La recette de référence utilise des données synthétiques dans Canevif et une vérification statique du format Mermaid versionné. [Documentation Mermaid](https://mermaid.js.org/syntax/mindmap.html)

@@ -70,7 +70,7 @@ test('preparation is private until an owner reveals notes inside the frame', asy
     await saveNotes(dialog, texts);
 
     const { user: readerAccount } = await json(await reader.request.get('/api/auth/me'));
-    const privateRoute = await reader.request.get(stagePath, { headers: { 'X-MonApp-Account': readerAccount.id } });
+    const privateRoute = await reader.request.get(stagePath, { headers: { 'X-Canevif-Account': readerAccount.id } });
     expect(privateRoute.status()).toBe(403);
     for (const view of [page, reader]) {
       const snapshot = await json(await view.request.get(boardPath));
@@ -133,7 +133,7 @@ async function verifyLostRevealResponse(page) {
   const texts = ['Valider le budget', 'Annoncer le calendrier'];
   await saveNotes(dialog, texts);
   const before = await json(await page.request.get(boardPath));
-  const headers = { 'X-MonApp-Account': board.ownerId };
+  const headers = { 'X-Canevif-Account': board.ownerId };
   const saved = await json(await page.request.get(stagePath, { headers }));
 
   const attempts = [];
@@ -144,7 +144,7 @@ async function verifyLostRevealResponse(page) {
     if (request.method() !== 'POST') return route.continue();
     attempts.push(request.postDataJSON());
     if (attempts.length !== 1) return route.continue();
-    account = request.headers()['x-monapp-account'];
+    account = request.headers()['x-canevif-account'];
     ({ receipt: firstReceipt } = await json(await route.fetch()));
     await route.abort('failed');
   });

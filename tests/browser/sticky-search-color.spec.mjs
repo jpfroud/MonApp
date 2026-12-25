@@ -49,7 +49,7 @@ test('the Plan filters visible note fills for a reader and follows a confirmed r
     await expect(priority).toHaveAttribute('aria-pressed', 'false');
     await expect(rows).toHaveCount(2);
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(session).toBeTruthy();
     live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await live.open;
@@ -175,7 +175,7 @@ test('tag choices count visible objects case insensitively and retain a selected
   await type('Post-it').click();
   await expect(selected).toHaveAccessibleName('À valider, 2 objets');
   await expect(rows).toHaveCount(2);
-  const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
   const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
   try {
     await live.open;
@@ -269,7 +269,7 @@ test('type counts follow linked content access and never expose unavailable sour
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const path = `/api/boards/${target.id}`;
     const snapshot = await (await page.request.get(path)).json();
-    const copied = await page.request.post(`${path}/synced-copies`, { headers: { 'X-MonApp-Account': user.id }, data: {
+    const copied = await page.request.post(`${path}/synced-copies`, { headers: { 'X-Canevif-Account': user.id }, data: {
       id: randomUUID(), draftScope: draftScope ?? snapshot.draftScope, sourceBoardId: source.id, sourceObjectId: original.id, x: 220, y: 0,
     } });
     expect(copied.status()).toBe(201);

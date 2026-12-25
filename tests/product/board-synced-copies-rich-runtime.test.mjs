@@ -55,7 +55,7 @@ async function fixture(t) {
   async function call(actor, path, { method = 'GET', body, pin = actor.id, tag, status = 200, code, headers } = {}) {
     const response = await fetch(service.url + path, {
       method, signal: AbortSignal.timeout(5_000), headers: {
-        Cookie: actor.cookie, ...headers, ...(pin && { 'X-MonApp-Account': pin }), ...(tag && { 'If-None-Match': tag }),
+        Cookie: actor.cookie, ...headers, ...(pin && { 'X-Canevif-Account': pin }), ...(tag && { 'If-None-Match': tag }),
         ...(method !== 'GET' && { Origin: service.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -231,7 +231,7 @@ test('a linked table keeps the cell colors and merges of its original', { timeou
   const object = sourceObject('table', tableText('Budget'), { points });
   await commit(writer, { kind: 'create', object });
   await link(f, owner, source, target, object, draftScope);
-  const headers = { 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': '9', 'X-MonApp-Synced-Text-Formats': '1' };
+  const headers = { 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': '9', 'X-Canevif-Synced-Text-Formats': '1' };
   const read = (tag, options) => f.call(owner, copiesPath(target), { headers, tag, ...options });
   const first = await read();
   assert.deepEqual(first.data.materials.map(({ content }) => content.points), [points]);
@@ -252,10 +252,10 @@ test('legacy table text stays readable and invalid structured envelopes remain u
   const plain = sourceObject('table', 'Ancienne grille sans enveloppe\nÉquipe');
   const blank = sourceObject('table');
   const cases = [
-    'monapp-table/1\n[',
-    'monapp-table/1\n[ ["Espaces non canoniques"] ]',
-    `monapp-table/1\n${JSON.stringify([['a'.repeat(tableCellLimit + 1)]])}`,
-    'monapp-table/1\n[[{"label":"Valeur imbriquée"}]]',
+    'canevif/table\n[',
+    'canevif/table\n[ ["Espaces non canoniques"] ]',
+    `canevif/table\n${JSON.stringify([['a'.repeat(tableCellLimit + 1)]])}`,
+    'canevif/table\n[[{"label":"Valeur imbriquée"}]]',
   ];
 
   const admitted = [];

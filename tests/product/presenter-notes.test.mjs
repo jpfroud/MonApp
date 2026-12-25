@@ -25,7 +25,7 @@ async function fixture(t, roles = [], objects = [frameObject()]) {
     const headers = new Headers();
     if (user) headers.set('Cookie', user.cookie);
     if (body !== undefined) headers.set('Content-Type', 'application/json');
-    if (expectedAccount != null) headers.set('X-MonApp-Account', expectedAccount);
+    if (expectedAccount != null) headers.set('X-Canevif-Account', expectedAccount);
     const response = await fetch(`${app.url}${target}`, {
       method: body === undefined ? 'GET' : 'PUT', headers,
       body: body === undefined ? undefined : JSON.stringify(body),

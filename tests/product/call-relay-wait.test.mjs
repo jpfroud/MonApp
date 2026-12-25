@@ -23,7 +23,7 @@ async function fixture(t) {
       const state = globalThis.fixture;
       export const constants = { O_RDONLY: 0, O_NONBLOCK: 0 };
       export async function readlink(path) {
-        if (path !== '/run/secrets/monapp-call-group/..data') throw new Error('unexpected projection');
+        if (path !== '/run/secrets/canevif-call-group/..data') throw new Error('unexpected projection');
         state.projections++;
         if (state.scenario === 'delayed' && state.projections === 1) throw Object.assign(new Error(), { code: 'ENOENT' });
         if (state.scenario === 'outside' && state.projections === 1) return '../outside/..2026-fixture-a';

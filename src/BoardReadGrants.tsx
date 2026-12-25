@@ -52,7 +52,7 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
     active.current = controller;
     const current = () => active.current === controller && !controller.signal.aborted;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     setPending(action.kind);
     setError('');
     setNotice('');

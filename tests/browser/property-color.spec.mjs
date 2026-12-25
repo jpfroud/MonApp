@@ -260,7 +260,7 @@ test('expanded member colors are named consistently, keep the desktop row compac
   const boardId = await importBoard(page, [note]);
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const personal = await page.request.put('/api/account/color-palette', {
-    headers: { 'X-MonApp-Account': user.id }, data: { colors: ['#112233'], revision: 0 },
+    headers: { 'X-Canevif-Account': user.id }, data: { colors: ['#112233'], revision: 0 },
   });
   expect(personal.ok()).toBe(true);
   await openBoard(page, boardId);

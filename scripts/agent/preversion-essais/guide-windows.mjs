@@ -55,7 +55,7 @@ try {
   check('dix blocs dans le guide', verify && !others.length, blocks.length);
   const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('canevif-essai-', 'canevif-').replace('.zip', ''));
   const inside = script => `Set-Location '${folder}'\n${script}`;
-  const ports = () => docker('port', 'canevif-app-monapp-1');
+  const ports = () => docker('port', 'canevif-app-canevif-1');
 
   docker('run', '-d', '--name', 'canevif', '-p', '127.0.0.1:4173:4173', '-v', `canevif-donnees:/var/lib/${sealedName}`, '-e', `${sealedName.toUpperCase()}_SECURE_COOKIES=0`, older);
   check('ancienne version : prête', await ready(plain));
@@ -63,7 +63,7 @@ try {
   /** L'adresse change avec HTTPS : la personne se reconnecte, comme dans son navigateur. */
   const enter = async (base, path, body) => {
     const answered = await call(base, 'POST', path, { body });
-    return { [base === plain ? `X-${sealedName}-Account` : 'X-MonApp-Account']: answered.body?.user?.id, Cookie: answered.cookies.map(line => line.split(';')[0]).join('; ') };
+    return { [base === plain ? `X-${sealedName}-Account` : 'X-Canevif-Account']: answered.body?.user?.id, Cookie: answered.cookies.map(line => line.split(';')[0]).join('; ') };
   };
   const first = await enter(plain, '/api/auth/register', { ...account, name: 'Camille Martin' });
   const { board } = (await call(plain, 'POST', '/api/boards/import', { headers: first, body: { name: 'PC', objects: [sticky('Gardé', 0, 0)] } })).body;

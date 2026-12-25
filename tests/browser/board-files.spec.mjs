@@ -86,7 +86,7 @@ test('des documents déposés ensemble font des tuiles côte à côte, que les a
 
   // Les deux premières pages sont gardées, même dessinées pendant l’envoi des suivants.
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   for (const tile of tiles.slice(0, 2)) {
     await expect.poll(async () => (await page.request.get(`/api/boards/${id}/attachment-previews/${tile.attachmentId}`, { headers })).status()).toBe(200);
   }
@@ -202,7 +202,7 @@ test('un envoi coupé se réessaie sur place, sans doublon', async ({ page }) =>
   await expect.poll(async () => (await tilesOf(page, id)).map(({ text }) => text)).toEqual(['Suite.txt', 'Notes.txt']);
   await expect(list).toBeHidden();
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const { files } = await (await page.request.get(`/api/boards/${id}/attachments`, { headers: { 'X-MonApp-Account': user.id } })).json();
+  const { files } = await (await page.request.get(`/api/boards/${id}/attachments`, { headers: { 'X-Canevif-Account': user.id } })).json();
   expect(files).toHaveLength(2);
 });
 

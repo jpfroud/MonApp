@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -56,12 +56,12 @@ export async function runWithProvider(browser, execute) {
     provider = createOidcTestProvider({ issuer, clientId, clientSecret, loginScope: 'openid email profile',
       identity: () => ({ subject: state.subject, claims: state.claims, invalidSignature: state.failed }),
       redirectUri: origin + '/api/auth/oidc/callback' });
-    const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId,
-      MONAPP_OIDC_CLIENT_SECRET: clientSecret, MONAPP_OIDC_AUTO_LOGIN: '1', MONAPP_VISITOR_LINKS: '1' };
+    const env = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId,
+      CANEVIF_OIDC_CLIENT_SECRET: clientSecret, CANEVIF_OIDC_AUTO_LOGIN: '1', CANEVIF_VISITOR_LINKS: '1' };
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'test';
     try {
-      app = createMonAppServer({ dbPath: db.path, secureCookies: true, oidcTest: { env, fetch(input, options) {
+      app = createCanevifServer({ dbPath: db.path, secureCookies: true, oidcTest: { env, fetch(input, options) {
         const target = new URL(input);
         if (target.origin !== idp || !target.pathname.startsWith('/realm/') || options.redirect !== 'error') {
           throw new Error('Unrecognized test endpoint');
@@ -80,7 +80,7 @@ export async function runWithProvider(browser, execute) {
     }
     async function post(page, path, data, account) {
       const response = await page.request.post('/api' + path, { data, headers: { Origin: origin,
-        ...(account && { 'X-MonApp-Account': account }) } });
+        ...(account && { 'X-Canevif-Account': account }) } });
       expect(response.ok()).toBe(true);
       return response.json();
     }

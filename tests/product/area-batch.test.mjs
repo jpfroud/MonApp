@@ -18,7 +18,7 @@ async function workshop(t, objects, textFormats) {
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, reader] = await Promise.all(['Inès', 'Maël'].map(name => account(app.url, name)));
-  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', headers: { 'X-MonApp-Account': owner.id },
+  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', headers: { 'X-Canevif-Account': owner.id },
     body: textFormats ? { format: 'canevif-board', version: 2, name: 'Zones', scene: { objects, textFormats } } : { name: 'Zones', objects } });
   assert.equal(imported.status, 201);
   const { id } = imported.data.board;
@@ -49,9 +49,9 @@ async function workshop(t, objects, textFormats) {
     assert.deepEqual(await scene(), before);
   }
   const organize = body => request(app.url, `/api/boards/${id}/grid-areas`, { cookie: owner.cookie, method: 'POST', body,
-    headers: { 'X-MonApp-Account': owner.id } });
+    headers: { 'X-Canevif-Account': owner.id } });
   const formats = async () => (await request(app.url, `/api/boards/${id}/native-archive`, { cookie: owner.cookie,
-    headers: { 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2' } })).data.textFormats;
+    headers: { 'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Version': '2' } })).data.textFormats;
   return { writer, viewer, scene, apply, refuse, organize, formats };
 }
 
@@ -93,9 +93,9 @@ test('creating an area takes its content in one gesture, and undoing it gives ev
 });
 
 test('a note leaves with its text only while that text is the one read', { timeout: 12_000 }, async t => {
-  const table = { id: 'table', type: 'table', x: 0, y: 0, w: 600, h: 200, text: 'monapp-table/1\n[["Nom"],[""]]' };
+  const table = { id: 'table', type: 'table', x: 0, y: 0, w: 600, h: 200, text: 'canevif/table\n[["Nom"],[""]]' };
   const { apply, refuse } = await workshop(t, [table, note('a')]);
-  const take = expectedText => [{ id: randomUUID(), kind: 'update', objectId: 'table', patch: { text: 'monapp-table/1\n[["Nom"],["a"]]' }, expectedText: table.text },
+  const take = expectedText => [{ id: randomUUID(), kind: 'update', objectId: 'table', patch: { text: 'canevif/table\n[["Nom"],["a"]]' }, expectedText: table.text },
     { ...remove(note('a')), expectedText }];
   await refuse(take('avant correction'), 'text_changed');
   assert.deepEqual([...(await apply(take('a'))).keys()], ['table']);

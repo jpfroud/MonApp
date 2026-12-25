@@ -38,7 +38,7 @@ test('a reader opens only the destination painted at the clicked or tapped word'
     await registerByApi(page, 'Anne Liens de canevas');
     const email = await registerByApi(reader, 'Camille Lecture du canevas');
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const text = 'Consulter le guide puis le bilan';
     const note = { id: randomUUID(), type: 'sticky', text, x: -145, y: -70, w: 290, h: 140 };
     const cover = { id: randomUUID(), type: 'rect', x: note.x, y: note.y, w: note.w, h: note.h, layer: 9, opacity: 0 };

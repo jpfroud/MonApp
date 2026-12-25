@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, request, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { chooseBarCommand, openFacilitation, presentTogether, registerByApi } from './support.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const quizPanel = page => page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
 const resultsPanel = page => page.getByRole('region', { name: 'Classement du quiz', exact: true });
@@ -17,10 +17,10 @@ const present = page => page.getByRole('combobox', { name: 'Zone présentée', e
 test.use({ trace: 'off', screenshot: 'off', video: 'off', actionTimeout: 15_000 });
 
 function application(origin, dbPath) {
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_AUDIENCE_QUIZ_RANKING: '1' };
+  const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_AUDIENCE_QUIZ_RANKING: '1' };
   const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   Object.assign(process.env, settings);
-  try { return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false }); }
+  try { return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false }); }
   finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -69,7 +69,7 @@ async function seedRankedBallot(origin, code) {
     const joined = await guest.post('/api/audience/join', { data: { code } });
     expect(joined.status()).toBe(200);
     const { scope, activity } = await joined.json();
-    const headers = { 'X-MonApp-Activity-Session': scope };
+    const headers = { 'X-Canevif-Activity-Session': scope };
     const enrolled = await guest.post('/api/audience/quiz-ranking', { headers, data: { consent: true } });
     expect(enrolled.status()).toBe(200);
     const answered = await guest.post('/api/audience/round', {

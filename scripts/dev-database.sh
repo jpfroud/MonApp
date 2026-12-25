@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # La base de développement, gardée d’une fois à l’autre dans .local/postgres : scripts/dev-database.sh [start|stop]
-# « start » la crée au besoin, met son schéma à jour et écrit son adresse, à donner à MONAPP_DB. `pnpm dev` l’appelle de lui-même.
+# « start » la crée au besoin, met son schéma à jour et écrit son adresse, à donner à CANEVIF_DB. `pnpm dev` l’appelle de lui-même.
 # Demande PostgreSQL 16 sur la machine ; sinon, « docker compose up --build » apporte le sien. Jamais pour de vraies données.
 set -euo pipefail
 cd "$(dirname "$0")/.."

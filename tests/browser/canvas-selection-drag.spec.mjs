@@ -12,7 +12,7 @@ const empty = { x: -60, y: -40 };
 
 async function boardWith(page, objects, textFormats) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const response = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: textFormats
+  const response = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: textFormats
     ? { format: 'canevif-board', version: 2, name: 'Vide de la sélection', scene: { objects, textFormats } } : { name: 'Vide de la sélection', objects } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
@@ -250,7 +250,7 @@ test('a shape that carries the selection stays in place, and a click still takes
 
 test('a table that carries the selection stays in place; the first click chooses it, the next one its cell', async ({ page }) => {
   await registerByApi(page, 'Anne Tableau');
-  const table = { id: randomUUID(), type: 'table', x: -400, y: -260, w: 800, h: 520, text: 'monapp-table/1\n' + JSON.stringify([['', ''], ['', '']]) };
+  const table = { id: randomUUID(), type: 'table', x: -400, y: -260, w: 800, h: 520, text: 'canevif/table\n' + JSON.stringify([['', ''], ['', '']]) };
   const notes = scattered();
   const { board, canvas } = await boardWith(page, [table, ...notes]);
   await choose(page, canvas, ...notes);

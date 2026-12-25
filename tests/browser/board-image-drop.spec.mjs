@@ -252,7 +252,7 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     await Promise.all([grantByApi(owner, fixture.id, editorEmail, 'editor'), grantByApi(owner, fixture.id, readerEmail, 'viewer')]);
     const initial = await fixture.scene();
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const width = 460;
     const bounded = await owner.request.patch(fixture.path + '/appearance/canvas-bounds', {
       headers, data: { draftScope: initial.draftScope, expectedVersion: 0, bounds: { width, height: 620 } },

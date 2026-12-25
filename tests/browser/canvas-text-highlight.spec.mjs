@@ -34,13 +34,13 @@ const onBoard = async (page, color) => pixels(page, await page.getByTestId('boar
 async function board(page, objects, textFormats = []) {
   await registerByApi(page, 'Camille');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const imported = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 2, name: 'Surlignage', scene: { objects, textFormats } } });
   expect(imported.status(), await imported.text()).toBe(201);
   const { id } = (await imported.json()).board;
   const read = async () => {
-    const response = await page.request.get(`/api/boards/${id}/native-archive`, { headers: { ...headers, 'X-MonApp-Native-Archive-Version': '2',
-      'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Text-Highlights': '1' } });
+    const response = await page.request.get(`/api/boards/${id}/native-archive`, { headers: { ...headers, 'X-Canevif-Native-Archive-Version': '2',
+      'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Text-Highlights': '1' } });
     expect(response.status()).toBe(200);
     return response.json();
   };

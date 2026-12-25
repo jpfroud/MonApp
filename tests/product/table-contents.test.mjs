@@ -12,7 +12,7 @@ registerHooks({ resolve(specifier, context, next) {
 const { landingOnTables } = await import('../../src/table-contents.ts');
 const { areaScene, prepareAreaDrag, resolveAreaDrag } = await import('../../src/frame-layout.ts');
 
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = (columns, rows) => Array.from({ length: rows }, () => Array.from({ length: columns }, () => ''));
 const table = (id, x, y, columns = 3, rows = 3, fields = {}) => ({ id, type: 'table', x, y, w: columns * 200, h: rows * 100, text: text(grid(columns, rows)), ...fields });
 const note = (id, x, y, fields = {}) => ({ id, type: 'sticky', x, y, w: 80, h: 80, text: id, ...fields });

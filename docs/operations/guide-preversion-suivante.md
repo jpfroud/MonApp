@@ -198,7 +198,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaMo
 **4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
 
 ```powershell
-docker exec canevif-app-monapp-1 node server/ai/check.mjs
+docker exec canevif-app-canevif-1 node server/ai/check.mjs
 ```
 
 Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. **Laisser `cle-ia.txt` à sa place** : Canevif le relit à chaque demande, et ne redémarre pas sans lui. Pour retirer l’IA, ajouter `-SansIa` à la commande d’installation. [Tous les réglages](ia-installation.md).
@@ -311,7 +311,7 @@ Les mots de passe de la base se tirent au sort dans le cluster, à la première 
 ```bash
 oc apply -k kubernetes/chez-nous --dry-run=server
 oc apply -k kubernetes/chez-nous
-oc -n "$PROJET_ESSAI" rollout status deployment/monapp --timeout=10m
+oc -n "$PROJET_ESSAI" rollout status deployment/canevif --timeout=10m
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 ```
 
@@ -411,7 +411,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 - **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
 - **Pendant un mode privé**, elle est refusée.
 - **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
-- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `MONAPP_AI_PERSONAL_BOARDS` à `0`.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0`.
 
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 

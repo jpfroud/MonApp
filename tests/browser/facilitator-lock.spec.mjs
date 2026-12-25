@@ -27,7 +27,7 @@ test('board-wide sticky unlock previews without writing and keeps facilitator lo
     expect(imported.status()).toBe(201);
     const { board: { id } } = await imported.json();
     const path = `/api/boards/${id}`;
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const snapshot = async () => {
       const response = await page.request.get(path, { headers });
       expect(response.status()).toBe(200);
@@ -237,7 +237,7 @@ test('mixed selection locks use the original intent if a peer locks the selectio
   await target.hover();
   await page.mouse.down();
   const response = await page.request.post(path + '/object-lock', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { selection: true, requestId: randomUUID(), draftScope: before.draftScope, observedRevision: before.revision,
       items: before.objects.map(object => ({ objectId: object.id, expectedLocked: object.locked, locked: true })) },
   });
@@ -301,7 +301,7 @@ test('selection locks confirm a lost receipt after deselection without changing 
 test('mixed selection locks never override a facilitator lock, including from the owner toolbar', async ({ page }) => {
   const { before, path, check } = await selectionFixture(page, ['sticky', 'text']);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const lockPath = path + '/object-lock/' + before.objects[1].id;
   const { generation, token } = await (await page.request.get(lockPath, { headers })).json();
   expect((await page.request.put(lockPath, { headers, data: {
@@ -316,7 +316,7 @@ test('mixed selection locks never override a facilitator lock, including from th
 
 test('a shared presentation suspends mixed lock undo without consuming it', async ({ page, context, baseURL }) => {
   const { before, path, commands, check, canvas, position } = await selectionFixture(page, ['text', 'rect', 'frame']);
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   const peer = connectBoard(baseURL, path.split('/').at(-1), session.name + '=' + session.value);
   try {
     await peer.open;
@@ -376,7 +376,7 @@ test('overlapping lock history cannot skip a peer changing a target and restorin
   const { user } = await (await page.request.get('/api/auth/me')).json();
   for (const [offset, locked] of [[5, false], [6, true]]) {
     const response = await page.request.post(path + '/object-lock', {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { selection: true, requestId: randomUUID(), draftScope: before.draftScope, observedRevision: before.revision + offset,
         items: [
           { objectId: before.objects[0].id, expectedLocked: false, locked: false },
@@ -578,7 +578,7 @@ test('the canvas unlock shortcut respects focus and the facilitator lock of a si
     expect(imported.status()).toBe(201);
     const { board: { id } } = await imported.json();
     const path = `/api/boards/${id}`;
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, id, editorEmail, 'editor');
     const lockPath = `${path}/object-lock/${protectedNote.id}`;
@@ -653,7 +653,7 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     });
     await page.route('**' + lockPath, async route => {
       const request = route.request();
-      expect(request.headers()['x-monapp-account']).toBe(owner.id);
+      expect(request.headers()['x-canevif-account']).toBe(owner.id);
       if (request.method() === 'GET') {
         inspections++;
         if (inspectionFailure) return route.fulfill({ status: 404, json: inspectionFailure });
@@ -811,8 +811,8 @@ test('an editor unlocks only after acknowledgement and never projects a rejected
     await editor.route('**' + lockPath, async route => {
       const request = route.request();
       expect(request.method()).toBe('GET');
-      expect(request.headers()['x-monapp-account']).toBe(editorUser.id);
-      expect(request.headers()['x-monapp-draft-scope']).toEqual(expect.any(String));
+      expect(request.headers()['x-canevif-account']).toBe(editorUser.id);
+      expect(request.headers()['x-canevif-draft-scope']).toEqual(expect.any(String));
       const response = await route.fetch();
       expect(response.status()).toBe(200);
       const body = await response.json();
@@ -958,7 +958,7 @@ test('a pending owner unlock waits for confirmation after the owner becomes an e
     expect(pending[0].packet).toMatchObject({ draftScope: scope, op: { patch: { locked: false } } });
 
     const transfer = await page.request.post(boardPath + '/ownership', {
-      headers: { 'X-MonApp-Account': owner.id }, data: { userId: newOwner.id },
+      headers: { 'X-Canevif-Account': owner.id }, data: { userId: newOwner.id },
     });
     expect(transfer.status()).toBe(200);
     expect((await transfer.json()).board.role).toBe('editor');

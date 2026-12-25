@@ -17,7 +17,7 @@ async function importBoard(page, name, objects) {
 
 /** Modifie le texte d’objets au nom de cette personne, sans passer par sa page. */
 async function writer(page, baseURL, boardId) {
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const live = connectBoard(baseURL, boardId, `${cookie.name}=${cookie.value}`);
   await live.open;
   const { draftScope } = await live.next(message => message.type === 'snapshot');
@@ -413,7 +413,7 @@ test('authors already read stay shown while newer ones arrive, until a private r
 
     // Une manche commence pendant cette lecture : tout s’efface, et la réponse en retard ne ramène personne.
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const round = await page.request.post(`/api/boards/${boardId}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+    const round = await page.request.post(`/api/boards/${boardId}/private-workshop`, { headers: { 'X-Canevif-Account': user.id },
       data: { action: 'start', anonymous: true, allowOthersToClose: false, allowSelfReveal: false } });
     expect(round.ok()).toBe(true);
     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();

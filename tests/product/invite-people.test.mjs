@@ -9,7 +9,7 @@ async function fixture(t, secureCookies = true) {
   t.after(async () => { await app.close(); await database.close(); });
   const people = await Promise.all(['Nour Haddad', 'Zoé Lambert', 'Luc Petit', 'Robin Zoé'].map(name => account(app.url, name)));
   const [owner, zoe, luc, outsider] = people;
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const ok = async (...input) => { const { status, data } = await call(...input); assert.ok(status < 300, `${input[1]} ${status} ${JSON.stringify(data)}`); return data; };
   const { organization } = await ok(owner, '/api/organizations', 'POST', { name: 'Studio' });
   const join = async user => { const { token } = await ok(owner, `/api/organizations/${organization.id}/invites`, 'POST');
@@ -51,7 +51,7 @@ for (const secure of [true, false]) test(`the owner adds a workspace member by n
   assert.equal((await add(owner, zoe.id, 'editor', personal)).status, 404);
   assert.equal((await add(owner, owner.id)).status, 404);
   assert.equal((await add(owner, zoe.id, 'owner')).status, 400);
-  assert.equal((await add(owner, zoe.id, 'viewer', board, { 'X-MonApp-Account': luc.id })).status, 403);
+  assert.equal((await add(owner, zoe.id, 'viewer', board, { 'X-Canevif-Account': luc.id })).status, 403);
 
   const added = await add(owner, zoe.id, 'editor');
   assert.equal(added.data.already, false);
@@ -147,7 +147,7 @@ test('a person renames their account, and colleagues on an open board see it', {
   t.after(() => live.close());
   await live.open;
   assert.deepEqual(await ok(zoe, '/api/auth/profile'), { name: zoe.name, email: zoe.email, canRename: true, canChangePassword: true });
-  assert.equal((await call(zoe, '/api/auth/profile', 'PATCH', { name: 'Z' }, { 'X-MonApp-Account': owner.id })).status, 403);
+  assert.equal((await call(zoe, '/api/auth/profile', 'PATCH', { name: 'Z' }, { 'X-Canevif-Account': owner.id })).status, 403);
   for (const body of [{ name: '  ' }, { name: 'Zoé', email: 'autre@example.test' }]) assert.equal((await call(zoe, '/api/auth/profile', 'PATCH', body)).status, 400);
   const seen = live.next(message => message.type === 'members' && message.members.some(member => member.name === 'Zoé L.'));
   assert.equal((await ok(zoe, '/api/auth/profile', 'PATCH', { name: 'Zoé L.' })).user.name, 'Zoé L.');

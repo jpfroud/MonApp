@@ -24,7 +24,7 @@ async function fixture(t, restricted = false) {
   t.after(async () => { try { await stop(); } finally { await db.close(); } });
   const [owner, commenter, viewer, outsider] = await Promise.all(['Lou', 'Jo', 'Ari', 'Léa'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor?.cookie, method, body,
-    headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers },
+    headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers },
   });
   let spaceId;
   if (restricted) {
@@ -116,7 +116,7 @@ test('sticky reactions invalidate a watched note, stay private per account and s
   assert.equal((await write(f.viewer)).status, 403);
   assert.equal((await read(f.outsider)).status, 404);
   assert.equal((await read(null)).status, 401);
-  assert.equal((await f.call(f.owner, path + '?revision=0', 'GET', undefined, { 'X-MonApp-Account': f.viewer.id })).status, 403);
+  assert.equal((await f.call(f.owner, path + '?revision=0', 'GET', undefined, { 'X-Canevif-Account': f.viewer.id })).status, 403);
   assert.equal((await f.call(f.owner, f.endpoint + f.shape.id + '?revision=0')).data.code, 'object_not_found');
   assert.equal((await f.call(f.owner, path, 'PUT', { ...reaction(createdRevision), userId: f.commenter.id })).status, 400);
   const removed = await write(f.owner, false);
@@ -155,7 +155,7 @@ test('members read who reacted on demand, in a bounded list, and never during a 
   assert.deepEqual((await read(f.viewer, '')).data.reactions, [{ kind: 'approve', count: 2 }], 'sans demande, aucun nom');
   assert.equal((await read(f.outsider)).status, 404);
   assert.equal((await read(null)).status, 401);
-  assert.equal((await read(f.owner, '&names=1', { 'X-MonApp-Account': f.viewer.id })).status, 403);
+  assert.equal((await read(f.owner, '&names=1', { 'X-Canevif-Account': f.viewer.id })).status, 403);
   for (const query of ['&names=0', '&names=Jo', '&names=1&names=1', '&names=1&all=1']) assert.equal((await read(f.owner, query)).status, 400, query);
 
   assert.deepEqual((await read(f.viewer, '&names=approve')).data.reactions, [{ kind: 'approve', count: 2, mine: false, names: ['Jo', 'Lou'] }]);
@@ -294,7 +294,7 @@ test('direct clicks toggle the current account atomically, keep other people’s
   assert.deepEqual((await toggle(f.commenter)).data, { present: false });
   assert.equal((await toggle(f.viewer)).status, 403);
   assert.equal((await toggle(f.outsider)).status, 404);
-  assert.equal((await toggle(f.owner, 0, { 'X-MonApp-Account': f.commenter.id })).status, 403);
+  assert.equal((await toggle(f.owner, 0, { 'X-Canevif-Account': f.commenter.id })).status, 403);
   assert.equal((await toggle(f.owner, 50)).data.code, 'object_replaced');
   const workshop = `${f.board}/private-workshop`;
   const started = await f.call(f.owner, workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
@@ -308,18 +308,18 @@ test('direct clicks toggle the current account atomically, keep other people’s
   assert.deepEqual((await f.call(f.viewer, path + `?revision=${replaced.revision}`)).data.reactions, []);
 });
 
-const previous = process.env.MONAPP_STICKY_REACTIONS_PREVIOUS;
+const previous = process.env.CANEVIF_STICKY_REACTIONS_PREVIOUS;
 
 test('recreating the same note in the previous binary ends the durable reaction incarnation', {
-  skip: previous ? false : 'Set MONAPP_STICKY_REACTIONS_PREVIOUS to the exact predecessor server/index.mjs.',
+  skip: previous ? false : 'Set CANEVIF_STICKY_REACTIONS_PREVIOUS to the exact predecessor server/index.mjs.',
 }, async t => {
   const f = await fixture(t);
   const path = f.endpoint + f.note.id;
   const { data: { createdRevision } } = await f.call(f.owner, path + '?revision=0');
   assert.equal((await f.call(f.owner, path, 'PUT', reaction(createdRevision))).status, 200);
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const { createCanevifServer } = await import(pathToFileURL(previous).href);
   await f.restart(async (dbPath, options) => {
-    const app = createMonAppServer({ dbPath, ...options });
+    const app = createCanevifServer({ dbPath, ...options });
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
     return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };

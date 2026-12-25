@@ -9,21 +9,21 @@ const calls = { ...image, 'canevif-relais': ['registre.example.test/canevif/rela
 /** Chaque mode que les anciens rendus savaient produire, et l’installation Kustomize qui le remplace. */
 export const modes = {
   openshift: base,
-  sso: { ...base, components: ['sso', 'adresse'], settings: { MONAPP_OIDC_ISSUER: 'https://idp.example.test/realms/canevif', MONAPP_OIDC_CLIENT_ID: 'canevif' } },
+  sso: { ...base, components: ['sso', 'adresse'], settings: { CANEVIF_OIDC_ISSUER: 'https://idp.example.test/realms/canevif', CANEVIF_OIDC_CLIENT_ID: 'canevif' } },
   ia: { ...base, components: ['ia', 'ia-autorite', 'sortie-fermee', 'adresse'],
-    settings: { MONAPP_AI_BASE_URL: 'https://llm.example.test/v1', MONAPP_AI_MODEL: 'modele' },
-    patches: [block, { target: { kind: 'NetworkPolicy', name: 'monapp-egress' },
+    settings: { CANEVIF_AI_BASE_URL: 'https://llm.example.test/v1', CANEVIF_AI_MODEL: 'modele' },
+    patches: [block, { target: { kind: 'NetworkPolicy', name: 'canevif-egress' },
       patch: [{ op: 'add', path: '/spec/egress/-', value: { to: [{ ipBlock: { cidr: '10.0.0.8/32' } }], ports: [{ protocol: 'TCP', port: 443 }] } }] }] },
   appels: { ...base, images: calls, components: ['appels', 'adresse'] },
   'appels-reprise': { ...base, images: calls, components: ['appels-reprise', 'adresse'] },
   'base-fournie': { ...base, components: ['base-fournie', 'adresse'],
-    patches: [block, { target: { kind: 'Deployment', name: 'monapp' }, patch: [
+    patches: [block, { target: { kind: 'Deployment', name: 'canevif' }, patch: [
       { op: 'replace', path: '/spec/template/spec/initContainers/0/env/0/value', value: 'postgres://canevif_proprietaire@pg.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' },
-      { op: 'replace', path: '/spec/template/spec/containers/0/env/0/value', value: 'postgres://canevif@pg.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/monapp' },
+      { op: 'replace', path: '/spec/template/spec/containers/0/env/0/value', value: 'postgres://canevif@pg.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif' },
     ] }] },
   'plusieurs-pods': { ...base, from: 'overlays/openshift-plusieurs-pods', components: ['version-precedente', 'adresse'],
     images: { ...image, 'canevif-precedent': ['registre.example.test/canevif/canevif', 'b'] } },
-  kubernetes: { ...base, from: 'base', components: ['ingress', 'adresse'], settings: { MONAPP_PUBLIC_ORIGIN: 'https://canevif.example.test', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' } },
+  kubernetes: { ...base, from: 'base', components: ['ingress', 'adresse'], settings: { CANEVIF_PUBLIC_ORIGIN: 'https://canevif.example.test', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1' } },
 };
 
 const old = mode => { const list = JSON.parse(readFileSync(new URL(`avant/${mode}.json`, import.meta.url), 'utf8')); return list.items ?? list.objects; };

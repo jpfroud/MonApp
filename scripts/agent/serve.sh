@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Serveur jetable pour les vérifications à l’écran : scripts/agent/serve.sh [start|stop|restart]
 # Il sert dist/ depuis le disque : après une modification de l’interface, `pnpm build` suffit ;
-# après une modification de server/, le relancer. La base est celle de scripts/dev-database.sh, servie par un seul serveur à la fois, ou MONAPP_DB.
+# après une modification de server/, le relancer. La base est celle de scripts/dev-database.sh, servie par un seul serveur à la fois, ou CANEVIF_DB.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
@@ -16,8 +16,8 @@ stop() {
 }
 
 start() {
-  local database; database=${MONAPP_DB:-$(scripts/dev-database.sh)} || return 1
-  PORT="$port" HOST=127.0.0.1 MONAPP_DB="$database" setsid node server/index.mjs > ".local/logs/serve-$port.log" 2>&1 < /dev/null &
+  local database; database=${CANEVIF_DB:-$(scripts/dev-database.sh)} || return 1
+  PORT="$port" HOST=127.0.0.1 CANEVIF_DB="$database" setsid node server/index.mjs > ".local/logs/serve-$port.log" 2>&1 < /dev/null &
   echo $! > "$pid_file"
   for _ in $(seq 1 50); do
     curl -sf -o /dev/null "http://127.0.0.1:$port/api/health" && { echo "http://127.0.0.1:$port"; return 0; }

@@ -10,8 +10,8 @@
   "theme_color": "#f3f6fa",
   "background_color": "#f5f7fa",
   "icons": [
-    { "src": "/icons/monapp-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/monapp-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/monapp-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icons/canevif-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/canevif-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/canevif-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

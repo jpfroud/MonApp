@@ -28,7 +28,7 @@ export default function CommentNotificationPreferences({ boardId, accountId, rev
     if (writing.current) return;
     const controller = new AbortController();
     const started = generation.current;
-    void request<CommentFollowPreferences>(path, 'GET', undefined, controller.signal, { 'X-MonApp-Account': accountId })
+    void request<CommentFollowPreferences>(path, 'GET', undefined, controller.signal, { 'X-Canevif-Account': accountId })
       .then(result => {
         if (controller.signal.aborted || started !== generation.current) return;
         setPreferences(result);
@@ -48,7 +48,7 @@ export default function CommentNotificationPreferences({ boardId, accountId, rev
     setSaving(true);
     setFailure('');
     try {
-      const result = await request<CommentFollowPreferences>(path, 'PATCH', { followAll }, controller.signal, { 'X-MonApp-Account': accountId });
+      const result = await request<CommentFollowPreferences>(path, 'PATCH', { followAll }, controller.signal, { 'X-Canevif-Account': accountId });
       if (!controller.signal.aborted) setPreferences(result);
     } catch (error) {
       if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : t('Le suivi n’a pas pu être modifié.'));

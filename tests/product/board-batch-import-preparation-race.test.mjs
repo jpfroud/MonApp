@@ -60,7 +60,7 @@ function heldExecutor(real) {
 const note = (id, text, x = 10) => ({ id, type: 'sticky', x, y: 20, w: 150, h: 100, text });
 
 test('cooperative batch preparation rechecks destination and session before the atomic publish', { timeout: 20_000 }, async t => {
-  const { createMonAppServer } = await import(new URL('index.mjs', candidate));
+  const { createCanevifServer } = await import(new URL('index.mjs', candidate));
   const { createBoardBatchImportExecutor } = await import(new URL('board-batch-import-executor.mjs', candidate));
   const database = await temporaryDatabase();
   const executor = heldExecutor(createBoardBatchImportExecutor());
@@ -76,7 +76,7 @@ test('cooperative batch preparation rechecks destination and session before the 
       } finally { await database.close(); }
     }
   });
-  app = createMonAppServer({ dbPath: database.path, batchImportExecutor: executor, staticDir: null, secureCookies: false, authRateLimit: false });
+  app = createCanevifServer({ dbPath: database.path, batchImportExecutor: executor, staticDir: null, secureCookies: false, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;
@@ -86,7 +86,7 @@ test('cooperative batch preparation rechecks destination and session before the 
   ]);
   async function call(actor, path, method = 'GET', body) {
     const response = await fetch(url + path, { method, signal: AbortSignal.timeout(6_000),
-      headers: { Origin: url, Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
+      headers: { Origin: url, Cookie: actor.cookie, 'X-Canevif-Account': actor.id,
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body) });
     assert.equal(response.headers.get('cache-control'), 'no-store');

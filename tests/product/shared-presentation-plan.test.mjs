@@ -22,8 +22,8 @@ async function salon(t, planned = true) {
   });
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = async (actor, path, method = 'GET', body, expected = 200) => {
-    const { status, data } = await request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id,
-      'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' } });
+    const { status, data } = await request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id,
+      'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' } });
     assert.equal(status, expected, JSON.stringify(data));
     return data;
   };

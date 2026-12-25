@@ -45,7 +45,7 @@ async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearanc
   };
   const initial = await snapshot(page);
   const grid = { id: randomUUID(), x: 150, y: 185, w: 420, text: 'Zone de recette' };
-  const create = await page.request.post(gridPath, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+  const create = await page.request.post(gridPath, { headers: { 'X-Canevif-Account': board.ownerId }, data: {
     id: randomUUID(), draftScope: initial.draftScope, observedRevision: initial.revision,
     areas: [{ id: grid.id, expected: null, next: { x: grid.x, y: grid.y, w: grid.w, text: grid.text, noteIds: notes.map(({ id }) => id) } }],
     notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),

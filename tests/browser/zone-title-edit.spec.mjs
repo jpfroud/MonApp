@@ -34,8 +34,8 @@ for (const [size, zoom] of [[14, 1], [40, 1], [20, 0.5]]) test(`le titre d’une
   };
   const painted = await ink();
   await page.mouse.dblclick(origin.x + 8 + fontSize, origin.y - fontSize * 0.7 - 4);
-  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
-  await expect(page.locator('.monapp-canvas__editor')).toHaveCSS('font-family', paintedFont);
+  await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor')).toHaveCSS('font-family', paintedFont);
   await page.keyboard.press('End');
   const edited = await ink();
   if (process.env.SHOW) console.log(JSON.stringify({ painted, edited }));

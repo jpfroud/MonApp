@@ -175,7 +175,7 @@ test('copies leave out what the plan hides, and an area that hides something can
   await expect(left).toBeVisible();
   await button(naming, 'Enregistrer').click();
   await expect(naming).toHaveCount(0);
-  const library = async (suffix = '') => (await page.request.get(`/api/content-library${suffix}`, { headers: { 'X-MonApp-Account': board.headers['X-MonApp-Account'] } })).json();
+  const library = async (suffix = '') => (await page.request.get(`/api/content-library${suffix}`, { headers: { 'X-Canevif-Account': board.headers['X-Canevif-Account'] } })).json();
   const { items: [{ id }] } = await library();
   expect((await library(`/${id}`)).scene.objects.map(({ text }) => text).sort()).toEqual(['Budget 2027', 'Décision', 'Réponse 42']);
 

@@ -20,7 +20,7 @@ test('a reader cannot activate a removed link while its old anchor is still rend
       registerByApi(reader, 'Camille Lecture à jour'),
     ]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const text = 'guide et bilan';
     const note = { id: randomUUID(), type: 'sticky', text, x: -145, y: -70, w: 290, h: 140 };
     const removed = { start: 0, end: 5, link: origin + '/guide' };
@@ -92,7 +92,7 @@ test('a reader cannot activate a removed link while its old anchor is still rend
     await trigger.press('Enter');
     await expect(guide).toHaveAttribute('href', removed.link);
 
-    const cookie = (await page.context().cookies(baseURL)).find(({ name }) => name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(({ name }) => name === 'canevif_session');
     expect(cookie).toBeDefined();
     writer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value,
       [['account', user.id], ['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1']]);

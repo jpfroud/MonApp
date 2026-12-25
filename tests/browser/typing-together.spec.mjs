@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 
 const viewport = { width: 1300, height: 840 };
-const field = page => page.locator('.monapp-canvas__editor');
+const field = page => page.locator('.canevif-canvas__editor');
 const returned = page => page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
@@ -30,7 +30,7 @@ async function network(page, { hold = () => false, refuse = () => false } = {}) 
 
 /** Modifications gardées sur l’appareil. */
 const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
-  const opening = indexedDB.open('monapp-drafts');
+  const opening = indexedDB.open('canevif-drafts');
   opening.onerror = () => reject(opening.error);
   opening.onsuccess = () => {
     const counting = opening.result.transaction('operations').objectStore('operations').count();
@@ -239,7 +239,7 @@ for (const [right, roles] of [['retiré', ['viewer']], ['retiré puis rendu', ['
 
 test('cellule envoyée sans réponse, page fermée, droit retiré avant la réouverture : son texte revient à son auteur', async ({ page, browser }) => {
   const { bruno, context, id, other } = await together(page, browser,
-    { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 }, view => network(view, { hold: ({ type }) => ['op', 'batch', 'ops'].includes(type) }));
+    { type: 'table', text: `canevif/table\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 }, view => network(view, { hold: ({ type }) => ['op', 'batch', 'ops'].includes(type) }));
   try {
     const box = await other.getByTestId('board-canvas').boundingBox();
     await other.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
@@ -257,7 +257,7 @@ test('cellule envoyée sans réponse, page fermée, droit retiré avant la réou
   } finally { await context.close(); }
 });
 
-const table = { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 };
+const table = { type: 'table', text: `canevif/table\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 };
 async function writeCell(view, words) {
   const box = await view.getByTestId('board-canvas').boundingBox();
   await view.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
@@ -285,7 +285,7 @@ test('accès au tableau supprimé pendant la saisie d’une cellule : son texte 
   try {
     await writeCell(other, ' et mes mots');
     const { user } = await (await other.request.get('/api/auth/me')).json();
-    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-Canevif-Account': user.id } })).ok()).toBe(true);
     await expect(other.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
     await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots');
   } finally { await context.close(); }
@@ -315,7 +315,7 @@ test('accès supprimé avant que la page ait pu relire un texte fini hors ligne 
     await expect.poll(() => refusals, { timeout: 15_000 }).toBeGreaterThan(3);
     blocked = false;
     const { user } = await (await reopened.request.get('/api/auth/me')).json();
-    expect((await reopened.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    expect((await reopened.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-Canevif-Account': user.id } })).ok()).toBe(true);
     await expect(reopened.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
     await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
   } finally { await context.close(); }
@@ -408,7 +408,7 @@ for (const open of [true, false]) test(`accès au tableau supprimé ${open ? 'pe
       await expect.poll(() => sent).toBe(1);
     }
     const { user } = await (await other.request.get('/api/auth/me')).json();
-    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-Canevif-Account': user.id } })).ok()).toBe(true);
     await expect(other.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
     await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
     expect(await text()).toBe('Avant');

@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { registerByApi, showObjectProperties, openVersionDetails } from './support.mjs';
 
-const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_EMBED_BROWSER_CERTS ?? process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const view = page => page.frameLocator('iframe[title="Tableau Canevif"]');
@@ -28,12 +28,12 @@ function close(server) {
 }
 
 function startEmbedApp(dbPath, publicOrigin) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
-  const settings = { MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_VERSION_EMBEDS: '1' };
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
+  const settings = { CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_VERSION_EMBEDS: '1' };
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false });
   } finally {
     for (const key of Object.keys(settings)) delete process.env[key];
     Object.assign(process.env, previous);
@@ -125,14 +125,14 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     const { board } = await imported.json();
     const boardPath = `/api/boards/${board.id}`;
     const managePath = `${boardPath}/version-embed`;
-    const ownerPin = { 'X-MonApp-Account': board.ownerId };
+    const ownerPin = { 'X-Canevif-Account': board.ownerId };
     const invitation = await owner.request.post(`${boardPath}/invite`, { headers: { Origin: appOrigin }, data: { role: 'viewer' } });
     expect(invitation.status()).toBe(201);
     const { token: invitationToken } = await invitation.json();
     const joined = await reader.request.post('/api/invites/redeem', { headers: { Origin: appOrigin }, data: { token: invitationToken } });
     expect(joined.status()).toBe(200);
     const { user: readerUser } = await (await reader.request.get('/api/auth/me')).json();
-    const readerPin = { 'X-MonApp-Account': readerUser.id };
+    const readerPin = { 'X-Canevif-Account': readerUser.id };
     const privateScene = await reader.request.get(boardPath);
     expect(privateScene.status()).toBe(200);
     expect((await privateScene.json()).objects.map(object => object.id).sort()).toEqual(objects.map(object => object.id).sort());

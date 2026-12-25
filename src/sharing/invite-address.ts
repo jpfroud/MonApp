@@ -17,7 +17,7 @@ export function addressInviter({ boardId, accountId, request, directGrants, work
   boardId: string; accountId: string; request: ApiRequest; directGrants: boolean; workspace: boolean; invitations: InvitationsState; onMembers: (members: Member[]) => void;
 }) {
   const path = `/boards/${encodeURIComponent(boardId)}`;
-  const headers = { 'X-MonApp-Account': accountId };
+  const headers = { 'X-Canevif-Account': accountId };
 
   async function join(person: InvitedPerson, role: GrantedRole) {
     const result = await request<{ members: Member[]; already: boolean }>(`${path}/share/members`, 'POST', { userId: person.userId, role }, AbortSignal.timeout(8000), headers);

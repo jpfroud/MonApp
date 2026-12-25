@@ -16,7 +16,7 @@ async function fixture(t) {
   const linkId = randomUUID();
   const boardId = randomUUID();
   const actors = Array.from({ length: 2 }, () => {
-    const cookie = '__Host-monapp_visitor=c1.' + randomBytes(32).toString('base64url');
+    const cookie = '__Host-canevif_visitor=c1.' + randomBytes(32).toString('base64url');
     return { cookie, sessionHash: visitorSessionHash({ headers: { cookie } }), scope: token() };
   });
   const sessions = new Map(actors.map(actor => [actor.sessionHash, actor]));
@@ -67,7 +67,7 @@ async function fixture(t) {
     try {
       const channel = visitorProjectionChannel(request);
       const caps = { freeText: false, basicShapes: true, shapeColors: false };
-      const pin = request.headersDistinct['x-monapp-visit']?.[0];
+      const pin = request.headersDistinct['x-canevif-visit']?.[0];
       const result = live.snapshotForProjection(channel, visitorSessionHash(request), pin, caps);
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
     } catch (error) {
@@ -108,7 +108,7 @@ async function fixture(t) {
   }
   async function base(peer, actor = peer.actor, pin = linkId, requestChannel = peer.ready.projectionChannel) {
     const response = await fetch('http://' + address + '/base', { signal: AbortSignal.timeout(2_000),
-      headers: { Cookie: actor.cookie, 'X-MonApp-Visit': pin, 'X-MonApp-Visit-Projection-Channel': requestChannel } });
+      headers: { Cookie: actor.cookie, 'X-Canevif-Visit': pin, 'X-Canevif-Visit-Projection-Channel': requestChannel } });
     return { status: response.status, data: await response.json() };
   }
   async function attest(peer) {
@@ -270,7 +270,7 @@ test('visitor projection invalidates a batch without an acknowledgement within t
 test('a page whose right changes comes back beyond the limit of its address, once per closed connection, and a silent one is cut', async t => {
   const linkId = randomUUID();
   const boardId = randomUUID();
-  const cookie = '__Host-monapp_visitor=' + randomBytes(32).toString('base64url');
+  const cookie = '__Host-canevif_visitor=' + randomBytes(32).toString('base64url');
   let scope = 'lecture';
   let allowed = 1;
   const live = createVisitorLive({ origin, allowsHost: () => true,
@@ -317,7 +317,7 @@ test('readers following live never take the last places of contributing guests, 
   const linkId = randomUUID();
   const boardId = randomUUID();
   const actor = prefix => {
-    const cookie = `__Host-monapp_visitor=${prefix}${randomBytes(32).toString('base64url')}`;
+    const cookie = `__Host-canevif_visitor=${prefix}${randomBytes(32).toString('base64url')}`;
     return { cookie, sessionHash: visitorSessionHash({ headers: { cookie } }) };
   };
   let role;
@@ -345,7 +345,7 @@ test('readers following live never take the last places of contributing guests, 
     ws.once('open', () => ws.send(JSON.stringify({ type: 'join', linkId })));
   });
   assert.equal(await connect(), 401);
-  assert.equal(await connect({ cookie: '__Host-monapp_visitor=inconnu' }), 401);
+  assert.equal(await connect({ cookie: '__Host-canevif_visitor=inconnu' }), 401);
   const readers = Array.from({ length: 3 }, () => actor(''));
   const first = await connect(readers[0]);
   assert.deepEqual({ type: first.type, writable: first.writable }, { type: 'ready', writable: false });
@@ -412,7 +412,7 @@ test('with several pods, whatever still waits for a visitor is dropped when its 
   Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { ...natural, get() { return 1000; } });
   t.after(() => Object.defineProperty(WebSocket.prototype, 'bufferedAmount', natural));
   async function stuck() {
-    const ws = new WebSocket(`ws://127.0.0.1:${app.address().port}`, { origin, headers: { Host: new URL(origin).host, Cookie: '__Host-monapp_visitor=' + randomBytes(32).toString('base64url') } });
+    const ws = new WebSocket(`ws://127.0.0.1:${app.address().port}`, { origin, headers: { Host: new URL(origin).host, Cookie: '__Host-canevif_visitor=' + randomBytes(32).toString('base64url') } });
     sockets.push(ws);
     ws.on('error', () => {});
     await once(ws, 'open');

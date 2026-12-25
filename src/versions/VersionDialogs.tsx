@@ -24,7 +24,7 @@ function useVersionChange({ boardId, accountId, version, request, refused }: Pro
     setBusy(true);
     setError('');
     try {
-      await request(versionPath(boardId, version.id), method, body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+      await request(versionPath(boardId, version.id), method, body, AbortSignal.timeout(8000), { 'X-Canevif-Account': accountId });
       done();
     } catch (failure) {
       const message = errorText(failure, t('La version est momentanément indisponible.'));

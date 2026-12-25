@@ -104,7 +104,7 @@ test('when SQLite has already undone everything itself, the first error stays', 
 });
 
 test('a read-only opening refuses to write', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'monapp-gate-'));
+  const folder = await mkdtemp(join(tmpdir(), 'canevif-gate-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const path = join(folder, 'base.sqlite');
   const writer = openDatabase(path);

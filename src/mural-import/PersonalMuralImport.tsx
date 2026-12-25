@@ -22,7 +22,7 @@ export default function PersonalMuralImport({ accountId, close, setImporting, op
   const [error, setError] = useState('');
   const running = useRef<AbortController | null>(null);
   const summaryTitle = useRef<HTMLHeadingElement>(null);
-  const headers = { 'X-MonApp-Account': accountId };
+  const headers = { 'X-Canevif-Account': accountId };
   useEffect(() => () => running.current?.abort(), []);
   useEffect(() => { if (results.length && !work) summaryTitle.current?.focus(); }, [results, work]);
 
@@ -61,7 +61,7 @@ export default function PersonalMuralImport({ accountId, close, setImporting, op
           const { board } = await request<{ board: Board }>('/api/boards/import', signal, 'POST', {
             format: 'canevif-board', version: 2, name: prepared.name, scene: prepared.scene,
             importId: `mural-${entry.directory}${again ? `-${crypto.randomUUID()}` : ''}`,
-          }, { ...headers, 'X-MonApp-Native-Archive-Shape-Labels': '1' }, 60_000);
+          }, { ...headers, 'X-Canevif-Native-Archive-Shape-Labels': '1' }, 60_000);
           done.set(entry.id, { entry, boardId: board.id, report, state: 'created',
             summary: before.has(board.id) ? t('Déjà importé, sans changement.') : t('Repris à l’identique : {imported}. Simplifiés : {simplified}. Perdus : {lost}.', { imported: counts.imported, simplified: counts.simplified, lost: counts.lost }) });
         } catch (failure) {

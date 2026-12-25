@@ -1,4 +1,4 @@
--- Jusqu’à 64 pods sur la même base (lot 44, étape D8). Combien servent vraiment se règle, sans autre étape : MONAPP_PODS_MAX.
+-- Jusqu’à 64 pods sur la même base (lot 44, étape D8). Combien servent vraiment se règle, sans autre étape : CANEVIF_PODS_MAX.
 ALTER TABLE cv_pods DROP CONSTRAINT cv_pods_seat_check, ADD CONSTRAINT cv_pods_seat_check CHECK (seat BETWEEN 1 AND 64);
 INSERT INTO cv_meta (slot) SELECT generate_series(272, 1039);
 

@@ -8,7 +8,7 @@ test('a person’s page only names the boards the reader already opens, and says
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [lea, max, stranger] = await Promise.all(['lea', 'max', 'inconnu'].map(name => account(app.url, name)));
-  const call = (person, path, method = 'GET', body, pin = person.id) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': pin } });
+  const call = (person, path, method = 'GET', body, pin = person.id) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': pin } });
   const create = async (person, name) => (await call(person, '/api/boards', 'POST', { name })).data.board.id;
   const share = async (owner, board, person, role) => {
     const { data: { token } } = await call(owner, `/api/boards/${board}/invite`, 'POST', { role });
@@ -56,7 +56,7 @@ test('the latest boards come first and the page stops at its limit', async t => 
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const lea = await account(app.url, 'lea');
-  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: lea.cookie, method, body, headers: { 'X-MonApp-Account': lea.id } });
+  const call = (path, method = 'GET', body) => request(app.url, path, { cookie: lea.cookie, method, body, headers: { 'X-Canevif-Account': lea.id } });
   for (let index = 0; index <= personBoardLimit; index += 1) assert.equal((await call('/api/boards', 'POST', { name: `Tableau ${index}` })).status, 201);
   const { data: { boards } } = await call('/api/boards');
   const { data } = await call(`/api/people/${lea.id}`);

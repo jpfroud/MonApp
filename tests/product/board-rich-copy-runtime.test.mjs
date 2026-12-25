@@ -40,7 +40,7 @@ async function fixture(t, restricted = false) {
     };
     await admitMember(reader);
     const policyPath = orgPath + '/classification';
-    const pin = { 'X-MonApp-Account': owner.id };
+    const pin = { 'X-Canevif-Account': owner.id };
     const label = { id: 'interne', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true };
     const open = { id: 'ouvert', name: 'Diffusion libre', description: '', color: 'blue', guidelineUrl: null };
     const configured = await call(owner, policyPath, 'PUT', {
@@ -63,8 +63,8 @@ async function fixture(t, restricted = false) {
   }
   async function archive() {
     const response = await call(owner, path + '/native-archive', 'GET', undefined, {
-      'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
-      'X-MonApp-Native-Archive-Shape-Labels': '1',
+      'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
+      'X-Canevif-Native-Archive-Shape-Labels': '1',
     });
     assert.equal(response.status, 200);
     return response.data;
@@ -133,7 +133,7 @@ test('sketch cut uses a scoped receipt and restores the exact drawing and text m
   await denied(owner, outdated, 'rich_text_changed');
   const current = await f.archive();
   const reactionPath = f.path + '/sticky-reactions/' + note.id;
-  const pin = { 'X-MonApp-Account': f.owner.id };
+  const pin = { 'X-Canevif-Account': f.owner.id };
   const watch = await f.call(f.owner, `${reactionPath}?revision=${current.revision}`, 'GET', undefined, pin);
   assert.equal(watch.status, 200);
   const reaction = { kind: 'approve', createdRevision: watch.data.createdRevision, present: true };
@@ -185,7 +185,7 @@ test('a clipboard sketch cut cannot bypass replication or the private workshop g
   };
   await denied(editor, 'board_replication_restricted');
   const workshop = await f.call(f.owner, f.path + '/private-workshop', 'POST',
-    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-MonApp-Account': f.owner.id });
+    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-Canevif-Account': f.owner.id });
   assert.equal(workshop.status, 200);
   await denied(owner, 'rich_copy_private_workshop');
 });
@@ -352,7 +352,7 @@ test('classified editors and a private workshop cannot create or cut rich copies
   await check(editor, paste(), 'board_replication_restricted');
   await check(editor, remove(before), 'board_replication_restricted');
   const response = await f.call(f.owner, f.path + '/private-workshop', 'POST',
-    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-MonApp-Account': f.owner.id });
+    { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-Canevif-Account': f.owner.id });
   assert.equal(response.status, 200);
   await check(admin, typed(), 'rich_copy_private_workshop');
   await check(admin, paste(), 'rich_copy_private_workshop');
@@ -400,7 +400,7 @@ test('classified editors can remove and restore an exact rich selection without 
   await denied(editor, noRecovery, 'invalid_request');
 
   const lockPath = `${f.path}/object-lock/${text.id}`;
-  const pin = { 'X-MonApp-Account': f.owner.id };
+  const pin = { 'X-Canevif-Account': f.owner.id };
   const { status, data: lock } = await f.call(f.owner, lockPath, 'GET', undefined, pin);
   assert.equal(status, 200);
   async function setLock(state, mode) {

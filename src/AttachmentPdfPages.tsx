@@ -57,7 +57,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, getView
         if (anchor && !anchor.authorize()) return;
         const transfer = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
         const [engine, response] = await Promise.all([import('./pdf-import'), attachmentRequest(`${boardPath}/attachments/${fileId}`, {
-          signal: transfer, headers: { 'X-MonApp-Account': accountId },
+          signal: transfer, headers: { 'X-Canevif-Account': accountId },
         }, t('Le PDF du tableau est indisponible.'))]);
         transfer.throwIfAborted();
         if (response.headers.get('ETag') !== version || Number(response.headers.get('Content-Length')) !== file.byteLength) {

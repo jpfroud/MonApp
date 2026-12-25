@@ -12,7 +12,7 @@ test('un planificateur s’exporte en PowerPoint modifiable avec ses colonnes et
   const id = await registerByApi(page, 'Anne Export').then(async () => {
     const notes = ['Maquette', 'Relecture'].map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: 3000 + index * 200, y: 0, w: 160, h: 160, fill: '#fff1a5' }));
     const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Suivi', objects: notes } })).json();
-    const path = `/api/boards/${board.id}`, headers = { 'X-MonApp-Account': board.ownerId };
+    const path = `/api/boards/${board.id}`, headers = { 'X-Canevif-Account': board.ownerId };
     const read = async () => (await page.request.get(path)).json();
     const { zone, columns } = newPlanner({ x: -300, y: -250 }, randomUUID);
     const laid = await page.request.post(path + '/scene-placements', { headers, data: { id: randomUUID(), draftScope: (await read()).draftScope, action: 'place', scene: {

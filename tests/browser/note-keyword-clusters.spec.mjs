@@ -42,7 +42,7 @@ test('groups notes sharing a keyword and restores their original identities and 
       await action();
       const response = await received;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(user.id);
       return { input: response.request().postDataJSON(), body: await response.json() };
     }
 

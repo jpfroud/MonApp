@@ -29,7 +29,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
   const [status, setStatus] = useState('');
   const board = `/boards/${encodeURIComponent(boardId)}`;
   const path = `${board}/share`;
-  const headers = { 'X-MonApp-Account': accountId };
+  const headers = { 'X-Canevif-Account': accountId };
 
   /** Chaque étape réussie s’affiche et s’annonce aussitôt : si la suivante échoue, la fenêtre dit ce qui a vraiment changé. */
   async function change(task: (step: (answer: Answer, message: string) => void) => Promise<void>) {

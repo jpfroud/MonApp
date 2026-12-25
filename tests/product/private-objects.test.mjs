@@ -18,7 +18,7 @@ async function fixture(t) {
   const sockets = [];
   t.after(async () => { await Promise.all(sockets.map(live => live.close())); await app.close(); await database.close(); });
   const [owner, author, viewer] = await Promise.all(['Nour', 'Zélie', 'Camille'].map(name => account(app.url, name)));
-  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id } });
   const { board } = (await send(owner, '/api/boards', 'POST', { name: 'Atelier' })).data;
   const path = `/api/boards/${board.id}`;
   for (const [user, role] of [[author, 'editor'], [viewer, 'viewer']]) assert.equal((await send(owner, `${path}/share`, 'POST', { email: user.email, role })).status, 200);

@@ -30,7 +30,7 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
         const role = chosen(id);
         try {
           await request(`/api/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(member.userId)}`, signal, role ? 'PUT' : 'DELETE',
-            { ...(role && { role }), expectedRole: access.get(id)?.direct ?? null }, { 'X-MonApp-Account': accountId });
+            { ...(role && { role }), expectedRole: access.get(id)?.direct ?? null }, { 'X-Canevif-Account': accountId });
         } catch (failure) {
           throw failure instanceof ApiError ? new ApiError(failure.status, t('Salon «\u00a0{name}\u00a0»\u00a0: {message}', { name, message: failure.message }), failure.code) : failure;
         }

@@ -187,7 +187,7 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
 });
 
 test('a table a guest duplicates sits on the right, or below when the board ends there', async ({ browser }) => {
-  const table = { id: newId(), type: 'table', x: 60, y: -260, w: 300, h: 160, text: 'monapp-table/1\n[["Nom","Statut"],["Accueil",""]]',
+  const table = { id: newId(), type: 'table', x: 60, y: -260, w: 300, h: 160, text: 'canevif/table\n[["Nom","Statut"],["Accueil",""]]',
     points: [{ x: 20100 * 256 + 1, y: 1024 }] };
   const other = { ...table, id: newId(), x: -420 };
   const bounds = { width: 1000, height: 1000 };

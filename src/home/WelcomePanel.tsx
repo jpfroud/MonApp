@@ -4,7 +4,7 @@ import { proposedSpaceName, type Organization } from './home-data';
 import { organizationsPath, request } from './workspace-api';
 import { t } from '../i18n/text.ts';
 
-const pendingKey = (accountId: string) => `monapp:welcome:${accountId}`;
+const pendingKey = (accountId: string) => `canevif:welcome:${accountId}`;
 
 /** Inscription réussie : l’accueil proposera l’espace de travail, une fois, même après un rechargement. */
 export function expectWelcome(accountId: string) {
@@ -38,7 +38,7 @@ export default function WelcomePanel({ user, created, later, join }: {
     setBusy(true);
     setError('');
     try {
-      const { organization } = await request<{ organization: Organization }>(organizationsPath, new AbortController().signal, 'POST', { name }, { 'X-MonApp-Account': user.id });
+      const { organization } = await request<{ organization: Organization }>(organizationsPath, new AbortController().signal, 'POST', { name }, { 'X-Canevif-Account': user.id });
       created(organization);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('Une erreur est survenue.'));

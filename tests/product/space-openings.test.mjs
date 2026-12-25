@@ -20,7 +20,7 @@ async function workspace(t, { installed = true } = {}) {
   app = await startServer(database.path);
   const people = Object.fromEntries(await Promise.all(['owner', 'admin', 'member', 'lea', 'max'].map(async name => [name, await account(app.url, name)])));
   const call = (person, path, method = 'GET', body, headers) => request(app.url, path, {
-    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-MonApp-Account': person.id }) });
+    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-Canevif-Account': person.id }) });
   const ok = async (...args) => { const { status, data } = await call(...args); assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${data?.code}`); return data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -77,7 +77,7 @@ test('only those who administer the space set its visibility and see its request
     assert.equal(code(await f.call(actor, openings, 'PUT', input)), expected);
     assert.equal(code(await f.call(actor, `${openings}/${f.lea.id}`, 'POST', { action: 'accept' })), expected);
   }
-  for (const headers of [{}, { 'X-MonApp-Account': f.owner.id }]) {
+  for (const headers of [{}, { 'X-Canevif-Account': f.owner.id }]) {
     assert.equal(code(await f.call(f.admin, openings, 'PUT', input, headers)), '403 membership_account_changed');
     assert.equal(code(await f.call(f.lea, '/api/organization-openings', 'GET', undefined, headers)), '403 membership_account_changed');
     assert.equal(code(await f.call(f.lea, `/api/organization-openings/${f.organization.id}`, 'POST', { action: 'ask' }, headers)), '403 membership_account_changed');

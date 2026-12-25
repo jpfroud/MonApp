@@ -17,7 +17,7 @@ test('a pinned JSON import carries exactly fifty milestones into a private board
   async function call(path, { actor = owner, method = 'GET', body, pin = actor.id, status = 200, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });

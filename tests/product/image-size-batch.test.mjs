@@ -29,7 +29,7 @@ test('image size batches preserve image data and reject all writes when the refe
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Iris', 'Alix'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body) => request(app.url, path, {
-    cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id },
+    cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id },
   });
   const imported = await call(owner, '/api/boards/import', 'POST', {
     name: 'Dimensions des images', objects: [anchor, small, other],

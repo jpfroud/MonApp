@@ -37,7 +37,7 @@ async function fixture(t) {
   }
   function admit(link) {
     const { token } = store.visitorLinks.redeem(link.token, null);
-    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+    const sessionHash = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
     const [state] = store.visitorLinks.liveStates([{ sessionHash, linkId: link.link.id }]);
     const scope = state?.scope;
     return [sessionHash, link.link.id, scope];

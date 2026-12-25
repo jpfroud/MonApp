@@ -32,8 +32,8 @@ async function fixture(t, objects, textFormats = [], classified = false, gridAre
   });
   const [owner, editor, reader] = await Promise.all(['Lou Styles', 'Sacha Édition', 'Mina Lecture'].map(name => account(apps[0].url, name)));
   const call = (actor, path, method = 'GET', body, app = apps[0]) => request(app.url, path, { cookie: actor.cookie, method, body,
-    headers: { 'X-MonApp-Account': actor.id, 'X-MonApp-Native-Archive-Version': '2',
-      'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1' } });
+    headers: { 'X-Canevif-Account': actor.id, 'X-Canevif-Native-Archive-Version': '2',
+      'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1' } });
   let board, publishPolicy;
   if (classified) {
     const { organization } = (await call(owner, '/api/organizations', 'POST', { name: 'Styles protégés' })).data;
@@ -80,8 +80,8 @@ async function fixture(t, objects, textFormats = [], classified = false, gridAre
     return response.data;
   }
   async function replica(modulePath) {
-    const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
-    const server = createMonAppServer({ dbPath: database.path, ...options });
+    const { createCanevifServer } = await import(pathToFileURL(modulePath).href);
+    const server = createCanevifServer({ dbPath: database.path, ...options });
     server.server.listen(0, '127.0.0.1');
     await once(server.server, 'listening');
     const app = { url: 'http://127.0.0.1:' + server.server.address().port, close: server.close };
@@ -206,11 +206,11 @@ test('sticky style compare-and-set rejects an altered field, locked and stale in
 });
 
 test('historical server on shared SQLite cannot reinterpret the dedicated style envelope', {
-  skip: !process.env.MONAPP_STICKY_STYLE_PREVIOUS,
+  skip: !process.env.CANEVIF_STICKY_STYLE_PREVIOUS,
 }, async t => {
   const a = note('A');
   const f = await fixture(t, [a]);
-  const oldApp = await f.replica(process.env.MONAPP_STICKY_STYLE_PREVIOUS);
+  const oldApp = await f.replica(process.env.CANEVIF_STICKY_STYLE_PREVIOUS);
   const writer = await f.open(), legacy = await f.open(f.editor, [capability], oldApp);
   assert.equal(legacy.snapshot.stickyStyleBatches, undefined);
   const oldCommand = command(legacy.snapshot, [[a, fields]]);

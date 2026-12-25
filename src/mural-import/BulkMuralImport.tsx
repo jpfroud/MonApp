@@ -26,7 +26,7 @@ const stopping = new Set(['mural_owner_unavailable', 'mural_space_changed', 'org
 export default function BulkMuralImport({ organizationId, accountId, refreshRooms }: { organizationId: string; accountId: string; refreshRooms: () => void }) {
   const path = `${organizationsPath}/${encodeURIComponent(organizationId)}`;
   const call = useCallback(<T,>(target: string, signal: AbortSignal, body: unknown) =>
-    request<T>(`${path}/${target}`, signal, 'POST', body, { 'X-MonApp-Account': accountId }, 60_000), [path, accountId]);
+    request<T>(`${path}/${target}`, signal, 'POST', body, { 'X-Canevif-Account': accountId }, 60_000), [path, accountId]);
   const [work, setWork] = useState<{ label: string; done: number; total: number } | null>(null);
   const [trial, setTrial] = useState<Trial | null>(null);
   const [archived, setArchived] = useState(false);

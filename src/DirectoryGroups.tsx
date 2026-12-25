@@ -54,7 +54,7 @@ function DirectoryGroupList({ organizationId, accountId }: Props) {
       mode: 'same-origin',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'X-MonApp-Account': accountId },
+      headers: { 'X-Canevif-Account': accountId },
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
     }).then(async response => {
       if (controller.signal.aborted) return;

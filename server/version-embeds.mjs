@@ -83,9 +83,9 @@ function httpsOrigin(value) {
 export { httpsOrigin as embedParentOrigin };
 
 export function versionEmbedOrigin(env, secureCookies) {
-  if (env.MONAPP_VERSION_EMBEDS !== '1') return null;
-  const origin = httpsOrigin(env.MONAPP_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('MONAPP_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
+  if (env.CANEVIF_VERSION_EMBEDS !== '1') return null;
+  const origin = httpsOrigin(env.CANEVIF_PUBLIC_ORIGIN);
+  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
   return origin;
 }
 

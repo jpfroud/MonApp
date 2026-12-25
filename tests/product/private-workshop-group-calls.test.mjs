@@ -6,19 +6,19 @@ import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { startBoardCallGroup } from '../../server/board-call-group-runtime.mjs';
 import { createBoardCallMediaTokens } from '../../server/board-call-media-tokens.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const origin = 'https://monapp.test';
+const origin = 'https://canevif.test';
 const authority = { Host: new URL(origin).host, Origin: origin };
 const startRound = { action: 'start', anonymous: true, allowOthersToClose: false };
 
 function createTestApp(dbPath, groupCallTest, groupCallRuntime) {
-  const settings = { NODE_ENV: 'test', MONAPP_BOARD_CALLS: '1', MONAPP_PUBLIC_ORIGIN: origin };
+  const settings = { NODE_ENV: 'test', CANEVIF_BOARD_CALLS: '1', CANEVIF_PUBLIC_ORIGIN: origin };
   const previous = Object.entries(settings).map(([key]) => [key, process.env[key]]);
   Object.assign(process.env, settings);
   try {
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, groupCallTest, groupCallRuntime });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false, groupCallTest, groupCallRuntime });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -76,7 +76,7 @@ async function fixture(t, { groupCallRuntime } = {}) {
   function call(path, { actor, body, method = body === undefined ? 'GET' : 'POST', signal, disconnectId, headers: extraHeaders } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const headers = { ...authority, ...extraHeaders };
-    if (actor) Object.assign(headers, { Cookie: actor.cookie, 'X-MonApp-Account': actor.id });
+    if (actor) Object.assign(headers, { Cookie: actor.cookie, 'X-Canevif-Account': actor.id });
     if (data !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) });
     if (disconnectId) headers['X-Test-Close-Id'] = disconnectId;
     return new Promise((resolve, reject) => {
@@ -228,8 +228,8 @@ test('an indeterminate group cutoff returns 503 and keeps both the round and ano
 
 test('a process refused the relay lease cannot start a private round with empty local call state', { timeout: 12_000 }, async t => {
   const instance = randomUUID();
-  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
-    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+  const groupCallRuntime = await startBoardCallGroup({ CANEVIF_BOARD_GROUP_CALLS: '1',
+    CANEVIF_BOARD_CALLS: '1', CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin }, {
     readSecret: path => path.endsWith('/api-key') ? 'local-test-key' : 'x'.repeat(48),
     supervisor: { instance: async () => ({ id: instance, state: 'running' }), lease: async () => false },
     createControl: () => ({ inspectRoom: async () => 'absent' }),
@@ -256,8 +256,8 @@ test('a healthy replacement cannot lift the fence before the lost relay stop is 
   const requestedInstances = [];
   const replacementLeases = [];
   let running = instance;
-  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
-    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+  const groupCallRuntime = await startBoardCallGroup({ CANEVIF_BOARD_GROUP_CALLS: '1',
+    CANEVIF_BOARD_CALLS: '1', CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin }, {
     readSecret: path => path.endsWith('/api-key') ? `fixture-${running}` : (running === instance ? 'x' : 'y').repeat(48),
     supervisor: {
       instance: async () => running && { id: running, state: 'running' },
@@ -373,8 +373,8 @@ test('a replaced relay resumes availability on the same board socket and require
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
   let mounted = first;
-  const groupCallRuntime = await startBoardCallGroup({ MONAPP_BOARD_GROUP_CALLS: '1',
-    MONAPP_BOARD_CALLS: '1', MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin }, {
+  const groupCallRuntime = await startBoardCallGroup({ CANEVIF_BOARD_GROUP_CALLS: '1',
+    CANEVIF_BOARD_CALLS: '1', CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin }, {
     readSecret: path => path.endsWith('/api-key') ? mounted.issuer : mounted.secret,
     supervisor: {
       instance: async () => ({ id: running.id, state: 'running' }),

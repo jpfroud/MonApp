@@ -69,7 +69,7 @@ Les exigences et les cas A01–A08 rendent la tranche vérifiable. Les droits, l
 | A07 · Sélection, import et versions | Valider le marqueur, le type, la forme, le libellé et l’exclusion du lien. Un libellé qui ressemble à une balise reste du texte. Refuser un lot ou une archive invalides sans révision ni nouveau tableau partiel. Prouver le collage, la duplication, le cycle JSON, la récupération après suppression et la restauration de version. Les copies conservent les repères valides et démarrent décochées. Comparer les contrôles exportés à définition identique. |
 | A08 · Reprise | Exécuter les deux voies de compatibilité décrites ci-dessous en isolant les artefacts, les volumes et les preuves. |
 
-Après écriture des tests, exécuter les contrôles ci-dessous avec Node 24. Activer `MONAPP_ALL_BROWSERS=1` dans le processus Playwright pour inclure Firefox et WebKit. Rejouer les tests des versions et des cadres concernés par la surface effectivement modifiée. Les recettes A02 et A06 doivent observer un changement que l’ancienne implémentation ne sait pas satisfaire. Construire ensuite l’image du candidat et figer les reçus de la matrice.
+Après écriture des tests, exécuter les contrôles ci-dessous avec Node 24. Activer `CANEVIF_ALL_BROWSERS=1` dans le processus Playwright pour inclure Firefox et WebKit. Rejouer les tests des versions et des cadres concernés par la surface effectivement modifiée. Les recettes A02 et A06 doivent observer un changement que l’ancienne implémentation ne sait pas satisfaire. Construire ensuite l’image du candidat et figer les reçus de la matrice.
 
 ```text
 node --test tests/product/prototype-layout.test.mjs tests/product/prototype-runtime.test.mjs tests/product/wireframe-components.test.mjs

@@ -22,7 +22,7 @@ export async function boardWithRoles(t, options = {}) {
     cookie: people.owner.cookie, method: 'POST', body: { name: 'Atelier de recette' } });
   const path = `/api/boards/${boardId}`;
   const call = (actor, suffix = '', method = 'GET', body, headers = {}) => request(app.url, `${path}${suffix}`, {
-    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-MonApp-Account': actor.id }), ...headers } });
+    cookie: actor?.cookie, method, body, headers: { ...(actor && { 'X-Canevif-Account': actor.id }), ...headers } });
   const share = async (person, role) => assert.equal((await call(people.owner, '/share', 'POST', { email: person.email, role })).status, 200);
   const revoke = async person => assert.equal((await call(people.owner, `/share?email=${encodeURIComponent(person.email)}`, 'DELETE')).status, 200);
   for (const key of ['editor', 'facilitator', 'second', 'former']) await share(people[key], 'editor');

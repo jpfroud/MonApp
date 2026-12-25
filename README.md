@@ -105,7 +105,7 @@ pnpm check
 pnpm test
 pnpm build
 pnpm exec playwright install chromium firefox webkit
-$env:MONAPP_ALL_BROWSERS = '1'
+$env:CANEVIF_ALL_BROWSERS = '1'
 pnpm test:e2e
 ```
 

@@ -265,7 +265,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
         const active = document.activeElement;
         // Le canevas ou le texte gardent le clavier : Suppr, les raccourcis et la frappe continuent après un clic.
         if (!target?.closest('input, select, textarea') && active && !event.currentTarget.contains(active)
-          && active.closest('.monapp-canvas')) event.preventDefault();
+          && active.closest('.canevif-canvas')) event.preventDefault();
       }}
       onKeyDown={event => {
         if (!event.ctrlKey && !event.metaKey && !isBackToBoard(event.nativeEvent)) event.stopPropagation();
@@ -331,7 +331,7 @@ type Placement = 'center' | 'start';
 
 function placePanel(panel: HTMLElement, trigger: HTMLElement, align: Placement, keepsObject: boolean) {
   const bar = trigger.closest<HTMLElement>('.object-bar');
-  const canvas = bar?.closest<HTMLElement>('.monapp-canvas');
+  const canvas = bar?.closest<HTMLElement>('.canevif-canvas');
   if (!bar) return;
   const frame = bar.getBoundingClientRect();
   const button = trigger.getBoundingClientRect();

@@ -18,8 +18,8 @@ async function fixture(t) {
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, reader] = await Promise.all(['Lou Archive de grille', 'Camille Lecture'].map(name => account(app.url, name)));
   const call = (path, { actor = owner, method = 'GET', body, pin = actor?.id, version, links } = {}) => request(app.url, path, {
-    cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-MonApp-Account': pin }),
-      ...(version && { 'X-MonApp-Native-Archive-Version': version }), ...(links && { 'X-MonApp-Native-Archive-Links': links }) },
+    cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-Canevif-Account': pin }),
+      ...(version && { 'X-Canevif-Native-Archive-Version': version }), ...(links && { 'X-Canevif-Native-Archive-Links': links }) },
   });
   const archive = (id, opts) => call(boardPath(id) + '/native-archive', opts);
   const apply = (id, plan) => call(boardPath(id) + '/grid-areas', { method: 'POST', body: { id: randomUUID(), ...plan } });

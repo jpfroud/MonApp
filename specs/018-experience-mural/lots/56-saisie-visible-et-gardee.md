@@ -33,7 +33,7 @@
 - Objet changé, disparu ou devenu impossible à écrire, ou mode privé en cours : le texte se propose à la copie, sans rien écraser.
 - Un onglet voisin ouvert sur le même tableau ne prend pas la saisie en cours.
 
-**Dans le code.** `src/typing/kept-typing.ts` chiffre et garde le texte dans le navigateur (base `monapp-typing`), avec un verrou par page ouverte ; `use-resumed-typing.ts` le rend ; `resumeText` (`src/Canvas.tsx`) rouvre le champ. Rien ne passe par le serveur.
+**Dans le code.** `src/typing/kept-typing.ts` chiffre et garde le texte dans le navigateur (base `canevif-typing`), avec un verrou par page ouverte ; `use-resumed-typing.ts` le rend ; `resumeText` (`src/Canvas.tsx`) rouvre le champ. Rien ne passe par le serveur.
 
 **Décisions prises en autonomie, point 2.**
 - Durée : deux heures. La clé est celle des brouillons, rendue par le serveur au seul compte connecté.

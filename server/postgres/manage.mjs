@@ -14,11 +14,11 @@ const usage = `Usage, avec le compte propriétaire du schéma :
   node server/postgres/manage.mjs repair --database <postgres://…>
       remet les protections de l’administration générale quand un démarrage les dit perdues ; service arrêté, sauvegarder d’abord
 
---database vaut par défaut MONAPP_POSTGRES_OWNER, et --account MONAPP_POSTGRES_ACCOUNT.
+--database vaut par défaut CANEVIF_POSTGRES_OWNER, et --account CANEVIF_POSTGRES_ACCOUNT.
 Contrats facultatifs : ${contracts.join(', ')}.`;
 
 const { positionals: [command], values } = parseArgs({ allowPositionals: true, options: {
-  database: { type: 'string', default: process.env.MONAPP_POSTGRES_OWNER }, account: { type: 'string', default: process.env.MONAPP_POSTGRES_ACCOUNT },
+  database: { type: 'string', default: process.env.CANEVIF_POSTGRES_OWNER }, account: { type: 'string', default: process.env.CANEVIF_POSTGRES_ACCOUNT },
   contract: { type: 'string', multiple: true, default: [] },
 } });
 try {

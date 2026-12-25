@@ -52,9 +52,9 @@ export async function requestVoting<T = VotingState>({ path, headers }: VotingAc
 }
 
 export function visitorVoting(linkId: string, scope: string): VotingAccess {
-  return { path: '/api/visitors/voting', headers: { 'X-MonApp-Visit': linkId, 'X-MonApp-Visit-Scope': scope } };
+  return { path: '/api/visitors/voting', headers: { 'X-Canevif-Visit': linkId, 'X-Canevif-Visit-Scope': scope } };
 }
 
 export function memberVoting(boardId: string, accountId: string): VotingAccess {
-  return { path: `/api/boards/${encodeURIComponent(boardId)}/voting`, headers: { 'X-MonApp-Account': accountId } };
+  return { path: `/api/boards/${encodeURIComponent(boardId)}/voting`, headers: { 'X-Canevif-Account': accountId } };
 }

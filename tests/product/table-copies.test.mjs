@@ -23,7 +23,7 @@ const table = { id: 'tableau', type: 'table', x: 100, y: 100, w: 400, h: 200, te
 const note = { id: 'post-it', type: 'sticky', x: 600, y: 100, w: 120, h: 90, text: 'Note soulignée' };
 const noteFormat = { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 4, underline: true }] } };
 const described = (objectId = table.id) => ({ objectId, fields, rowLayout, format: cells });
-const pin = actor => ({ 'X-MonApp-Account': actor.id });
+const pin = actor => ({ 'X-Canevif-Account': actor.id });
 
 function batch(kind, scope, objects, type, rest) {
   const operations = objects.map(object => ({ id: randomUUID(), kind, ...(kind === 'create' ? { object } : { objectId: object.id }) }));
@@ -81,7 +81,7 @@ async function fixture(t) {
     };
   }
   async function readFields(id) {
-    const { status, data } = await call(owner, `${path}/table-fields/${id}`, 'GET', undefined, { 'X-MonApp-Table-Relations': '1' });
+    const { status, data } = await call(owner, `${path}/table-fields/${id}`, 'GET', undefined, { 'X-Canevif-Table-Relations': '1' });
     assert.equal(status, 200, data.code);
     return data;
   }

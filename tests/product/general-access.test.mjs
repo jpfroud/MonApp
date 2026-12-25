@@ -8,7 +8,7 @@ import { createStore } from '../../server/store.mjs';
 import { visitorServer } from '../support/visitor-guests.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const pin = person => ({ 'X-MonApp-Account': person.id });
+const pin = person => ({ 'X-Canevif-Account': person.id });
 const accounts = { generalAccessAccounts: true };
 
 async function application(t, options = {}) {

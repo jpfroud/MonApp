@@ -51,7 +51,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
       await action();
       const response = await observed;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(user.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 

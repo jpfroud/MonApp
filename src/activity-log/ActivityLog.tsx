@@ -73,7 +73,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     async function refresh() {
       try {
         const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`,
-          'GET', undefined, undefined, { 'X-MonApp-Account': accountId });
+          'GET', undefined, undefined, { 'X-Canevif-Account': accountId });
         // Une suite en route garde son point de départ : la relecture attend le tour d’après.
         if (active && !loading.current) {
           setLog(previous => {
@@ -104,7 +104,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     setLoadingMore(true);
     try {
       const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history?before=${last}`,
-        'GET', undefined, controller.signal, { 'X-MonApp-Account': accountId });
+        'GET', undefined, controller.signal, { 'X-Canevif-Account': accountId });
       if (controller.signal.aborted) return;
       setLog(previous => previous?.entries.at(-1)?.revision !== last ? previous
         : { entries: [...previous.entries, ...page.history], more: page.more === true, expanded: true });

@@ -3,13 +3,13 @@ import { expect, test } from '@playwright/test';
 import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 
 const viewport = { width: 1300, height: 840 };
-const field = page => page.locator('.monapp-canvas__editor');
+const field = page => page.locator('.canevif-canvas__editor');
 const returned = page => page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
 const words = 'Une phrase pas encore finie';
 
 /** Ce que l’appareil garde des saisies : leur nombre, et tout ce qui s’y lit en clair. */
 const kept = view => view.evaluate(() => new Promise((resolve, reject) => {
-  const opening = indexedDB.open('monapp-typing', 1);
+  const opening = indexedDB.open('canevif-typing', 1);
   opening.onupgradeneeded = () => {
     opening.result.createObjectStore('texts', { keyPath: 'id' });
     opening.result.createObjectStore('departures');
@@ -26,7 +26,7 @@ const kept = view => view.evaluate(() => new Promise((resolve, reject) => {
 }));
 /** Trois heures passent pour toutes les saisies gardées. */
 const age = view => view.evaluate(() => new Promise(resolve => {
-  const opening = indexedDB.open('monapp-typing', 1);
+  const opening = indexedDB.open('canevif-typing', 1);
   opening.onsuccess = () => {
     const store = opening.result.transaction('texts', 'readwrite').objectStore('texts');
     store.getAll().onsuccess = ({ target }) => {
@@ -260,7 +260,7 @@ test('la saisie d’une cellule interrompue revient à copier', async ({ page })
   page.on('dialog', dialog => dialog.accept());
   await page.setViewportSize(viewport);
   await registerByApi(page, 'Anne Cellule');
-  const item = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, x: -200, y: -100, w: 400, h: 200 };
+  const item = { id: randomUUID(), type: 'table', text: `canevif/table\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, x: -200, y: -100, w: 400, h: 200 };
   const created = await page.request.post('/api/boards/import', { data: { name: 'Cellule gardée', objects: [item] } });
   const { board: { id } } = await created.json();
   await openAtStartView(page, id);

@@ -37,7 +37,7 @@ const { values } = parseArgs({ options: {
   fixture: { type: 'string' },
   /** S’arrête une fois la préparation écrite. */
   'prepare-only': { type: 'boolean', default: false },
-  /** Pods qui servent ce tableau pendant la charge, les personnes réparties entre eux ; le premier le tient. MONAPP_KEYS donne leurs clés communes. */
+  /** Pods qui servent ce tableau pendant la charge, les personnes réparties entre eux ; le premier le tient. CANEVIF_KEYS donne leurs clés communes. */
   pods: { type: 'string', default: '1' },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
@@ -114,7 +114,7 @@ async function createFixture(url, dbPath) {
     fixtureStore.close();
   }
   if (values.database) {
-    await maintenance(postgresLocation(process.env.MONAPP_POSTGRES_OWNER), client => client.query('ANALYZE'));
+    await maintenance(postgresLocation(process.env.CANEVIF_POSTGRES_OWNER), client => client.query('ANALYZE'));
     service = await isolatedServer(dbPath);
     url = service.url;
   }
@@ -137,8 +137,8 @@ const sockets = [];
 async function serving() {
   if (pods === 1) return isolatedServer(database.path);
   const all = [];
-  for (let rank = 0; rank < pods; rank++) all.push(await isolatedServer(database.path, { MONAPP_KEYS: process.env.MONAPP_KEYS,
-    MONAPP_POD_NAME: `pod-${rank}`, MONAPP_POD_IP: '127.0.0.1', MONAPP_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) }));
+  for (let rank = 0; rank < pods; rank++) all.push(await isolatedServer(database.path, { CANEVIF_KEYS: process.env.CANEVIF_KEYS,
+    CANEVIF_POD_NAME: `pod-${rank}`, CANEVIF_POD_IP: '127.0.0.1', CANEVIF_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) }));
   return { url: all[0].url, urls: all.map(({ url }) => url), async busy() { return (await this.each()).reduce((sum, value) => sum + value, 0); },
     each: () => Promise.all(all.map(pod => pod.busy())), async close() { for (const pod of all) await pod.close(); } };
 }

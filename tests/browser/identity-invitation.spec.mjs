@@ -32,12 +32,12 @@ async function fixture(page, context, baseURL, oidcRedirect, kind, { linked = tr
   await registerByApi(page, 'Compte invitation synthétique');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const token = randomBytes(32).toString('hex');
-  const header = 'x-monapp-account';
+  const header = 'x-canevif-account';
   const authority = oidcRedirect.origin + '/authorize';
   const redeemPath = kind === 'organization' ? '/api/organization-invites/redeem' : '/api/invites/redeem';
   const invitationUrl = new URL('/', baseURL);
   invitationUrl.hash = new URLSearchParams({ [kind === 'organization' ? 'organization-invite' : 'invite']: token }).toString();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   let target;
   let space;
   if (kind === 'organization') {
@@ -166,7 +166,7 @@ test('organization invitation resumes after association and proof and pins priva
   expect(f.providerRequests).toHaveLength(2);
   f.expectPrivateRedirect();
   expect(page.url()).not.toContain(new URLSearchParams(f.invitationUrl.hash.slice(1)).get('organization-invite'));
-  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('canevif-oidc-invitation'))).toBeNull();
 });
 
 test('board invitation resumes the same link once with the verified account', async ({ page, context, baseURL, oidcRedirect }) => {
@@ -202,7 +202,7 @@ test('a provider rejection keeps the invitation available until cancellation', a
   await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
   expect(f.attempts).toHaveLength(1);
-  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('canevif-oidc-invitation'))).toBeNull();
 });
 
 test('going back to a cancelled invitation with another account asks for consent again', async ({ page, context, baseURL, oidcRedirect }) => {
@@ -227,7 +227,7 @@ test('a changed account after authorization cannot consume the invitation or fin
   expect(f.attempts).toHaveLength(1);
   expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['verify']);
   expect(new URL(page.url()).hash).toBe('');
-  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-invitation'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('canevif-oidc-invitation'))).toBeNull();
 });
 
 test('a direct board verification resumes the existing board path independently from invitations', async ({ page, context, baseURL, oidcRedirect }) => {
@@ -238,6 +238,6 @@ test('a direct board verification resumes the existing board path independently 
   expect(new URL(page.url()).hash).toBe('');
   expect(f.attempts).toEqual([]);
   expect(f.identityPosts.map(path => path.split('/').pop())).toEqual(['verify', 'complete-verification']);
-  expect(await page.evaluate(() => sessionStorage.getItem('monapp-oidc-verification'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('canevif-oidc-verification'))).toBeNull();
   f.expectPrivateRedirect();
 });

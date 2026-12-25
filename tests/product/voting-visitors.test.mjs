@@ -8,7 +8,7 @@ import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://votes.example.test:8443';
 const { host } = new URL(origin);
-const environment = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' };
+const environment = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1' };
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -25,8 +25,8 @@ async function fixture(t) {
 
   function call(path, { cookie, account, visit, scope, method = 'GET', body, requestOrigin = origin } = {}) {
     const json = body && JSON.stringify(body);
-    const headers = { Host: host, Origin: requestOrigin, ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
-      ...(visit && { 'X-MonApp-Visit': visit }), ...(scope && { 'X-MonApp-Visit-Scope': scope }),
+    const headers = { Host: host, Origin: requestOrigin, ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
+      ...(visit && { 'X-Canevif-Visit': visit }), ...(scope && { 'X-Canevif-Visit-Scope': scope }),
       ...(json && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }) };
     return new Promise((resolve, reject) => {
       const outgoing = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, async response => {

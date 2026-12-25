@@ -9,7 +9,7 @@ import { openAtStartView, registerByApi, registerByApiWithLegacyCanvasLayout, op
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
 const field = page => page.getByTestId('table-cell-editor');
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -318,7 +318,7 @@ test('chaque export garde les tailles et la mise en forme, même avec un angle a
   try { check('PDF', await reader.colors(1, wanted.map(({ at }) => at.map(value => value * 1.5)))); } finally { await reader.close(); }
 
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const preview = await page.request.get(`/api/boards/${board.id}/preview`, { headers: { 'X-MonApp-Account': user.id } });
+  const preview = await page.request.get(`/api/boards/${board.id}/preview`, { headers: { 'X-Canevif-Account': user.id } });
   const tables = unpackPreview(await preview.json()).filter(({ type }) => type === 'table');
   expect(tables.map(({ points }) => points)).toEqual([points, points]);
   await page.screenshot({ path: test.info().outputPath('exports.png') });

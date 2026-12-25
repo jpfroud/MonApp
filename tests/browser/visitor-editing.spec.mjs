@@ -28,7 +28,7 @@ test('a guest writes, moves, colours and undoes without an account while a membe
     await expect(guest).toHaveURL(`${board.origin}/visiteur`);
     const cookies = await guest.context().cookies(board.origin);
     expect(cookies.map(({ name, secure, httpOnly, sameSite, path }) => ({ name, secure, httpOnly, sameSite, path })))
-      .toEqual([{ name: '__Host-monapp_visitor', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' }]);
+      .toEqual([{ name: '__Host-canevif_visitor', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' }]);
     expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
     expect((await guest.request.get(board.boardPath)).status()).toBe(401);
     await owner.goto(`/?board=${board.boardId}`);
@@ -223,7 +223,7 @@ test('a member’s lock stops the gesture in progress and closes the object to g
 test('a server without the general command leaves the board readable, says so, and receives no write', async ({ browser }) => {
   await visit(browser, { objects: [sticky('Une idée', -80, -80)] }, async ({ board, guest, writes, stage }) => {
     // Comme pendant une mise à jour en deux temps : la commande demandée par la page n’est pas annoncée en retour.
-    board.hooks.intercept = request => { delete request.headersDistinct['x-monapp-visitor-edits']; return false; };
+    board.hooks.intercept = request => { delete request.headersDistinct['x-canevif-visitor-edits']; return false; };
     await guest.reload();
     await expect(stage.canvas).toBeVisible();
     await expect(guest.getByRole('alert')).toHaveText('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.');

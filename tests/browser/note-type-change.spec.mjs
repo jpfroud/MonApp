@@ -28,7 +28,7 @@ test('un post-it étiqueté change de type, ses étiquettes reviennent ; ses ré
 
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { revision } = await (await page.request.get(path)).json();
-  const react = await page.request.patch(`${path}/sticky-reactions/${note.id}`, { headers: { 'X-MonApp-Account': user.id }, data: { kind: 'love', observedRevision: revision } });
+  const react = await page.request.patch(`${path}/sticky-reactions/${note.id}`, { headers: { 'X-Canevif-Account': user.id }, data: { kind: 'love', observedRevision: revision } });
   expect(react.status(), await react.text()).toBe(200);
   const dialog = page.getByRole('dialog', { name: 'Changer le type de ce post-it ?' });
   await choose();
@@ -61,7 +61,7 @@ test('annuler un changement de type refusé ne bloque pas les étapes précéden
   await expect.poll(async () => (await scene()).objects[0].type).toBe('sticky');
 
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const react = await page.request.patch(`${path}/sticky-reactions/${item.id}`, { headers: { 'X-MonApp-Account': user.id },
+  const react = await page.request.patch(`${path}/sticky-reactions/${item.id}`, { headers: { 'X-Canevif-Account': user.id },
     data: { kind: 'love', observedRevision: (await scene()).revision } });
   expect(react.status(), await react.text()).toBe(200);
   await canvas.press('Control+z');

@@ -15,14 +15,14 @@ const email = 'personne@example.test';
 const name = 'Camille Essai';
 const claims = { name, email, email_verified: true };
 const login = '/api/auth/oidc/';
-const sessionName = 'monapp_session';
-const flowName = '__Host-monapp-oidc';
+const sessionName = 'canevif_session';
+const flowName = '__Host-canevif-oidc';
 
 async function fixture(t, options = {}) {
   const credential = randomUUID();
   const env = {
-    MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_CLIENT_ID: 'web', MONAPP_OIDC_CLIENT_SECRET: credential,
-    MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_AUTO_LOGIN: '1',
+    CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_CLIENT_ID: 'web', CANEVIF_OIDC_CLIENT_SECRET: credential,
+    CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_AUTO_LOGIN: '1',
   };
   const provider = createOidcTestProvider({ issuer, clientId: 'web', clientSecret: credential, loginScope,
     redirectUri: origin + login + 'callback', metadataChanges: options.metadata });
@@ -89,11 +89,11 @@ async function fixture(t, options = {}) {
 }
 
 test('automatic login is opt-in and requires the complete secure OIDC configuration', () => {
-  assert.equal(oidcOptions({ MONAPP_OIDC_AUTO_LOGIN: '0' }, false), null);
+  assert.equal(oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: '0' }, false), null);
   for (const value of ['', 'true', ' 1', '2']) {
-    assert.throws(() => oidcOptions({ MONAPP_OIDC_AUTO_LOGIN: value }, true), /AUTO_LOGIN/);
+    assert.throws(() => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: value }, true), /AUTO_LOGIN/);
   }
-  assert.throws(() => oidcOptions({ MONAPP_OIDC_AUTO_LOGIN: '1' }, true), /OIDC requires/);
+  assert.throws(() => oidcOptions({ CANEVIF_OIDC_AUTO_LOGIN: '1' }, true), /OIDC requires/);
 });
 
 test('one live flow, one account, no password, and the same subject survives changed claims', async t => {
@@ -221,7 +221,7 @@ test('OIDC accounts retain private palette through a new session with the organi
   const user = await complete(await ready());
   assert.equal(user.status, 200);
   const palettePath = '/api/account/color-palette';
-  const pin = { 'X-MonApp-Account': user.data.user.id };
+  const pin = { 'X-Canevif-Account': user.data.user.id };
   const value = { colors: ['#ffcc11'], revision: 1 };
   assert.deepEqual((await call(palettePath, user.session, undefined, origin, pin)).data, { colors: [], revision: 0 });
   assert.deepEqual((await call(palettePath, user.session, { ...value, revision: 0 }, origin, pin, 'PUT')).data, value);
@@ -231,5 +231,5 @@ test('OIDC accounts retain private palette through a new session with the organi
   const other = await complete(await ready('Other', { name, email: 'autre@example.test', email_verified: true }));
   assert.notEqual(other.data.user.id, user.data.user.id);
   assert.equal((await call(palettePath, other.session, undefined, origin, pin)).status, 403);
-  assert.deepEqual((await call(palettePath, other.session, undefined, origin, { 'X-MonApp-Account': other.data.user.id })).data, { colors: [], revision: 0 });
+  assert.deepEqual((await call(palettePath, other.session, undefined, origin, { 'X-Canevif-Account': other.data.user.id })).data, { colors: [], revision: 0 });
 });

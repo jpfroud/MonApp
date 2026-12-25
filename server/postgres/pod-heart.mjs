@@ -71,7 +71,7 @@ const works = Array.from({ length: 4 }, () => link({ ...short, statement_timeout
 
 function report(error) {
   const cause = error.code ?? error.name;
-  if (cause !== told) console.error('MonApp pod lease:', told = cause);
+  if (cause !== told) console.error('Canevif pod lease:', told = cause);
 }
 function settle(until) {
   deadline = until;
@@ -93,7 +93,7 @@ async function enroll() {
   const asked = clock();
   const [found] = await pulse.query('SELECT given::text, place FROM cv_enter($1, $2, $3, $4, $5)', [name, address, door, life, most]);
   if (!found) return false;
-  if (found.given === null) throw Object.assign(new Error(`${most} pods servent déjà cette base : c’est la limite réglée (MONAPP_PODS_MAX). Avant de la relever, vérifier les connexions de PostgreSQL.`), { code: 'pods_full' });
+  if (found.given === null) throw Object.assign(new Error(`${most} pods servent déjà cette base : c’est la limite réglée (CANEVIF_PODS_MAX). Avant de la relever, vérifier les connexions de PostgreSQL.`), { code: 'pods_full' });
   // La première lecture vient avant tout le reste : ce pod ne relit ses droits qu’ensuite, donc aucun changement ne passe entre les deux.
   try { await reader.read((...values) => mail.query(...values), found.given); }
   catch (error) { former = found.given; reader.restart(); throw error; }

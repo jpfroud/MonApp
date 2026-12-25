@@ -15,7 +15,7 @@ for (const width of [390, 1280]) {
       const dock = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
       await expect(dock).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
       await expect(page.locator('#board-app .side-panel')).toHaveCount(0);
-      const freshPreferences = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp.canvas-dock-placement.') || key.startsWith('monapp.canvas-startup-panel.')));
+      const freshPreferences = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('canevif.canvas-dock-placement.') || key.startsWith('canevif.canvas-startup-panel.')));
       expect(freshPreferences).toEqual([]);
 
       const canvasPoint = async (x, y) => {

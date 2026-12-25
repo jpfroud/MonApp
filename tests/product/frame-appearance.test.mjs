@@ -8,7 +8,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const frame = { id: 'zone', type: 'frame', text: 'Atelier', x: 100, y: 80, w: 360, h: 220 };
 
-const previous = process.env.MONAPP_FRAME_APPEARANCE_PREVIOUS_VALIDATION;
+const previous = process.env.CANEVIF_FRAME_APPEARANCE_PREVIOUS_VALIDATION;
 
 test('the previous archive validator accepts original zones and refuses the new title and border fields', { skip: !previous }, async () => {
   const { boardObjectInput } = await import(pathToFileURL(previous).href);
@@ -32,7 +32,7 @@ test('a zone protects its observed style fields while preserving its branch and 
   });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Ari'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, extra) => request(app.url, path, {
-    cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...extra },
+    cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...extra },
   });
   const child = { id: 'note', type: 'sticky', text: 'Idée', x: 135, y: 110, w: 120, h: 100, frameParentId: frame.id };
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Zone de recette', objects: [frame, child] });
@@ -76,7 +76,7 @@ test('a zone protects its observed style fields while preserving its branch and 
     expectedFrameLayout: { x: child.x, y: child.y, parentId: frame.id, frameAppearance: { observedRevision: 3, style: { frameTitleHidden: false } } } });
   assert.equal(invalidTarget.code, 'invalid_request');
 
-  const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '2' });
+  const archive = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '2' });
   assert.equal(archive.status, 200);
   const formatted = { ...frame, linePattern: 'dashed', strokeWidth: 4, fill: '#00000000', frameTitleHidden: true, fontSize: 24 };
   assert.deepEqual(archive.data.objects.find(object => object.id === frame.id), formatted);

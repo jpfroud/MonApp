@@ -7,7 +7,7 @@ Sections retirées : aucune.
 À confirmer : date de ratification par le responsable.
 -->
 
-# MonApp Constitution
+# Canevif Constitution
 
 ## Core Principles
 

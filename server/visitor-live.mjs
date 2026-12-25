@@ -31,7 +31,7 @@ const projectionToken = () => randomBytes(32).toString('hex');
 const channelUnavailable = () => new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
 
 export function visitorProjectionChannel(request) {
-  const values = request.headersDistinct['x-monapp-visit-projection-channel'];
+  const values = request.headersDistinct['x-canevif-visit-projection-channel'];
   if (!values) return null;
   if (values.length !== 1 || !projectionTokenPattern.test(values[0])) throw invalid('Canal de projection invalide.');
   return values[0];

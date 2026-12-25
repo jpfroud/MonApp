@@ -59,7 +59,7 @@ async function heldWrites(page) {
 
 /** Modifications gardées par le navigateur tant que le serveur ne les a pas confirmées. */
 const keptDrafts = page => page.evaluate(() => new Promise((resolve, reject) => {
-  const open = indexedDB.open('monapp-drafts', 1);
+  const open = indexedDB.open('canevif-drafts', 1);
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
     const count = open.result.transaction('operations').objectStore('operations').count();
@@ -444,7 +444,7 @@ test('a reaction painted between two rows keeps its click', async ({ page }) => 
   const [above, below] = [note('Dessus', -60, -150), note('Dessous', -60, -26)];
   const board = await importedBoard(page, [above, below]);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const path = `/api/boards/${board}/sticky-reactions/${above.id}`;
   const reactions = async () => (await page.request.get(`${path}?revision=0`, { headers })).json();
   const { createdRevision } = await reactions();

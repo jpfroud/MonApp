@@ -31,7 +31,7 @@ export default function InvitationConsent({ invitation, user, request, refused, 
     const controller = new AbortController();
     setInterrupted(false);
     void request<{ invitation: Preview }>(kind === 'board' ? '/invites/preview' : '/organization-invites/preview', 'POST', { token },
-      AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': user.id }).then(result => {
+      AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': user.id }).then(result => {
       if (!controller.signal.aborted) setPreview(result.invitation);
     }, failure => {
       if (controller.signal.aborted || handler.current(failure)) return;

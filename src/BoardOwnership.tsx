@@ -66,7 +66,7 @@ function OwnershipPanel({ boardId, accountId, members, onTransferred }: Props) {
     try {
       const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ownership`, {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
+        headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': accountId },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
         body: JSON.stringify({ userId: selected.userId }),
       });

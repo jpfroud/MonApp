@@ -65,7 +65,7 @@ function renamed(place, rest) {
 }
 function several([verb, kind, name, ...more]) {
   const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
-  const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`monapp-${group.version}-${group.rang += 1}`); };
+  const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`canevif-${group.version}-${group.rang += 1}`); };
   const all = [verb, kind, name, ...more];
   if (verb === 'get' && kind === 'namespace') say(group.espace && { metadata: { name } });
   else if (verb === 'create' && kind === 'namespace') group.espace = true;
@@ -82,7 +82,7 @@ function several([verb, kind, name, ...more]) {
   else if (verb === 'delete' && kind === 'pod') { group.noms = group.noms.filter(pod => pod !== name); group.manque = 2; }
   else if (verb === 'delete') Object.assign(group, { version: '', noms: [] });
   else if (verb === 'rollout') { group.noms = []; fresh(); group.attendre = 1; }
-  else if (verb === 'get' && kind === 'job') say(name === 'monapp-schema' ? { status: group.rate ? { failed: 5 } : { succeeded: 1 } } : { status: { conditions: [{ type: 'Complete', status: 'True' }] } });
+  else if (verb === 'get' && kind === 'job') say(name === 'canevif-schema' ? { status: group.rate ? { failed: 5 } : { succeeded: 1 } } : { status: { conditions: [{ type: 'Complete', status: 'True' }] } });
   else if (verb === 'get' && kind === 'service') say(group.version && { spec: { ports: [{ port: group.port }] } });
   else if (verb === 'get' && kind === 'deployment') {
     if (group.manque > 0 && !(group.manque -= 1)) fresh();
@@ -93,7 +93,7 @@ function several([verb, kind, name, ...more]) {
   } else if (verb === 'get' && kind === 'pods') say(all.includes('-l') && { items: group.noms.map(pod => ({ metadata: { name: pod }, status: { conditions: [{ type: 'Ready', status: 'True' }] } })) });
   else if (verb === 'create' && kind === 'job') say('job créé');
   else if (verb === 'logs') say('dit par le journal');
-  else if (verb === 'exec' && kind === 'monapp-postgres-0') say(group.noms[1]);
+  else if (verb === 'exec' && kind === 'canevif-postgres-0') say(group.noms[1]);
   else fail(`kubectl ${all.join(' ')} : non prévu`);
   save();
 }

@@ -372,7 +372,7 @@ test('two formatted notes removed one after the other leave their grid, and both
   }
   await expectOrder(ids(6));
   const formats = async () => {
-    const { data } = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-MonApp-Native-Archive-Version': '3', 'X-MonApp-Native-Archive-Links': '1' });
+    const { data } = await call(owner, `${path}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' });
     return Object.fromEntries(data.textFormats.map(({ objectId, format }) => [objectId, format]));
   };
   const styled = { n1: bold('Idée n1'), n2: bold('Idée n2') };

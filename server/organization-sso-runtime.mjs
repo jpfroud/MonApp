@@ -1,13 +1,13 @@
 import { isOrganizationSsoFingerprint, organizationSsoHttpsUrl, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 
 export function organizationSsoStartupError(code) {
-  return Object.assign(new Error('MonApp organization SSO startup blocked: ' + code), { code });
+  return Object.assign(new Error('Canevif organization SSO startup blocked: ' + code), { code });
 }
 
 export function organizationSsoRuntimeEnabled(env, profile) {
-  const setting = env.MONAPP_ORGANIZATION_SSO_RUNTIME;
+  const setting = env.CANEVIF_ORGANIZATION_SSO_RUNTIME;
   if (setting === undefined || setting === '0') return false;
-  const publicOrigin = organizationSsoHttpsUrl(env.MONAPP_PUBLIC_ORIGIN);
+  const publicOrigin = organizationSsoHttpsUrl(env.CANEVIF_PUBLIC_ORIGIN);
   if (setting !== '1' || publicOrigin?.pathname !== '/' || !organizationSsoHttpsUrl(profile?.issuer)
     || !isOrganizationSsoFingerprint(profile?.fingerprint)) {
     throw organizationSsoStartupError('organization_sso_runtime_config_invalid');
@@ -69,7 +69,7 @@ const ownerProblems = {
 
 /** Une ligne par espace resté fermé, pour le journal du serveur : un identifiant, jamais un nom. */
 export function closedOrganizationReport({ organizationId, reason }) {
-  return `MonApp organization SSO: organization_sso_${reason} · espace ${organizationId} fermé à tous ses membres : ${ownerProblems[reason]}. `
+  return `Canevif organization SSO: organization_sso_${reason} · espace ${organizationId} fermé à tous ses membres : ${ownerProblems[reason]}. `
     + 'L’espace rouvrira alors sans redémarrage. Les autres espaces sont servis.';
 }
 

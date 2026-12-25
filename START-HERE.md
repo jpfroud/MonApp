@@ -1,6 +1,6 @@
-# Reprendre MonApp
+# Reprendre Canevif
 
-MonApp est un tableau blanc collaboratif en implémentation et recette locale sous le profil Entreprise. Cette entrée de reprise a été reconstituée à partir des décisions et des preuves conservées. [README](README.md) · [Profil actif](docs/engineering/active-profile.md)
+Canevif est un tableau blanc collaboratif en implémentation et recette locale sous le profil Entreprise. Cette entrée de reprise a été reconstituée à partir des décisions et des preuves conservées. [README](README.md) · [Profil actif](docs/engineering/active-profile.md)
 
 1. Ouvrir la racine du projet dans Codex et lire les instructions du dépôt, le plan courant et le registre des décisions. Consulter l’état Git quand les métadonnées du dépôt sont disponibles. [Instructions](AGENTS.md) · [Plan courant](docs/plans/current.md) · [Décisions](docs/project/decisions.md)
 2. Reprendre l’incrément actif à partir de sa spécification, de ses critères et de sa recette. T009 suit le rendu à 120 éditeurs et l’installation partagée. T169 suit la publication des imports préparés par tranches et leur comportement sous charge. [Spécification](specs/001-tableau-collaboratif/spec.md) · [Tâches](specs/001-tableau-collaboratif/tasks.md)

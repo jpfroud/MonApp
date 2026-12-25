@@ -44,7 +44,7 @@ export async function grantByApi(page, boardId, email, role) {
 export async function facilitateByApi(owner, boardId, person, facilitator = true) {
   const account = async view => (await (await view.request.get('/api/auth/me')).json()).user.id;
   const [from, to] = await Promise.all([account(owner), account(person)]);
-  const response = await owner.request.put(`/api/boards/${boardId}/facilitators/${to}`, { headers: { 'X-MonApp-Account': from }, data: { facilitator } });
+  const response = await owner.request.put(`/api/boards/${boardId}/facilitators/${to}`, { headers: { 'X-Canevif-Account': from }, data: { facilitator } });
   expect(response.status()).toBe(200);
 }
 
@@ -490,7 +490,7 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
 
 /** Chaque ouverture se fait comme une première visite : à la vue de départ, et non là où la page a quitté le tableau. */
 export const alwaysFirstVisit = target => target.addInitScript(() => {
-  for (const key of Object.keys(localStorage)) if (key.startsWith('monapp:last-views:')) localStorage.removeItem(key);
+  for (const key of Object.keys(localStorage)) if (key.startsWith('canevif:last-views:')) localStorage.removeItem(key);
 });
 
 /** Attend que l’écran montre l’action précédente, confirmée, et offre la commande. Demandée plus tôt, une annulation attend son tour. */
@@ -634,7 +634,7 @@ export async function slowReceipts(page, sent) {
 export async function gridAreaByApi(page, boardId, noteIds, area) {
   const path = `/api/boards/${boardId}`;
   const { board, draftScope, revision, objects } = await (await page.request.get(path)).json();
-  const response = await page.request.post(`${path}/grid-areas`, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+  const response = await page.request.post(`${path}/grid-areas`, { headers: { 'X-Canevif-Account': board.ownerId }, data: {
     id: randomUUID(), draftScope, observedRevision: revision,
     areas: [{ id: randomUUID(), expected: null, next: { ...area, noteIds } }],
     notes: objects.filter(({ id }) => noteIds.includes(id)).map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
@@ -705,7 +705,7 @@ export async function withoutGuides(page) {
   await page.context().addInitScript(() => {
     const read = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
-      return read.call(this, key) ?? (key.startsWith('monapp.grid-preferences.v2:') ? '{"style":"dots","snap":false,"align":false}' : null);
+      return read.call(this, key) ?? (key.startsWith('canevif.grid-preferences.v2:') ? '{"style":"dots","snap":false,"align":false}' : null);
     };
   });
 }

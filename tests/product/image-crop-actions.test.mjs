@@ -11,7 +11,7 @@ const square = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 const full = { left: 0, top: 0, width: 2, height: 2 };
 const crop = { left: 1, top: 0, width: 1, height: 1 };
-const predecessor = process.env.MONAPP_IMAGE_CROP_PREVIOUS_SERVER;
+const predecessor = process.env.CANEVIF_IMAGE_CROP_PREVIOUS_SERVER;
 const ok = (result) => {
   assert.equal(result.status, 200, result.data?.message);
   return result.data;
@@ -24,7 +24,7 @@ async function fixture(t) {
   t.after(async () => { for (const cleanup of close.reverse()) await cleanup(); });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Iris', 'Alix'].map(name => account(app.url, name)));
   const call = (user, path, method = 'GET', body, headers = {}) => request(app.url, path, {
-    cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers },
+    cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers },
   });
   const image = { id: randomUUID(), type: 'image', x: 30, y: 20, w: 100, h: 100, url: square,
     imageAlt: 'Quadrants colorés', linkUrl: 'https://links.example.test/quadrants', layer: 6 };
@@ -39,7 +39,7 @@ async function fixture(t) {
   const editorScope = (await scene(editor)).draftScope;
   const endpoint = path + '/image-crops/' + image.id;
   const invoke = (user, method = 'GET', body, more = {}) => call(user, endpoint, method, body,
-    { 'X-MonApp-Draft-Scope': user === editor ? editorScope : ownerScope, ...more });
+    { 'X-Canevif-Draft-Scope': user === editor ? editorScope : ownerScope, ...more });
   async function live(user, url = app.url) {
     const socket = connectBoard(url, imported.data.board.id, user.cookie, [['account', user.id]]);
     close.push(() => socket.close());
@@ -57,8 +57,8 @@ async function fixture(t) {
     };
   }
   async function oldOwner() {
-    const { createMonAppServer } = await import(pathToFileURL(resolve(predecessor)).href);
-    const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false });
+    const { createCanevifServer } = await import(pathToFileURL(resolve(predecessor)).href);
+    const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false });
     old.server.listen(0, '127.0.0.1');
     await once(old.server, 'listening');
     close.push(old.close);
@@ -92,7 +92,7 @@ test('crop HTTP protects the source, persists one visible edit, and applies exac
   const asViewer = await f.invoke(f.viewer);
   assert.equal(asViewer.status, 403);
   assert.equal(JSON.stringify(asViewer.data).includes(square), false);
-  assert.equal((await f.invoke(f.owner, 'GET', undefined, { 'X-MonApp-Account': f.editor.id })).status, 403);
+  assert.equal((await f.invoke(f.owner, 'GET', undefined, { 'X-Canevif-Account': f.editor.id })).status, 403);
   const otherAccount = await f.invoke(f.editor, 'PUT', request);
   assert.equal(otherAccount.status, 409);
   assert.equal(otherAccount.data.code, 'image_crop_changed');

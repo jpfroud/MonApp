@@ -99,7 +99,7 @@ test('organization audit is owner-only, metadata-only and paginates a stable key
 
   await call(editor, `/api/boards/${duplicate.id}`, 'DELETE');
   await call(editor, `/api/boards/${restored.id}`, 'DELETE');
-  const pin = { 'X-MonApp-Account': admin.id };
+  const pin = { 'X-Canevif-Account': admin.id };
   const { token: handover } = (await call(admin, `${path}/members/${editor.id}?heir=${admin.id}`, 'GET', undefined, pin)).data;
   assert.equal((await call(admin, `${path}/members/${editor.id}`, 'DELETE', { heirId: admin.id, token: handover }, pin)).status, 200);
   await restart();

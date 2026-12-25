@@ -172,7 +172,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
   await hitTransition(page, first.objects, 'Pause');
   await hitTransition(page, first.objects, 'Relance');
 
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
   try {
     await writer.open;

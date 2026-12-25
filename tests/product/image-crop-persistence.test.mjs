@@ -27,7 +27,7 @@ async function fixture(t) {
     const sessionHash = createHash('sha256').update(token).digest('hex');
     const now = Date.now();
     store.replaceSession(null, sessionHash, user.id, now, now + 60_000);
-    return { user, cookie: `monapp_session=${token}`, principal: { kind: 'member', accountId: user.id, accountPins: [user.id], sessionHash } };
+    return { user, cookie: `canevif_session=${token}`, principal: { kind: 'member', accountId: user.id, accountPins: [user.id], sessionHash } };
   }
   const owner = member('Lou édite les images');
   const reader = member('Noa lit le tableau');
@@ -54,8 +54,8 @@ async function fixture(t) {
     try { return operation(sql); } finally { sql.close(); }
   }
   async function oldApp(modulePath) {
-    const { createMonAppServer } = await import(pathToFileURL(resolve(modulePath)).href);
-    const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false });
+    const { createCanevifServer } = await import(pathToFileURL(resolve(modulePath)).href);
+    const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false });
     old.server.listen(0, '127.0.0.1');
     await once(old.server, 'listening');
     cleanups.push(old.close);
@@ -77,7 +77,7 @@ async function fixture(t) {
   return { owner, reader, board, image, read, snapshot, archive, save, command, inspect, apply, oldApp, reset };
 }
 
-const predecessor = process.env.MONAPP_IMAGE_CROP_PREVIOUS_SERVER;
+const predecessor = process.env.CANEVIF_IMAGE_CROP_PREVIOUS_SERVER;
 test('a previous app preserves an image source on move and rejection, invalidates equal bytes and keeps the invalidation after journal purge', {
   skip: !predecessor,
 }, async t => {

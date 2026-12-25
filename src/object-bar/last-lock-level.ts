@@ -1,6 +1,6 @@
 type Level = 'member' | 'facilitator';
 
-const storageKey = (accountId: string) => `monapp.lock-level.v1:${JSON.stringify(accountId)}`;
+const storageKey = (accountId: string) => `canevif.lock-level.v1:${JSON.stringify(accountId)}`;
 // Le réglage tient au moins le temps de la page si le navigateur refuse de le garder.
 const known = new Map<string, Level>();
 

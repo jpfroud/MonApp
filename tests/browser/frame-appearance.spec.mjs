@@ -159,7 +159,7 @@ test('a zone palette follows another member’s color, and undo gives that color
   const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const fill = button(toolbar, 'Couleur du fond de la zone');
   const palette = page.getByRole('group', { name: 'Couleur du fond de la zone', exact: true });
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`, [['account', user.id]]);
   try {

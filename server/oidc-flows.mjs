@@ -8,7 +8,7 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 
 const digest = handle => createHash('sha256').update(handle).digest('hex');
-const sealing = handle => Buffer.from(hkdfSync('sha256', handle, '', 'monapp:oidc-flow:v1', 32));
+const sealing = handle => Buffer.from(hkdfSync('sha256', handle, '', 'canevif:oidc-flow:v1', 32));
 const nonceBytes = 12;
 const tagBytes = 16;
 

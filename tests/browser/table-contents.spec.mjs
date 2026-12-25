@@ -4,7 +4,7 @@ import { areaBoard, item } from './area-board-support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = (rows, columns, fill = () => '') => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => fill(row, column)));
 /** Colonnes de 200, lignes de 120. */
 const tableOf = (x, y, rows, fields = {}) => item('table', text(rows), x, y, rows[0].length * 200, rows.length * 120, fields);

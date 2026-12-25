@@ -10,7 +10,7 @@ async function openSticky(page, appearance = {}) {
   const account = await page.request.get('/api/auth/me');
   expect(account.ok()).toBe(true);
   const { user } = await account.json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de départ', x: 35, y: -50, w: 125, h: 100, fill: '#bde9e1', ...appearance };
   const imported = await page.request.post('/api/boards/import', { headers, data: {
     format: 'canevif-board', version: 2, name: 'Saisie de recette', scene: { objects: [note], textFormats: [] },
@@ -158,7 +158,7 @@ test('a reader receives the note chain live and Tab on its empty note only moves
     const account = await reader.request.get('/api/auth/me');
     expect(account.ok()).toBe(true);
     const { user } = await account.json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const commits = [];
     await reader.exposeFunction('captureCanevifStickyCommit', commit => { commits.push(commit); });
     await reader.addInitScript(path => {

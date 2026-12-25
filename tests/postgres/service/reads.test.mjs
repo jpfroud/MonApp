@@ -25,7 +25,7 @@ async function library(t) {
   const lives = [];
   t.after(async () => { for (const live of lives) live.socket.terminate(); await app.close(); await database.close(); });
   const [owner, editor, reader] = await Promise.all(['Nour', 'Luc', 'Ana'].map(name => account(app.url, name)));
-  const ask = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id, ...headers } });
+  const ask = (person, path, method = 'GET', body, headers) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id, ...headers } });
   const call = async (...args) => {
     const { status, data } = await ask(...args);
     assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${data?.code}`);

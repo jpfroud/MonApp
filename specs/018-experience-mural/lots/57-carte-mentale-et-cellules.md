@@ -2,7 +2,7 @@
 
 **But.** Fermer les rangs 4, 5, 6 et 9 de la [comparaison d’usage](../../../docs/project/usage-compare.md). Tâche T72. Référence : [reference-mural.md](../reference-mural.md), sections 15 à 17.
 
-1. **Carte mentale.** Le nœud se pose sous le pointeur, avec un texte d’attente sélectionné. Couleurs de branche et bout de flèche : ce qui ne dépend pas de l’option éteinte `MONAPP_MIND_MAP_BRANCH_STYLES`, qui reste éteinte. Dire dans la fiche ce que l’option apporte de plus.
+1. **Carte mentale.** Le nœud se pose sous le pointeur, avec un texte d’attente sélectionné. Couleurs de branche et bout de flèche : ce qui ne dépend pas de l’option éteinte `CANEVIF_MIND_MAP_BRANCH_STYLES`, qui reste éteinte. Dire dans la fiche ce que l’option apporte de plus.
 2. **Clic droit dans une cellule.** Un menu court, propre à la cellule, avec « Coller » ; les commandes de ligne et de colonne passent par leur poignée. Aucune commande ne disparaît : la fiche dit où elle est passée.
 3. **Saisie dans un tableau dynamique.** Petite barre gras, italique, code, lien au-dessus de la cellule.
 4. **Barre de vote.** Refermer l’écart décrit dans la comparaison, s’il est petit et sûr.
@@ -15,7 +15,7 @@
 
 **Carte mentale** (`0fd9eb7c`). L’outil arme un nœud qui suit le pointeur ; un clic le pose, Échap ou un autre outil annule. Il s’ouvre en saisie avec un texte d’attente teinté, « Sujet » ou « Idée », que la première lettre remplace. Au clavier, au téléphone et depuis « Plus d’outils », il se pose au centre. Chaque branche qui part du sujet prend l’une de huit couleurs, ses descendants la suivent, et chaque trait finit par une flèche au bord du nœud. Tout cela se calcule à l’affichage : rien n’est enregistré.
 
-**Ce que l’option `MONAPP_MIND_MAP_BRANCH_STYLES` apporte de plus** : choisir soi-même la couleur, l’épaisseur, le trait plein ou pointillé et les bouts d’une branche, réglages enregistrés et partagés. Un style choisi l’emporte sur la couleur automatique. Elle reste éteinte.
+**Ce que l’option `CANEVIF_MIND_MAP_BRANCH_STYLES` apporte de plus** : choisir soi-même la couleur, l’épaisseur, le trait plein ou pointillé et les bouts d’une branche, réglages enregistrés et partagés. Un style choisi l’emporte sur la couleur automatique. Elle reste éteinte.
 
 **Menu d’une cellule** (`c2981cb6`). Clic droit, ou Maj+F10 sur une cellule choisie. Où sont passées les commandes :
 

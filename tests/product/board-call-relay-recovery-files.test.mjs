@@ -17,7 +17,7 @@ const unsupported = process.platform !== 'linux' && 'Relay projection links and 
 
 function fixture(t) {
   const parent = realpathSync(tmpdir());
-  const root = realpathSync(mkdtempSync(join(parent, 'monapp-recovery-files-test-')));
+  const root = realpathSync(mkdtempSync(join(parent, 'canevif-recovery-files-test-')));
   t.after(() => {
     assert.equal(dirname(realpathSync(root)), parent);
     rmSync(root, { recursive: true, force: true, maxRetries: 3 });

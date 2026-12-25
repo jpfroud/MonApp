@@ -24,12 +24,12 @@ done
 if [ -z "${browsers// /}" ]; then echo "BROWSERS est vide : choisir parmi chromium, firefox et webkit, ou all." >&2; exit 1; fi
 if [ -n "${others:-}" ]; then location=$(scripts/agent/engines.sh) || exit 1; eval "$location"; fi
 # Certificats jetables : sans eux, les parcours visiteurs, TLS et OIDC se déclarent ignorés.
-if [ -z "${MONAPP_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tls-certs.sh) || exit 1; eval "$certificates"; fi
+if [ -z "${CANEVIF_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tls-certs.sh) || exit 1; eval "$certificates"; fi
 export results=.local/logs/browser base=${PORT_BASE:-7000}
 if [ "${SLOW:-0}" != 0 ] || [ "${SLOW_HTTP:-0}" != 0 ]; then
   results=$results-${SLOW:-0}
   if [ "${SLOW_HTTP:-0}" != 0 ]; then results=$results-http; fi
-  export MONAPP_SLOW_LIVE=${SLOW:-0} MONAPP_SLOW_HTTP=${SLOW_HTTP:-0} NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import $PWD/scripts/agent/slow-live.mjs"
+  export CANEVIF_SLOW_LIVE=${SLOW:-0} CANEVIF_SLOW_HTTP=${SLOW_HTTP:-0} NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import $PWD/scripts/agent/slow-live.mjs"
 fi
 mkdir -p "$results"
 if [ $# -eq 0 ]; then set -- $(ls tests/browser/*.spec.mjs | xargs -n1 basename -s .spec.mjs); fi
@@ -46,7 +46,7 @@ one() {
   case "$1" in *.firefox | *.webkit) name=${1%.*} browser=${1##*.} ;; esac
   local file=${name%%:*} line=${name#"${name%%:*}"}
   local folder; folder=$(mktemp -d "$PWD/.local/parcours-XXXXXX")
-  MONAPP_TEST_FOLDER=$folder MONAPP_BROWSER=$browser MONAPP_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$file.spec.mjs$line" \
+  CANEVIF_TEST_FOLDER=$folder CANEVIF_BROWSER=$browser CANEVIF_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$file.spec.mjs$line" \
     > "$results/$1.log" 2>&1
   echo "sortie $?" >> "$results/$1.log"
   rm -rf "$folder"

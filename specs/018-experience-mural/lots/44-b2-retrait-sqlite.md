@@ -26,13 +26,13 @@
 
 | Sujet | Fichiers |
 |---|---|
-| Une seule base : `MONAPP_DB` devient obligatoire, le fichier par défaut disparaît | `server/database.mjs`, `server/index.mjs`, `Dockerfile`, `compose.yaml` (reçoit PostgreSQL), `compose.postgres.yaml` (retiré), `scripts/dev.mjs`, `scripts/agent/serve.sh` |
+| Une seule base : `CANEVIF_DB` devient obligatoire, le fichier par défaut disparaît | `server/database.mjs`, `server/index.mjs`, `Dockerfile`, `compose.yaml` (reçoit PostgreSQL), `compose.postgres.yaml` (retiré), `scripts/dev.mjs`, `scripts/agent/serve.sh` |
 | Mode roulant sur un volume, remplacé par D | `server/rolling.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `server/rolling-assets.mjs` (D le reprend dans l’historique au besoin) |
 | Reprise depuis SQLite, sans objet depuis A-023 | `server/postgres/import.mjs`, `tests/postgres/service/import.test.mjs`, et la partie reprise de `docs/operations/postgresql.md` |
 | Sauvegarde et outils qui copient le fichier | `scripts/backup.mjs`, `migrate-*.mjs`, `prepare-facilitator-lock-return.mjs`, `managed-release-preflight.mjs`, `container-storage.mjs` |
 | SSO d’une organisation | `scripts/prepare-organization-sso.mjs` : à réécrire pour PostgreSQL, sinon l’activation du SSO disparaît |
 | Schéma : le socle et les neuf contrats facultatifs se figent tels quels (décision ci-dessous) | `server/postgres/frozen.mjs`, `schema/`, `scripts/postgres-schema.mjs` |
-| OpenShift : le modèle reçoit PostgreSQL d’office | `openshift/monapp-template.json`, `openshift/render-postgres.mjs` |
+| OpenShift : le modèle reçoit PostgreSQL d’office | `openshift/canevif-template.json`, `openshift/render-postgres.mjs` |
 | CI : la suite sur PostgreSQL devient obligatoire | `.github/workflows/product.yml`, `postgres.yml` |
 | Documents | `runbook.md`, `capacite.md`, ADR-0002 |
 
@@ -87,16 +87,16 @@ Les 19 écarts de `tests/postgres/ecarts.mjs`, un par un avec leur motif, plus c
 
 Le retrait est écrit dans une branche locale, `b2-retrait-local`, non poussée avant la huitième préversion figée. Si elle se perd, la refaire dans cet ordre.
 
-1. **Une seule porte.** `openDatabase` n’ouvre que PostgreSQL, `MONAPP_DB` devient obligatoire. Partent `requireSqliteFile`, `copyDatabase` et les chemins de fichier de `store.mjs`, `board-desks.mjs`, `manage-accounts.mjs`, `visitor-link-key.mjs`. Le témoin en mémoire reste. Le pont d’essai détourne `postgres/connection.mjs` et `postgres/location.mjs` (`served-path.mjs`) ; il compare des adresses complètes, car Playwright les résout avant lui.
-2. **Mode roulant.** Partent `server/rolling.mjs`, `rolling-assets.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `MONAPP_ROLLING` et leurs essais.
+1. **Une seule porte.** `openDatabase` n’ouvre que PostgreSQL, `CANEVIF_DB` devient obligatoire. Partent `requireSqliteFile`, `copyDatabase` et les chemins de fichier de `store.mjs`, `board-desks.mjs`, `manage-accounts.mjs`, `visitor-link-key.mjs`. Le témoin en mémoire reste. Le pont d’essai détourne `postgres/connection.mjs` et `postgres/location.mjs` (`served-path.mjs`) ; il compare des adresses complètes, car Playwright les résout avant lui.
+2. **Mode roulant.** Partent `server/rolling.mjs`, `rolling-assets.mjs`, `openshift/render-rolling.mjs`, `docs/operations/rolling.md`, `CANEVIF_ROLLING` et leurs essais.
 3. **Outils.** Partent `backup.mjs`, les `migrate-*.mjs`, `prepare-facilitator-lock-return.mjs`, `managed-release-preflight.mjs`, `check-classification-rollback.mjs`, `postgres/import.mjs`, `postgres/copy.mjs` et le chemin SQLite de `prepare-organization-sso.mjs`. `check-container.mjs` prend la base de Compose, trois comptes système, une coupure brutale et les empreintes de l’image.
-4. **Compose et OpenShift.** `compose.yaml` porte PostgreSQL, `compose.postgres.yaml` disparaît. Le modèle OpenShift met dans `MONAPP_DB` une valeur qui fait refuser le démarrage : `render-postgres.mjs` devient le dernier rendu, obligatoire.
+4. **Compose et OpenShift.** `compose.yaml` porte PostgreSQL, `compose.postgres.yaml` disparaît. Le modèle OpenShift met dans `CANEVIF_DB` une valeur qui fait refuser le démarrage : `render-postgres.mjs` devient le dernier rendu, obligatoire.
 5. **Développement et navigateurs.** `tests/postgres/with.sh COMMANDE…` donne un PostgreSQL jetable à n’importe quelle commande (`browser-suite.sh`, `test:e2e`, `test:load`). `scripts/dev-database.sh` garde une base de développement pour `pnpm dev`.
 6. **Essais.** Les contrats se posent par `tests/support/contracts.mjs`, une base se copie par `tests/support/copies.mjs`. Garder tout essai qui éprouve un droit ; `visitor-link-role` relit d’anciennes versions, donc `fetch-depth: 0` en CI. `CANEVIF_ROUND_TRIPS=replay` refuse lui-même chaque transaction groupée une fois, avec `rank: -1`.
 7. **CI.** Suite PostgreSQL en six parties dans `unit-integration`, donc dans « CI Success » ; `postgres.yml` disparaît ; le paquet se lance sur une base neuve.
 8. **Schéma.** `scripts/postgres-schema.mjs` part de `declareSchema`, exporté par `store.mjs`, qui initialise aussi la recherche : sans cela, `0001-socle` perd une ligne.
 9. **Suites des relectures.** Voir « Relectures du retrait » : réparation, couverture, marques « board », lanceur qui nettoie ses bases.
-10. **Recherche dans le JSON.** `pair()` de `server/postgres/dialect.mjs` : devant un paramètre texte, l’égalité s’écrit aussi avec `cv_json_text`, la forme que rangent les index. `MONAPP_TEST_FOLDER` donne à chaque parcours navigateur un dossier, effacé ensuite.
+10. **Recherche dans le JSON.** `pair()` de `server/postgres/dialect.mjs` : devant un paramètre texte, l’égalité s’écrit aussi avec `cv_json_text`, la forme que rangent les index. `CANEVIF_TEST_FOLDER` donne à chaque parcours navigateur un dossier, effacé ensuite.
 
 ## Relectures du retrait, 24 décembre
 
@@ -134,7 +134,7 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 - **`-Retour` vers SQLite** : il prévient que le travail d’aujourd’hui n’y sera pas, et attend `OUI`. La même commande ramène à PostgreSQL. Il ne rouvre ni réseau ni inscription sans `-Rouvrir`.
 - **Entre deux versions PostgreSQL** : une copie vérifiée sort sur le PC, puis la nouvelle version démarre. Si elle échoue, celle d’avant repart ; si le schéma a déjà avancé, la copie remplace la base, et l’autre reste à côté sous un nom affiché. Une fois la nouvelle version en service, plus rien ne se défait.
 - **Après une coupure**, la même commande reprend. L’état tient dans `%LOCALAPPDATA%\Canevif`, avec les fichiers Compose et les réglages : Docker n’a plus besoin du dossier du ZIP pour redémarrer, mais les commandes, si.
-- **Réglages gardés** : adresse, port, réseau, inscription, IA, autres variables `MONAPP_…` posées à la main.
+- **Réglages gardés** : adresse, port, réseau, inscription, IA, autres variables `CANEVIF_…` posées à la main.
 
 **Deux défauts trouvés dans le ZIP**, déjà présents dans la huitième : `render-ai.mjs` et `render-postgres.mjs` n’y démarraient pas, faute de `server/phrase.mjs` et `server/postgres/location.mjs`. `preversion.sh` les ajoute, et s’arrête maintenant si un rendu ne se charge pas.
 

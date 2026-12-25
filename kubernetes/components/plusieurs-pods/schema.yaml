@@ -2,15 +2,15 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: monapp-schema
-  labels: { app.kubernetes.io/name: monapp-schema }
+  name: canevif-schema
+  labels: { app.kubernetes.io/name: canevif-schema }
 spec:
   backoffLimit: 4
   activeDeadlineSeconds: 1800
   ttlSecondsAfterFinished: 604800
   template:
     metadata:
-      labels: { app.kubernetes.io/name: monapp-schema }
+      labels: { app.kubernetes.io/name: canevif-schema }
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -25,7 +25,7 @@ spec:
             - node
             - -e
             - |
-                const { hostname: host, port } = new URL(process.env.MONAPP_POSTGRES_OWNER);
+                const { hostname: host, port } = new URL(process.env.CANEVIF_POSTGRES_OWNER);
                 const until = Date.now() + 60000;
                 (function reach() {
                   const socket = require('node:net').connect({ host, port: port || 5432, timeout: 2000 }, () => process.exit(0));
@@ -34,9 +34,9 @@ spec:
                 })();
           env: &proprietaire
             - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
-            - name: MONAPP_POSTGRES_OWNER
-              value: postgres://canevif_proprietaire@monapp-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
-            - { name: MONAPP_POSTGRES_ACCOUNT, value: canevif }
+            - name: CANEVIF_POSTGRES_OWNER
+              value: postgres://canevif_proprietaire@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
+            - { name: CANEVIF_POSTGRES_ACCOUNT, value: canevif }
           securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
       containers:
@@ -52,4 +52,4 @@ spec:
             - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
       volumes:
         - { name: canevif-schema, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: owner-password, path: owner-password }] } }
-        - { name: canevif-postgres-ca, secret: { secretName: monapp-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }
+        - { name: canevif-postgres-ca, secret: { secretName: canevif-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

@@ -33,7 +33,7 @@ export function useGeneralAccess({ boardId, accountId, request, supported }: { b
     setState(undefined);
     setFailed(false);
     setBusy(false);
-    void request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
+    void request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': accountId })
       .then(next => { if (!controller.signal.aborted) setState(next); }, () => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [accountId, attempt, path, request, supported]);
@@ -47,7 +47,7 @@ export function useGeneralAccess({ boardId, accountId, request, supported }: { b
     setNotice('');
     try {
       const next = await request<GeneralAccess>(path, 'PUT', audience === 'restricted' ? { audience } : { audience, role },
-        AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId });
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': accountId });
       if (controller.signal.aborted) return;
       setState(next);
       setNotice(next.general ? t('Accès général modifié.') : t('L’entrée par le lien est fermée. Les personnes déjà entrées restent dans la liste : retirez celles qui ne doivent plus avoir accès.'));
@@ -65,7 +65,7 @@ export function useGeneralAccess({ boardId, accountId, request, supported }: { b
   async function refresh(): Promise<GeneralAccess | undefined> {
     const controller = lifetime.current;
     if (!controller || writing.current) return;
-    return request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
+    return request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-Canevif-Account': accountId })
       .then(next => { if (!controller.signal.aborted && !writing.current) { setState(next); setFailed(false); } return next; },
         () => { if (!controller.signal.aborted && !writing.current) { setState(undefined); setFailed(true); } return undefined; });
   }

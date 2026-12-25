@@ -7,7 +7,7 @@
 | État | Brouillon pour la planification |
 | Besoin | Donner le même temps de réponse aux participants d’une manche, y compris après reconnexion ou redémarrage. |
 
-[Inventaire de parité MonApp](../../docs/project/feature-parity.md) · [Classement existant](../002-classement-quiz-presentation/spec.md) · [Activités Engage](https://help.miro.com/hc/fr/articles/31128769674130-Activit%C3%A9s-Engage)
+[Inventaire de parité Canevif](../../docs/project/feature-parity.md) · [Classement existant](../002-classement-quiz-presentation/spec.md) · [Activités Engage](https://help.miro.com/hc/fr/articles/31128769674130-Activit%C3%A9s-Engage)
 
 ## User Scenarios & Testing
 

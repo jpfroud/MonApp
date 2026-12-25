@@ -6,7 +6,7 @@ Cette procédure s’applique au candidat qui implémente le [contrat](contracts
 
 1. Utiliser le build figé et l’installation de recette HTTPS du projet avec une base SQLite éphémère. Vérifier la révision Git, le digest de l’image, l’heure et l’origine de la Route.
 2. Créer un propriétaire de tableau, un membre ordinaire et les profils de navigateur invités de la matrice. Chaque invité garde ses propres cookies. Tester d’abord le réglage désactivé. Les parcours existants d’invitation, de réponse et de publication du classement membre doivent fonctionner. Les nouvelles commandes restent indisponibles.
-3. Activer `MONAPP_AUDIENCE_QUIZ_RANKING=1` dans ce bac et reprendre la vérification avec l’origine et les cookies sécurisés. Conserver la même base pour comparer le comportement après redémarrage. Vérifier les traces sans collecter code, cookie, portée de session ou identifiant interne d’invité. [Invitation d’organisation](../003-audience-activites-organisation/spec.md)
+3. Activer `CANEVIF_AUDIENCE_QUIZ_RANKING=1` dans ce bac et reprendre la vérification avec l’origine et les cookies sécurisés. Conserver la même base pour comparer le comportement après redémarrage. Vérifier les traces sans collecter code, cookie, portée de session ou identifiant interne d’invité. [Invitation d’organisation](../003-audience-activites-organisation/spec.md)
 
 ## Jouer les deux manches
 

@@ -8,7 +8,7 @@ test.use({ serviceWorkers: 'block', acceptDownloads: true });
 const boardName = 'Atelier de diffusion';
 const marker = 'Repère du tableau classifié';
 const documentTitle = 'Compte rendu éditable';
-const copyType = 'application/x-monapp-selection';
+const copyType = 'application/x-canevif-selection';
 const svgCommand = 'Exporter en SVG';
 const csvCommand = 'Exporter en CSV';
 const jpegCommand = 'Exporter la zone en JPEG';
@@ -52,7 +52,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await Promise.all([registerByApi(page, 'Nora Diffusion'), registerByApi(editor, 'Camille Édition')]);
     const { user: ownerAccount } = await json(await page.request.get('/api/auth/me'));
     const { user: editorAccount } = await json(await editor.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': ownerAccount.id };
+    const headers = { 'X-Canevif-Account': ownerAccount.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Organisation de la diffusion' } }), 201);
     const organizationPath = `/api/organizations/${organization.id}`;
     const adminPath = `${organizationPath}/classification`;
@@ -239,7 +239,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(await readFile(await fresh.path(), 'utf8')).toContain(marker);
 
     const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Zone de diffusion', x: -120, y: -80, w: 240, h: 160 };
-    const pastedFrame = await clipboard(canvas, 'paste', [[copyType, `MonApp/1\n${JSON.stringify([frame])}`]]);
+    const pastedFrame = await clipboard(canvas, 'paste', [[copyType, `Canevif/1\n${JSON.stringify([frame])}`]]);
     expect(pastedFrame.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'frame' && object.text === frame.text)).toBe(true);
     const beforeFrameExport = await snapshot();

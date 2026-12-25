@@ -55,7 +55,7 @@ print('\n'.join(textwrap.dedent(block) for block in re.findall(r'^ *```bash\n(.*
 PY
 
 cd "$WORK/essai"
-export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/monapp ROUTE_HOST=canevif.example.test
+export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/canevif ROUTE_HOST=canevif.example.test
 PATH="$WORK/bin:$PATH" bash "$WORK/commandes.sh" 2>&1 | tee "$WORK/sortie.txt"
 expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Vérifié'|^verifier ")
 verified=$(grep -cx 'Vérifié' "$WORK/sortie.txt" || true)
@@ -68,5 +68,5 @@ jq -e --arg digest "$(cat "$WORK"/essai/canevif-*/digest-registre.txt)" '
   [.items[] | select(.kind == "StatefulSet")] as $base | [.items[] | select(.kind == "Deployment")] as $service
   | ($base | length) == 1 and ($service | length) == 1
   and ($service[0].spec.template.spec | (.containers[0].image | endswith("@" + $digest)) and .initContainers[0].name == "schema"
-    and any(.containers[0].env[]; .name == "MONAPP_DB" and (.value | startswith("postgres://"))))' "$WORK/applique.json" > /dev/null
+    and any(.containers[0].env[]; .name == "CANEVIF_DB" and (.value | startswith("postgres://"))))' "$WORK/applique.json" > /dev/null
 echo 'Manifeste appliqué : Canevif, sa base et son étape de schéma.'

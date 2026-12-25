@@ -156,7 +156,7 @@ test('un verrou d’animation reste en place quand le reste du tableau se verrou
   const before = await scene();
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const path = '/api/boards/' + id + '/object-lock/' + before.objects[1].id;
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const { generation, token } = await (await page.request.get(path, { headers })).json();
   expect((await page.request.put(path, { headers, data: {
     operationId: randomUUID(), draftScope: before.draftScope, expectedGeneration: generation, expectedToken: token, mode: 'facilitator',

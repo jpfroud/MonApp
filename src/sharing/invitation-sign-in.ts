@@ -1,6 +1,6 @@
 import { identityVerificationLifetime, isIdentityInvitation, type IdentityInvitation } from '../identity-verification-intent.ts';
 
-const intentKey = 'monapp-invitation-sign-in';
+const intentKey = 'canevif-invitation-sign-in';
 
 /** Lit l’invitation gardée. Tout ce qui n’est pas exactement une invitation encore valable est ignoré. */
 export function readInvitationSignIn(raw: string, now: number): IdentityInvitation | undefined {

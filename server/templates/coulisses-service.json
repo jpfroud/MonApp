@@ -152,7 +152,7 @@
     "y": 148,
     "w": 1920,
     "h": 344,
-    "text": "monapp-table/1\n[[\"Ce que l’usager reçoit ou voit\",\"\",\"\",\"\",\"\",\"\"],[\"Ce que fait l’usager\",\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Ce que l’usager reçoit ou voit\",\"\",\"\",\"\",\"\",\"\"],[\"Ce que fait l’usager\",\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,
@@ -392,7 +392,7 @@
     "y": 536,
     "w": 1920,
     "h": 172,
-    "text": "monapp-table/1\n[[\"Les agents en contact\",\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Les agents en contact\",\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,
@@ -564,7 +564,7 @@
     "y": 752,
     "w": 1920,
     "h": 344,
-    "text": "monapp-table/1\n[[\"Les agents en coulisse\",\"\",\"\",\"\",\"\",\"\"],[\"Outils et partenaires\",\"\",\"\",\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Les agents en coulisse\",\"\",\"\",\"\",\"\",\"\"],[\"Outils et partenaires\",\"\",\"\",\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,

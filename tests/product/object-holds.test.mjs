@@ -10,7 +10,7 @@ const at = (type, index, fields) => ({ id: randomUUID(), type, x: index * 400, y
 const everyType = () => [
   at('rect', 0, { text: 'Consigne' }), at('image', 1, { url: pixel }), at('frame', 2, { text: 'Zone' }), at('line', 3), at('arrow', 4),
   at('pen', 5, { points: [{ x: 0, y: 0 }, { x: 40, y: 20 }] }), at('card', 6, { text: 'Tâche' }), at('connector', 7),
-  at('table', 8, { text: `monapp-table/1\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}` }), at('document', 9, { text: encodeBoardDocument({ title: 'Compte rendu', blocks: [{ id: 'a', kind: 'paragraph', text: 'Suite' }] }) }),
+  at('table', 8, { text: `canevif/table\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}` }), at('document', 9, { text: encodeBoardDocument({ title: 'Compte rendu', blocks: [{ id: 'a', kind: 'paragraph', text: 'Suite' }] }) }),
   at('code', 10, { text: 'a = 1' }), at('sticky', 11, { text: 'Note' }),
 ];
 
@@ -19,7 +19,7 @@ async function fixture(t, objects) {
   let app = await startServer(database.path);
   t.after(async () => { await app?.close(); await database.close(); });
   const [owner, editor, other] = await Promise.all(['Inès', 'Maël', 'Zoé'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Atelier', objects });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const path = `/api/boards/${imported.data.board.id}`;
@@ -47,7 +47,7 @@ async function fixture(t, objects) {
       return live.next(message => message.id === id || (message.op?.id ?? message.opId) === sent.at(-1).id
         || message.operations?.some(entry => entry.op?.id === sent.at(-1).id));
     },
-    state: (object, user = owner, live = f.lead) => call(user, `${path}/object-lock/${object.id}`, 'GET', undefined, { 'X-MonApp-Draft-Scope': live.snapshot.draftScope }),
+    state: (object, user = owner, live = f.lead) => call(user, `${path}/object-lock/${object.id}`, 'GET', undefined, { 'X-Canevif-Draft-Scope': live.snapshot.draftScope }),
     async change(object, mode, user = owner, live = f.lead) {
       const { data } = await f.state(object);
       return call(user, `${path}/object-lock/${object.id}`, 'PUT', { operationId: randomUUID(), draftScope: live.snapshot.draftScope,
@@ -253,8 +253,8 @@ test('le filet de la base arrête une écriture qui oublierait le contrôle, et 
   const db = new DatabaseSync(f.database.path);
   try {
     db.exec(objectHoldGuard);
-    assert.throws(() => db.prepare("UPDATE board_objects SET payload = '{}' WHERE id = ?").run(rect.id), /monapp_facilitator_lock/u);
-    assert.throws(() => db.prepare("UPDATE board_objects SET payload = '{}', deleted = 1 WHERE id = ?").run(rect.id), /monapp_facilitator_lock/u);
+    assert.throws(() => db.prepare("UPDATE board_objects SET payload = '{}' WHERE id = ?").run(rect.id), /canevif_facilitator_lock/u);
+    assert.throws(() => db.prepare("UPDATE board_objects SET payload = '{}', deleted = 1 WHERE id = ?").run(rect.id), /canevif_facilitator_lock/u);
     const copy = await f.call(f.owner, `${f.path}/duplicate`, 'POST', {});
     assert.ok(copy.status < 300, JSON.stringify(copy.data));
     assert.equal(db.prepare("SELECT count(*) AS n FROM board_objects WHERE id >= ':hold:' AND id < ':hold;'").get().n, 1);

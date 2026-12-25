@@ -17,7 +17,7 @@ export let language = 'fr';
 export let locale = 'fr-FR';
 let texts = new Map<string, string | PluralForms>();
 /** À joindre à une demande qui fait écrire des mots par le serveur : « Groupe 1 », « Étape ». En français, rien ne part. */
-export const languageHeader = (): Record<string, string> => language === 'fr' ? {} : { 'X-MonApp-Language': language };
+export const languageHeader = (): Record<string, string> => language === 'fr' ? {} : { 'X-Canevif-Language': language };
 let plurals = new Intl.PluralRules('fr');
 let sources: Map<string, string[]> | undefined;
 

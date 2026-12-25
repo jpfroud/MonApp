@@ -11,9 +11,9 @@ generatorOptions: { labels: { app.kubernetes.io/name: canevif-reglages } } # À 
 configMapGenerator:
   - name: canevif
     envs: [canevif.env]
-  - name: monapp-postgres
+  - name: canevif-postgres
     files: [postgres/canevif.conf, postgres/canevif.hba, postgres/comptes.sh]
-  - name: monapp-postgres-sauvegarde
+  - name: canevif-postgres-sauvegarde
     files: [postgres/sauvegarder.sh]
   - name: canevif-cles-script
     files: [postgres/cles.sh, postgres/cles-kubernetes.sh]

@@ -40,7 +40,7 @@ export async function diagnoseAi(assistant, signal) {
 }
 
 async function examine({ config, providers }, signal) {
-  if (!config.configured) return { state: 'off', steps: [{ state: 'warning', label: phrase('Réglage'), detail: phrase('Aucun réglage : l’IA est absente de l’interface. Commencez par MONAPP_AI_BASE_URL et MONAPP_AI_MODEL, ou par MONAPP_AI_MODELS_FILE.') }] };
+  if (!config.configured) return { state: 'off', steps: [{ state: 'warning', label: phrase('Réglage'), detail: phrase('Aucun réglage : l’IA est absente de l’interface. Commencez par CANEVIF_AI_BASE_URL et CANEVIF_AI_MODEL, ou par CANEVIF_AI_MODELS_FILE.') }] };
   if (!providers) return { state: 'error', steps: config.problems.map(detail => ({ state: 'error', label: phrase('Réglage'), detail })) };
   const { models, first, chosen } = config.settings;
   const steps = [{ state: 'ok', label: phrase('Réglage'), detail: models.size > 1 ? phrase('Complet : {count} modèles, « {name} » par défaut.', { count: models.size, name: first }) : phrase('Complet.') }];

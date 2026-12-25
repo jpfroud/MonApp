@@ -80,7 +80,7 @@ test('board import windows read in English', async ({ page }) => {
 test('files, versions and exports read in English, and an English file opens in a French Canevif', async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   const { board, objects } = await open(page);
-  const headers = { 'X-MonApp-Account': (await json(await page.request.get('/api/auth/me'))).user.id };
+  const headers = { 'X-Canevif-Account': (await json(await page.request.get('/api/auth/me'))).user.id };
   await json(await page.request.post(`/api/boards/${board.id}/versions`, { headers, data: { name: 'Roadmap 1' } }), 201);
 
   await option(page, /^Export/u);

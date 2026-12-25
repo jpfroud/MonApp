@@ -32,7 +32,7 @@ async function session(browser, run, { role = 'contribute', context, member, not
       await registerByApi(colleague, 'Sam Membre');
       const { user } = await (await colleague.request.get('/api/auth/me')).json();
       const { token } = await (await board.owner.request.post(`${board.boardPath}/invite`, { headers: board.headers, data: { role: member } })).json();
-      expect((await colleague.request.post('/api/invites/redeem', { headers: { 'X-MonApp-Account': user.id, Origin: board.origin }, data: { token } })).status()).toBe(200);
+      expect((await colleague.request.post('/api/invites/redeem', { headers: { 'X-Canevif-Account': user.id, Origin: board.origin }, data: { token } })).status()).toBe(200);
       await colleague.goto(`/?board=${board.boardId}`);
       await expect(colleague.locator('#connection-status')).toContainText('En direct');
     }

@@ -26,7 +26,7 @@ docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate
 
 Relancée, la commande n’installe que ce qui manque. Elle ne sauvegarde pas la base et n’enlève jamais un contrat.
 
-Une fois le contrat actif, le serveur exige sur les écritures de l’administration l’en-tête `X-MonApp-Account`, et l’accès affiché (`expectedRole`) pour changer un rôle dans un salon. L’interface les envoie toujours ; un script maison doit les ajouter.
+Une fois le contrat actif, le serveur exige sur les écritures de l’administration l’en-tête `X-Canevif-Account`, et l’accès affiché (`expectedRole`) pour changer un rôle dans un salon. L’interface les envoie toujours ; un script maison doit les ajouter.
 
 ## Désactiver un membre
 
@@ -56,7 +56,7 @@ Dans **Administration › Membres**, ⋮ convertit un membre en invité, ou l’
 
 Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs sont fermés. Trois gestes les ouvrent, dans cet ordre :
 
-1. **Exploitant** : `MONAPP_VISITOR_LINKS=1` pour la lecture, plus `MONAPP_VISITOR_CONTRIBUTION=1` pour écrire, et la commande d’activation ci-dessus. Conséquence : le serveur accepte des requêtes de personnes sans compte. Les tableaux personnels peuvent aussitôt donner un lien ; ceux d’une organisation restent fermés.
+1. **Exploitant** : `CANEVIF_VISITOR_LINKS=1` pour la lecture, plus `CANEVIF_VISITOR_CONTRIBUTION=1` pour écrire, et la commande d’activation ci-dessus. Conséquence : le serveur accepte des requêtes de personnes sans compte. Les tableaux personnels peuvent aussitôt donner un lien ; ceux d’une organisation restent fermés.
 2. **Propriétaire de l’organisation**, identité vérifiée : **Administration › Partage et visiteurs › Visiteurs et connexion obligatoire**, puis choisir les classifications dans « Liens visiteurs de l’organisation ». Conséquence : qui tient un lien entre sans passer par le fournisseur d’identité, sur ce seul tableau.
 3. **Propriétaire du tableau** : **Partager**, « Toute autre personne avec le lien ».
 
@@ -71,7 +71,7 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 
 **Administration › Membres › Rejoindre l’espace**, pour le propriétaire et les administrateurs : sur invitation seulement (au départ), visible sur demande, ou visible en entrée libre.
 
-- « Visible » veut dire visible de **tous les comptes de l’installation** : nom de l’espace, nom du propriétaire, nombre de membres. Avec l’inscription par mot de passe ouverte, quiconque crée un compte le voit, et y entre si l’entrée est libre. `MONAPP_PASSWORD_REGISTRATION=0` ferme cette inscription.
+- « Visible » veut dire visible de **tous les comptes de l’installation** : nom de l’espace, nom du propriétaire, nombre de membres. Avec l’inscription par mot de passe ouverte, quiconque crée un compte le voit, et y entre si l’entrée est libre. `CANEVIF_PASSWORD_REGISTRATION=0` ferme cette inscription.
 - Un espace en connexion obligatoire ne paraît qu’à une identité vérifiée.
 - Entrer donne le rôle membre, sans aucun salon. Un membre peut créer des tableaux, ouvrir ceux dont l’accès par lien vaut pour tout l’espace, et lire l’adresse des personnes qu’il ajoute à ses tableaux.
 - Une personne retirée, refusée, ou invitée puis partie doit demander. Le journal sert à retrouver les retraits antérieurs à ce contrat ; il garde les 10 000 derniers.
@@ -82,8 +82,8 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
 
 ```sh
-node server/manage-accounts.mjs owner --db "$MONAPP_DB" --organization <identifiant de l’espace>
-node server/manage-accounts.mjs owner --db "$MONAPP_DB" --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
+node server/manage-accounts.mjs owner --db "$CANEVIF_DB" --organization <identifiant de l’espace>
+node server/manage-accounts.mjs owner --db "$CANEVIF_DB" --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
 ```
 
 La première ligne montre le propriétaire et les membres, avec ce qui empêche certains de recevoir l’espace. La seconde change le propriétaire. `--owner-gone` atteste que le départ a été vérifié auprès de l’organisation : ne pas l’ajouter sur la seule demande d’un membre.

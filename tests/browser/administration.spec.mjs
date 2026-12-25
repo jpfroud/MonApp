@@ -243,7 +243,7 @@ test('members, outsiders and signed-out people reach neither the administration 
       expect(new URL(view.url()).hash).toBe('');
       await expectNoAdministration(view);
       for (const path of paths) {
-        const refused = await view.request.get(path, { headers: { 'X-MonApp-Account': user.id } });
+        const refused = await view.request.get(path, { headers: { 'X-Canevif-Account': user.id } });
         expect(refused.status(), path).toBe(status);
         expect(await refused.text()).not.toMatch(/Malo|Produit|confidentiel/u);
       }

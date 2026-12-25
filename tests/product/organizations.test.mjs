@@ -78,7 +78,7 @@ test('private space roster and board ownership stay isolated across organization
   assert.equal((await call(editor, boardPath, 'DELETE')).status, 200);
   const removal = `${orgPath}/members/${editor.id}`;
   assert.equal((await call(owner, removal, 'DELETE')).data.code, 'organization_board_owner', 'une archive récupérable demande aussi un destinataire');
-  const pin = { 'X-MonApp-Account': owner.id };
+  const pin = { 'X-Canevif-Account': owner.id };
   const { token } = (await call(owner, `${removal}?heir=${owner.id}`, 'GET', undefined, pin)).data;
   assert.equal((await call(owner, removal, 'DELETE', { heirId: owner.id, token }, pin)).status, 200);
   assert.deepEqual((await call(editor, '/api/organizations')).data.organizations, []);

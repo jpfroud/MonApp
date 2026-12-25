@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { installAdministration } from '../support/contracts.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
@@ -14,7 +14,7 @@ import { chooseAccountCommand } from './home-support.mjs';
 import { visitorAddress } from './support.mjs';
 import { phoneContext, visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const unavailable = page => page.getByRole('heading', { name: 'Visite indisponible', exact: true });
 const allow = 'Autoriser les visiteurs alors que la connexion de l’organisation est obligatoire';
@@ -52,13 +52,13 @@ async function organizationUnderSso(browser, execute, { contract = true } = {}) 
     const issuer = `${idp}/realm`, clientId = randomUUID(), clientSecret = randomUUID();
     provider = createOidcTestProvider({ issuer, clientId, clientSecret, loginScope: 'openid email profile', redirectUri: `${origin}/api/auth/oidc/callback`,
       identity: () => ({ subject: state.subject, claims: { email: `${state.subject}@example.test`, email_verified: true, name: people[state.subject] } }) });
-    const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret,
-      MONAPP_OIDC_AUTO_LOGIN: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' };
+    const env = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: clientSecret,
+      CANEVIF_OIDC_AUTO_LOGIN: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1' };
     const start = () => {
       const previous = process.env.NODE_ENV;
       process.env.NODE_ENV = 'test';
       try {
-        app = createMonAppServer({ dbPath: database.path, secureCookies: true, authRateLimit: false, oidcTest: { env, allowOrganizationSsoPolicySlice: true, fetch(input, options) {
+        app = createCanevifServer({ dbPath: database.path, secureCookies: true, authRateLimit: false, oidcTest: { env, allowOrganizationSsoPolicySlice: true, fetch(input, options) {
           const target = new URL(input);
           if (target.origin !== idp || !target.pathname.startsWith('/realm/') || options.redirect !== 'error') throw new Error('Unrecognized test endpoint');
           return fetch(target, options);
@@ -86,7 +86,7 @@ async function organizationUnderSso(browser, execute, { contract = true } = {}) 
     const member = await signIn('membre');
     const guest = await signIn('invite');
     const send = async (person, method, path, data, status = 200) => {
-      const response = await person.page.request.fetch(`/api${path}`, { method, data, headers: { Origin: origin, 'X-MonApp-Account': person.user.id } });
+      const response = await person.page.request.fetch(`/api${path}`, { method, data, headers: { Origin: origin, 'X-Canevif-Account': person.user.id } });
       expect(response.status(), `${method} ${path}`).toBe(status);
       return response.json();
     };

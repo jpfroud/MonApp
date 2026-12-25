@@ -22,7 +22,7 @@ function normalizePreferences(value: unknown): GridPreferences {
 }
 
 function storageKey(userId: string, version = 2) {
-  return `monapp.grid-preferences.v${version}:${userId}`;
+  return `canevif.grid-preferences.v${version}:${userId}`;
 }
 
 /** La version 1 disait « sans repères » dès qu’un autre réglage de grille changeait : seul le reste de ce choix est repris. */

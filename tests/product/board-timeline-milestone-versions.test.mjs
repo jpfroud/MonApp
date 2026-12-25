@@ -22,7 +22,7 @@ async function fixture(t) {
   async function call(path, { actor = owner, method = 'GET', body, pin = actor?.id, status = 200, code } = {}) {
     const response = await fetch(`${app.url}${path}`, {
       method, signal: AbortSignal.timeout(5000),
-      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

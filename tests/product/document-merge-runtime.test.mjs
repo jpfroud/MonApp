@@ -22,7 +22,7 @@ async function fixture(t) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Mika', 'Camille'].map(name => account(app.url, name)));
   const call = (path, method, body, actor = owner) => request(app.url, path, {
-    method, body, cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id },
+    method, body, cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id },
   });
   const imported = await call('/api/boards/import', 'POST', { name: 'Recette de fusion documentaire', objects: [document, note] });
   assert.equal(imported.status, 201);

@@ -66,7 +66,7 @@ test.describe('portrait tactile à 390 × 844', () => {
   test('les barres flottantes laissent les commandes d’apparence accessibles au toucher', async ({ page }) => {
     const { canvas, position } = await openBoard(page, { x: -94, y: -166 });
     await canvas.tap({ position });
-    const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+    const toolbar = page.locator('.canevif-canvas__selection-toolbar');
     await button(toolbar, 'Changer de type').tap();
     const types = toolbar.getByRole('menu', { name: 'Changer de type', exact: true });
     await expect(types).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('portrait tactile à 390 × 844', () => {
     const noteTop = surface.y + position.y - noteHeight / 2;
     const noteBottom = noteTop + noteHeight;
     await canvas.tap({ position });
-    const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+    const toolbar = page.locator('.canevif-canvas__selection-toolbar');
     const resize = button(toolbar, 'Redimensionner');
     await expect(toolbar).toBeVisible();
     await resize.scrollIntoViewIfNeeded();
@@ -119,7 +119,7 @@ test.describe('format du texte en portrait tactile', () => {
       const textTop = surface.y + position.y - 24;
       const textBottom = textTop + 48;
       await canvas.tap({ position });
-      const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+      const toolbar = page.locator('.canevif-canvas__selection-toolbar');
       const fontSize = toolbar.getByRole('group', { name: 'Taille du texte', exact: true });
       const move = button(toolbar, 'Déplacer la note');
       await expect.poll(async () => {
@@ -173,7 +173,7 @@ test('en paysage compact, les commandes de taille restent accessibles et rendent
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const { canvas, position } = await openBoard(page, { x: 162, y: -42 });
   await canvas.click({ position });
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   const resize = button(toolbar, 'Redimensionner');
   await resize.press('Enter');
   const sizes = toolbar.getByRole('menu', { name: 'Redimensionner', exact: true });
@@ -193,7 +193,7 @@ test('sur grand écran, la barre située à gauche conserve sa place près du po
   const surface = await canvas.boundingBox();
   const noteTop = surface.y + position.y - noteHeight / 2;
   await canvas.click({ position });
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   await expect(toolbar).toBeVisible();
   const collapsed = await toolbar.boundingBox();
   await button(toolbar, 'Changer de type').press('Enter');

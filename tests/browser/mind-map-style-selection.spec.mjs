@@ -17,8 +17,8 @@ async function seed(page, { rich = false, fullRich = false, firstText = 'Carte d
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Carte mentale');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Version': '2',
-    ...(fullRich && { 'X-MonApp-Native-Archive-Links': '1' }) };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Version': '2',
+    ...(fullRich && { 'X-Canevif-Native-Archive-Links': '1' }) };
   const first = node(firstText, { fill: '#dff8f5', stroke: '#438b87', fontWeight: 'bold' });
   const second = node('Piste de travail', { x: 25, mindMapParentId: first.id, fontSize: 22, fontStyle: 'italic',
     textColor: '#123456', textAlign: 'center', stroke: '#aabbcc', ...secondStyle });
@@ -46,7 +46,7 @@ async function seedSticky(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Police de post-it');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1' };
   const first = { id: randomUUID(), type: 'sticky', text: '', x: -250, y: -70, w: 132, h: 110, fill: '#bde9e1' };
   const second = { ...first, id: randomUUID(), x: 25, text: 'Piste\nSuite', fontSize: 24, fill: '#fff1a5', tags: ['Garder'] };
   const textFormats = [{ objectId: second.id, format: { version: 1, label: { basis: second.text,
@@ -72,8 +72,8 @@ async function seedObjects(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Police des objets');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Shape-Labels': '1',
-    'X-MonApp-Native-Archive-Links': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Shape-Labels': '1',
+    'X-Canevif-Native-Archive-Links': '1' };
   const first = { id: randomUUID(), type: 'text', text: 'Projet\nItération', x: -250, y: -70, w: 190, h: 110,
     fontSize: 24, textAlign: 'left', textColor: '#123456' };
   const second = { id: randomUUID(), type: 'rect', text: '', x: 30, y: -70, w: 176, h: 108, shape: 'rounded-rectangle',

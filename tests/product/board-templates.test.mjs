@@ -11,7 +11,7 @@ import { fullContent } from './portable-content.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = (text = 'Idée', more = {}) => ({ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text, fill: '#fff2a8', ...more });
-const outlineHeaders = Object.fromEntries(['Paragraphs', 'Frames', 'Nesting', 'Objects'].map(name => [`X-MonApp-Outline-${name}`, '1']));
+const outlineHeaders = Object.fromEntries(['Paragraphs', 'Frames', 'Nesting', 'Objects'].map(name => [`X-Canevif-Outline-${name}`, '1']));
 
 /** Un espace avec tous les rôles, et les raccourcis pour publier. */
 async function workspace(t) {
@@ -25,7 +25,7 @@ async function workspace(t) {
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'other', 'guest', 'outsider']) people[name] = await account(app.url, `Prénom-${name}`);
   const call = (person, path, method = 'GET', body, headers) => request(app.url, path,
-    { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-MonApp-Account': person.id }), ...headers } });
+    { cookie: person?.cookie, method, body, headers: { ...(person && { 'X-Canevif-Account': person.id }), ...headers } });
   const ok = async (...args) => {
     const answer = await call(...args);
     assert.ok(answer.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${answer.status} ${JSON.stringify(answer.data)}`);
@@ -41,7 +41,7 @@ async function workspace(t) {
   const { space } = await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
   for (const name of ['member', 'other', 'guest']) await ok(people.owner, `/api/spaces/${space.id}/members/${people[name].id}`, 'PUT', { role: 'editor', expectedRole: null });
   const personal = async (person, objects, more) => (await ok(person, '/api/boards/import', 'POST', more
-    ? { format: 'canevif-board', version: 3, name: 'Tableau source', scene: { objects, textFormats: [], gridAreas: [], ...more } } : { name: 'Tableau source', objects }, more && { 'X-MonApp-Native-Archive-Cell-Formats': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Text-Highlights': '1' })).board.id;
+    ? { format: 'canevif-board', version: 3, name: 'Tableau source', scene: { objects, textFormats: [], gridAreas: [], ...more } } : { name: 'Tableau source', objects }, more && { 'X-Canevif-Native-Archive-Cell-Formats': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Text-Highlights': '1' })).board.id;
   const open = async (person, id) => {
     const live = connectBoard(app.url, id, person.cookie, [['account', person.id], ['presentationOutline', '1'], ['outlineCovers', '1']]);
     sockets.push(live);
@@ -186,7 +186,7 @@ test('le serveur refuse chaque publication interdite sans rien écrire', async t
   await f.ok(f.owner, `/api/spaces/${f.space.id}/members/${f.other.id}`, 'PUT', { role: 'viewer', expectedRole: 'editor' });
   refused(await f.publish(f.other, readable, to), 403, 'template_space_forbidden');
   // Compte changé dans un autre onglet.
-  refused(await f.call(f.owner, '/api/templates', 'POST', visitor, { 'X-MonApp-Account': f.member.id }), 403, 'template_account_changed');
+  refused(await f.call(f.owner, '/api/templates', 'POST', visitor, { 'X-Canevif-Account': f.member.id }), 403, 'template_account_changed');
   // Demandes mal formées, tableau vide.
   for (const bad of [{ category: 'inconnue' }, { name: ' ' }, { description: 'x'.repeat(templateLimits.description + 1) }, { requestId: 'a:b' }, { requestId: 'a'.repeat(100) }, { requestId: 'a'.repeat(100), ...to }, { scene: { objects: [] } }]) {
     assert.equal((await f.publish(f.owner, mine, bad)).status, 400, JSON.stringify(bad));
@@ -299,7 +299,7 @@ test('mise en forme, grilles, tableaux et liens reviennent dans le tableau cré�
 
 test('un modèle livré arrive dans la langue de qui le pose, et le tableau créé la garde', async t => {
   const f = await workspace(t);
-  const english = { 'X-MonApp-Language': 'en' };
+  const english = { 'X-Canevif-Language': 'en' };
   const path = '/api/templates/canevif.bilan-equipe';
   const named = async headers => (await f.ok(f.owner, '/api/templates', 'GET', undefined, headers)).templates.find(({ id }) => id === 'canevif.bilan-equipe');
   assert.equal((await named()).name, 'Bilan d’équipe');
@@ -308,11 +308,11 @@ test('un modèle livré arrive dans la langue de qui le pose, et le tableau cré
   // Une langue inconnue, ou un nom hérité, donne le français.
   const texts = ({ objects }) => objects.map(({ text }) => text).filter(Boolean);
   for (const language of ['', 'xx', 'EN', 'constructor', '__proto__', '../en']) {
-    const unknown = { 'X-MonApp-Language': language };
+    const unknown = { 'X-Canevif-Language': language };
     assert.equal((await named(unknown)).name, 'Bilan d’équipe', language);
     assert.ok(texts((await f.ok(f.owner, path, 'GET', undefined, unknown)).scene).includes('Ce que nous avons appris'), language);
   }
-  const { board: plain } = await f.ok(f.owner, `${path}/boards`, 'POST', { name: 'Bilan' }, { 'X-MonApp-Language': '__proto__' });
+  const { board: plain } = await f.ok(f.owner, `${path}/boards`, 'POST', { name: 'Bilan' }, { 'X-Canevif-Language': '__proto__' });
   const french = await f.open(f.owner, plain.id);
   await french.live.close();
   assert.ok(JSON.stringify(french.snapshot).includes('Ce que nous avons appris'));

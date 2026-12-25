@@ -63,7 +63,7 @@ async function fixture(page, peer, role, typed, sourceRows = records, configureF
     return { revision, objects };
   }
   async function readFields() {
-    const result = await peer.request.get(endpoint + '/table-fields/' + object.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const result = await peer.request.get(endpoint + '/table-fields/' + object.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
     expect(result.status()).toBe(200);
     return await result.json();
   }
@@ -479,7 +479,7 @@ test('renames a Kanban card in the local grid draft and keeps the guarded public
 
     await rename(current).click();
     await input.fill('Ne pas écrire dans le nouveau champ');
-    const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
     try {
       await writer.open;
@@ -515,7 +515,7 @@ async function openLastKanbanCard(page, peer) {
 
 async function replaceKanbanGrid(baseURL, peer, f, patch) {
   const expectedTableFields = await f.readFields();
-  const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
   try {
     await writer.open;

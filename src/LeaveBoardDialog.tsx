@@ -13,7 +13,7 @@ const codeOf = (data: unknown) => data && typeof data === 'object' && 'code' in 
 
 async function callMembership(boardId: string, accountId: string, method: 'GET' | 'DELETE', signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/membership`, { method, signal, cache: 'no-store', credentials: 'same-origin',
-    headers: { 'X-MonApp-Account': accountId } });
+    headers: { 'X-Canevif-Account': accountId } });
   const data: unknown = await response.json().catch(() => null);
   // La réponse d’un premier départ s’est perdue : la personne n’a déjà plus accès. Un serveur qui ne connaît pas le départ
   // répond aussi 404, avec un autre code : rien n’a alors été fait.

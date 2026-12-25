@@ -29,7 +29,7 @@ rich('Voir <link>le guide</link>', { link: text => <a href={guide}>{text}</a> })
 - Phrase sans trou : rien à faire, `new RequestError(409, 'code', 'Ce tableau a changé.')`.
 - Phrase à trous : `phrase('Un salon accepte jusqu’à {count} groupes.', { count })`, de `server/phrase.mjs`. La réponse porte alors `message`, lu par une page plus ancienne, et `phrase`, traduite par la page.
 - Raison ou libellé écrit hors d’un refus : `spoken(phrase(…))` envoie `message` et `phrase` ; `spokenReason` fait de même sous le nom `reason`. Un nom gardé dans une table s’écrit `named('Zone')`.
-- **Mot écrit sur le tableau par le serveur** (« Groupe 1 ») : `boardWord`, de `server/board-words.mjs`. Il suit l’en-tête `X-MonApp-Language` de la page. Ne pas importer ce module dans un fichier que la page charge aussi.
+- **Mot écrit sur le tableau par le serveur** (« Groupe 1 ») : `boardWord`, de `server/board-words.mjs`. Il suit l’en-tête `X-Canevif-Language` de la page. Ne pas importer ce module dans un fichier que la page charge aussi.
 - **Mot que le serveur montre à toute une salle** (« Visiteur 1A2B… ») : le garder en français et le traduire à l’affichage, comme `readName` dans `src/visitor/visitor-names.ts`.
 - Ce qu’un trou contient ne doit rien dire de plus en anglais qu’en français.
 - Dans la page, `getApiError` et la connexion en direct traduisent déjà. Ailleurs, passer la réponse à `serverText`.
@@ -84,6 +84,6 @@ Une langue autre que l’anglais peut arriver par morceaux : une phrase absente 
 ## Réglages
 
 - **Personne** : sous la connexion, ou Réglages du compte, Profil. Cookie `canevif_language`, un an, par navigateur.
-- **Exploitation** : `MONAPP_DEFAULT_LANGUAGE`, un code de langue. Il sert quand la personne n’a rien choisi et que son navigateur ne demande aucune langue offerte. Sans lui, c’est le français.
+- **Exploitation** : `CANEVIF_DEFAULT_LANGUAGE`, un code de langue. Il sert quand la personne n’a rien choisi et que son navigateur ne demande aucune langue offerte. Sans lui, c’est le français.
 
 [Glossaire français-anglais](glossaire-anglais.md)

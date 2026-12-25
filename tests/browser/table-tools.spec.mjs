@@ -4,7 +4,7 @@ import { chooseCellCommand, createBoardByApi, openAtStartView, registerByApiWith
 
 test.use({ serviceWorkers: 'block' });
 
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
 const field = page => page.getByTestId('table-cell-editor');
 

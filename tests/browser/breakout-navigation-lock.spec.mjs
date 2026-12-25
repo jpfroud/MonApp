@@ -298,7 +298,7 @@ test('un texte en cours de frappe revient à son auteur quand son groupe commenc
     await openAtStartView(editor, board.id, undefined, page);
     const { x, y, width, height } = await canvas(editor).boundingBox();
     await editor.mouse.dblclick(x + width / 2, y + height / 2);
-    await expect(editor.locator('.monapp-canvas__editor')).toBeFocused();
+    await expect(editor.locator('.canevif-canvas__editor')).toBeFocused();
     await editor.keyboard.press('ControlOrMeta+a');
     await editor.keyboard.type('Une idée à garder');
     await startLockedGroups(page, 'Lina Édition', frames);

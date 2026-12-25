@@ -195,7 +195,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     }
   }
 
-  return <div className="monapp-rich-text-toolbar" role="group" aria-label={t('Mise en forme du texte')}
+  return <div className="canevif-rich-text-toolbar" role="group" aria-label={t('Mise en forme du texte')}
     data-selection-format={Boolean(editSelection) || undefined}
     data-link-open={Boolean(onLinkChange && linkDraft) || undefined}
     data-color-palette-open={Boolean(textInk && colorDraft) || undefined}
@@ -210,7 +210,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       <option value="">{t('Police')}</option>
       {textFamilies.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
     </select>
-    {textInk && <label className="monapp-rich-text-toolbar__color"
+    {textInk && <label className="canevif-rich-text-toolbar__color"
       style={{ '--rich-text-ink': colorPreview } as CSSProperties}>
       <Type aria-hidden="true"/>
       <select ref={colorTrigger} aria-label={t('Couleur du texte')} title={t('Couleur du texte')} disabled={controlDisabled} aria-disabled={controlAriaDisabled}
@@ -242,7 +242,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         <option value="palette">{t('Palette et couleurs personnalisées…')}</option>
       </select>
     </label>}
-    <div className="monapp-rich-text-toolbar__marks">
+    <div className="canevif-rich-text-toolbar__marks">
       {markControls.map(({ key, label, Icon }) => {
         if (editSelection && (key === 'bold' || key === 'italic')) return null;
         const state = selectedValue(format, baseMarks, selection, key);
@@ -253,7 +253,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         </button>;
       })}
     </div>
-    {listEnabled && onListChange && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__lists">
+    {listEnabled && onListChange && <div className="canevif-rich-text-toolbar__marks canevif-rich-text-toolbar__lists">
       {listControls.map(({ kind, label, Icon }) => <button key={kind} type="button" title={label} aria-label={label}
         aria-pressed={selectedListState(format, text, selection, kind)} disabled={editSelection ? controlDisabled : disabled || styleDisabled}
         aria-disabled={controlAriaDisabled} onPointerDown={editSelection ? undefined : keepTextFocus}
@@ -269,7 +269,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
       onPointerDown={editSelection ? undefined : keepTextFocus} onClick={toggleLink}>
       <Link2 aria-hidden="true" />
     </button>}
-    {styleClipboard && <div className="monapp-rich-text-toolbar__marks monapp-rich-text-toolbar__style-clipboard">
+    {styleClipboard && <div className="canevif-rich-text-toolbar__marks canevif-rich-text-toolbar__style-clipboard">
       <button type="button" title={t('Copier le style du texte')} aria-label={t('Copier le style du texte')}
         aria-keyshortcuts="Control+Alt+C Meta+Alt+C" disabled={!available} onPointerDown={keepTextFocusOnTap} onClick={styleClipboard.copy}>
         <Copy aria-hidden="true" />
@@ -280,16 +280,16 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         <Paintbrush aria-hidden="true" />
       </button>
     </div>}
-    <div className="monapp-rich-text-toolbar__completion">
-      {editSelection && <button className="monapp-rich-text-toolbar__edit" type="button" aria-disabled={disabled || undefined}
+    <div className="canevif-rich-text-toolbar__completion">
+      {editSelection && <button className="canevif-rich-text-toolbar__edit" type="button" aria-disabled={disabled || undefined}
         title={t('Modifier un passage du texte')} aria-description={t('Pour modifier un passage du texte')}
         onClick={() => { if (!disabled) editSelection(); }}>{t('Modifier le texte')}</button>}
-      {onFinish && <button className="monapp-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
+      {onFinish && <button className="canevif-rich-text-toolbar__finish" type="button" aria-label={finishLabel} title={finishLabel}
         disabled={disabled} onPointerDown={keepTextFocus} onClick={onFinish}>
         <Check aria-hidden="true" />
         <span>{finishLabel}</span>
       </button>}
-      {onContinue && <button className="monapp-rich-text-toolbar__continue" type="button"
+      {onContinue && <button className="canevif-rich-text-toolbar__continue" type="button"
         aria-label={t('Enregistrer et ajouter le suivant')} title={t('Enregistrer et ajouter le suivant')}
         disabled={disabled || continueDisabled} onPointerDown={keepTextFocusOnTap} onClick={onContinue}>
         <ArrowRight aria-hidden="true" />
@@ -299,7 +299,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
     {textInk && colorDraft && <StickyColorControl target="text" activeColor={color === 'mixed' ? null : colorPreview ?? null}
       externalTrigger={colorTrigger} panelId={colorPanelId} disabled={!available} open setOpen={open => { if (!open) setColorDraft(undefined); }}
       onChoose={applyPaletteColor}/>}
-    {onLinkChange && linkDraft && <form className="monapp-rich-text-link-editor" id={linkFormId} aria-label={t('Modifier le lien du texte')}
+    {onLinkChange && linkDraft && <form className="canevif-rich-text-link-editor" id={linkFormId} aria-label={t('Modifier le lien du texte')}
       onSubmit={event => { event.preventDefault(); void saveLink(false); }} onKeyDown={event => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -310,7 +310,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         disabled={linkNativeDisabled} readOnly={linkReadOnly} aria-disabled={linkReadOnly || undefined} maxLength={maxObjectLinkLength} value={linkDraft.address}
         onChange={event => { setLinkDraft({ ...linkDraft, address: event.target.value }); setLinkError(''); }}/></label>
       {linkError && <p role="alert">{linkError}</p>}
-      <div className="monapp-rich-text-link-editor__actions">
+      <div className="canevif-rich-text-link-editor__actions">
         <button type="submit" disabled={linkNativeDisabled || !linkDraft.address.trim()} aria-disabled={linkReadOnly || undefined} onPointerDown={keepTextFocus}>{t('Appliquer le lien')}</button>
         {linkDraft.removable && <button type="button" disabled={linkNativeDisabled} aria-disabled={linkReadOnly || undefined}
           onPointerDown={keepTextFocus} onClick={() => void saveLink(true)}>{t('Retirer le lien')}</button>}
@@ -318,6 +318,6 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
           onClick={() => { if (!linkSaving) closeLink(); }}>{t('Annuler')}</button>
       </div>
     </form>}
-    <span className={editSelection && feedback ? 'monapp-rich-text-toolbar__feedback' : 'sr-only'} role="status" id={feedbackId}>{feedback}</span>
+    <span className={editSelection && feedback ? 'canevif-rich-text-toolbar__feedback' : 'sr-only'} role="status" id={feedbackId}>{feedback}</span>
   </div>;
 }

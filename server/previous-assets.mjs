@@ -11,7 +11,7 @@ export function previousStaticRoot(folder) {
   const root = isAbsolute(folder) ? resolve(folder) : null;
   // Un dossier annoncé et absent laisserait croire que les anciennes pages sont servies.
   if (!root || !statSync(resolve(root, 'assets'), { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error('MONAPP_PREVIOUS_STATIC doit être le chemin absolu du dossier dist de la version précédente.');
+    throw new Error('CANEVIF_PREVIOUS_STATIC doit être le chemin absolu du dossier dist de la version précédente.');
   }
   return root;
 }

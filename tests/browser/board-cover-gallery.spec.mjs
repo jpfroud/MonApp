@@ -4,7 +4,7 @@ import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const names = ['Atelier', 'Parcours', 'Dépendances', 'Idées', 'Équipe', 'Feuille de route'];
 const coverName = 'Couverture du tableau';
-const boardName = 'Tableau avec illustration MonApp';
+const boardName = 'Tableau avec illustration Canevif';
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const thumbnailSize = [192, 108];
 const coverSize = [480, 270];

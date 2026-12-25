@@ -182,7 +182,7 @@ test('un libellé de plusieurs lignes sous un symbole se clique, se cadre, s’a
   await watchLines(page);
   await registerByApi(page, 'Noé Procédure');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const label = 'Valider la commande avec le service juridique';
   const zone = { id: randomUUID(), type: 'frame', text: '', x: -300, y: -360, w: 600, h: 720 };
   const start = { id: randomUUID(), type: 'rect', shape: 'bpmn-start', text: 'Début', x: -44, y: -150, w: 88, h: 88, frameParentId: zone.id };

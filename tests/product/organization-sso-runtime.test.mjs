@@ -4,28 +4,28 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { oidcOptions } from '../../server/oidc.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const origin = 'https://monapp.recette.example.test:8443';
+const origin = 'https://canevif.recette.example.test:8443';
 const issuer = 'https://identite.recette.example.test/oidc';
-const clientId = 'monapp-fixture';
+const clientId = 'canevif-fixture';
 const secret = 'fixture-client-secret';
 const subject = 'fixture-owner-subject';
-const runtimeFlag = 'MONAPP_ORGANIZATION_SSO_RUNTIME';
+const runtimeFlag = 'CANEVIF_ORGANIZATION_SSO_RUNTIME';
 const common = {
-  MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin,
-  MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: secret,
+  CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin,
+  CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: secret,
 };
 const code = suffix => ({ code: 'organization_sso_' + suffix });
 const fileHash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function productionStart(path, overrides = {}) {
-  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')),
+  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('CANEVIF_')),
     ...Object.keys(common), ...Object.keys(overrides), 'NODE_ENV']);
   const previous = new Map([...keys].map(key => [key, process.env[key]]));
   try {
@@ -35,7 +35,7 @@ function productionStart(path, overrides = {}) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    return createMonAppServer({ dbPath: path, staticDir: null });
+    return createCanevifServer({ dbPath: path, staticDir: null });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -78,7 +78,7 @@ test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening 
   const { path, close } = await temporaryDatabase();
   t.after(close);
   const file = join(dirname(path), 'private-test-file');
-  const mounted = { MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file };
+  const mounted = { CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file };
   const refused = error => {
     assert.match(error.message, /^OIDC /);
     assert.equal(error.stack.includes('private-test-file'), false);
@@ -87,15 +87,15 @@ test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening 
     assert.equal(error.path, undefined);
     return true;
   };
-  assert.throws(() => oidcOptions({ MONAPP_OIDC_CLIENT_SECRET_FILE: file }, false), refused);
+  assert.throws(() => oidcOptions({ CANEVIF_OIDC_CLIENT_SECRET_FILE: file }, false), refused);
   assert.throws(() => productionStart(path, mounted), refused);
   writeFileSync(file, secret);
-  assert.throws(() => productionStart(path, { MONAPP_OIDC_CLIENT_SECRET_FILE: file }), refused);
-  assert.throws(() => productionStart(path, { ...mounted, MONAPP_OIDC_CLIENT_SECRET: '' }), refused);
+  assert.throws(() => productionStart(path, { CANEVIF_OIDC_CLIENT_SECRET_FILE: file }), refused);
+  assert.throws(() => productionStart(path, { ...mounted, CANEVIF_OIDC_CLIENT_SECRET: '' }), refused);
   const fromCwd = relative(process.cwd(), file);
   const localFile = join(import.meta.dirname, '..', '..', 'starter.project.json');
   for (const invalid of ['', dirname(file), isAbsolute(fromCwd) ? 'private-test-file' : fromCwd, localFile]) {
-    assert.throws(() => productionStart(path, { ...mounted, MONAPP_OIDC_CLIENT_SECRET_FILE: invalid }), refused);
+    assert.throws(() => productionStart(path, { ...mounted, CANEVIF_OIDC_CLIENT_SECRET_FILE: invalid }), refused);
   }
   for (const value of ['', '\n', '   ', secret + ' ', '\ufeff' + secret, secret + '\0', secret + '\r',
     secret + '\n\n', secret + '\nsecond', Buffer.from([0xff]), 'a'.repeat(4096) + '\n']) {
@@ -123,11 +123,11 @@ test('explicit organization SSO startup uses the exact production profile before
     [{}, code('policy_activation_unavailable')],
     [{ [runtimeFlag]: '0' }, code('policy_activation_unavailable')],
     [{ [runtimeFlag]: 'true' }, code('runtime_config_invalid')],
-    [{ [runtimeFlag]: '1', MONAPP_PUBLIC_ORIGIN: 'https://autre.recette.example.test' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer + '-unexpected' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_CLIENT_ID: 'other-fixture-client' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer.replace('identite', 'IDENTITE') }, code('runtime_config_invalid')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined },
+    [{ [runtimeFlag]: '1', CANEVIF_PUBLIC_ORIGIN: 'https://autre.recette.example.test' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: issuer + '-unexpected' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_CLIENT_ID: 'other-fixture-client' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: issuer.replace('identite', 'IDENTITE') }, code('runtime_config_invalid')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined },
       code('runtime_config_invalid')],
   ]) {
     assert.throws(() => productionStart(path, settings), expected);

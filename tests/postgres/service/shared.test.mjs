@@ -12,12 +12,12 @@ import { query, relay, serviceBase } from './support.mjs';
 const origin = 'https://127.0.0.1:4897';
 const issuer = 'https://127.0.0.1:4898/realm';
 const clientId = 'web';
-const ordinary = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MONAPP_') && key !== 'NODE_OPTIONS'));
+const ordinary = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CANEVIF_') && key !== 'NODE_OPTIONS'));
 
 let slots = 0;
 async function pod(t, base, keys, credential, provider, epoch, socket) {
   const child = fork(new URL('./shared-pod.mjs', import.meta.url), { execArgv: ['--disable-warning=ExperimentalWarning'], stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...ordinary, NODE_ENV: 'test', POD_EPOCH: epoch, POD_SLOT: ++slots,
-    MONAPP_DB: base.address(socket), MONAPP_KEYS: keys, MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: credential, MONAPP_OIDC_AUTO_LOGIN: '1' } });
+    CANEVIF_DB: base.address(socket), CANEVIF_KEYS: keys, CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: credential, CANEVIF_OIDC_AUTO_LOGIN: '1' } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
   const asked = new Map();
@@ -96,7 +96,7 @@ test('trois pods ne donnent pas un essai de plus : ni mot de passe, ni limite la
 test('une connexion commencée sur un pod finit sur l’autre, une seule fois', { timeout: 120_000 }, async t => {
   const { base, provider, pods: [first, second], kept, credential } = await fixture(t);
   const claims = { name: 'Camille Essai', email: 'camille@example.test', email_verified: true };
-  const flow = '__Host-monapp-oidc';
+  const flow = '__Host-canevif-oidc';
   const start = await first.ask('start');
   assert.ok(start.cookies[flow]);
   const path = provider.authorize(start.authorizationUrl, 'Camille', { claims });
@@ -121,7 +121,7 @@ test('une connexion commencée sur un pod finit sur l’autre, une seule fois', 
   const done = finishes.filter(({ status }) => status === 'fulfilled');
   assert.equal(done.length, 1);
   assert.equal(done[0].value.user.email, claims.email);
-  assert.ok(done[0].value.cookies.monapp_session);
+  assert.ok(done[0].value.cookies.canevif_session);
   for (const { reason } of finishes.filter(({ status }) => status === 'rejected')) assert.ok([401, 403].includes(reason.status), String(reason.status));
   await assert.rejects(second.ask('complete', { cookies: start.cookies }), { status: 403 });
   const [{ accounts }] = await query(base.name, "SELECT count(*)::int AS accounts FROM users WHERE email = 'camille@example.test'");

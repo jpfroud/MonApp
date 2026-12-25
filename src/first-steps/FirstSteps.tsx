@@ -16,7 +16,7 @@ const anchors: Record<StepPlace, { find: readonly string[]; /** Ouvert par la ci
   name: { find: ['.board-title-input', '.board-title button'], sides: ['below'] },
   note: { find: ['.board-toolbar [data-tool="sticky"]', '.board-toolbar [data-tool="more"]'], sides: ['right'], compactSides: ['above'] },
   shape: { find: ['shapes', 'images', 'photo', 'more'].map(tool => `.board-toolbar [data-tool="${tool}"]`), sides: ['right'], compactSides: ['above'] },
-  move: { find: ['.board-navigation-area'], opened: '.monapp-minimap', sides: ['above'] },
+  move: { find: ['.board-navigation-area'], opened: '.canevif-minimap', sides: ['above'] },
   share: { find: ['#share-board'], sides: ['below'] },
   end: { find: ['#board-help'], sides: ['below'] },
 };

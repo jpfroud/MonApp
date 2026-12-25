@@ -6,7 +6,7 @@ import { account, request, startServer, temporaryDatabase } from './support.mjs'
 
 const path = '/api/account/color-palette';
 const empty = { colors: [], revision: 0 };
-const call = (app, user, method = 'GET', body, headers = { 'X-MonApp-Account': user?.id }) =>
+const call = (app, user, method = 'GET', body, headers = { 'X-Canevif-Account': user?.id }) =>
   request(app.url, path, { cookie: user?.cookie, method, body, headers });
 
 function resources(t) {
@@ -46,13 +46,13 @@ test('account palette is private to the pinned active account and has bounded, a
   assert.equal((await request(first.url, path)).status, 401);
   for (const method of ['GET', 'PUT']) {
     const body = method === 'PUT' ? empty : undefined;
-    for (const headers of [{}, { 'X-MonApp-Account': other.id }, { 'X-MonApp-Account': `${owner.id}, ${owner.id}` },
-      { 'X-MonApp-Account': owner.id, Origin: 'https://ailleurs.example.test' }]) {
+    for (const headers of [{}, { 'X-Canevif-Account': other.id }, { 'X-Canevif-Account': `${owner.id}, ${owner.id}` },
+      { 'X-Canevif-Account': owner.id, Origin: 'https://ailleurs.example.test' }]) {
       assert.equal((await call(first, owner, method, body, headers)).status, 403);
     }
   }
-  assert.equal((await request(first.url, `${path}?account=${other.id}`, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } })).status, 404);
-  assert.equal((await fetch(first.url + path, { headers: { Cookie: owner.cookie, 'X-MonApp-Account': owner.id } })).headers.get('cache-control'), 'no-store');
+  assert.equal((await request(first.url, `${path}?account=${other.id}`, { cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id } })).status, 404);
+  assert.equal((await fetch(first.url + path, { headers: { Cookie: owner.cookie, 'X-Canevif-Account': owner.id } })).headers.get('cache-control'), 'no-store');
   assert.deepEqual((await call(first, owner)).data, empty);
   assert.deepEqual((await call(second, same)).data, empty);
   const invalid = [

@@ -45,7 +45,7 @@ async function limited({ browser, baseURL, page }, objects, run) {
     const { draftScope } = await (await page.request.get(path)).json();
     let version = 0;
     const hide = async (...hidden) => {
-      const response = await page.request.patch(`${path}/workshop/tools?participantTools=1`, { headers: { 'X-MonApp-Account': user.id },
+      const response = await page.request.patch(`${path}/workshop/tools?participantTools=1`, { headers: { 'X-Canevif-Account': user.id },
         data: { draftScope, expectedVersion: version, active: true, hidden } });
       expect(response.status()).toBe(200);
       ({ version } = (await response.json()).workshopTools);
@@ -148,7 +148,7 @@ test('a pasted text keeps the shapes whose tool remains, and says why the others
 test('the saved contents leave the bar with their own box, and what is already placed can still be undone', async ({ browser, baseURL, page }) => {
   await limited({ browser, baseURL, page }, [], async ({ guest, hide, read }) => {
     const { user } = await (await guest.request.get('/api/auth/me')).json();
-    const saved = await guest.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-MonApp-Account': user.id },
+    const saved = await guest.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-Canevif-Account': user.id },
       data: { name: 'Rituel', boardId: new URL(guest.url()).searchParams.get('board'),
         scene: { objects: [{ id: randomUUID(), type: 'sticky', text: 'Bonjour', x: 0, y: 0, w: 160, h: 160 }] } } });
     expect(saved.status(), await saved.text()).toBe(201);

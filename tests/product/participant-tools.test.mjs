@@ -438,7 +438,7 @@ test('importing a file follows its own box', async t => {
   const f = await limited(t);
   const upload = async (actor, live) => {
     const response = await fetch(`${f.url}${f.path}/attachments/${randomUUID()}`, { method: 'PUT', body: Buffer.from('Consigne de recette'), headers: {
-      Cookie: actor.cookie, 'X-MonApp-Account': actor.id, 'X-MonApp-Draft-Scope': live.scope, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': 'recette.txt' } });
+      Cookie: actor.cookie, 'X-Canevif-Account': actor.id, 'X-Canevif-Draft-Scope': live.scope, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': 'recette.txt' } });
     return { status: response.status, data: await response.json() };
   };
   await f.hide(participantTools.filter(tool => tool !== 'import'));

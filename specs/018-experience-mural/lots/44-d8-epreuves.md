@@ -71,10 +71,10 @@ tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
 
 ## Décisions prises en autonomie
 
-- **64 pods dans le schéma, 16 en service** (décision de la session de pilotage). L’étape `0005-places` élargit la règle et se pose pendant le service, avec des pods de la version précédente en route. La limite réelle est un réglage, `MONAPP_PODS_MAX` : la relever ne demande plus d’étape.
+- **64 pods dans le schéma, 16 en service** (décision de la session de pilotage). L’étape `0005-places` élargit la règle et se pose pendant le service, avec des pods de la version précédente en route. La limite réelle est un réglage, `CANEVIF_PODS_MAX` : la relever ne demande plus d’étape.
 - Cette étape remplace une règle au lieu d’ajouter. Le contrôle des étapes admet cette seule instruction, mot pour mot : elle ne refuse rien de ce que la version précédente écrit.
 - L’essai sous Windows a son propre espace, `canevif-pods`, et son port, 8445 : il ne touche pas l’installation à un pod.
-- L’interrupteur d’essai `MONAPP_PODS_TRIAL` disparaît. `MONAPP_POD_PORT` suffit à choisir plusieurs pods ; les appels de groupe et les clés manquantes ou différentes empêchent toujours de démarrer.
+- L’interrupteur d’essai `CANEVIF_PODS_TRIAL` disparaît. `CANEVIF_POD_PORT` suffit à choisir plusieurs pods ; les appels de groupe et les clés manquantes ou différentes empêchent toujours de démarrer.
 - Dans l’essai automatique, un retrait ou une mise à jour a 10 s pour passer, moins que la patience d’une page. Il en prend environ 1 seul sur la machine, et en a pris 8 à côté des navigateurs et d’une construction d’image. Perte, doublon et refus restent à zéro dans tous les cas.
 - Une page patiente 15 s pour s’ouvrir et 20 s en silence. **C’est ce délai qui fait les 21 à 23 s d’un pod figé ou isolé** ; le tableau, lui, change de pod en 5 s environ. Il n’est pas raccourci : un redémarrage de la base dure jusqu’à 11 s, et ferait se reconnecter toutes les pages à la fois.
 
@@ -87,6 +87,6 @@ Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bl
 - Jamais essayé : OpenShift, plusieurs nœuds, un vrai Windows ou Docker Desktop, une machine virtuelle suspendue puis reprise.
 - Un pod figé ou isolé fait attendre une vingtaine de secondes ses pages, et elles seules.
 - PostgreSQL reste seul : son redémarrage coupe les écritures une dizaine de secondes.
-- `MONAPP_AI_CONCURRENT` et le rythme des commentaires, modèles et salons se comptent par pod.
+- `CANEVIF_AI_CONCURRENT` et le rythme des commentaires, modèles et salons se comptent par pod.
 - Le port interne se protège par la règle réseau : vérifier que le cluster l’applique. Un voisin non bloqué pourrait occuper ses places, sans rien lire.
 - Une base fournie avec plusieurs pods demande d’adapter deux réglages du Job de schéma, son adresse et sa règle réseau.

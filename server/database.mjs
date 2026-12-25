@@ -8,7 +8,7 @@ export { fileBeside as besideDatabase } from './postgres/location.mjs';
 /**
  * La seule porte vers la base (ADR-0007) : le reste de server/ et scripts/ n’importe ni node:sqlite ni pg et n’écrit
  * aucun BEGIN, COMMIT ou ROLLBACK, ce que vérifie tests/product/database-gate.test.mjs.
- * `address` est celle de MONAPP_DB (server/postgres/location.mjs) ; `serves` prend la place du service, qu’un seul processus occupe,
+ * `address` est celle de CANEVIF_DB (server/postgres/location.mjs) ; `serves` prend la place du service, qu’un seul processus occupe,
  * ou que les pods partagent (`fence`, pods.mjs).
  */
 export function openDatabase(address, { readOnly = false, serves = false, fence } = {}) {
@@ -20,8 +20,8 @@ export const openShared = address => new SharedState(address);
 
 /** L’adresse de la base du service. Sans elle, rien ne démarre : aucune base ne se crée d’elle-même. */
 export function configuredDatabase(env = process.env) {
-  if (!env.MONAPP_DB) throw new Error('MONAPP_DB doit donner l’adresse de la base PostgreSQL : postgres://compte@hôte:5432/base?… Voir docs/operations/postgresql.md.');
-  return env.MONAPP_DB;
+  if (!env.CANEVIF_DB) throw new Error('CANEVIF_DB doit donner l’adresse de la base PostgreSQL : postgres://compte@hôte:5432/base?… Voir docs/operations/postgresql.md.');
+  return env.CANEVIF_DB;
 }
 
 /**

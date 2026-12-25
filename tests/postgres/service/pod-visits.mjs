@@ -9,7 +9,7 @@ import { relay, serviceBase } from './support.mjs';
 
 const host = 'canevif.test';
 const headers = { Host: host, Origin: `https://${host}` };
-const opened = { MONAPP_PUBLIC_ORIGIN: headers.Origin, MONAPP_SECURE_COOKIES: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', MONAPP_ACTIVITY_AUDIENCE: '1' };
+const opened = { CANEVIF_PUBLIC_ORIGIN: headers.Origin, CANEVIF_SECURE_COOKIES: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1', CANEVIF_ACTIVITY_AUDIENCE: '1' };
 
 export function call(server, path, { method = 'GET', cookie, body, headers: more } = {}) {
   const data = body === undefined ? undefined : JSON.stringify(body);
@@ -34,7 +34,7 @@ export async function ok(answer, status = 200) {
 }
 export async function person(server, name) {
   const { data, cookie } = await ok(call(server, '/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@example.test`, password: `Recette-${randomUUID()}` } }), 201);
-  return { ...data.user, cookie, access: { cookie, headers: { 'X-MonApp-Account': data.user.id } } };
+  return { ...data.user, cookie, access: { cookie, headers: { 'X-Canevif-Account': data.user.id } } };
 }
 /** Une liaison en direct, d’un membre ou d’une visite. */
 export function line(server, path, cookie) {
@@ -87,7 +87,7 @@ export async function visit(server, { cookie, linkId }) {
   if (code !== 101) return { ...live, code };
   live.send({ type: 'join', linkId });
   const ready = await live.next(({ type }) => type === 'ready');
-  const pins = { 'X-MonApp-Visit': linkId, 'X-MonApp-Visit-Scope': ready.scope };
+  const pins = { 'X-Canevif-Visit': linkId, 'X-Canevif-Visit-Scope': ready.scope };
   return { ...live, code, ready, pins };
 }
 export const write = (server, { cookie }, pins, body) => call(server, '/api/visitors/notes', { method: 'POST', cookie, headers: pins, body });

@@ -6,7 +6,7 @@
 - **B.** « je comprends pas pourquoi je ne peux pas inviter quelqu’un qui n’a pas de compte. J’avais demandé à ce que par défaut on puisse le faire. »
 - **C.** « j’ai toujours pas vu l’interface d’admin général. L’admin de tout le produit, pas juste d’un espace. »
 
-Cause de B et C : l’installation Windows du guide est en HTTP. Les liens visiteurs demandent HTTPS et `MONAPP_VISITOR_LINKS` ; l’administration générale demande une migration puis une désignation.
+Cause de B et C : l’installation Windows du guide est en HTTP. Les liens visiteurs demandent HTTPS et `CANEVIF_VISITOR_LINKS` ; l’administration générale demande une migration puis une désignation.
 
 ## Attendu
 
@@ -55,7 +55,7 @@ Une relecture, aucun point bloquant, quatre importants, tous corrigés dans `can
 3. Un fichier du serveur HTTPS trafiqué passait le contrôle avec les bonnes couches et un autre programme de départ. Ses réglages sont contrôlés aussi, et le programme est imposé.
 4. `-Retour` pouvait rouvrir le réseau ou l’inscription sans le dire. Il s’arrête et demande `-Rouvrir`.
 
-Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après une déconnexion ; un `MONAPP_VISITOR_LINKS=0` choisi est gardé ; le guide dit la portée de l’ouverture au réseau et le cumul des copies.
+Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après une déconnexion ; un `CANEVIF_VISITOR_LINKS=0` choisi est gardé ; le guide dit la portée de l’ouverture au réseau et le cumul des copies.
 
 **Restent à accepter par le propriétaire :**
 

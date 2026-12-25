@@ -4,21 +4,21 @@ import { createServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { planBoard } from './planned-board.mjs';
 import { chooseContextCommand, expectBoardFocused, registerByApi, showObjectProperties, sharingView, visitorAddress } from './support.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const commentsPath = '/api/visitors/comments';
 const visitorBoard = '/api/visitors/board';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 test.use({ trace: 'off', screenshot: 'off' });
 
 function visitorApp(origin, dbPath) {
-  const options = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_TRUSTED_PROXY_IPS: undefined, MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
+  const options = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_TRUSTED_PROXY_IPS: undefined, CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined };
   const previous = Object.fromEntries(Object.keys(options).map(name => [name, process.env[name]]));
   function apply(values) {
     for (const [name, value] of Object.entries(values)) {
@@ -26,7 +26,7 @@ function visitorApp(origin, dbPath) {
       else process.env[name] = value;
     }
   }
-  try { apply(options); return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false }); }
+  try { apply(options); return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false }); }
   finally { apply(previous); }
 }
 
@@ -96,7 +96,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
 
     await registerByApi(owner, 'Lou Recette reconnexion');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const account = { 'X-Canevif-Account': user.id, Origin: origin };
     const note = { id: randomUUID(), type: 'sticky', text: 'Post-it témoin', x: -180, y: -115, w: 240, h: 150 };
     const name = 'Fil visiteur après reconnexion';
     const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name, objects: [note] } });
@@ -234,14 +234,14 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
       commentReads++;
       if (holdNextRead) {
         holdNextRead = false;
-        readerScope = request.headers['x-monapp-visit-scope'];
+        readerScope = request.headers['x-canevif-visit-scope'];
         const end = response.end;
         response.end = function (...args) {
           releaseRead = () => { if (!response.destroyed) end.apply(response, args); };
           return response;
         };
       }
-      if (recordBurstPages && request.headers['x-monapp-visit-scope'] === readerScope) {
+      if (recordBurstPages && request.headers['x-canevif-visit-scope'] === readerScope) {
         const cursor = searchParams.get('cursor');
         readerPages.push({ cursor, at: Date.now() });
         if (cursor && !releaseLimitedRead) {
@@ -311,7 +311,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     }
     await registerByApi(owner, 'Lou Recette commentaires');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const account = { 'X-MonApp-Account': user.id, Origin: origin };
+    const account = { 'X-Canevif-Account': user.id, Origin: origin };
     const note = { id: randomUUID(), type: 'sticky', text: 'Prochaine étape', x: -180, y: -115, w: 240, h: 150 };
     const name = 'Une note à commenter';
     const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name, objects: [note] } });
@@ -320,9 +320,9 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     const path = `/api/boards/${board.id}`;
     memberCommentsPath = `${path}/visitor-comments`;
     expect((await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-    expect((await owner.request.get(`${path}/visitor-link`, { headers: { 'X-MonApp-Visitor-Note-Comments': '1' } })).status()).toBe(403);
+    expect((await owner.request.get(`${path}/visitor-link`, { headers: { 'X-Canevif-Visitor-Note-Comments': '1' } })).status()).toBe(403);
     expect((await owner.request.post(`${path}/visitor-link`, {
-      headers: { ...account, 'X-MonApp-Account': randomUUID() }, data: { durationHours: 1, role: 'contribute', noteComments: true },
+      headers: { ...account, 'X-Canevif-Account': randomUUID() }, data: { durationHours: 1, role: 'contribute', noteComments: true },
     })).status()).toBe(403);
     expect((await owner.request.get(`${path}/visitor-comments?objectId=${note.id}`)).status()).toBe(403);
     await owner.goto(`/?board=${board.id}`);
@@ -425,8 +425,8 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     const batch = Array.from({ length: 41 }, (_, index) => `Commentaire de la rafale ${index + 1}`);
     async function addComment(message) {
       const response = await writer.request.post(commentsPath, {
-        headers: { Origin: origin, 'X-MonApp-Visit': originalHeaders['x-monapp-visit'],
-          'X-MonApp-Visit-Scope': originalHeaders['x-monapp-visit-scope'] },
+        headers: { Origin: origin, 'X-Canevif-Visit': originalHeaders['x-canevif-visit'],
+          'X-Canevif-Visit-Scope': originalHeaders['x-canevif-visit-scope'] },
         data: { id: randomUUID(), objectId: note.id, expectedCreatedRevision: committedComment.createdRevision, text: message },
       });
       expect(response.status()).toBe(201);

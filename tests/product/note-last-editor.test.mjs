@@ -130,7 +130,7 @@ test('Board members see confirmed note edits through a pinned private read and a
   const [owner, editor, viewer, outsider] = await Promise.all(['Aude', 'Jo', 'Dominique', 'Noor'].map(name => account(app.url, name)));
   async function request(actor, path, status, { pin = actor?.id, method = 'GET', body } = {}) {
     const response = await fetch(app.url + path, { method, signal: AbortSignal.timeout(4_000),
-      headers: { Origin: app.url, ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Origin: app.url, ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
         ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
     const data = await response.json();
     assert.equal(response.status, status, data.code);

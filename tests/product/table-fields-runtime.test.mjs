@@ -43,7 +43,7 @@ async function fixture(t) {
     account(app.url, 'Noa Lecture'), account(app.url, 'Sam Autre tableau'),
   ]);
   const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body,
-    headers: { Origin: app.url, 'X-MonApp-Account': actor.id },
+    headers: { Origin: app.url, 'X-Canevif-Account': actor.id },
   });
   const primary = table('grille-typee');
   const other = { id: 'note-temoin', type: 'sticky', x: 510, y: 20, w: 150, h: 98, text: 'Note indépendante' };
@@ -133,7 +133,7 @@ test('typed table metadata is guarded independently of the text and survives col
     guarded(id, publishedFields, duplicateId),
     guarded(id, publishedFields, invalidId),
     guarded(id, publishedFields, fields.slice(0, -1)),
-    guarded(id, publishedFields, fields, 'monapp-table/1\n{"lignes":"forme invalide"}'),
+    guarded(id, publishedFields, fields, 'canevif/table\n{"lignes":"forme invalide"}'),
     guarded(id, publishedFields, fields, 'Ancienne représentation sans grille tabulaire'),
     guarded(id, publishedFields, fields, withCell(1, 1, 'deux')),
     guarded(id, publishedFields, fields, withCell(1, 2, '2023-02-29')),

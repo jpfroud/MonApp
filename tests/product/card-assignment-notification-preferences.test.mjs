@@ -25,7 +25,7 @@ test('opting out of assignment notices survives restart without hiding assignmen
   ]);
   async function call(path, { actor = owner, pin = actor?.id, method = 'GET', body, status = 200, code } = {}) {
     const response = await request(app.url, path, { cookie: actor?.cookie, method, body, headers: {
-      Origin: app.url, ...(pin && { 'X-MonApp-Account': pin }),
+      Origin: app.url, ...(pin && { 'X-Canevif-Account': pin }),
     } });
     assert.equal(response.status, status, response.data?.code);
     if (code) assert.equal(response.data.code, code);

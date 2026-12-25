@@ -32,7 +32,7 @@ async function fixture(page) {
   const identity = await page.request.get('/api/auth/me');
   expect(identity.status()).toBe(200);
   const { user } = await identity.json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const labels = richLabels();
   const imported = await page.request.post('/api/boards/import', { headers, data: {
     format: 'canevif-board', version: 2, name: 'Source de texte enrichi',
@@ -46,7 +46,7 @@ async function fixture(page) {
 
 async function archive(page, boardId, ownerHeaders) {
   const response = await page.request.get(`/api/boards/${boardId}/native-archive`, { headers: {
-    ...ownerHeaders, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+    ...ownerHeaders, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
   } });
   expect(response.status()).toBe(200);
   const result = await response.json();
@@ -305,8 +305,8 @@ test('a concurrent rich format edit leaves a pending contextual cut as a clipboa
     await expect.poll(() => page.evaluate(() => window.syntheticCutWrite.written)).toBe(true);
     await expect(page.getByText('La sélection a changé. La copie est dans le presse-papiers et le tableau est intact.', { exact: true })).toBeVisible();
     const payload = await page.evaluate(() => navigator.clipboard.readText());
-    expect(payload).toMatch(/^MonApp\/1\r?\n/u);
-    expect(JSON.parse(payload.replace(/^MonApp\/1\r?\n/u, ''))).toEqual({
+    expect(payload).toMatch(/^Canevif\/1\r?\n/u);
+    expect(JSON.parse(payload.replace(/^Canevif\/1\r?\n/u, ''))).toEqual({
       version: 2, objects: [sticky.object], textFormats: [mark(sticky)],
     });
     const retained = await archive(page, boardId, headers);

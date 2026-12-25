@@ -21,7 +21,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     const [{ user: owner }, { user: observer }] = await Promise.all([
       page.request.get('/api/auth/me').then(json), reader.request.get('/api/auth/me').then(json),
     ]);
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des organigrammes' },
     }), 201);

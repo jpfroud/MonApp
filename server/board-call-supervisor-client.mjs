@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 
-const controlSocket = '/run/monapp-call-control/relay.sock';
+const controlSocket = '/run/canevif-call-control/relay.sock';
 const limit = 256;
 const states = new Set(['starting', 'running', 'stopping', 'stopped', 'failed']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;

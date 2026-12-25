@@ -36,7 +36,7 @@ async function fixture(t, { contract = true } = {}) {
   const board = initial.createBoard(owner.id, 'Historique visiteur V13');
   const link = initial.visitorLinks.create(board.id, owner.id, 60 * 60 * 1000, null, 'contribute');
   const { token } = initial.visitorLinks.redeem(link.token, null);
-  const actor = { sessionHash: visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } }), linkId: link.link.id };
+  const actor = { sessionHash: visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } }), linkId: link.link.id };
   const db = open(path => new DatabaseSync(path));
   const openStore = (styles, copy) => open(path => createStore(copy ?? path, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: styles }));
   const snapshot = store => store.visitorLinks.snapshot(actor.sessionHash, null, actor.linkId);
@@ -295,7 +295,7 @@ test('initial visitor tag writes compare the exact list, enforce limits and refu
   const readBoard = first.createBoard(owner.id, 'Lecture seule');
   const readLink = first.visitorLinks.create(readBoard.id, owner.id, 60 * 60 * 1000, null, 'view');
   const { token } = first.visitorLinks.redeem(readLink.token, null);
-  const reader = visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } });
+  const reader = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
   assert.throws(() => first.visitorLinks.writeNote(reader, readLink.link.id, parse(null, ['Priorité']), null),
     { code: 'visitor_read_only' });
   assert.equal(first.visitorLinks.projectionSnapshot(reader, readLink.link.id, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution, undefined);

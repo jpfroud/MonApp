@@ -73,7 +73,7 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await page.bringToFront();
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await expect(page.locator('#board-app .monapp-canvas')).toHaveCSS('background-color', night);
+    await expect(page.locator('#board-app .canevif-canvas')).toHaveCSS('background-color', night);
     await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^B · Analyse figée/ }).click();
     await showObjectProperties(page);
@@ -88,7 +88,7 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await openVersionHistory(page);
     observingReplay = true;
     const preview = await openVersionDetails(page, versionName);
-    const previewCanvas = preview.getByRole('region', { name: 'Canevas de la version', exact: true }).locator('.monapp-canvas');
+    const previewCanvas = preview.getByRole('region', { name: 'Canevas de la version', exact: true }).locator('.canevif-canvas');
     const replay = preview.getByRole('group', { name: 'Lecture de la version', exact: true });
     const firstScreen = replay.getByText(`Zone 1 sur 2 · ${next.text}`, { exact: true });
     const secondScreen = replay.getByText(`Zone 2 sur 2 · ${first.text}`, { exact: true });

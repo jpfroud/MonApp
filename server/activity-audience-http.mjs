@@ -40,7 +40,7 @@ export function audienceCodeInput(value) {
 }
 
 export function audienceScope(request) {
-  const pins = request.headersDistinct['x-monapp-activity-session'];
+  const pins = request.headersDistinct['x-canevif-activity-session'];
   if (pins?.length !== 1 || !scopePattern.test(pins[0])) {
     throw new RequestError(401, 'activity_audience_unavailable', 'Cette participation a expiré ou a été fermée.');
   }

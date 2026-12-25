@@ -134,7 +134,7 @@ function GroupGrantsContent({ scope, id, accountId, titleId, title }: ScopedProp
     active.current = controller;
     const isCurrent = () => active.current === controller && !controller.signal.aborted;
     const request = (update?: Change) => {
-      const headers = new Headers({ 'X-MonApp-Account': accountId });
+      const headers = new Headers({ 'X-Canevif-Account': accountId });
       if (update) headers.set('Content-Type', 'application/json');
       return fetch(update ? `${path}/${encodeURIComponent(update.groupId)}` : path, {
         credentials: 'same-origin',

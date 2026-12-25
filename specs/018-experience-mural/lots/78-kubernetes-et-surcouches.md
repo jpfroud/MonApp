@@ -6,7 +6,7 @@
 
 | Avant, dans `openshift/` | Devient, dans `kubernetes/` |
 |---|---|
-| `monapp-template.json` | `base/canevif.yaml` et `canevif.env` pour le commun ; `overlays/openshift/route.yaml` pour la Route |
+| `canevif-template.json` | `base/canevif.yaml` et `canevif.env` pour le commun ; `overlays/openshift/route.yaml` pour la Route |
 | `render-template.mjs` | Rien : `images`, `configMapGenerator` et `components/adresse` remplacent ses paramètres |
 | `render-postgres.mjs` | `base/postgres.yaml`, `base/sauvegarde.yaml` ; `--host` devient `components/base-fournie`, `--without-backup` devient `components/sans-sauvegarde` |
 | `render-kubernetes.mjs` | Rien : la base est déjà un Kubernetes ordinaire. L’Ingress est `components/ingress` |

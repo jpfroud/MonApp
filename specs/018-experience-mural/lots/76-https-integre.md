@@ -12,7 +12,7 @@
 
 ## Résultat
 
-- `MONAPP_HTTPS=1` ouvre Canevif en HTTPS sur son port habituel. Sans ce réglage, rien n’est chargé ni écrit. Réglages et entretien : [runbook](../../../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift).
+- `CANEVIF_HTTPS=1` ouvre Canevif en HTTPS sur son port habituel. Sans ce réglage, rien n’est chargé ni écrit. Réglages et entretien : [runbook](../../../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift).
 - `server/https.mjs` tient le certificat : fabriqué pour l’adresse publique, un an environ, renouvelé seul à 30 jours de sa fin, sans couper personne. Clé et certificat sont dans un seul fichier privé du volume. Un certificat fourni est relu quand il change.
 - L’installation Windows n’a plus qu’un conteneur et ne télécharge rien. `-PreparerHttps` a disparu. Compose fait de même avec `compose.https.yaml`.
 - Une installation faite avec Caddy est reprise à la même adresse, sans se reconnecter. L’ancien serveur et son volume restent pour `-Retour`.
@@ -46,5 +46,5 @@ Le 24 décembre 2026, sous Linux, avec la vraie image et PowerShell 7 :
 
 - **`@peculiar/x509` 3.1.0** : la cryptographie est celle de Node, le paquet ne compose que le certificat ; suivi, licence MIT, aucune faille connue. Écarté, `node-forge` 1.4.5 : sans dépendance, mais avec sa propre cryptographie en JavaScript. `reflect-metadata` 0.2.2 l’accompagne, car la bibliothèque l’exige. Dix-sept paquets environ entrent dans l’image, chargés seulement avec ce réglage.
 - **Un certificat simple, pas une autorité locale** : l’avertissement est le même, et rien sur le PC ne peut signer d’autres sites.
-- **Refusé avec `MONAPP_ROLLING`** : la passation entre deux processus travaille sous le HTTPS. Le proxy le termine alors.
+- **Refusé avec `CANEVIF_ROLLING`** : la passation entre deux processus travaille sous le HTTPS. Le proxy le termine alors.
 - **Le volume et le réseau de l’ancien Caddy ne sont jamais supprimés.**

@@ -11,7 +11,7 @@ const heads = ['Tâche', 'État', 'Qui', 'Vu', 'Le'];
 const lines = [['Affiche du salon', 'À faire', 'Lou', '', '2027-03-02'], ['Réserver la salle', 'En cours', 'Noa', '☑', ''], ['Inviter les partenaires et relancer ceux qui n’ont pas répondu', 'À faire', '', '', '']];
 // Nom « Équipe », types texte, choix, personne, case et date, vue « Colonnes » ajoutée.
 const table = { id: randomUUID(), type: 'table', x: 0, y: 0, w: 900, h: 224, stroke: '#c9ccd8', strokeWidth: 1,
-  text: `monapp-table/1\n${JSON.stringify([heads, ...lines])}`, points: [at(9500, 5), at(9511, 17), at(9512, 4), at(9513, 2), at(9514, 3),
+  text: `canevif/table\n${JSON.stringify([heads, ...lines])}`, points: [at(9500, 5), at(9511, 17), at(9512, 4), at(9513, 2), at(9514, 3),
     ...[[0xc3, 0x89, 0x71], [0x75, 0x69, 0x70], [0x65, 0, 0]].map(([a, b, c], index) => at(9600 + index, (a << 16) + (b << 8) + c))] };
 
 let saved = 0;

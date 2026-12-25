@@ -6,7 +6,7 @@ Avec Node.js 24 et les navigateurs Playwright du projet installés, lancer ces c
 pnpm run check
 pnpm run build
 node --test tests/product/visio-image-budgets.test.mjs
-$env:MONAPP_ALL_BROWSERS = '1'
+$env:CANEVIF_ALL_BROWSERS = '1'
 pnpm exec playwright test tests/browser/visio-import.spec.mjs tests/browser/board-batch-import.spec.mjs tests/browser/powerpoint-import.spec.mjs --project=chromium --project=firefox --project=webkit --workers=1 --retries=0
 ```
 

@@ -13,7 +13,7 @@ Demande du propriétaire : 45 000 personnes à l’État de Genève, un nombre d
 | Le modèle rendu sans `oc` | `openshift/render-template.mjs` |
 | Schéma posé par un Job avant les pods ; le mot de passe du propriétaire quitte les pods | `render-pods.mjs --part schema` |
 | Sauvegarde chaque nuit, relue, 14 jours. **Active d’office dans le rendu OpenShift**, à un pod aussi | `openshift/render-postgres.mjs`, `openshift/postgres/sauvegarder.sh` |
-| Disponibilité lue sur `/api/ready`, à un pod aussi | `openshift/monapp-template.json` |
+| Disponibilité lue sur `/api/ready`, à un pod aussi | `openshift/canevif-template.json` |
 | Fichiers des anciennes pages : copie depuis l’image d’avant, dans chaque pod | `server/previous-assets.mjs` |
 | À plusieurs pods, l’arrêt sert une dernière réponse sur chaque connexion ouverte, puis ferme | `server/index.mjs`, `leave` |
 | Une page ouverte apprend qu’une version est sortie, sans rien perdre | `src/new-release.ts`, `src/NewRelease.tsx` |

@@ -6,7 +6,7 @@ import { createBoardCallRelayLifecycle } from './board-call-relay-lifecycle.mjs'
 import { createBoardCallSupervisorClient, isRelayIdentity } from './board-call-supervisor-client.mjs';
 
 const relayOrigin = 'http://media:7880';
-const secrets = '/run/secrets/monapp-call-group';
+const secrets = '/run/secrets/canevif-call-group';
 const probeIntervalMs = 500;
 const leaseDurationMs = 3_000;
 const cutoffBudgetMs = 5_000;
@@ -149,10 +149,10 @@ function createIncarnation(id, { issuer, secret }, { holderId, supervisor, creat
 export async function startBoardCallGroup(env = process.env, {
   readSecret, supervisor = createBoardCallSupervisorClient(), createControl = createBoardCallRelayControl,
 } = {}) {
-  const mode = env.MONAPP_BOARD_GROUP_CALLS;
+  const mode = env.CANEVIF_BOARD_GROUP_CALLS;
   if (mode === undefined || mode === '0') return undefined;
-  if (mode !== '1' || env.MONAPP_BOARD_CALLS !== '1' || env.MONAPP_SECURE_COOKIES !== '1'
-    || !canonicalHttps(env.MONAPP_PUBLIC_ORIGIN)) return unavailableRuntime();
+  if (mode !== '1' || env.CANEVIF_BOARD_CALLS !== '1' || env.CANEVIF_SECURE_COOKIES !== '1'
+    || !canonicalHttps(env.CANEVIF_PUBLIC_ORIGIN)) return unavailableRuntime();
 
   const usedIds = new Set();
   const usedIssuers = new Set();
@@ -168,7 +168,7 @@ export async function startBoardCallGroup(env = process.env, {
 
   function notify(handler) {
     try { handler?.(); }
-    catch { console.error('MonApp group calls: availability notification failed'); }
+    catch { console.error('Canevif group calls: availability notification failed'); }
   }
 
   async function prepareNext() {

@@ -25,7 +25,7 @@ const tools = [
 export class BoardToolError extends Error {}
 
 export function boardReaderConfig(environment) {
-  const { MONAPP_MCP_ORIGIN: address, MONAPP_MCP_BOARD_ID: board, MONAPP_MCP_READ_TOKEN: token, MONAPP_MCP_TEXT: text } = environment;
+  const { CANEVIF_MCP_ORIGIN: address, CANEVIF_MCP_BOARD_ID: board, CANEVIF_MCP_READ_TOKEN: token, CANEVIF_MCP_TEXT: text } = environment;
   const origin = new URL(address);
   const localHttp = origin.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(origin.hostname);
   if ((address !== origin.origin && address !== origin.origin + '/') || (!localHttp && origin.protocol !== 'https:')
@@ -64,7 +64,7 @@ const isRevision = value => Number.isSafeInteger(value) && value >= 0;
 const plainText = new Set(['sticky', 'text', 'frame', 'card', 'rect', 'ellipse', 'line']);
 
 function check(condition) {
-  if (!condition) throw new BoardToolError('La réponse de lecture MonApp est invalide.');
+  if (!condition) throw new BoardToolError('La réponse de lecture Canevif est invalide.');
 }
 
 function clipText(value, token) {
@@ -123,7 +123,7 @@ function unavailable(status) {
   if (status === 409) return new BoardToolError('Relisez le tableau avant de reprendre le flux de changements.');
   if (status === 429) return new BoardToolError('Limite de lecture atteinte. Réessayez plus tard.');
   if (status === 400) return new BoardToolError('Curseur ou révision de départ invalide.');
-  return new BoardToolError('La lecture MonApp n’a pas abouti.');
+  return new BoardToolError('La lecture Canevif n’a pas abouti.');
 }
 
 async function parseResponse(response) {
@@ -135,7 +135,7 @@ async function parseResponse(response) {
   let size = 0;
   for await (const chunk of response) {
     size += chunk.length;
-    if (size > responseLimit) throw new BoardToolError('La réponse MonApp dépasse la taille autorisée.');
+    if (size > responseLimit) throw new BoardToolError('La réponse Canevif dépasse la taille autorisée.');
     chunks.push(chunk);
   }
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));

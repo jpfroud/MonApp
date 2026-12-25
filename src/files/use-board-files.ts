@@ -29,7 +29,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
     request.open('PUT', path);
-    for (const [key, value] of Object.entries({ ...headers, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(name) })) request.setRequestHeader(key, value);
+    for (const [key, value] of Object.entries({ ...headers, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) })) request.setRequestHeader(key, value);
     request.timeout = 120_000;
     request.responseType = 'json';
     request.upload.onprogress = event => { if (event.lengthComputable) progress(event.loaded / event.total); };
@@ -103,7 +103,7 @@ export function useBoardFiles(options: {
     };
   }, [boardId, accountId]);
 
-  const account = useCallback((): Record<string, string> => ({ 'X-MonApp-Account': accountId }), [accountId]);
+  const account = useCallback((): Record<string, string> => ({ 'X-Canevif-Account': accountId }), [accountId]);
 
   /** Dessine la première page d’un PDF et la confie au tableau. */
   const drawFirstPage = useCallback(async (file: Pick<BoardFile, 'id' | 'version'>, bytes: Blob, signal: AbortSignal) => {
@@ -117,7 +117,7 @@ export function useBoardFiles(options: {
       setVersion(value => value + 1);
       const scope = host.current.scope();
       if (scope) await attachmentRequest(`${base}/attachment-previews/${file.id}`, { method: 'PUT', body: picture, signal,
-        headers: { ...account(), 'Content-Type': 'application/octet-stream', 'X-MonApp-Draft-Scope': scope, 'If-Match': `"${file.version}"` } }, t('La vignette n’a pas pu être gardée.'));
+        headers: { ...account(), 'Content-Type': 'application/octet-stream', 'X-Canevif-Draft-Scope': scope, 'If-Match': `"${file.version}"` } }, t('La vignette n’a pas pu être gardée.'));
     } finally { void pdf.close().catch(() => {}); }
   }, [account, base]);
 
@@ -179,7 +179,7 @@ export function useBoardFiles(options: {
         const scope = host.current.scope();
         if (!scope) throw new AttachmentError(0, undefined, t('Le tableau n’est pas modifiable pour l’instant.'));
         try {
-          await sendFile(`${base}/attachments/${id}`, name, file, { ...account(), 'X-MonApp-Draft-Scope': scope }, sent, progress => patch(id, { progress }));
+          await sendFile(`${base}/attachments/${id}`, name, file, { ...account(), 'X-Canevif-Draft-Scope': scope }, sent, progress => patch(id, { progress }));
           break;
         } catch (failure) {
           // Un autre onglet du même compte envoie déjà un fichier.

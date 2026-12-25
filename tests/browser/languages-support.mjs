@@ -16,7 +16,7 @@ export const overdue = found => found.filter(line => {
   return !phrases.has(text) && !glued.some(start => text.startsWith(start)) && !(phrases.has(first) && phrases.has(rest.join(' ')));
 });
 export const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const shots = process.env.MONAPP_SHOTS;
+const shots = process.env.CANEVIF_SHOTS;
 export const shoot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${page.viewportSize().width}-${name}.png` }); };
 
 /** Textes visibles et noms accessibles qui se lisent comme du français, hors du contenu écrit par les personnes (`own`). */

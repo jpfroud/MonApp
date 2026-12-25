@@ -83,7 +83,7 @@ test('confirmed size wins over the adjacent round paper and is not changed by pr
   const { user } = await json(await page.request.get('/api/auth/me'));
   const size = { w: 215, h: 128 };
   await page.addInitScript(({ userId, id, size }) => {
-    localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify(size));
+    localStorage.setItem(`canevif.sticky-size.v1:${JSON.stringify([userId, id])}`, JSON.stringify(size));
   }, { userId: user.id, id: board.id, size });
   await json(await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
   const create = await open(page, board.id, 1);
@@ -122,7 +122,7 @@ test('a live replication restriction stops automatic paper reuse without blockin
     await Promise.all([registerByApi(page, 'Anne Propriétaire'), registerByApi(member, 'Camille Édition')]);
     const { user } = await json(await page.request.get('/api/auth/me'));
     const { user: editor } = await json(await member.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', { headers, data: { name: 'Équipe Post-it' } }), 201);
     const root = `/api/organizations/${organization.id}`;
     const ordinary = { id: 'ordinary', name: 'Interne', description: '', color: 'blue', guidelineUrl: null };

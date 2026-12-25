@@ -10,7 +10,7 @@ test('the owner changes the right of someone who already has access, and of nobo
   const [owner, member, outsider] = await Promise.all(['Sasha', 'Hugo', 'Ari'].map(name => account(app.url, name)));
   const { board } = (await request(app.url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Droits' } })).data;
   const path = `/api/boards/${board.id}`;
-  const change = (caller, body, headers = { 'X-MonApp-Account': caller.id }) => request(app.url, `${path}/share`, { cookie: caller.cookie, method: 'PATCH', body, headers });
+  const change = (caller, body, headers = { 'X-Canevif-Account': caller.id }) => request(app.url, `${path}/share`, { cookie: caller.cookie, method: 'PATCH', body, headers });
   const roleOf = async () => (await request(app.url, path, { cookie: owner.cookie })).data.members.find(item => item.userId === member.id)?.role;
 
   assert.equal((await request(app.url, `${path}?metadata=1`, { cookie: owner.cookie })).data.memberRoleChanges, true);
@@ -24,7 +24,7 @@ test('the owner changes the right of someone who already has access, and of nobo
   const { token } = (await request(app.url, `${path}/invite`, { cookie: owner.cookie, method: 'POST', body: { role: 'viewer' } })).data;
   assert.equal((await request(app.url, '/api/invites/redeem', { cookie: member.cookie, method: 'POST', body: { token } })).status, 200);
   const target = { userId: member.id, role: 'commenter', expectedRole: 'viewer' };
-  for (const headers of [{}, { 'X-MonApp-Account': member.id }]) {
+  for (const headers of [{}, { 'X-Canevif-Account': member.id }]) {
     assert.deepEqual([(await change(owner, target, headers)).data.code, await roleOf()], ['board_account_changed', 'viewer']);
   }
   for (const body of [{ ...target, role: 'owner' }, { ...target, expectedRole: 'owner' }, { ...target, email: member.email }, { ...target, userId: 42 }, { role: 'editor' }]) {

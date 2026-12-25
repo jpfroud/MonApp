@@ -14,7 +14,7 @@ test('the board JSON export carries current milestones and imports them into an 
     const reader = await readerContext.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Noa Calendrier'), registerByApi(reader, 'Mina Lecture')]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const name = 'Échéances de la livraison';
     const note = { id: randomUUID(), type: 'sticky', x: 32, y: 40, w: 180, h: 100, text: 'Ordre du jour' };
     const fixture = await page.request.post('/api/boards/import', { data: { name, objects: [note] } });
@@ -43,7 +43,7 @@ test('the board JSON export carries current milestones and imports them into an 
     const downloading = page.waitForEvent('download');
     await button(page, 'Exporter le tableau (JSON)').click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toMatch(/\.monapp\.json$/u);
+    expect(download.suggestedFilename()).toMatch(/\.canevif\.json$/u);
     const bytes = await readFile(await download.path());
     const archive = JSON.parse(bytes.toString('utf8'));
     expect(archive.name).toBe(name);
@@ -59,13 +59,13 @@ test('the board JSON export carries current milestones and imports them into an 
     await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
     const form = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
     await form.getByLabel('Fichier JSON', { exact: true }).setInputFiles({
-      name: 'calendrier.monapp.json', mimeType: 'application/json', buffer: bytes,
+      name: 'calendrier.canevif.json', mimeType: 'application/json', buffer: bytes,
     });
     const posted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/boards/import' && response.request().method() === 'POST');
     await button(form, 'Importer').click();
     const response = await posted;
     expect(response.status()).toBe(201);
-    expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+    expect(response.request().headers()['x-canevif-account']).toBe(user.id);
     const data = response.request().postDataJSON();
     expect(data.importId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     expect(data.timelineMilestones).toEqual([first, second]);

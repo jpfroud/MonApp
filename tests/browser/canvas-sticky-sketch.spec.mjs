@@ -36,10 +36,10 @@ async function openSketch(page, board, open = async () => { await page.getByTest
   const path = `/api/boards/${board}`;
   const note = await findNote(page, board);
   const { draftScope } = await (await page.request.get(path)).json();
-  const { canvasBounds } = await (await page.request.get(`${path}/appearance/canvas-bounds`, { headers: { 'X-MonApp-Account': user.id } })).json();
+  const { canvasBounds } = await (await page.request.get(`${path}/appearance/canvas-bounds`, { headers: { 'X-Canevif-Account': user.id } })).json();
   const limit = async (expectedVersion, bounds) => {
     const response = await page.request.patch(`${path}/appearance/canvas-bounds`, {
-      headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion, bounds, draftScope },
+      headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion, bounds, draftScope },
     });
     expect(response.status()).toBe(200);
     return (await response.json()).canvasBounds.version;
@@ -160,7 +160,7 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
 test('clipboard, duplication and cut recovery retain the same native sketch', async ({ page, context }) => {
   await registerByApi(page, 'Anne Transfert du croquis');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const owner = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2' };
+  const owner = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2' };
   const original = { id: randomUUID(), type: 'sticky', text: 'Croquis a transmettre', x: -90, y: -70, w: 180, h: 140,
     stickySketch: [[[200, 300], [750, 300]], [[520, 400], [500, 530]]] };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Source du croquis', objects: [original] } });
@@ -179,7 +179,7 @@ test('clipboard, duplication and cut recovery retain the same native sketch', as
       const event = new ClipboardEvent(eventType, { bubbles: true, cancelable: true, clipboardData });
       if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
       surface.dispatchEvent(event);
-      return clipboardData.getData('application/x-monapp-selection');
+      return clipboardData.getData('application/x-canevif-selection');
     }, { eventType: type, content: text });
   }
   await page.goto(`/?board=${source}#object=${original.id}`);
@@ -188,8 +188,8 @@ test('clipboard, duplication and cut recovery retain the same native sketch', as
   const canvas = page.getByTestId('board-canvas');
   const before = await archive(page, source);
   const encoded = await clipboard(page, 'copy');
-  expect(encoded).toMatch(/^MonApp\/1\n/u);
-  expect(JSON.parse(encoded.slice('MonApp/1\n'.length))).toEqual({ version: 2, objects: [original], textFormats: [] });
+  expect(encoded).toMatch(/^Canevif\/1\n/u);
+  expect(JSON.parse(encoded.slice('Canevif/1\n'.length))).toEqual({ version: 2, objects: [original], textFormats: [] });
 
   await canvas.press('ControlOrMeta+d');
   await expect.poll(async () => (await archive(page, source)).objects.length).toBe(2);

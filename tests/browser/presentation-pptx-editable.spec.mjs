@@ -64,7 +64,7 @@ test('editable PowerPoint contains native shapes in the confirmed frame order an
   const board = await importScene(page, name, model);
   const path = '/api/boards/' + board.id;
   const notePath = path + '/presenter-notes/' + model.second.id;
-  const headers = { 'X-MonApp-Account': board.ownerId };
+  const headers = { 'X-Canevif-Account': board.ownerId };
   const privateNote = 'BleuetFauveRepèrePrivé';
   const { note } = await json(await page.request.get(notePath, { headers }));
   await json(await page.request.put(notePath, { headers, data: {
@@ -135,7 +135,7 @@ test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy
   const presentationSequence = [model.second, model.omitted, model.first].map(({ id }) =>
     ({ id, omitted: id === model.omitted.id }));
   const { board } = await json(await page.request.post('/api/boards/import', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { format: 'canevif-board', version: 2, name: 'Export enrichi',
       scene: { objects: model.objects, presentationSequence, textFormats } },
   }), 201);
@@ -148,8 +148,8 @@ test('editable PowerPoint downloads the confirmed rich runs and refuses a legacy
     page.waitForRequest(request => new URL(request.url()).pathname === endpoint),
     exportButton.click(),
   ]);
-  expect((await request.allHeaders())['x-monapp-account']).toBe(user.id);
-  expect((await request.allHeaders())['x-monapp-pptx-text-formats']).toBe('1');
+  expect((await request.allHeaders())['x-canevif-account']).toBe(user.id);
+  expect((await request.allHeaders())['x-canevif-pptx-text-formats']).toBe('1');
   expect(file.suggestedFilename()).toBe(expectedDownloadFilename('Export enrichi-modifiable.pptx', browserName));
   await testInfo.attach('powerpoint-texte-enrichi', { path: await file.path(), contentType: deckMime });
   const parts = unzipSync(await readFile(await file.path()));

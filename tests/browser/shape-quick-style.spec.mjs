@@ -11,7 +11,7 @@ const outlinePanel = page => toolbar(page).getByRole('group', { name: outlineNam
 const widthButton = page => button(toolbar(page), widthName);
 /** Aucune commande de contour dans la barre affichée, quel que soit son nom : elle en change quand l’objet est verrouillé. */
 async function expectNoOutline(page) {
-  const shown = page.locator('.monapp-canvas__selection-toolbar');
+  const shown = page.locator('.canevif-canvas__selection-toolbar');
   for (const name of [outlineName, widthName]) await expect(button(shown, name)).toHaveCount(0);
 }
 const widthMenu = page => toolbar(page).getByRole('menu', { name: widthName, exact: true });

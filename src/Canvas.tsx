@@ -11192,7 +11192,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
-    <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
+    <div className="canevif-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
       onKeyDownCapture={event => {
         if (suggestion && event.key === 'Escape') {
           event.preventDefault();
@@ -11212,7 +11212,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }}>
       <div className="moving-images" ref={movingLayer}/>
       <canvas
-        className="monapp-canvas__surface"
+        className="canevif-canvas__surface"
         data-testid="board-canvas"
         aria-label={t('Surface du tableau collaboratif')}
         ref={surface}
@@ -11373,7 +11373,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} allows={props.workshopCreation?.allows} more={Boolean(props.linkedObjects)} figures={props.linkedObjects?.figures} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <div className="moving-images" ref={movingControls}/>
-      <canvas className="monapp-canvas__surface" aria-hidden="true" hidden ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      <canvas className="canevif-canvas__surface" aria-hidden="true" hidden ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&
         <TextPalette controls={paletteControls} place={placePaletteText} placeComment={props.onPlaceComment && placePaletteComment}
@@ -11384,7 +11384,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           initialSize={props.getStickySizeForDoubleClick} footer={props.toolPanelFooter}
           suspended={placementPaletteSuspended}
           geometry={paletteGeometry} place={placePaletteSticky} close={leavePlacementPalette}/>}
-      {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label={t('Outils du croquis sur le post-it')}
+      {props.stickySketchMode && <div className="canevif-canvas__sticky-sketch" role="group" aria-label={t('Outils du croquis sur le post-it')}
         aria-busy={props.stickySketchMode.saving}>
         <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'pencil'}
           disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('pencil')}>{t('Crayon')}</button>
@@ -11396,7 +11396,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           onClick={props.stickySketchMode.cancel}>{t('Annuler le croquis')}</button>
         {stickySketchLimit && <span role="status">{t('Le croquis a atteint sa limite.')}</span>}
       </div>}
-      <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
+      <canvas className="canevif-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
         surface={() => surface.current} open={props.onOpenCommentPin} menu={props.onCommentPinMenu} move={props.onMoveCommentPin} aim={aimComment}
         reposition={() => {
@@ -11417,7 +11417,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}
-      {hasSelectionToolbar && <div className="monapp-canvas__selection-toolbar" ref={setSelectionToolbar}
+      {hasSelectionToolbar && <div className="canevif-canvas__selection-toolbar" ref={setSelectionToolbar}
         onPointerDown={onToolbarPointerDown}
         onPointerMove={event => { if (toolbarPointerActive(event)) onPointerMove(event); }}
         onPointerUp={event => { if (toolbarPointerActive(event)) finishPointer(event, true); }}
@@ -11433,7 +11433,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }}
         onClickCapture={onToolbarClickCapture}>
         {objectBar ? <TextEditingContext value={textEditing}>{props.selectionToolbar}</TextEditingContext> : props.selectionToolbar}
-        {barEditsText && edit?.rich?.error && <div className="monapp-canvas__draft-notice" role="alert">
+        {barEditsText && edit?.rich?.error && <div className="canevif-canvas__draft-notice" role="alert">
           <span>{edit.rich.error}</span>
           <button type="button" onClick={() => {
             restoreSurfaceFocus.current = true;
@@ -11451,8 +11451,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}
       </div>}
       <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={stepSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
-      {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
-      <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel} data-testid="shape-dimensions" aria-hidden="true" hidden/>
+      {hasSelectionCorner && <div className="canevif-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
+      <span className="canevif-canvas__dimensions" ref={shapeDimensionsLabel} data-testid="shape-dimensions" aria-hidden="true" hidden/>
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
         position: 'absolute', top: 0, left: 0, width: eraserSize(), height: eraserSize(), pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
@@ -11481,7 +11481,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
-      {typing.awaiting && <textarea ref={nextField} className="monapp-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
+      {typing.awaiting && <textarea ref={nextField} className="canevif-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
         aria-label={t('Texte suivant')} maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">{t('Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.')}</span>}
@@ -11492,7 +11492,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
           aria-label={!edit ? t('Écrire dans l’objet sélectionné') : lineObject(edit.object) ? t('Libellé de la ligne') : t('Texte de l’objet')}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
-          className="monapp-canvas__editor"
+          className="canevif-canvas__editor"
           placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
@@ -11674,8 +11674,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             }
           }}
         />
-        {edit?.rich && <div ref={caretLayer} className="monapp-canvas__caret-layer" aria-hidden="true" hidden/>}
-        {edit?.rich && !barEditsText && !barArriving && <div ref={richToolbar} className="monapp-canvas__rich-toolbar" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+        {edit?.rich && <div ref={caretLayer} className="canevif-canvas__caret-layer" aria-hidden="true" hidden/>}
+        {edit?.rich && !barEditsText && !barArriving && <div ref={richToolbar} className="canevif-canvas__rich-toolbar" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
           onBlur={event => {
             if (keepsEditorOpen(event.relatedTarget)) return;
             stopEditing(true);

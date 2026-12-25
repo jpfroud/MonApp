@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 /** Boutons des barres elles-mêmes, sans ceux des menus et volets qu’elles contiennent. */
 const barButton = ':is(.bar-button, .tool-button):not([aria-haspopup], [aria-expanded])';
 /** Ce qui garde ou reprend le clavier après la souris : mini-carte, et boutons dont le menu vient de se fermer. */
-const holders = ':is(.monapp-minimap, .zoom-percent, .presence-avatar):not([aria-expanded="true"])';
+const holders = ':is(.canevif-minimap, .zoom-percent, .presence-avatar):not([aria-expanded="true"])';
 
 /**
  * Un clic de souris sur une barre laisse le clavier au bouton, et les raccourcis du tableau se taisent. Le tableau le reprend,

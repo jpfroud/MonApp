@@ -49,7 +49,7 @@ test('a reading page never receives what a hidden step covers, not even as a liv
   const { projectionChannel } = await next('ready');
   const attest = async () => {
     const snapshot = await accepted(server.call(visitorBoardPath, { cookie: reader.cookie,
-      headers: { 'X-MonApp-Visit': reading.id, 'X-MonApp-Visit-Projection-Channel': projectionChannel } }));
+      headers: { 'X-Canevif-Visit': reading.id, 'X-Canevif-Visit-Projection-Channel': projectionChannel } }));
     live.send(JSON.stringify({ type: 'projection-base', basis: snapshot.projectionBasis }));
     return snapshot;
   };
@@ -168,7 +168,7 @@ test('the removal of an older page brings no note back into the open', { timeout
   const { server, owner, boardId, guest, current } = await visitorWorkshop(t, [zone, wide, whole]);
   const cover = covers({ server, owner, boardId });
   await cover.pin(zone);
-  const older = { 'X-MonApp-Visitor-Note-Removal': '1' };
+  const older = { 'X-Canevif-Visitor-Note-Removal': '1' };
   const removal = async (object, id = randomUUID()) => {
     const { revision, contribution } = await guest.read(older);
     const { createdRevision } = contribution.notes.find(note => note.id === object.id);
@@ -244,10 +244,10 @@ test('a guest changes nothing of an object a curtain hides, whichever command ca
 
   // Une page plus ancienne passe par ses propres commandes.
   const older = async (command, object = secret) => {
-    const { contribution } = await guest.read({ 'X-MonApp-Visitor-Edits': undefined });
+    const { contribution } = await guest.read({ 'X-Canevif-Visitor-Edits': undefined });
     const { createdRevision } = contribution.notes.find(note => note.id === object.id);
     return guest.post({ id: randomUUID(), kind: 'update', objectId: object.id, expectedCreatedRevision: createdRevision, ...command },
-      { 'X-MonApp-Visitor-Edits': undefined });
+      { 'X-Canevif-Visitor-Edits': undefined });
   };
   await refused(older({ expected: { text: secret.text }, patch: { text: 'Montant falsifié' } }));
   await refused(older({ expected: { color: secret.color, fill: null }, patch: { color: '#a7f3d0' } }));
@@ -270,7 +270,7 @@ test('a reading page does not learn that a visible object shares its group with 
   await cover.pin(zone);
   await cover.turn('hide', zone);
   const reader = await server.guest(await server.link(owner, boardId, 'read'), { contributes: false });
-  const { objects: read } = await reader.read({ 'X-MonApp-Visitor-Edits': undefined });
+  const { objects: read } = await reader.read({ 'X-Canevif-Visitor-Edits': undefined });
   assert.deepEqual(read.filter(({ type }) => type === 'sticky').map(({ groupId }) => groupId), [undefined, shown, shown]);
   assert.equal(JSON.stringify(read).includes(mixed), false);
 });

@@ -1,6 +1,6 @@
 # Sauvegardes groupées de la bibliothèque
 
-L’action apparaît avec la capacité `nativeArchiveBatch` de la liste des tableaux. La bibliothèque envoie les identifiants de 2 à 10 tableaux distincts dans l’ordre du tri visible. `POST /api/boards/native-archive-batch` exige une session membre valide et un en-tête unique `X-MonApp-Account` correspondant au compte. Aucun lien visiteur ni jeton délégué ne peut l’utiliser.
+L’action apparaît avec la capacité `nativeArchiveBatch` de la liste des tableaux. La bibliothèque envoie les identifiants de 2 à 10 tableaux distincts dans l’ordre du tri visible. `POST /api/boards/native-archive-batch` exige une session membre valide et un en-tête unique `X-Canevif-Account` correspondant au compte. Aucun lien visiteur ni jeton délégué ne peut l’utiliser.
 
 Les droits, la scène et le ZIP se lisent sur un seul instantané de la base. Le compte, le SSO, les droits de réplication et les ateliers, y compris ceux ouverts dans un autre pod, se relisent juste avant l’envoi, sans attente entre cette lecture et la réponse. Un seul tableau refusé produit une erreur JSON générique et aucune donnée d’archive. Les décisions de réplication restent celles de l’export natif. Aucun fichier temporaire n’est laissé sur le serveur et cette lecture ne modifie aucun tableau.
 

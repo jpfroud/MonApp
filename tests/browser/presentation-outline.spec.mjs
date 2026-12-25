@@ -55,7 +55,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     const outlinePath = `${path}/presentation-outline`;
     await grantByApi(owner, board.id, readerEmail, 'viewer');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Titles': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Titles': '1' };
     const scene = async () => {
       const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
       return { revision, draftScope, objects };
@@ -94,7 +94,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     await expect(tile.locator('.presentation-outline-paragraph')).toHaveText(paragraph.text);
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('titre-personnalise-plan-tuiles.png') });
 
-    const session = (await owner.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies()).find(cookie => cookie.name === 'canevif_session');
     expect(session).toBeTruthy();
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`, [['account', user.id]]);
     await writer.open;
@@ -144,7 +144,7 @@ test('shares plain-text outline instructions with readers and preserves a confli
     const instructionPath = `${outlinePath}/instructions`;
     await grantByApi(owner, board.id, readerEmail, 'viewer');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const scene = async () => {
       const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
       return { revision, draftScope, objects };
@@ -262,7 +262,7 @@ test('a native paragraph joins a sticky note in the outline and can be framed fr
     await grantByApi(owner, board.id, email, 'viewer');
     expect((await owner.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const scene = async () => {
       const { revision, draftScope, objects } = await (await owner.request.get(path)).json();
       return { revision, draftScope, objects };
@@ -467,7 +467,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     const outlinePath = path + '/presentation-outline';
     await grantByApi(owner, board.id, readerEmail, 'viewer');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const pin = { 'X-MonApp-Account': user.id };
+    const pin = { 'X-Canevif-Account': user.id };
     async function scene() {
       const response = await owner.request.get(path);
       expect(response.status()).toBe(200);
@@ -601,7 +601,7 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
       addToOutline(page).then(command => command.press('Enter')),
     ]);
     expect(response.status()).toBe(200);
-    expect(response.request().headers()['x-monapp-outline-frames']).toBe('1');
+    expect(response.request().headers()['x-canevif-outline-frames']).toBe('1');
     expect((await response.json()).outline).toMatchObject({ framesSupported: true,
       steps: [{ id: area.id, generation: expect.any(Number), kind: 'frame' }] });
     await page.reload();
@@ -651,13 +651,13 @@ test('un plan reçu en retard ne réattribue pas le repère à une zone supprim�
     const plan = path + '/presentation-outline';
     await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
     const { user } = await (await page.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Paragraphs': '1' };
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Paragraphs': '1' };
     const { revision, draftScope } = await (await page.request.get(path)).json();
     const { outline } = await (await page.request.get(plan, { headers })).json();
     expect((await page.request.patch(plan, { headers, data: {
       action: 'add', kind: 'frame', objectId: frame.id, observedRevision: revision, expectedVersion: outline.version, draftScope,
     } })).status()).toBe(200);
-    const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
     writer = connectBoard(baseURL, id, `${session.name}=${session.value}`, [['account', user.id]]);
     await writer.open;
     await writer.next(message => message.type === 'snapshot');

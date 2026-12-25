@@ -4,13 +4,13 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 
 export async function temporaryDatabase() {
   // Le vrai service PostgreSQL à la place d’un fichier : tests/postgres/served.sh.
   if (process.env.CANEVIF_TEST_SERVED) return (await import('../postgres/served.mjs')).servedDatabase();
   const parent = await realpath(tmpdir());
-  const directory = await realpath(await mkdtemp(join(parent, 'monapp-test-')));
+  const directory = await realpath(await mkdtemp(join(parent, 'canevif-test-')));
   return {
     path: join(directory, 'board.sqlite'),
     async close() {
@@ -21,7 +21,7 @@ export async function temporaryDatabase() {
 }
 
 export async function startServer(dbPath, options = {}) {
-  const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+  const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });
   // Comme au démarrage du produit : les postes d’une base PostgreSQL ouvrent avant la première personne.
   await app.desksReady;
   await app.relay?.listen();
@@ -61,7 +61,7 @@ export async function account(url, name, { headers } = {}) {
 /** Le propriétaire donne le rôle d’animateur à une personne qui modifie déjà le tableau, ou le lui retire. */
 export async function designate(url, boardId, owner, person, facilitator = true) {
   const { status, data } = await request(url, `/api/boards/${encodeURIComponent(boardId)}/facilitators/${encodeURIComponent(person.id)}`, {
-    cookie: owner.cookie, method: 'PUT', headers: { 'X-MonApp-Account': owner.id }, body: { facilitator } });
+    cookie: owner.cookie, method: 'PUT', headers: { 'X-Canevif-Account': owner.id }, body: { facilitator } });
   if (status !== 200) throw new Error(`Rôle d’animateur non enregistré : ${status} ${data?.code}`);
 }
 

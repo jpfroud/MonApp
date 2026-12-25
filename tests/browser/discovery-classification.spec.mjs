@@ -19,7 +19,7 @@ const suggestionTitle = 'Niveau minimal conseillé';
 const inadequateLevel = 'Lors de l’analyse, le niveau du tableau était inférieur à ce minimum.';
 const classificationTitle = 'Classification du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -92,7 +92,7 @@ test('discovery advises the highest matching published level and keeps reference
       id: expect.any(String), name: rule.name, phrases: [rule.phrase], objectTypes: ['sticky'], minimumLabelId: rule.level.id,
     })) });
 
-    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;

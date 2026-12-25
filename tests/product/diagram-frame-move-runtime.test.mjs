@@ -27,7 +27,7 @@ async function fixture(t, imported = objects) {
   app = await start();
   const [owner, editor, reader] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(app.url, name)));
   const call = (path, method = 'GET', body, user = owner) => request(app.url, path, {
-    cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id },
+    cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id },
   });
   const response = await call('/api/boards/import', 'POST', { name: 'Diagramme de recette', objects: imported });
   assert.equal(response.status, 201);
@@ -208,7 +208,7 @@ test('a diagram move checks the current session and organization proof before re
   const issuer = 'https://identite.recette.example.test/oidc';
   const subject = 'owner-fixture';
   const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({
-    issuer, publicOrigin: 'https://monapp.recette.example.test', clientId: 'diagram-move-fixture',
+    issuer, publicOrigin: 'https://canevif.recette.example.test', clientId: 'diagram-move-fixture',
   }) };
   let now = createdAt;
   const bootstrap = createStore(database.path);

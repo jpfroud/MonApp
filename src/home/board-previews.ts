@@ -104,7 +104,7 @@ async function readLimited(response: Response): Promise<string | null> {
  */
 async function readContent(accountId: string, boardId: string, signal: AbortSignal): Promise<{ objects: PreviewObject[]; tagColors?: TagColors } | null> {
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
-  const options: RequestInit = { credentials: 'same-origin', headers: { 'X-MonApp-Account': accountId },
+  const options: RequestInit = { credentials: 'same-origin', headers: { 'X-Canevif-Account': accountId },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) };
   let response = await fetch(`${path}/preview`, options);
   const unknown = response.status === 404 && (await response.json().catch(() => null))?.code === 'not_found';

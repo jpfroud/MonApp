@@ -27,7 +27,7 @@ export const extendedBoardColorSwatches = [
 
 function focusColorControl(control: HTMLElement | null | undefined, preventScroll: boolean) {
   if (!control) return;
-  const toolbar = control.closest<HTMLElement>('.selection-formatting--member, .monapp-canvas__rich-toolbar > .monapp-rich-text-toolbar');
+  const toolbar = control.closest<HTMLElement>('.selection-formatting--member, .canevif-canvas__rich-toolbar > .canevif-rich-text-toolbar');
   control.focus({ preventScroll: Boolean(toolbar) || preventScroll });
   if (toolbar && toolbar.scrollHeight > toolbar.clientHeight) {
     const visible = toolbar.getBoundingClientRect();

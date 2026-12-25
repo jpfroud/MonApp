@@ -9,7 +9,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 const secret = 'Budget-secret-quartz';
 const bytes = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const image = { type: 'image', w: 321, h: 203, url: `data:image/png;base64,${bytes}`, imageAlt: secret, opacity: 0.5 };
-const tableText = value => `monapp-table/1\n${JSON.stringify([['Poste', 'Montant'], ['Avis', value]])}`;
+const tableText = value => `canevif/table\n${JSON.stringify([['Poste', 'Montant'], ['Avis', value]])}`;
 const table = { type: 'table', w: 300, h: 150, text: tableText(secret), fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 };
 
 async function fixture(t) {
@@ -19,7 +19,7 @@ async function fixture(t) {
   const closeAll = async () => { await Promise.all(sockets.splice(0).map(live => live.close?.() ?? live.terminate())); await app?.close(); app = undefined; };
   t.after(async () => { await closeAll(); await database.close(); });
   const [owner, author, viewer] = await Promise.all(['Nour', 'Zélie', 'Camille'].map(name => account(app.url, name)));
-  const send = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, ...headers } });
+  const send = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, ...headers } });
   const { board } = (await send(owner, '/api/boards', 'POST', { name: 'Atelier' })).data;
   const path = `/api/boards/${board.id}`;
   for (const [user, role] of [[author, 'editor'], [viewer, 'viewer']]) assert.equal((await send(owner, `${path}/share`, 'POST', { email: user.email, role })).status, 200);

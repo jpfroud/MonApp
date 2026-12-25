@@ -1,6 +1,6 @@
 // Réseau lent, du serveur vers la page, pour les essais seulement : browser-suite.sh le charge dans ses processus Node, l’application n’en sait rien.
-// MONAPP_SLOW_LIVE : chaque message du direct part tant de millisecondes plus tard, dans l’ordre.
-// MONAPP_SLOW_HTTP : chaque réponse de /api aussi. Avec le même retard des deux côtés, un parcours n’apprend rien du serveur avant la page.
+// CANEVIF_SLOW_LIVE : chaque message du direct part tant de millisecondes plus tard, dans l’ordre.
+// CANEVIF_SLOW_HTTP : chaque réponse de /api aussi. Avec le même retard des deux côtés, un parcours n’apprend rien du serveur avant la page.
 import { ServerResponse } from 'node:http';
 import { WebSocket } from 'ws';
 
@@ -9,8 +9,8 @@ function delayOf(name) {
   if (!Number.isFinite(delay) || delay < 0 || delay > 10_000) throw new Error(`${name} attend un nombre de millisecondes, de 0 à 10000.`);
   return delay;
 }
-const live = delayOf('MONAPP_SLOW_LIVE');
-const http = delayOf('MONAPP_SLOW_HTTP');
+const live = delayOf('CANEVIF_SLOW_LIVE');
+const http = delayOf('CANEVIF_SLOW_HTTP');
 
 if (live) {
   const { send, close } = WebSocket.prototype;

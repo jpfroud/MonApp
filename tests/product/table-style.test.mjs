@@ -27,7 +27,7 @@ hook.deregister();
 const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, followCell, insertIndex, keepMergedContent, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
   readTableStyle, removeIndex, reorderTableStyle, splitCells, tableRange, writeTableStyle } = style;
 const range = (row, column, rows = 1, columns = 1) => ({ row, column, rows, columns });
-const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const table = (rows, tableStyle) => ({ id: '9a3b9e0c-37a5-4c4b-a4a2-3e8a1a6c7b10', type: 'table', x: 0, y: 0, w: 300, h: 200, text: text(rows),
   ...(tableStyle && { points: writeTableStyle(tableStyle) }) });
 const box = { x: 0, y: 0, width: 300, height: 200 };

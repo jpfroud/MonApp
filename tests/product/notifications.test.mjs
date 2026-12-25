@@ -81,8 +81,8 @@ test('direct mentions are opt-in, recipient-only and private across board socket
   assert.equal((await send(owner, `/api/notifications/${mine.id}`, 'PATCH', { read: true })).status, 404);
   assert.equal((await send(reader, `/api/notifications/${mine.id}`, 'PATCH', { read: 'true' })).status, 400);
   assert.equal((await inbox(reader, `?boardId=${otherBoard.id}`)).data.unreadCount, 1);
-  const readerPin = { 'X-MonApp-Account': reader.id };
-  const incorrectPin = { 'X-MonApp-Account': commenter.id };
+  const readerPin = { 'X-Canevif-Account': reader.id };
+  const incorrectPin = { 'X-Canevif-Account': commenter.id };
   assert.deepEqual((await send(reader, '/api/notifications', 'GET', undefined, readerPin)).data, readerInbox);
   for (const [endpoint, method, body] of [
     ['/api/notifications', 'GET', undefined],

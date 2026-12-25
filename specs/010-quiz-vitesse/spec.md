@@ -22,7 +22,7 @@ Le propriétaire ou un éditeur dans un contexte de présentation autorisé choi
 
 ### US2 — Recevoir le score de la réponse confirmée (P1)
 
-Deux membres inscrits répondent juste à des instants distincts pendant une manche à bonus et retrouvent des scores conformes aux temps d’acceptation par MonApp.
+Deux membres inscrits répondent juste à des instants distincts pendant une manche à bonus et retrouvent des scores conformes aux temps d’acceptation par Canevif.
 
 1. **Étant donné** une manche de 30 secondes, **quand** une bonne réponse est acceptée à l’ouverture, après 15 secondes ou à 29 999 ms, **alors** elle vaut respectivement 1 000, 750 ou 500 points. Une réponse fausse vaut 0. Une bonne réponse en mode fixe vaut 1 000 quel que soit l’instant autorisé.
 2. **Étant donné** une réponse déjà confirmée, **quand** le membre la corrige à temps, **alors** la dernière version confirmée décide de l’exactitude et du nombre de points. Un envoi exact rejoué conserve les points calculés pour la version déjà confirmée. Deux corrections concurrentes fondées sur la même version autorisent au plus une nouvelle version.
@@ -33,13 +33,13 @@ Deux membres inscrits répondent juste à des instants distincts pendant une man
 L’animateur publie la somme des manches au cadre final après clôture. Les participants volontaires consultent leur score sous pseudonyme après rechargement et reprise du service.
 
 1. **Étant donné** deux manches closes, une à bonus et une au barème fixe, **quand** l’animateur publie, **alors** les scores s’additionnent, les égalités gardent le même rang et les membres retrouvent le même résultat après rechargement.
-2. **Étant donné** une manche en collecte ou une publication interrompue, **quand** un participant consulte le classement ou que ses droits changent, **alors** il ne reçoit aucun score en préparation. Le classement publié montre les pseudonymes, rangs et points. MonApp utilise l’heure serveur au moment du calcul et garde seulement les points utiles à la publication. Le barème peut donner une approximation du temps à partir d’un score publié.
+2. **Étant donné** une manche en collecte ou une publication interrompue, **quand** un participant consulte le classement ou que ses droits changent, **alors** il ne reçoit aucun score en préparation. Le classement publié montre les pseudonymes, rangs et points. Canevif utilise l’heure serveur au moment du calcul et garde seulement les points utiles à la publication. Le barème peut donner une approximation du temps à partir d’un score publié.
 3. **Étant donné** un membre qui répond sans inscription ou un invité HTTPS autorisé, **quand** il soumet une réponse, **alors** sa participation reste comptée dans l’activité selon les règles actuelles et son bulletin ne l’inscrit pas au classement.
 4. **Étant donné** un classement de l’ancien paquet créé avant l’arrivée du bonus, **quand** il est relu, continué ou publié, **alors** il garde le barème fixe sans reconstituer des temps passés. Un paquet antérieur peut relire les résultats déjà publiés. Il ne valide pas au barème fixe une publication encore en préparation qui comprend une manche à bonus.
 
 ### Cas limites
 
-- Le temps utile est le temps de décision de MonApp sur la modification confirmée. Les horloges et délais affichés sur les appareils ne modifient pas les points.
+- Le temps utile est le temps de décision de Canevif sur la modification confirmée. Les horloges et délais affichés sur les appareils ne modifient pas les points.
 - Changer de cadre ou reconnecter une page garde l’ouverture, la durée et le barème confirmés. L’échéance conserve la distinction existante entre arrêt de la collecte et clôture.
 - Une réponse absente apporte 0 point. Les règles actuelles de présence au classement et de rang restent applicables.
 - Si les points calculés pour la version confirmée manquent dans une nouvelle manche à bonus, le classement reste en préparation, même si ce bulletin est faux ou le seul bulletin classable. L’animateur reçoit un refus explicite et une indication de reprise. Un classement légitimement vide reste publiable.
@@ -50,7 +50,7 @@ L’animateur publie la somme des manches au cadre final après clôture. Les pa
 
 - **FR-001** — Proposer, dans le formulaire accessible d’ouverture d’une manche chronométrée, une option de vitesse désactivée initialement. Annoncer le mode confirmé et la plage de points aux participants.
 - **FR-002** — Enregistrer ce mode avec la manche, sa durée, l’activité et la génération du cadre. Contrôler les droits de l’animateur, la validité du contexte et la cohérence du rejeu.
-- **FR-003** — Pour une bonne réponse dans une manche à bonus, attribuer `500 + floor(500 × R / D)`, où `D` est la durée configurée et `R` le temps restant à l’acceptation par MonApp, borné de 0 à `D`, dans la même unité. Conserver 1 000 points en mode fixe et 0 pour une mauvaise réponse.
+- **FR-003** — Pour une bonne réponse dans une manche à bonus, attribuer `500 + floor(500 × R / D)`, où `D` est la durée configurée et `R` le temps restant à l’acceptation par Canevif, borné de 0 à `D`, dans la même unité. Conserver 1 000 points en mode fixe et 0 pour une mauvaise réponse.
 - **FR-004** — Calculer les points du barème de vitesse dans l’écriture qui accepte un bulletin éligible. Conserver les points calculés avec la version, sans stocker l’heure individuelle. La correction acceptée remplace ces valeurs. Un rejeu exact ou une demande refusée garde la version et ses points.
 - **FR-005** — Conserver les conditions d’échéance, de clôture et de prise en compte des inscriptions volontaires. Figer les scores au cadre final après fermeture des manches.
 - **FR-006** — Protéger les résultats partiels, les points par bulletin et les identités de compte. Appliquer les droits actuels de présentation, de tableau et de session aux lectures, écritures et reprises. Retirer les points par bulletin après publication ou abandon dans le nettoyage existant.

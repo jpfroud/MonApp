@@ -17,12 +17,12 @@ test('plain text orders labels by top then left without changing the selection o
 test('copied labels cannot be mistaken for a native selection when pasted back', () => {
   const plain = { getData: () => '' };
   for (const second of ['Projet', '[{"id":"nouveau","type":"rect","x":0,"y":0,"w":10,"h":10}]']) {
-    const text = selectionPlainText([note('MonApp/1'), note(second)]);
+    const text = selectionPlainText([note('Canevif/1'), note(second)]);
     for (const eol of ['\n', '\r\n']) assert.equal(readClipboardScene(plain, text.replace('\n', eol)), undefined);
-    assert.equal(text, "'MonApp/1\n" + second);
+    assert.equal(text, "'Canevif/1\n" + second);
   }
-  assert.equal(selectionPlainText([note('MonApp/1')]), 'MonApp/1');
-  assert.equal(selectionPlainText([note('Projet'), note('MonApp/1')]), 'Projet\nMonApp/1');
+  assert.equal(selectionPlainText([note('Canevif/1')]), 'Canevif/1');
+  assert.equal(selectionPlainText([note('Projet'), note('Canevif/1')]), 'Projet\nCanevif/1');
 });
 
 test('clipboard lines cannot introduce new cells, join later rows with quotes, or start a formula', () => {

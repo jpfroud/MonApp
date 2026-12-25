@@ -53,7 +53,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
     expect(initial.status()).toBe(200);
     const { draftScope } = await initial.json();
     const bounded = await owner.request.patch(path + '/appearance/canvas-bounds', {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { draftScope, expectedVersion: 0, bounds: { width: 1120, height: 900 } },
     });
     expect(bounded.status()).toBe(200);
@@ -236,7 +236,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
       return { revision, draftScope, objects };
     }
     const { draftScope } = await scene();
-    const bounded = await owner.request.patch(path + '/appearance/canvas-bounds', { headers: { 'X-MonApp-Account': user.id },
+    const bounded = await owner.request.patch(path + '/appearance/canvas-bounds', { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope, expectedVersion: 0, bounds: { width: 1120, height: 900 } } });
     expect(bounded.status()).toBe(200);
     const before = await scene();

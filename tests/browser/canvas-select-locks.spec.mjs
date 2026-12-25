@@ -23,7 +23,7 @@ test('select all separates editable objects from explicitly included locks', asy
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const bounded = await page.request.patch(path + '/appearance/canvas-bounds', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { expectedVersion: 0, bounds: { width: 12000, height: 6000 }, draftScope },
   });
   expect(bounded.status()).toBe(200);

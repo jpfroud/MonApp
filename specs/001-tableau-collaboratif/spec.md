@@ -273,7 +273,7 @@ Le propriétaire examine les niveaux touchés par un brouillon et les usages qui
 
 ### Limiter la réplication sur un niveau publié
 
-Le propriétaire de l’organisation peut réserver au propriétaire du tableau la lecture des pièces jointes et de leurs sous-titres, les téléchargements, les exports de contenu, la copie structurée et la capture d’écran dans MonApp. Le réglage prend effet à la publication et suit les changements de rôle. Les membres gardent leurs droits sur le canevas et voient la liste des pièces jointes. Une baisse de niveau qui lève cette restriction demande le propriétaire du tableau.
+Le propriétaire de l’organisation peut réserver au propriétaire du tableau la lecture des pièces jointes et de leurs sous-titres, les téléchargements, les exports de contenu, la copie structurée et la capture d’écran dans Canevif. Le réglage prend effet à la publication et suit les changements de rôle. Les membres gardent leurs droits sur le canevas et voient la liste des pièces jointes. Une baisse de niveau qui lève cette restriction demande le propriétaire du tableau.
 
 La copie structurée et les exports locaux des tableaux d’organisation exigent une connexion en direct pour vérifier les droits courants. Une tâche d’export qui perd ce droit s’arrête avant la remise du fichier. Le rétablissement du droit permet de lancer un nouvel export. [Restriction de référence](https://help.miro.com/hc/en-us/articles/28839068735890-Guardrails-reference)
 
@@ -600,7 +600,7 @@ Dans les propriétés d’une grille, un membre peut filtrer les lignes par text
 
 Une écriture des cellules indique la version de la grille sur laquelle elle repose. Le serveur refuse une valeur périmée. Après un refus, le brouillon reste disponible et un rechargement explicite montre la grille actuelle. Le lecteur peut explorer la grille avec les mêmes contrôles de vue. Les ajouts et retraits de lignes ou de colonnes restent disponibles pour les éditeurs. [Recherche, tri et filtres dans les tables de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables)
 
-Une nouvelle écriture d’une enveloppe versionnée `monapp-table/1` non rectangulaire doit être refusée avant persistance, sans révision ni publication. Les données historiques restent lisibles et restaurables. La vérification de ce contrat est suivie dans T207.
+Une nouvelle écriture d’une enveloppe versionnée `canevif/table` non rectangulaire doit être refusée avant persistance, sans révision ni publication. Les données historiques restent lisibles et restaurables. La vérification de ce contrat est suivie dans T207.
 
 ### Modifier plusieurs lignes d’une grille
 
@@ -616,7 +616,7 @@ Un éditeur ouvre les réglages d’une colonne et prépare une formule avec les
 
 Les opérandes et résultats acceptent jusqu’à douze chiffres entiers et huit décimales. Les produits et divisions arrondissent au plus proche à huit décimales. Une valeur vide, une division par zéro ou un résultat hors limites donne une cellule vide. Le calcul n’accepte pas de références à une autre colonne calculée. Le serveur compare le texte et les champs attendus et vérifie les résultats dans la même sauvegarde. Un éditeur d’une copie liée peut modifier les données sous les droits des deux tableaux. La formule se modifie depuis le tableau d’origine.
 
-Une copie, une version et une archive MonApp gardent la formule et ses résultats. T208 lit les résultats comme des nombres dans les données et archives. Si T208 modifie le texte ou les types d’une grille, la nouvelle version recharge ces valeurs et écarte les formules désormais périmées sur cette grille. [Formules de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables#multi-column-formulas)
+Une copie, une version et une archive Canevif gardent la formule et ses résultats. T208 lit les résultats comme des nombres dans les données et archives. Si T208 modifie le texte ou les types d’une grille, la nouvelle version recharge ces valeurs et écarte les formules désormais périmées sur cette grille. [Formules de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables#multi-column-formulas)
 
 Un brouillon qui ajoute, modifie ou retire une formule utilise la portée chiffrée v4 sur un tableau ordinaire et v5 avec la clé dédiée sur un tableau protégé. Les opérations suivantes encore en attente gardent la même portée pour préserver leur ordre. Un client d’avant les formules ne lit que les portées antérieures. Le client récent attend la capacité `tableRowFormulas` avant d’envoyer la formule et son suffixe. Les écritures d’un ancien client restent soumises aux comparaisons habituelles à la reprise.
 
@@ -626,7 +626,7 @@ Après obtention de la clé dédiée, une migration conserve les identifiants et
 
 Dans **Dépendances entre les lignes**, un éditeur choisit une ligne et lui ajoute une ou plusieurs lignes préalables ou bloquées. Le lecteur voit les deux sens de la relation après l’enregistrement des cellules. Chaque ligne de données garde son identifiant lorsque ses valeurs changent ou que le membre filtre, trie et groupe sa vue. Dupliquer une ligne crée un nouvel identifiant. Retirer une ligne retire ses liens et une annulation restaure les mêmes identifiants. Le serveur refuse les cycles, doublons et extrémités absentes de la grille. Les dépendances portent sur une grille native. La hiérarchie parent-enfant et la synchronisation avec les outils tiers restent distinctes. [Dépendances de référence](https://help.miro.com/hc/en-us/articles/22760922335506-Tables#relations-dependencies)
 
-Le tableau d’origine permet de gérer les dépendances. Dans une copie synchronisée, les relations suivent la grille d’origine sous les conditions d’accès des deux tableaux. Une édition des cellules dans la copie conserve le graphe. Les copies indépendantes, captures manuelles ou automatiques et archives JSON de MonApp conservent le graphe avec leur propre contenu. Les exports de cellules conservent leurs formats.
+Le tableau d’origine permet de gérer les dépendances. Dans une copie synchronisée, les relations suivent la grille d’origine sous les conditions d’accès des deux tableaux. Une édition des cellules dans la copie conserve le graphe. Les copies indépendantes, captures manuelles ou automatiques et archives JSON de Canevif conservent le graphe avec leur propre contenu. Les exports de cellules conservent leurs formats.
 
 Une vue personnelle enregistrée avant le premier typage reste applicable lorsque l’ajout des dépendances conserve ses colonnes dans le même ordre. La correspondance exige les identifiants de colonnes d’origine et la même base de vérification. Pour des en-têtes ambigus, la vue requiert les cellules exactes de son enregistrement.
 

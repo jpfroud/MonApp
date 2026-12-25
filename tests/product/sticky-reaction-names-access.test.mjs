@@ -15,7 +15,7 @@ async function boardOf(t, environment = {}) {
   });
   t.after(async () => { try { await app.close(); } finally { await db.close(); } });
   const [owner, member] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id } });
   const note = { id: randomUUID(), type: 'sticky', text: 'Réaction de recette', x: 0, y: 0, w: 200, h: 140 };
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Réactions', objects: [note] });
   assert.equal(imported.status, 201);
@@ -56,7 +56,7 @@ test('un post-it révélé sans auteur garde ses nombres, jamais les noms', asyn
 });
 
 test('un seul réglage retire l’annonce et la lecture des noms', async t => {
-  const f = await boardOf(t, { MONAPP_STICKY_REACTION_NAMES: '0' });
+  const f = await boardOf(t, { CANEVIF_STICKY_REACTION_NAMES: '0' });
   await f.react(f.member, f.note.id);
   for (const value of ['1', 'approve']) {
     const refused = await f.names(f.note.id, value);

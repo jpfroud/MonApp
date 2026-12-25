@@ -6,7 +6,7 @@ import { encryptedOf } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
 const scrypt = promisify(derivePassword);
-const cookieName = 'monapp_session';
+const cookieName = 'canevif_session';
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const attemptWindow = 5 * 60 * 1000;
 // A whole organization can share one address. A sign-in waits as long as this window, so two windows can overlap:
@@ -24,8 +24,8 @@ export async function passwordDigest(password) {
 
 /** Inscription par mot de passe : ouverte par défaut. La fermer laisse entrer les comptes qui existent. */
 export function passwordRegistrationOpen(env) {
-  const value = env.MONAPP_PASSWORD_REGISTRATION;
-  if (value !== undefined && value !== '0' && value !== '1') throw new Error('MONAPP_PASSWORD_REGISTRATION requires 0 or 1');
+  const value = env.CANEVIF_PASSWORD_REGISTRATION;
+  if (value !== undefined && value !== '0' && value !== '1') throw new Error('CANEVIF_PASSWORD_REGISTRATION requires 0 or 1');
   return value !== '0';
 }
 

@@ -25,7 +25,7 @@ async function fixture(page, baseURL) {
   const start = { x: 0, y: 0, zoom: 1 };
   expect((await page.request.put(path + '/start-view', { data: start })).ok()).toBe(true);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Paragraphs': '1' };
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Paragraphs': '1' };
   const { revision, draftScope } = await (await page.request.get(path)).json();
   const { outline } = await (await page.request.get(endpoint, { headers })).json();
   async function change(expectedVersion, fields) {
@@ -425,7 +425,7 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
 test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
   const board = await fixture(page, baseURL);
   const { headers, draftScope, endpoint, path, area } = board;
-  const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, session.name + '=' + session.value, [['account', board.user.id]]);
   try {
     await writer.open;

@@ -9,7 +9,7 @@ const area = (x, y, w, h, fields) => ({ id: randomUUID(), type: 'frame', text: '
 const note = (x, y, w, h, fields) => ({ id: randomUUID(), type: 'sticky', text: 'Note', x, y, w, h, ...fields });
 /** La page juge avec la même règle. */
 const isHidden = (steps, { position }) => steps.some(step => curtainHolds(commentCurtain(step), position));
-const negotiated = Object.fromEntries(['Paragraphs', 'Frames', 'Nesting', 'Objects'].map(kind => [`X-MonApp-Outline-${kind}`, '1']));
+const negotiated = Object.fromEntries(['Paragraphs', 'Frames', 'Nesting', 'Objects'].map(kind => [`X-Canevif-Outline-${kind}`, '1']));
 
 /** Tableau dont ces objets sont des étapes masquées du plan. */
 async function hidden(t, objects, steps) {

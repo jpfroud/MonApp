@@ -346,7 +346,7 @@ test('a concurrent edit or same-ID replacement ends two-step placement before th
   const drop = await screenPoint(canvas, { x: 185, y: 120 });
   const place = formatting(page).getByRole('button', { name: 'Déplacer la note', exact: true });
   const cancel = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(session).toBeTruthy();
   const peer = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
   try {

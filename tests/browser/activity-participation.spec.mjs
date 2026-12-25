@@ -33,7 +33,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     const sockets = [];
     reader.on('request', request => {
       const pathname = new URL(request.url()).pathname;
-      if (pathname.startsWith('/api/')) apiRequests.push({ pathname, pin: request.headers()['x-monapp-account'] });
+      if (pathname.startsWith('/api/')) apiRequests.push({ pathname, pin: request.headers()['x-canevif-account'] });
     });
     reader.on('websocket', socket => sockets.push(socket.url()));
     await reader.reload();
@@ -69,7 +69,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     await exactButton(participant, 'Envoyer ma réponse').click();
     await expect(participant.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
     const path = `/api/boards/${boardId}/activities`;
-    const response = await reader.request.get(path, { headers: { 'X-MonApp-Account': account.user.id } });
+    const response = await reader.request.get(path, { headers: { 'X-Canevif-Account': account.user.id } });
     expect(response.status()).toBe(200);
     expect((await response.json()).activity).toMatchObject({ active: true, results: null, myResponse: { version: 2 } });
 

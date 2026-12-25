@@ -1,4 +1,4 @@
-# Rapport de bootstrap et de reprise — MonApp
+# Rapport de bootstrap et de reprise — Canevif
 
 Socle AI Production Starter 0.2.1 avec Codex. Le bootstrap a été effectué en profil Production. Le profil Entreprise a été adopté le 2026-11-29. Le commit source `3ec0a93a75e05482ac4a1721c2381d37b755d699` correspondait à `main` sur GitHub lors de la récupération. [ADR-0001](../adr/0001-profil-entreprise.md) · [Kit checks](https://github.com/jpfroud/ai-production-starter/actions/runs/46180179836)
 
@@ -11,7 +11,7 @@ Socle AI Production Starter 0.2.1 avec Codex. Le bootstrap a été effectué en 
 | Spec Kit et constitution | v1.4.5, commit `6ba8beefff8d6408cadd62038e92d459093e33a8`. Intégration Codex et scripts PowerShell, événements désactivés. `specify integration status` valide les fichiers gérés. Codex découvre les neuf skills. | Constitution Entreprise 2.0.0 rédigée avec le workflow installé. Ratification à confirmer |
 | Permissions et confidentialité | Télémétrie GStack, apprentissages interprojets, revues via une CLI externe et vérification automatique de version désactivés | Valeurs locales vérifiées |
 | Validation locale du starter | Structure valide, 6 tests du lanceur, 12 tests du projet et test autonome du hook Claude réussis sous Windows. Contrôles du projet répétés après intégration de Spec Kit, avec une copie des fichiers destinés au dépôt pour les tests Python. | Réussi |
-| CI produit et règles distantes | La recette locale et le workflow MonApp ont été ajoutés après le bootstrap. Le workflow inclut le contrôle `CI Success`. | Exécution hébergée et protections distantes à vérifier. [Recette produit](product-recipe.md) |
+| CI produit et règles distantes | La recette locale et le workflow Canevif ont été ajoutés après le bootstrap. Le workflow inclut le contrôle `CI Success`. | Exécution hébergée et protections distantes à vérifier. [Recette produit](product-recipe.md) |
 
 Les exécutables portables Bun, uv, Specify et Git Bash sont installés sous `%LOCALAPPDATA%\Programs\MonAppBootstrap`. L’installation ajoute Bun, uv et Specify au PATH utilisateur et déclare Git Bash via `GSTACK_GIT_BASH`. Les processus déjà lancés peuvent nécessiter un redémarrage pour hériter de ces valeurs.
 

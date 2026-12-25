@@ -9,7 +9,7 @@ async function fixture(t) {
   const app = await startServer(database.path, { secureCookies: true });
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, reader, outsider] = await Promise.all(['Nour', 'Camille', 'Luc', 'Robin'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id, Origin: app.url, ...headers } });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-Canevif-Account': user.id, Origin: app.url, ...headers } });
   async function ok(user, path, method, body, status = 200) {
     const response = await call(user, path, method, body);
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(response.data)}`);
@@ -53,7 +53,7 @@ test('only the workspace owner hands over the boards of someone, to an active me
   }
   assert.equal((await request(app.url, path(editor))).status, 401);
   assert.equal((await request(app.url, path(editor, null), { method: 'DELETE', body: { heirId: owner.id, token: announced.token } })).status, 401);
-  assert.equal((await call(owner, path(editor), 'GET', undefined, { 'X-MonApp-Account': reader.id })).status, 403);
+  assert.equal((await call(owner, path(editor), 'GET', undefined, { 'X-Canevif-Account': reader.id })).status, 403);
   assert.equal((await call(owner, path(owner, reader))).status, 403);
   assert.equal((await removeWith(owner, reader, announced.token)).status, 403);
   assert.equal((await call(owner, path(outsider))).status, 404);

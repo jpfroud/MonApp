@@ -48,7 +48,7 @@ async function bound(page, id, bounds) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
   const bounded = await page.request.patch(`/api/boards/${id}/appearance/canvas-bounds`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
   });
   expect(bounded.status()).toBe(200);
 }
@@ -258,7 +258,7 @@ test('a linked copy takes the colour of its original, and a new diagram joins th
   const original = note(0, 0, pink);
   const { board: source } = await (await page.request.post('/api/boards/import', { data: { name: 'Origine de la copie', objects: [original] } })).json();
   const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
-  const copied = await page.request.post(`/api/boards/${id}/synced-copies`, { headers: { 'X-MonApp-Account': user.id }, data: {
+  const copied = await page.request.post(`/api/boards/${id}/synced-copies`, { headers: { 'X-Canevif-Account': user.id }, data: {
     id: randomUUID(), draftScope, sourceBoardId: source.id, sourceObjectId: original.id, x: 500, y: 0,
   } });
   expect(copied.status(), await copied.text()).toBe(201);

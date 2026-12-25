@@ -29,7 +29,7 @@ async function writeList(page, object, lines, invite) {
   }
   await expect(editor(view)).toHaveValue(lines.join('\n'));
   const archive = async () => (await page.request.get(`/api/boards/${board.id}/native-archive`, {
-    headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Shape-Labels': '1' },
   })).json();
   return {
     texts: async () => (await archive()).objects.map(({ text }) => text),
@@ -90,7 +90,7 @@ test('cartes mentales retirées par l’animateur : Tab dans la première puce d
       await grantByApi(page, board.id, await registerByApi(guest, 'Alex Liste'), 'editor');
       const { draftScope } = await (await page.request.get(`/api/boards/${board.id}`)).json();
       const response = await page.request.patch(`/api/boards/${board.id}/workshop/tools?participantTools=1`, {
-        headers: { 'X-MonApp-Account': user.id }, data: { draftScope, expectedVersion: 0, active: true, hidden: ['mindMaps'] },
+        headers: { 'X-Canevif-Account': user.id }, data: { draftScope, expectedVersion: 0, active: true, hidden: ['mindMaps'] },
       });
       expect(response.status()).toBe(200);
       await guest.goto(`/?board=${board.id}`);

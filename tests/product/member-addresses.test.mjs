@@ -11,7 +11,7 @@ async function workspace(t) {
   t.after(async () => { await app?.close(); await database.close(); });
   app = await startServer(database.path);
   const people = Object.fromEntries(await Promise.all(['owner', 'member', 'lea', 'outsider'].map(async name => [name, await account(app.url, name)])));
-  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
   const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${code(answer)}`); return answer.data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   for (const name of ['member', 'lea']) {

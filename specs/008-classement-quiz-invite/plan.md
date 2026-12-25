@@ -15,7 +15,7 @@ Une invitation existante peut être liée une seule fois à une exécution de qu
 | --- | --- |
 | Stack | Node.js 24, `node:sqlite`, SQLite avec clés étrangères actives, TypeScript et React. Aucun nouveau service ni dépendance. |
 | Points de raccord | Routeur et file d’écriture d’activité existants. Autorisation d’invitation native et contexte de présentation vivant. |
-| Activation | Seule la valeur explicite `MONAPP_AUDIENCE_QUIZ_RANKING=1` ouvre les nouveaux points d’entrée. L’origine HTTPS, la politique d’audience et les protections du tableau continuent de s’appliquer. La valeur est inactive par défaut. |
+| Activation | Seule la valeur explicite `CANEVIF_AUDIENCE_QUIZ_RANKING=1` ouvre les nouveaux points d’entrée. L’origine HTTPS, la politique d’audience et les protections du tableau continuent de s’appliquer. La valeur est inactive par défaut. |
 | Taille | 2 à 20 manches, 2 000 sièges simultanés par invitation et 2 000 répondants par activité selon les limites actuelles. Au plus 40 000 couples manche × inscrit et 2 000 lignes figées par résultat. |
 | Performance | Vérifier les objectifs déjà applicables à la collecte, à la publication et à la coédition sur un état à capacité maximale. Mesurer attente de file, durée du calcul et du commit, contention, erreurs et latence de l’édition séparément. |
 | Compatibilité | Schéma additif. Vues et classement membre inchangés. Le prédécesseur annoncé reste à identifier par commit et empreinte Linux, puis à exécuter sur des copies synthétiques. Choisir une image postérieure à la reconstruction des tables d’activité, sauf preuve explicite de compatibilité sur l’artefact exact. |

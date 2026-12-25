@@ -146,7 +146,7 @@ test('reactions and the laser reach a guest, who reacts too', async ({ browser }
     await expect(guest.getByTestId('celebration')).toBeAttached();
     const pointing = setInterval(() => host.send({ type: 'laser', points: [{ x: -20, y: 240 }, { x: 0, y: 240 }, { x: 20, y: 240 }] }), 120);
     try {
-      await expect.poll(() => guest.evaluate(({ x, y }) => [...document.querySelectorAll('canvas.monapp-canvas__surface[aria-hidden="true"]')].some(layer => {
+      await expect.poll(() => guest.evaluate(({ x, y }) => [...document.querySelectorAll('canvas.canevif-canvas__surface[aria-hidden="true"]')].some(layer => {
         if (!layer.width) return false;
         const { left, top, width } = layer.getBoundingClientRect();
         const ratio = layer.width / width;

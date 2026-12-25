@@ -18,7 +18,7 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
   const recorded = [];
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname;
-    if ([path(first), path(second)].includes(pathname)) recorded.push([pathname, request.method(), request.headers()['x-monapp-account']]);
+    if ([path(first), path(second)].includes(pathname)) recorded.push([pathname, request.method(), request.headers()['x-canevif-account']]);
   });
 
   const memberContext = await browser.newContext({ baseURL });

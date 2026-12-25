@@ -32,7 +32,7 @@ export const attachmentPreviewLength = request => binaryLength(request, attachme
 
 export function attachmentUploadInfo(request) {
   const length = binaryLength(request, attachmentLimits.fileBytes);
-  const encoded = onlyHeader(request, 'x-monapp-file-name');
+  const encoded = onlyHeader(request, 'x-canevif-file-name');
   if (!encoded || encoded.length > 2400) throw invalid('Nom de fichier invalide.');
   let filename;
   try { filename = decodeURIComponent(encoded); } catch { throw invalid('Nom de fichier invalide.'); }
@@ -46,7 +46,7 @@ export function attachmentVersion(request) {
 }
 
 export function attachmentWriteScope(request) {
-  return onlyHeader(request, 'x-monapp-draft-scope');
+  return onlyHeader(request, 'x-canevif-draft-scope');
 }
 
 export function createAttachmentTransfers() {

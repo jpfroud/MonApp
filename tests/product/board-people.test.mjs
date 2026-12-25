@@ -9,7 +9,7 @@ test('only the owner of a board reads who has access, with addresses and the day
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, editor, outsider] = await Promise.all(['owner', 'editor', 'outsider'].map(name => account(app.url, name)));
-  const call = (person, path, method = 'GET', body, pin = person.id) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': pin } });
+  const call = (person, path, method = 'GET', body, pin = person.id) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': pin } });
   const { data: { board } } = await call(owner, '/api/boards', 'POST', { name: 'Équipe' });
   const { data: { token } } = await call(owner, `/api/boards/${board.id}/invite`, 'POST', { role: 'editor' });
   assert.equal((await call(editor, '/api/invites/redeem', 'POST', { token })).status, 200);
@@ -31,7 +31,7 @@ test('a note published without its author never dates that person, one published
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
   const [owner, author] = await Promise.all(['owner', 'author'].map(name => account(app.url, name)));
-  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });
+  const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
   const { data: { board } } = await call(owner, '/api/boards', 'POST', { name: 'Rétrospective' });
   const { data: { token } } = await call(owner, `/api/boards/${board.id}/invite`, 'POST', { role: 'editor' });
   assert.equal((await call(author, '/api/invites/redeem', 'POST', { token })).status, 200);
@@ -57,9 +57,9 @@ test('a page opened under another account removes nobody', async t => {
   const share = `/api/boards/${board.id}/share`;
   assert.equal((await request(app.url, share, { cookie: owner.cookie, method: 'POST', body: { email: editor.email, role: 'editor' } })).status, 200);
   const remove = headers => request(app.url, `${share}?email=${encodeURIComponent(editor.email)}`, { cookie: owner.cookie, method: 'DELETE', headers });
-  assert.equal((await remove({ 'X-MonApp-Account': editor.id })).status, 403);
+  assert.equal((await remove({ 'X-Canevif-Account': editor.id })).status, 403);
   assert.equal((await request(app.url, `/api/boards/${board.id}`, { cookie: editor.cookie })).status, 200);
-  assert.equal((await remove({ 'X-MonApp-Account': owner.id })).status, 200);
+  assert.equal((await remove({ 'X-Canevif-Account': owner.id })).status, 200);
   assert.equal((await request(app.url, `/api/boards/${board.id}`, { cookie: editor.cookie })).status, 404);
 });
 

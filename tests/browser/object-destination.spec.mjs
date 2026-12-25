@@ -28,7 +28,7 @@ test('a board object stores a deliberate external link and its reader follows it
     await save.click();
     await expect(box.getByRole('alert')).toContainText('HTTP ou HTTPS');
 
-    const destination = 'https://figure.example.test/ouvrage?ref=monapp';
+    const destination = 'https://figure.example.test/ouvrage?ref=canevif';
     let opens = 0;
     await context.route('https://figure.example.test/**', async route => {
       opens++;

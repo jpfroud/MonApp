@@ -16,7 +16,7 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 ## Livré
 
 - **Socle** : phrase française comme clé, trous vérifiés à la compilation, pluriels, dates, nombres, tris et `lang` selon la langue. Un seul catalogue chargé ; aucun en français.
-- **Choix** sous la connexion et dans Réglages du compte, Profil. Repli de l’exploitation : `MONAPP_DEFAULT_LANGUAGE`.
+- **Choix** sous la connexion et dans Réglages du compte, Profil. Repli de l’exploitation : `CANEVIF_DEFAULT_LANGUAGE`.
 - **Serveur** : une phrase à trous part avec son modèle et ses valeurs ; `message` reste rempli en français pour une page plus ancienne.
 - **Anglais** : connexion, invitation, accueil, réglages personnels, partage, barres et menus du tableau, palettes des post-it, du texte, des formes, des zones, du dessin et des réactions, 180 messages du serveur.
 - **D et E** : administration, personnes, journaux, classification, jetons, imports, exports, fichiers et versions. Un journal s’affiche dans la langue de qui le lit, un fichier suit celle de qui l’exporte.
@@ -114,7 +114,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | Décision prise en autonomie | Raison |
 |---|---|
 | `message` reste rempli en français, la phrase et ses trous partent à côté | Un ancien client comprend encore le serveur |
-| La page envoie sa langue dans `X-MonApp-Language` quand le serveur écrit des mots sur le tableau : « Groupe 1 », « Copie liée », « Réponses » | Ces mots deviennent du contenu : ils naissent dans la langue de qui agit, puis ne changent plus. Une langue inconnue donne le français |
+| La page envoie sa langue dans `X-Canevif-Language` quand le serveur écrit des mots sur le tableau : « Groupe 1 », « Copie liée », « Réponses » | Ces mots deviennent du contenu : ils naissent dans la langue de qui agit, puis ne changent plus. Une langue inconnue donne le français |
 | « Objet sans texte », « Invité … », « Visiteur … » et « Étape masquée » se traduisent à l’affichage | Le serveur les écrit pour toute la salle ; chacun lit le sien |
 | Restent en français : SCIM, commandes d’exploitation, erreurs de démarrage, journal du serveur, erreurs internes, relais d’appel, consignes envoyées au modèle d’IA | Personne ne les lit dans l’interface |
 | Les parcours et les outils de mesure fixent leur navigateur en `fr-FR` | Playwright se présente en `en-US` et ouvrirait l’anglais |

@@ -58,7 +58,7 @@ async function setup(owner, viewer, rows, rowLayout) {
   }
   async function readFields() {
     return payload(await viewer.request.get(path + '/table-fields/' + object.id, {
-      headers: { 'X-MonApp-Table-Relations': '1' },
+      headers: { 'X-Canevif-Table-Relations': '1' },
     }));
   }
   return { object, fields, sent, open, snapshot, readFields };

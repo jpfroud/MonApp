@@ -10,7 +10,7 @@ const item = (page, name) => page.getByRole('menuitem', { name, exact: true });
 const field = page => page.getByTestId('table-cell-editor');
 const names = Array.from({ length: 23 }, (_, index) => `Tâche ${index + 1}`);
 const grid = [['Travail', 'Qui', 'État', 'Lien', 'Lieu', 'Avis'], ...names.map((name, index) => [name, `P${index + 1}`, 'Prêt', '', 'Lyon', 'Oui'])];
-const table = (rows, fields = {}) => ({ id: randomUUID(), type: 'table', x: 0, y: 0, w: rows[0].length * 200, h: rows.length * 80, text: `monapp-table/1\n${JSON.stringify(rows)}`, ...fields });
+const table = (rows, fields = {}) => ({ id: randomUUID(), type: 'table', x: 0, y: 0, w: rows[0].length * 200, h: rows.length * 80, text: `canevif/table\n${JSON.stringify(rows)}`, ...fields });
 const shot = (page, name) => process.env.SHOTS && page.waitForTimeout(600).then(() => page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
 
 async function openBoard(page, objects, view) {
@@ -29,7 +29,7 @@ async function visit(page, id) {
 }
 
 const read = async (page, id) => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0];
-const cells = async (page, id) => JSON.parse((await read(page, id)).text.slice('monapp-table/1\n'.length));
+const cells = async (page, id) => JSON.parse((await read(page, id)).text.slice('canevif/table\n'.length));
 
 /** Vue réelle, relue dans le calque du tableau : la page a pu bouger. */
 async function screen(page, { x, y }, view) {

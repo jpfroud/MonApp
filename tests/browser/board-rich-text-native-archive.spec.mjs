@@ -25,7 +25,7 @@ test('a downloaded rich board file imports through the library and restores styl
     ],
   };
   const source = await page.request.post('/api/boards/import', {
-    headers: { 'X-MonApp-Account': user.id },
+    headers: { 'X-Canevif-Account': user.id },
     data: { format: 'canevif-board', version: 2, name: 'Archive des notes de recette', scene: snapshot },
   });
   expect(source.status()).toBe(201);
@@ -60,10 +60,10 @@ test('a downloaded rich board file imports through the library and restores styl
     page.waitForRequest(request => new URL(request.url()).pathname === `/api/boards/${original.id}/native-archive` && request.method() === 'GET'),
     button(page, 'Exporter le tableau (JSON)').click(),
   ]);
-  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-monapp-account': user.id, 'x-monapp-native-archive-version': '3',
-    'x-monapp-native-archive-links': '1' });
+  expect(await exportRequest.allHeaders()).toMatchObject({ 'x-canevif-account': user.id, 'x-canevif-native-archive-version': '3',
+    'x-canevif-native-archive-links': '1' });
   const filename = download.suggestedFilename();
-  expect(filename).toMatch(/\.monapp\.json$/u);
+  expect(filename).toMatch(/\.canevif\.json$/u);
   const file = await readFile(await download.path());
   const parsed = JSON.parse(file.toString('utf8'));
   expect(parsed).toMatchObject({ format: 'canevif-board', version: 2, name: original.name });
@@ -85,7 +85,7 @@ test('a downloaded rich board file imports through the library and restores styl
     button(dialog, 'Importer').click(),
   ]);
   expect(saved.status()).toBe(201);
-  expect((await saved.request().allHeaders())['x-monapp-account']).toBe(user.id);
+  expect((await saved.request().allHeaders())['x-canevif-account']).toBe(user.id);
   const submitted = saved.request().postDataJSON();
   expect(submitted).not.toHaveProperty('objects');
   expect(submitted).toMatchObject({ format: 'canevif-board', version: 2, name: original.name,

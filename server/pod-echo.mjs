@@ -7,7 +7,7 @@
  */
 const whole = '*';
 
-export function createPodEcho({ pods, store, live, desks, report = error => console.error('MonApp pod echo:', error.code ?? error.name) }) {
+export function createPodEcho({ pods, store, live, desks, report = error => console.error('Canevif pod echo:', error.code ?? error.name) }) {
   const rooms = () => [...new Set(live.pages().map(({ boardId }) => boardId))];
   const show = {
     classification: ({ boardId, label }) => live.broadcast(boardId, { type: 'board-classification-changed', label }),

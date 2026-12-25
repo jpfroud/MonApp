@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, grantByApi, registerByApi, sharingView } from './support.mjs';
 
@@ -10,7 +10,7 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off', serviceWorkers: 'block
 
 test('an account change between board metadata and the WebSocket transfers no scene', async ({ browser }) => {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
   let boardPath;
   let ownerId;
   let replacementCookie;
@@ -18,7 +18,7 @@ test('an account change between board metadata and the WebSocket transfers no sc
   let switched = false;
   const edge = createServer((request, response) => {
     if (!switched && replacementCookie && request.url === boardPath + '?metadata=1&members=0'
-      && request.headers['x-monapp-account'] === ownerId) {
+      && request.headers['x-canevif-account'] === ownerId) {
       response.setHeader('Set-Cookie', replacementCookie + '; Path=/; HttpOnly; SameSite=Strict');
       switched = true;
     }
@@ -60,7 +60,7 @@ test('an account change between board metadata and the WebSocket transfers no sc
     boardPath = '/api/boards/' + board.id;
     expect((await owner.page.request.post(boardPath + '/share', { data: { email: reader.email, role: 'viewer' } })).status()).toBe(200);
     expect((await reader.page.request.get(boardPath)).status()).toBe(200);
-    const cookie = (await reader.context.cookies(origin)).find(item => item.name === 'monapp_session');
+    const cookie = (await reader.context.cookies(origin)).find(item => item.name === 'canevif_session');
     expect(Boolean(cookie)).toBe(true);
     replacementCookie = cookie.name + '=' + cookie.value;
 
@@ -76,7 +76,7 @@ test('an account change between board metadata and the WebSocket transfers no sc
     await expect(owner.page.getByRole('heading', { name: 'Ouvrez votre espace', exact: true })).toBeVisible();
     await expect(owner.page.getByTestId('board-canvas')).toHaveCount(0);
     expect(snapshots).toBe(0);
-    const denied = await reader.page.request.get(boardPath, { headers: { 'X-MonApp-Account': owner.user.id } });
+    const denied = await reader.page.request.get(boardPath, { headers: { 'X-Canevif-Account': owner.user.id } });
     expect(denied.status()).toBe(403);
     expect(await denied.json()).toMatchObject({ code: 'board_account_changed' });
   } finally {
@@ -91,7 +91,7 @@ test('an account change between board metadata and the WebSocket transfers no sc
 
 async function withHeldBoardOpening(browser, exercise) {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
   const releaseLive = Promise.withResolvers();
   const releaseRoster = Promise.withResolvers();
   const roster = Promise.withResolvers();
@@ -102,7 +102,7 @@ async function withHeldBoardOpening(browser, exercise) {
       gate.rosterRequests++;
       const end = response.end.bind(response);
       response.end = (body, ...args) => {
-        roster.resolve({ members: JSON.parse(body).members, accountPin: request.headers['x-monapp-account'] });
+        roster.resolve({ members: JSON.parse(body).members, accountPin: request.headers['x-canevif-account'] });
         void releaseRoster.promise.then(() => {
           if (!response.destroyed) end(body, ...args);
         });
@@ -191,7 +191,7 @@ test('a late owner roster cannot overwrite the redacted live roster after owners
     await share.click();
     expect((await gate.roster).members.some(member => member.email === successor.email)).toBe(true);
     const transfer = await page.request.post(`${gate.boardPath}/ownership`, { data: { userId: successor.user.id },
-      headers: { 'X-MonApp-Account': owner.user.id } });
+      headers: { 'X-Canevif-Account': owner.user.id } });
     expect(transfer.status()).toBe(200);
     gate.releaseLive();
     await expect(page.locator('#connection-status')).toContainText('En direct');

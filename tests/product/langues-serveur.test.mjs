@@ -51,7 +51,7 @@ test('les mots écrits sur un tableau suivent la page qui les demande, et le fra
 test('la page n’annonce sa langue que si ce n’est pas le français', () => {
   assert.deepEqual(languageHeader(), {});
   english({ 'Invité {code}': 'Guest {code}' });
-  assert.deepEqual(languageHeader(), { 'X-MonApp-Language': 'en' });
+  assert.deepEqual(languageHeader(), { 'X-Canevif-Language': 'en' });
   assert.deepEqual(['Invité 0123456789abcdef', 'Invité Paul'].map(pseudonymText), ['Guest 0123456789abcdef', 'Invité Paul']);
 });
 
@@ -87,7 +87,7 @@ test('un regroupement par couleur nomme ses zones dans la langue de la page', as
   const { draftScope } = (await request(app.url, path, { cookie: owner.cookie })).data;
   const titles = async (language, noteIds = objects.map(({ id }) => id)) => {
     const { data } = await request(app.url, `${path}/note-color-clusters/preview`, { cookie: owner.cookie, method: 'POST', body: { draftScope, requestId: randomUUID(), noteIds, titles: null },
-      headers: { Origin: app.url, 'X-MonApp-Account': owner.id, ...(language && { 'X-MonApp-Language': language }) } });
+      headers: { Origin: app.url, 'X-Canevif-Account': owner.id, ...(language && { 'X-Canevif-Language': language }) } });
     return data.groups?.map(({ frame }) => frame.text) ?? data.preview?.groups.map(({ frame }) => frame.text) ?? data;
   };
   assert.deepEqual(await titles(), ['Groupe 1', 'Groupe 2']);

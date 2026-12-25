@@ -22,7 +22,7 @@ test('the inbox clears stale excerpts when paging or updating finds access chang
     const req = route.request();
     const url = new URL(req.url());
     if (url.pathname === '/api/notifications/preferences') return route.continue();
-    pins.push(req.headers()['x-monapp-account']);
+    pins.push(req.headers()['x-canevif-account']);
     if (url.searchParams.has('cursor')) {
       cursorDenied = true;
       phase = 'second';

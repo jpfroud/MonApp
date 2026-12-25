@@ -38,7 +38,7 @@ try {
   const [origin, issuer] = ['https://127.0.0.1:4897', 'https://127.0.0.1:4898/realm'];
   const credential = randomUUID();
   const provider = createOidcTestProvider({ issuer, clientId: 'web', clientSecret: credential, loginScope: 'openid email profile', redirectUri: `${origin}/api/auth/oidc/callback` });
-  const config = oidcOptions({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: 'web', MONAPP_OIDC_CLIENT_SECRET: credential, MONAPP_OIDC_AUTO_LOGIN: '1' }, true, { fetch: provider.fetch });
+  const config = oidcOptions({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: 'web', CANEVIF_OIDC_CLIENT_SECRET: credential, CANEVIF_OIDC_AUTO_LOGIN: '1' }, true, { fetch: provider.fetch });
   const oidc = createOidc(config, auth, store, state);
   const address = index => `10.${index >> 16 & 255}.${index >> 8 & 255}.${index & 255}`;
   function browser(index) {

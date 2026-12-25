@@ -140,7 +140,7 @@ Chaque étape du lot 44 et le lot 78 ont eu la leur, par des agents, dans le cod
 
 **Où est l’image.** [Passe 51691852207](https://github.com/jpfroud/MonApp/actions/runs/51691852207), artefact 17810962208, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:a4f79a531ec74766f4142651261778f46eefca8c214228fda47d2f9c2e059905`, la même dans le journal de la passe et dans le fichier.
 
-**Contenu depuis `c2e490e9`** : lots 70 à 76, et du lot 44 la passation sans refus et PostgreSQL en option. Entre les deux, `openshift/monapp-template.json`, `Dockerfile` et `compose.yaml` ne changent pas, ni le schéma SQLite.
+**Contenu depuis `c2e490e9`** : lots 70 à 76, et du lot 44 la passation sans refus et PostgreSQL en option. Entre les deux, `openshift/canevif-template.json`, `Dockerfile` et `compose.yaml` ne changent pas, ni le schéma SQLite.
 
 ### Trois gels
 
@@ -419,12 +419,12 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
   - `version-rich-cells:17`, Firefox : l'essai demandait l'adresse d'une copie pendant que la page l'ouvrait. Il attend maintenant cette ouverture. L'aide `showVersion` attend aussi la frise avant de compter ses repères.
 - *Détection de secrets* : rouge sur `846f5af3` seulement, contrôle rejoué ici avec le même outil. Aucune exception.
 - *T22 reste ouvert* : la passe du commit figé est rouge, et le plantage de Firefox n'a pas de cause trouvée.
-- *Essais joués dans l'image* : elle fixe `MONAPP_SECURE_COOKIES=1`, ce qui interdit d'ajouter une personne sans invitation. Passer `MONAPP_SECURE_COOKIES=0` pour jouer un essai qui le fait.
+- *Essais joués dans l'image* : elle fixe `CANEVIF_SECURE_COOKIES=1`, ce qui interdit d'ajouter une personne sans invitation. Passer `CANEVIF_SECURE_COOKIES=0` pour jouer un essai qui le fait.
 - *Copie préparée pour la connexion obligatoire* : le conteneur la refuse tant qu'elle n'est pas en `0660`, comme le dit le [runbook](../../../docs/operations/runbook.md).
 
 ### Décisions prises pour `7fd81eda`
 
-- `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION` gardent leur valeur de départ dans les modèles. Le passage à 1 a été demandé par le pilotage juste avant le gel, puis refusé par le contrôle automatique de cette session : le propriétaire décidera. Le guide passe déjà ces deux paramètres à 1.
+- `CANEVIF_VISITOR_LINKS` et `CANEVIF_VISITOR_CONTRIBUTION` gardent leur valeur de départ dans les modèles. Le passage à 1 a été demandé par le pilotage juste avant le gel, puis refusé par le contrôle automatique de cette session : le propriétaire décidera. Le guide passe déjà ces deux paramètres à 1.
 - La mesure d'interruption garde un client d'essai : elle dit ce que fait le serveur, pas le délai de reconnexion de la page.
 - Laissé, mineur : la molette ne fait rien quand le pointeur est juste sur la ligne entre deux rangées d'un tableau de cellules.
 
@@ -497,7 +497,7 @@ Modèle à suivre : la dixième, `4b484701`, plus haut.
 
 **Causes des échecs.** 29 par moteur comparent la vue envoyée à `{ x, y, zoom }`, alors que le lot 27 y ajoute `width` et `height`. `comment-mode:319` attend l’ancien message au téléphone, `zone-palette:194` l’ancienne taille d’une zone à 390 px : deux changements voulus du lot 27. Ces 31 essais s’arrêtaient là. Corrigés dans une copie de `e45dd7c3`, ils passent sous les trois moteurs, étapes suivantes comprises ; `sticky-frame-drop:348` échoue encore parfois sous Firefox, car il lit `sent` avant que Playwright ait signalé l’envoi. Avec une attente à cet endroit : 4 sur 4. Les corrections sont poussées avec cette fiche. Restent `content-library:820` et `facilitator-lock:231` (Chromium), expliqués plus bas, et `moving-gif:51` sous WebKit, qui arrête l’image une fraction de seconde après l’avoir lue ; rejoué, 4 sur 4.
 
-**Trouvé au retour, écrit dans le guide.** Sous les deux anciennes versions, une étape masquée du plan est livrée à un visiteur en lecture seule. Servir l’ancienne avec `MONAPP_VISITOR_LINKS=0` l’évite : essayé. Une grille mêlée ne se déplace pas, sous `21e63d8` non plus ; y supprimer un post-it peut la laisser bloquée au retour de la nouvelle version, jusqu’à la suppression d’un autre post-it.
+**Trouvé au retour, écrit dans le guide.** Sous les deux anciennes versions, une étape masquée du plan est livrée à un visiteur en lecture seule. Servir l’ancienne avec `CANEVIF_VISITOR_LINKS=0` l’évite : essayé. Une grille mêlée ne se déplace pas, sous `21e63d8` non plus ; y supprimer un post-it peut la laisser bloquée au retour de la nouvelle version, jusqu’à la suppression d’un autre post-it.
 
 **À corriger, pour le lot 24.** `facilitator-lock:231` échoue à chaque fois depuis la file de commandes : si un collègue verrouille la même sélection entre l’appui et le relâchement du bouton, le clic la déverrouille sans message. La commande part de l’état au relâchement ; elle devait garder l’intention vue à l’appui. `content-library:820` échoue souvent : l’essai choisit tout avant que l’objet reçu du serveur soit affiché.
 
@@ -619,7 +619,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone, 120 personnes à la fois sur ce commit.
 - Plusieurs objets déplacés avec les flèches : une annulation par objet, comme dans `856a63a`.
 - Le guide a été écrit après `f71e6d64` : il est dans le paquet, pas dans les fichiers de ce commit.
-- Une phrase du guide est plus récente que le paquet remis : ne pas copier `monapp.sqlite` seul à la main. Le chemin du guide n’est pas concerné, car il sauvegarde avec `scripts/backup.mjs`. L’intégration l’a mesuré après un arrêt forcé : 338 tableaux sur 338 avec la sauvegarde, 337 avec le fichier seul.
+- Une phrase du guide est plus récente que le paquet remis : ne pas copier `canevif.sqlite` seul à la main. Le chemin du guide n’est pas concerné, car il sauvegarde avec `scripts/backup.mjs`. L’intégration l’a mesuré après un arrêt forcé : 338 tableaux sur 338 avec la sauvegarde, 337 avec le fichier seul.
 - Un cas du raccourci n’a pas de test, car il demande une touche entre un refus du serveur et l’image suivante : la modification refusée cachait celle d’un autre membre. Trouvé à la relecture, corrigé par prudence.
 
 ### Décisions prises en autonomie

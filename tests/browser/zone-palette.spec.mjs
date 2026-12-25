@@ -28,7 +28,7 @@ async function setBounds(page, boardId) {
   const { draftScope } = await scene(page, boardId);
   const bounds = { width: 1100, height: 600 };
   const update = await page.request.patch(`/api/boards/${boardId}/appearance/canvas-bounds`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds, draftScope },
   });
   expect(update.status()).toBe(200);
 }

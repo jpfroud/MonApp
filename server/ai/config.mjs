@@ -139,7 +139,7 @@ const plainRecord = value => value !== null && typeof value === 'object' && !Arr
 
 /** Plusieurs modèles : `{ "default": …, "functions": { "themes": … }, "models": [ { "name": …, "baseUrl": …, "model": … } ] }`. */
 function readModelsFile(path, secrets, functions, problems) {
-  const source = 'MONAPP_AI_MODELS_FILE';
+  const source = 'CANEVIF_AI_MODELS_FILE';
   let value;
   const text = smallFile(path, source, 256 * 1024);
   try { value = JSON.parse(text); } catch { throw new ConfigProblem(phrase('{name} : le fichier n’est pas du JSON valide.', { name: source })); }
@@ -165,7 +165,7 @@ function readModelsFile(path, secrets, functions, problems) {
     };
     // Qui écrit cette liste n’a pas forcément le droit de lire les secrets : il ne peut pas en désigner un autre, comme celui du SSO.
     const outside = ['keyFile', 'headersFile'].filter(key => entry[key] !== undefined && !(typeof entry[key] === 'string' && normalize(entry[key]).startsWith(`${secrets}/`)));
-    if (outside.length) { problems.push(phrase('Modèle « {name} », "{field}" : le fichier se trouve dans le dossier {folder}, que règle MONAPP_AI_SECRETS_DIR.', { name, field: outside[0], folder: secrets })); continue; }
+    if (outside.length) { problems.push(phrase('Modèle « {name} », "{field}" : le fichier se trouve dans le dossier {folder}, que règle CANEVIF_AI_SECRETS_DIR.', { name, field: outside[0], folder: secrets })); continue; }
     if (value.models.length > 1 && !String(entry.label ?? '').trim()) problems.push(phrase('Modèle « {name} », "label" manque : le nom montré aux personnes avant leur premier envoi vers ce modèle.', { name }));
     models.set(name, readModel(name, read, field => phrase('Modèle « {name} », "{field}"', { name, field: fields[field] }), problems));
   }
@@ -185,22 +185,22 @@ function readModelsFile(path, secrets, functions, problems) {
  * variables ; plusieurs, dans un fichier. `functions` nomme les fonctions auxquelles l’exploitation peut donner un modèle.
  */
 export function readAiConfig(env, functions) {
-  const read = name => env[`MONAPP_AI_${name}`]?.trim() || undefined;
+  const read = name => env[`CANEVIF_AI_${name}`]?.trim() || undefined;
   const single = Object.keys(fields).filter(read);
   if (!single.length && !shared.some(read)) return { configured: false, problems: [] };
   const problems = [];
   const attempt = collector(problems);
-  const integer = (name, fallback, least, most) => attempt(() => integerIn(read(name), `MONAPP_AI_${name}`, fallback, least, most), fallback);
+  const integer = (name, fallback, least, most) => attempt(() => integerIn(read(name), `CANEVIF_AI_${name}`, fallback, least, most), fallback);
   let found;
   if (read('MODELS_FILE')) {
-    if (single.length) problems.push(phrase('MONAPP_AI_MODELS_FILE décrit déjà les modèles : retirez {names}.', { names: single.map(name => `MONAPP_AI_${name}`).join(', ') }));
+    if (single.length) problems.push(phrase('CANEVIF_AI_MODELS_FILE décrit déjà les modèles : retirez {names}.', { names: single.map(name => `CANEVIF_AI_${name}`).join(', ') }));
     found = attempt(() => readModelsFile(read('MODELS_FILE'), normalize(read('SECRETS_DIR') ?? '/run/secrets/canevif-ai').replace(/\/+$/u, ''), functions, problems));
   } else {
-    const model = readModel('principal', read, name => `MONAPP_AI_${name}`, problems);
+    const model = readModel('principal', read, name => `CANEVIF_AI_${name}`, problems);
     found = { models: new Map([[model.name, model]]), first: model.name, chosen: {} };
   }
   const personal = read('PERSONAL_BOARDS') ?? '1';
-  if (!['0', '1'].includes(personal)) problems.push(phrase('MONAPP_AI_PERSONAL_BOARDS : 1 permet l’IA sur les tableaux hors d’un espace, 0 la refuse.'));
+  if (!['0', '1'].includes(personal)) problems.push(phrase('CANEVIF_AI_PERSONAL_BOARDS : 1 permet l’IA sur les tableaux hors d’un espace, 0 la refuse.'));
   const limits = { person: integer('PERSON_PER_HOUR', 60, 1, 10_000), space: integer('SPACE_PER_HOUR', 600, 1, 100_000),
     total: integer('TOTAL_PER_HOUR', 3000, 1, 1_000_000), concurrent: integer('CONCURRENT', 4, 1, 100) };
   return { configured: true, problems, ...(!problems.length && { settings: { ...found, limits, personalBoards: personal === '1' } }) };

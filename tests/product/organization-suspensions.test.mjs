@@ -19,7 +19,7 @@ async function workspace(t, { installed = true } = {}) {
   const people = {};
   for (const name of ['owner', 'admin', 'lea', 'member', 'outsider']) people[name] = await account(app.url, name);
   const call = (person, path, method = 'GET', body, headers) => request(app.url, path, {
-    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-MonApp-Account': person.id }) });
+    cookie: person?.cookie, method, body, headers: headers ?? (person && { 'X-Canevif-Account': person.id }) });
   const ok = async (...args) => { const { status, data } = await call(...args); assert.ok(status < 300, `${args[2] ?? 'GET'} ${args[1]} : ${status} ${data?.code}`); return data; };
   const { organization } = await ok(people.owner, '/api/organizations', 'POST', { name: 'Atelier' });
   const path = `/api/organizations/${organization.id}`;
@@ -63,7 +63,7 @@ test('each role gets the answer of the rights matrix, and a refused batch change
   assert.equal(code(await f.suspend(f.admin, f.lea, f.owner)), '403 forbidden');
   assert.equal(code(await f.suspend(f.admin, f.lea, f.outsider)), '404 organization_member_not_found');
   assert.equal((await f.call(f.lea, `/api/boards/${f.shared.id}`)).status, 200, 'Léa n’a pas été touchée par le lot refusé');
-  assert.equal(code(await f.call(f.admin, suspensions, 'POST', { userIds: [f.lea.id] }, { 'X-MonApp-Account': f.owner.id })), '403 membership_account_changed');
+  assert.equal(code(await f.call(f.admin, suspensions, 'POST', { userIds: [f.lea.id] }, { 'X-Canevif-Account': f.owner.id })), '403 membership_account_changed');
   assert.equal(code(await f.call(f.admin, suspensions, 'POST', { userIds: [f.lea.id] }, {})), '403 membership_account_changed');
   for (const userIds of [[], [f.lea.id, f.lea.id], Array.from({ length: 51 }, (_, index) => `personne-${index}`), 'lea']) {
     assert.equal((await f.call(f.admin, suspensions, 'POST', { userIds })).status, 400);

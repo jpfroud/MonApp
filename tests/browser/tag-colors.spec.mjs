@@ -67,8 +67,8 @@ async function importBoard(page, objects, stickyTags) {
 
 /** Une autre connexion de la même personne : elle écrit sans passer par l’écran. */
 async function elsewhere(page, baseURL, boardId) {
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
-  const peer = connectBoard(baseURL, boardId, `monapp_session=${session.value}`);
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
+  const peer = connectBoard(baseURL, boardId, `canevif_session=${session.value}`);
   await peer.open;
   const { draftScope } = await peer.next(message => message.type === 'snapshot');
   return { close: () => peer.close(), async write(body) {
@@ -187,7 +187,7 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
   await expect.poll(async () => paints(page, await thumbnail.screenshot(), green)).toBe(true);
   await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
   const dialog = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
-  await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({ name: 'couleurs.monapp.json', mimeType: 'application/json', buffer: archive });
+  await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({ name: 'couleurs.canevif.json', mimeType: 'application/json', buffer: archive });
   await button(dialog, 'Importer').click();
   await expect.poll(() => new URL(page.url()).searchParams.get('board')).not.toBe(null);
   const copy = new URL(page.url()).searchParams.get('board');
@@ -277,7 +277,7 @@ test('une réaction peinte sur une étiquette ne montre que ses personnes', asyn
   await registerByApi(page, 'Camille');
   const { board } = await importBoard(page, [under, over], [{ label: 'Entretiens avec les clients', color: green }]);
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const path = `/api/boards/${board.id}/sticky-reactions/${over.id}`;
   const { createdRevision } = await (await page.request.get(`${path}?revision=0`, { headers })).json();
   expect((await page.request.put(path, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
@@ -322,7 +322,7 @@ test('un clic devenu impossible pendant l’appui se dit', async ({ page, baseUR
 });
 
 test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
-  const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+  const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
   test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -343,7 +343,7 @@ test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
     await registerByApi(owner, 'Camille');
     const tagged = note('Un', -300, ['Urgent']);
     const { board } = await importBoard(owner, [tagged], [{ label: 'Urgent', color: blue }]);
-    const headers = { 'X-MonApp-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id, Origin: baseURL };
+    const headers = { 'X-Canevif-Account': (await (await owner.request.get('/api/auth/me')).json()).user.id, Origin: baseURL };
     expect((await owner.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 }, headers })).status()).toBe(200);
     const link = await owner.request.post(`/api/boards/${board.id}/visitor-link`, { data: { durationHours: 1 }, headers });
     expect(link.status()).toBe(201);

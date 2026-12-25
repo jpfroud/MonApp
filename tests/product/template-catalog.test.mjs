@@ -66,7 +66,7 @@ test('chaque modèle livré existe dans chaque langue, avec le même dessin et t
 });
 
 test('un fichier invalide est refusé avec son nom', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'monapp-templates-'));
+  const folder = await mkdtemp(join(tmpdir(), 'canevif-templates-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const [file] = readdirSync(templateFolder).filter(name => name.endsWith('.json'));
   const valid = JSON.parse(readFileSync(new URL(file, templateFolder), 'utf8'));

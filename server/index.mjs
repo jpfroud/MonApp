@@ -177,14 +177,14 @@ function json(response, status, data) {
 }
 
 function organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin = false } = {}) {
-  const pins = request.headersDistinct['x-monapp-account'];
+  const pins = request.headersDistinct['x-canevif-account'];
   return { kind: 'member', accountId: user.id, sessionHash, accountPins: pins ?? (requireAccountPin ? [] : undefined) };
 }
 
 /** Une page ouverte ne modifie pas l’espace au nom du compte qui l’a remplacée. Quand plusieurs personnes administrent, toute écriture nomme le compte affiché. */
 function administrationPrincipal(request, user, sessionHash, { pinRequired = false, ...options } = {}) {
   const principal = organizationMemberPrincipal(request, user, sessionHash, options);
-  const pins = request.headersDistinct['x-monapp-account'];
+  const pins = request.headersDistinct['x-canevif-account'];
   if (request.method !== 'GET' && (pins || pinRequired) && (pins?.length !== 1 || pins[0] !== user.id)) {
     throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
   }
@@ -235,7 +235,7 @@ function requireBoardAccount({ accountPins }, userId) {
 }
 
 function requireVisitorCommentAccount(request, userId) {
-  const pins = request.headersDistinct['x-monapp-account'];
+  const pins = request.headersDistinct['x-canevif-account'];
   if (pins?.length !== 1 || pins[0] !== userId) {
     throw new RequestError(403, 'visitor_comment_account_changed', 'Rouvrez le tableau avec le compte actif.');
   }
@@ -246,11 +246,11 @@ function failNotFound() {
 }
 
 function requestUrl(request) {
-  try { return new URL(request.url, 'http://monapp.local'); } catch { throw invalid('Adresse de requête invalide.'); }
+  try { return new URL(request.url, 'http://canevif.local'); } catch { throw invalid('Adresse de requête invalide.'); }
 }
 
 function requireVersionAccount(request, userId) {
-  const pins = request.headersDistinct['x-monapp-account'];
+  const pins = request.headersDistinct['x-canevif-account'];
   if (pins?.length !== 1 || pins[0] !== userId) {
     throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
   }
@@ -297,14 +297,14 @@ async function readJson(request, optional = false, maximum = bodyLimit, transfer
 }
 
 function requireImportAccount(request, userId) {
-  const pins = request.headersDistinct['x-monapp-account'];
+  const pins = request.headersDistinct['x-canevif-account'];
   if (pins?.length !== 1 || pins[0] !== userId) {
     throw new RequestError(403, 'board_import_account_changed', 'Le compte actif a changé. Rouvrez la bibliothèque pour importer.');
   }
 }
 
 function nativeArchiveShapeLabels(request, richArchive) {
-  const support = request.headersDistinct['x-monapp-native-archive-shape-labels'];
+  const support = request.headersDistinct['x-canevif-native-archive-shape-labels'];
   if (!support) return false;
   if (!richArchive || support.length !== 1 || support[0] !== '1') {
     throw invalid('Les libellés de forme enrichis exigent une archive native de version 2 ou 3.');
@@ -314,12 +314,12 @@ function nativeArchiveShapeLabels(request, richArchive) {
 
 /** Une page d’avant refuserait un format surligné : seule celle qui l’annonce le reçoit. */
 const readsHighlights = request => {
-  const support = request.headersDistinct['x-monapp-text-highlights'];
+  const support = request.headersDistinct['x-canevif-text-highlights'];
   return support?.length === 1 && support[0] === '1';
 };
 
 function nativeArchiveCellFormats(request, richArchive) {
-  const support = request.headersDistinct['x-monapp-native-archive-cell-formats'];
+  const support = request.headersDistinct['x-canevif-native-archive-cell-formats'];
   if (!support) return false;
   if (!richArchive || support.length !== 1 || support[0] !== '1') {
     throw invalid('Les formats enrichis des cellules exigent une archive native de version 2 ou 3.');
@@ -381,33 +381,33 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
   else createReadStream(path).on('error', () => response.destroy()).pipe(response);
 }
 
-export function createMonAppServer({
-  dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.MONAPP_PREVIOUS_STATIC,
-  secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
+export function createCanevifServer({
+  dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
+  secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
-  mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
-  generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
+  mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
+  generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   const defaultLanguage = fallbackLanguage(env);
   let maintenance = true;
-  const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
+  const canvasWriteBatching = groupCanvasWrites ?? (env.CANEVIF_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
-  const hasPublicOrigin = Boolean(env.MONAPP_PUBLIC_ORIGIN);
+  const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
   const allowsBoardReadGrants = hasPublicOrigin
     ? request => secureCookies && ingress.allowsHost(request)
     : ingress.allowsLoopback;
-  const allowsBoardNoteGrants = env.MONAPP_BOARD_NOTE_API === '1' ? allowsBoardReadGrants : undefined;
+  const allowsBoardNoteGrants = env.CANEVIF_BOARD_NOTE_API === '1' ? allowsBoardReadGrants : undefined;
   if (allowsBoardNoteGrants && hasPublicOrigin && !secureCookies) {
-    throw new Error('MONAPP_BOARD_NOTE_API requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_NOTE_API requires secure cookies at a public HTTPS origin');
   }
-  const noteApiOrigin = allowsBoardNoteGrants && hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
-  const callsEnabled = env.MONAPP_BOARD_CALLS === '1';
+  const noteApiOrigin = allowsBoardNoteGrants && hasPublicOrigin ? new URL(env.CANEVIF_PUBLIC_ORIGIN).origin : null;
+  const callsEnabled = env.CANEVIF_BOARD_CALLS === '1';
   const allowsCalls = callsEnabled || groupCallRuntime ? (hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback) : undefined;
   if (callsEnabled && hasPublicOrigin && !secureCookies) {
-    throw new Error('MONAPP_BOARD_CALLS requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_CALLS requires secure cookies at a public HTTPS origin');
   }
   if (groupCallTest && (!allowsCalls || !hasPublicOrigin || !secureCookies || !groupCallTest.groupRelay)) {
     throw new Error('Group call tests need an injected relay and a canonical HTTPS origin with secure cookies');
@@ -423,7 +423,7 @@ export function createMonAppServer({
     throw new Error('Group screen tests need live signal checks and a private media source control');
   }
   const groupSignals = groupSignalOptions && createBoardCallSignalGateway({
-    publicOrigin: env.MONAPP_PUBLIC_ORIGIN, relayOrigin: groupSignalOptions.relayOrigin,
+    publicOrigin: env.CANEVIF_PUBLIC_ORIGIN, relayOrigin: groupSignalOptions.relayOrigin,
     verifyMediaToken: token => groupSignalOptions.tokens.verifyParticipant(token),
     resolveAdmission(request, scope) {
       const session = auth.readSession(request);
@@ -441,14 +441,14 @@ export function createMonAppServer({
   });
   const groupCalls = groupAdapter && { createGroupAdmissions: createBoardCallAdmissions, groupRelay: groupAdapter.groupRelay,
     confirmGroupCutoff: groupAdapter.confirmGroupCutoff, onGroupAdmissionClosed: admission => groupSignals?.fence(admission),
-    ...(groupSignalOptions && { signalUrl: new URL('/signal', env.MONAPP_PUBLIC_ORIGIN).href.replace(/^https:/u, 'wss:'),
+    ...(groupSignalOptions && { signalUrl: new URL('/signal', env.CANEVIF_PUBLIC_ORIGIN).href.replace(/^https:/u, 'wss:'),
       issueParticipant: parameters => groupSignalOptions.tokens.issueParticipant(parameters) }),
     ...(setScreenSources && { groupScreens: { setSources: setScreenSources,
       establishedTransportFor: admission => groupSignals.establishedTransportFor(admission) } }) };
   const issueTurnCredentials = allowsCalls && !groupCallRuntime ? callTurnCredentials(env) : undefined;
-  const allowsRecording = env.MONAPP_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
+  const allowsRecording = env.CANEVIF_BOARD_RECORDING === '1' ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
   if (allowsRecording && hasPublicOrigin && !secureCookies) {
-    throw new Error('MONAPP_BOARD_RECORDING requires secure cookies at a public HTTPS origin');
+    throw new Error('CANEVIF_BOARD_RECORDING requires secure cookies at a public HTTPS origin');
   }
   const transcriber = transcriptionTest ?? createTranscriber(transcriptionConfig(env));
   const allowsTranscription = transcriber.enabled ? hasPublicOrigin ? ingress.allowsHost : ingress.allowsLoopback : undefined;
@@ -462,7 +462,7 @@ export function createMonAppServer({
     const remaining = Math.floor(lease.validUntil - organizationSsoNow());
     if (remaining <= 0) throw new RequestError(403, 'organization_sso_required',
       'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
-    response.setHeader('X-MonApp-View-Lease-Ms', String(remaining));
+    response.setHeader('X-Canevif-View-Lease-Ms', String(remaining));
   }
   const organizationSsoProfile = oidcConfig && {
     issuer: oidcConfig.issuer,
@@ -473,19 +473,19 @@ export function createMonAppServer({
   const organizationSsoRuntime = organizationSsoRuntimeEnabled(env, organizationSsoProfile);
   const scimConfig = scimOptions(env, secureCookies, oidcConfig);
   const visitorOrigin = visitorLinkOrigin(env, secureCookies);
-  const visitorContributionEnabled = visitorOrigin !== null && env.MONAPP_VISITOR_CONTRIBUTION === '1';
-  const visitorHistoryV13StylesEnabled = visitorContributionEnabled && env.MONAPP_VISITOR_HISTORY_V13_STYLES === '1';
+  const visitorContributionEnabled = visitorOrigin !== null && env.CANEVIF_VISITOR_CONTRIBUTION === '1';
+  const visitorHistoryV13StylesEnabled = visitorContributionEnabled && env.CANEVIF_VISITOR_HISTORY_V13_STYLES === '1';
   const versionEmbedsOrigin = versionEmbedOrigin(env, secureCookies);
   const liveBoardEmbedsOrigin = liveBoardEmbedOrigin(env, secureCookies);
-  const audienceEnabled = env.MONAPP_ACTIVITY_AUDIENCE === '1';
-  const audienceQuizRankingEnabled = env.MONAPP_AUDIENCE_QUIZ_RANKING === '1';
+  const audienceEnabled = env.CANEVIF_ACTIVITY_AUDIENCE === '1';
+  const audienceQuizRankingEnabled = env.CANEVIF_AUDIENCE_QUIZ_RANKING === '1';
   if (audienceQuizRankingEnabled && !audienceEnabled) {
-    throw new Error('MONAPP_AUDIENCE_QUIZ_RANKING requires MONAPP_ACTIVITY_AUDIENCE');
+    throw new Error('CANEVIF_AUDIENCE_QUIZ_RANKING requires CANEVIF_ACTIVITY_AUDIENCE');
   }
   if (audienceEnabled && (!secureCookies || !hasPublicOrigin)) {
     throw new Error('Activity audience requires secure cookies and a canonical HTTPS public origin');
   }
-  const audienceOrigin = audienceEnabled ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null;
+  const audienceOrigin = audienceEnabled ? new URL(env.CANEVIF_PUBLIC_ORIGIN).origin : null;
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const publishComments = (boardId, comments) => { for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment }); };
@@ -495,7 +495,7 @@ export function createMonAppServer({
   const storeRules = {
     // À plusieurs pods, chacun doit relire ce que signe un autre.
     processSecret: processSecret(env, { required: Boolean(podSetting) }),
-    mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
+    mindMapBranchStyles, stickyReactionNames: env.CANEVIF_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
@@ -506,7 +506,7 @@ export function createMonAppServer({
   };
   let desks, live, podRelay, podRights;
   // Le média d’un appel de groupe et ses admissions vivent dans un seul processus (lot 44, étape D6).
-  if (podSetting && groupAdapter) throw Object.assign(new Error('MONAPP_POD_PORT : les appels de groupe ne servent pas encore à plusieurs pods.'), { code: 'pods_refused' });
+  if (podSetting && groupAdapter) throw Object.assign(new Error('CANEVIF_POD_PORT : les appels de groupe ne servent pas encore à plusieurs pods.'), { code: 'pods_refused' });
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */
   const tends = () => !pods || pods.tends();
@@ -528,14 +528,14 @@ export function createMonAppServer({
   const sharedState = openShared(dbPath);
   const sharedLimits = createSharedLimits({ state: sharedState, secret: createProcessKeys(storeRules.processSecret)('limits') });
   const assistant = createAssistant(aiOptions?.env ?? env, { ...aiOptions, ...pods && { limits: sharedLimits } });
-  if (assistant.config.problems.length) console.error('MonApp AI: incomplete settings, run node server/ai/check.mjs');
+  if (assistant.config.problems.length) console.error('Canevif AI: incomplete settings, run node server/ai/check.mjs');
   const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
   const activityWrites = pods ? createBoardWriteQueues(store.commitActivityRequests, { boardOf: pods.fence.board, guard: pods.guard })
     : createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
-    report: phase => console.error('MonApp quiz publication cleanup:', phase), enter: pods?.enter,
+    report: phase => console.error('Canevif quiz publication cleanup:', phase), enter: pods?.enter,
   });
   const oidc = createOidc(oidcConfig, auth, store, sharedState);
   const visitorComments = createVisitorCommentLive();
@@ -553,9 +553,9 @@ export function createMonAppServer({
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
-    report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
-    report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor audience:', error.code ?? error.name) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
@@ -571,19 +571,19 @@ export function createMonAppServer({
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
-    const failed = error => console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
+    const failed = error => console.error('Canevif session cleanup:', error.code ?? error.name, error.errcode ?? '');
     try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
     Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.attachments.pruneExpired(); } catch (error) { console.error('MonApp attachment cleanup:', error.code ?? error.name); }
-    try { store.liveWorkshops.sweep(); } catch (error) { console.error('MonApp live workshop cleanup:', error.code ?? error.name); }
+    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', error.code ?? error.name); }
+    try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', error.code ?? error.name); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
+    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('Canevif import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
@@ -643,32 +643,32 @@ export function createMonAppServer({
   const visitorCleanup = visitorOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.visitorLinks.prune(); } catch (error) {
-      console.error('MonApp visitor link cleanup:', error.code ?? error.name);
+      console.error('Canevif visitor link cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
-      console.error('MonApp activity audience cleanup:', error.code ?? error.name);
+      console.error('Canevif activity audience cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.versionEmbeds.pruneExpired(); } catch (error) {
-      console.error('MonApp version embed cleanup:', error.code ?? error.name);
+      console.error('Canevif version embed cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
 
   const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
-      console.error('MonApp live board embed cleanup:', error.code ?? error.name);
+      console.error('Canevif live board embed cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
 
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
-    void oidc.endSessions(ended).catch(error => console.error('MonApp sign-in cleanup:', error.code ?? error.name));
+    void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', error.code ?? error.name));
     for (const hash of ended) live.endSession(hash, { renewed });
   }
 
@@ -725,7 +725,7 @@ export function createMonAppServer({
   }
 
   function requireAttachmentAccount(request, userId) {
-    const pins = request.headersDistinct['x-monapp-account'];
+    const pins = request.headersDistinct['x-canevif-account'];
     if (pins?.length !== 1 || pins[0] !== userId) {
       throw new RequestError(403, 'attachment_account_changed', 'Le compte actif a changé. Rouvrez les fichiers du tableau.');
     }
@@ -911,7 +911,7 @@ export function createMonAppServer({
         return json(response, 200, store.boardReadGrants.items(digest, boardId, boardReadPageQuery(url.searchParams)));
       } catch (error) {
         if (error instanceof RequestError) {
-          if (error.status === 401) response.setHeader('WWW-Authenticate', 'Bearer realm="MonApp"');
+          if (error.status === 401) response.setHeader('WWW-Authenticate', 'Bearer realm="Canevif"');
           if (error.status === 429) response.setHeader('Retry-After', '60');
         }
         throw error;
@@ -930,7 +930,7 @@ export function createMonAppServer({
         let finish = reserveLiveEmbedTransfer('download', address);
         try {
           const { body, etag, leaseMs } = store.liveBoardEmbeds.read(embed[1], versionEmbedBearer(request));
-          const headers = { ETag: etag, 'X-MonApp-View-Lease-Ms': String(leaseMs), 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
+          const headers = { ETag: etag, 'X-Canevif-View-Lease-Ms': String(leaseMs), 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
           if (request.headersDistinct['if-none-match']?.length === 1 && request.headersDistinct['if-none-match'][0] === etag) {
             finish();
             response.writeHead(304, headers);
@@ -1287,7 +1287,7 @@ export function createMonAppServer({
     }
     const sessionMatch = /^\/api\/auth\/sessions(?:\/([^/]+))?$/.exec(path);
     if (sessionMatch && method === 'DELETE') {
-      const pins = request.headersDistinct['x-monapp-account'];
+      const pins = request.headersDistinct['x-canevif-account'];
       // Une page ouverte avant cette version n’envoie pas d’en-tête : sa session suffit.
       if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
         throw new RequestError(403, 'account_changed', 'Le compte actif a changé. Rouvrez vos sessions.');
@@ -1589,7 +1589,7 @@ export function createMonAppServer({
       }
       if (section === 'retention') {
         if (target ? method !== 'PUT' || url.search : method !== 'GET') return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'board_retention_account_changed', 'Rouvrez la rétention avec le compte actif.');
         }
@@ -1602,7 +1602,7 @@ export function createMonAppServer({
       }
       if (section === 'sso') {
         if (target !== 'preflight' || method !== 'GET' || url.search) return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'sso_preflight_account_changed', 'Rouvrez le bilan SSO avec le compte actif.');
         }
@@ -1613,7 +1613,7 @@ export function createMonAppServer({
       if (section === 'data-discovery') {
         const reportRequest = target === 'report' && method === 'GET';
         if (!reportRequest && ((target && target !== 'schedule') || url.search || (method !== 'GET' && method !== 'PUT'))) return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'discovery_account_changed', 'Rouvrez la détection avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (reportRequest) {
@@ -1627,7 +1627,7 @@ export function createMonAppServer({
           : store.discovery.save(organizationId, user.id, input, principal));
       }
       if (section === 'classification') {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (target === 'automation-impact' && method === 'GET') {
@@ -1685,7 +1685,7 @@ export function createMonAppServer({
         return json(response, 200, store.organizationAudit.list(organizationId, user.id, auditQuery(url.searchParams), principal));
       }
       if (section === 'audit' && (target === 'export' || target === 'changes') && method === 'GET') {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'audit_account_changed', 'Le compte actif a changé. Rouvrez le journal d’audit.');
         }
@@ -1700,7 +1700,7 @@ export function createMonAppServer({
         }).end(csv);
       }
       if (section === 'directory-groups' && !target && method === 'GET') {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'directory_group_account_changed', 'Le compte actif a changé. Rouvrez le catalogue des groupes.');
         }
@@ -1820,7 +1820,7 @@ export function createMonAppServer({
       const spaceId = segment(encodedSpace);
       if (section === 'classification-default') {
         if (target || (method !== 'GET' && method !== 'PUT')) return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'GET') {
@@ -1832,7 +1832,7 @@ export function createMonAppServer({
       }
       const principal = (section === 'members' ? administrationPrincipal : organizationMemberPrincipal)(request, user, hash, { requireAccountPin: true, ...(section === 'members' && { pinRequired: store.administrationInstalled() }) });
       if (section === 'group-grants') {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'space_group_account_changed', 'Le compte actif a changé. Rouvrez le partage du salon.');
         }
@@ -1863,7 +1863,7 @@ export function createMonAppServer({
     }
     if (path === '/api/notifications/preferences') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
-      const pins = request.headersDistinct['x-monapp-account'];
+      const pins = request.headersDistinct['x-canevif-account'];
       if (pins?.length !== 1 || pins[0] !== user.id) {
         throw new RequestError(403, 'notification_preferences_account_changed', 'Rouvrez l’activité avec le compte actif.');
       }
@@ -2040,7 +2040,7 @@ export function createMonAppServer({
       case 'image-crops': {
         if (!itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
-        const scopes = request.headersDistinct['x-monapp-draft-scope'];
+        const scopes = request.headersDistinct['x-canevif-draft-scope'];
         if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
         const scope = identifier(scopes[0]);
         const objectId = identifier(segment(itemId));
@@ -2121,7 +2121,7 @@ export function createMonAppServer({
         const notes = section === 'note-grants';
         const allowsGrants = notes ? allowsBoardNoteGrants : allowsBoardReadGrants;
         if (!allowsGrants?.(request) || url.search || (itemId ? method !== 'DELETE' : !['GET', 'POST'].includes(method))) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           const code = notes ? 'note_grant_account_changed' : 'read_grant_account_changed';
           throw new RequestError(403, code, 'Rouvrez le tableau avec le compte actif.');
@@ -2140,18 +2140,18 @@ export function createMonAppServer({
       }
       case 'native-archive': {
         if (method !== 'GET' || itemId || url.search) break;
-        const versions = request.headersDistinct['x-monapp-native-archive-version'];
+        const versions = request.headersDistinct['x-canevif-native-archive-version'];
         if (versions && (versions.length !== 1 || !['1', '2', '3'].includes(versions[0]))) {
           throw invalid('La version demandée de l’archive native est inconnue.');
         }
         const version = versions ? Number(versions[0]) : 1;
         const shapeLabels = nativeArchiveShapeLabels(request, version >= 2);
         const cellFormats = nativeArchiveCellFormats(request, version >= 2);
-        const links = request.headersDistinct['x-monapp-native-archive-links'];
+        const links = request.headersDistinct['x-canevif-native-archive-links'];
         if (links && (version < 2 || links.length !== 1 || links[0] !== '1')) {
           throw invalid('L’export des liens de sélection exige une archive native de version 2 ou 3.');
         }
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if ((version >= 2 || pins) && (pins?.length !== 1 || pins[0] !== user.id)) {
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
@@ -2179,7 +2179,7 @@ export function createMonAppServer({
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireFacilitatorLockPrincipal(user.id, principal);
           const contextBlocked = live.nativeObjectEditContextBlocked(boardId);
-          const scopes = request.headersDistinct['x-monapp-draft-scope'];
+          const scopes = request.headersDistinct['x-canevif-draft-scope'];
           if (!itemId) {
             if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
             requirePrincipalSession(request, principal);
@@ -2209,7 +2209,7 @@ export function createMonAppServer({
           const input = method === 'POST' ? stickyUnlockAllInput(await readJson(request, false, 1024)) : undefined;
           requirePrincipalSession(request, principal);
           if (!input) {
-            const scopes = request.headersDistinct['x-monapp-draft-scope'];
+            const scopes = request.headersDistinct['x-canevif-draft-scope'];
             if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
             const preview = store.previewStickyUnlockAll(boardId, user.id, identifier(scopes[0]), principal, live.hasActiveBreakout(boardId));
             return json(response, 200, { preview });
@@ -2231,14 +2231,14 @@ export function createMonAppServer({
         requireFacilitatorLockPrincipal(user.id, principal);
         const objectId = segment(itemId);
         const change = method === 'PUT' ? facilitatorLockChange(await readJson(request, false, 2048)) : undefined;
-        const editorDraftScopes = method === 'GET' ? request.headersDistinct['x-monapp-draft-scope'] : undefined;
+        const editorDraftScopes = method === 'GET' ? request.headersDistinct['x-canevif-draft-scope'] : undefined;
         requirePrincipalSession(request, principal);
         if (method === 'GET') return json(response, 200, store.facilitatorLock(boardId, user.id, objectId, principal, change, editorDraftScopes));
         return json(response, 200, await changeLock(objectId, principal, [change]));
       }
       case 'table-shared-view': {
         if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'shared_table_view_account_changed', 'Rouvrez la grille avec le compte actif.');
         }
@@ -2250,18 +2250,18 @@ export function createMonAppServer({
       }
       case 'table-fields': {
         if (method !== 'GET' || !itemId || url.search) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
           throw new RequestError(403, 'table_fields_account_changed', 'Rouvrez la grille avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash);
         const { rowLayout, ...fields } = store.readTableFields(boardId, user.id, identifier(segment(itemId)), principal);
-        return json(response, 200, { ...fields, ...(rowLayout && request.headers['x-monapp-table-relations'] === '1' && { rowLayout }) });
+        return json(response, 200, { ...fields, ...(rowLayout && request.headers['x-canevif-table-relations'] === '1' && { rowLayout }) });
       }
       case 'space-move': {
         const isPreview = itemId === 'preview';
         if (url.search || (itemId && !isPreview) || (method !== 'POST' && (method !== 'GET' || itemId))) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'board_space_move_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
@@ -2285,7 +2285,7 @@ export function createMonAppServer({
         const writesPresentation = itemId && method === 'PUT' && url.searchParams.get('view') === 'table-presentation';
         if (itemId ? !writesPresentation && method !== 'GET' && (method !== 'PATCH' || !url.search)
           : url.search || (method !== 'GET' && method !== 'POST')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (itemId && method === 'GET' && url.searchParams.get('view') === 'cell-link') {
           response.setHeader('Referrer-Policy', 'no-referrer');
           const input = syncedCellLinkInput(url.searchParams);
@@ -2318,13 +2318,13 @@ export function createMonAppServer({
           if (url.searchParams.size !== 1 || url.searchParams.get('view') !== 'table') throw invalid('Vue de copie liée invalide.');
           const copyId = identifier(segment(itemId));
           if (method === 'GET') {
-            const format = request.headersDistinct['x-monapp-table-presentation'];
+            const format = request.headersDistinct['x-canevif-table-presentation'];
             if (format && (format.length !== 1 || format[0] !== '1')) throw invalid('Format de disposition invalide.');
-            const includePresentation = !!format && request.headers['x-monapp-table-relations'] === '1';
+            const includePresentation = !!format && request.headers['x-canevif-table-relations'] === '1';
             const { table, ssoLease } = store.syncedCopies.table(boardId, user.id, copyId, principal, includePresentation);
             setSyncedCopyLease(response, ssoLease);
             const { rowLayout, ...fields } = table.columnFields;
-            if (rowLayout && request.headers['x-monapp-table-relations'] !== '1') {
+            if (rowLayout && request.headers['x-canevif-table-relations'] !== '1') {
               return json(response, 200, { table: { ...table, columnFields: fields, adjustable: false } });
             }
             return json(response, 200, { table });
@@ -2344,17 +2344,17 @@ export function createMonAppServer({
         }
         if (method === 'GET') {
           const validators = request.headersDistinct['if-none-match'];
-          const formats = request.headersDistinct['x-monapp-projection'];
-          const frames = request.headersDistinct['x-monapp-frame-projection'];
-          const richText = request.headersDistinct['x-monapp-synced-text-formats'];
+          const formats = request.headersDistinct['x-canevif-projection'];
+          const frames = request.headersDistinct['x-canevif-frame-projection'];
+          const richText = request.headersDistinct['x-canevif-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
             validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
           setSyncedCopyLease(response, ssoLease);
-          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights' : 'X-MonApp-Projection');
-          if (richText) response.setHeader('X-MonApp-Synced-Text-Formats', '1');
+          response.setHeader('Vary', formats ? 'X-Canevif-Projection, X-Canevif-Frame-Projection, X-Canevif-Synced-Text-Formats, X-Canevif-Text-Highlights' : 'X-Canevif-Projection');
+          if (richText) response.setHeader('X-Canevif-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
           if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
           response.writeHead(304, { 'Cache-Control': 'no-store' });
@@ -2373,11 +2373,11 @@ export function createMonAppServer({
       }
       case 'data-discovery': {
         if (itemId || url.search || (method !== 'POST' && method !== 'GET')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'discovery_account_changed', 'Rouvrez le tableau avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'GET') {
-          const scopes = request.headersDistinct['x-monapp-draft-scope'];
+          const scopes = request.headersDistinct['x-canevif-draft-scope'];
           if (scopes?.length !== 1) throw invalid('Portée d’analyse du tableau manquante.');
           return json(response, 200, { scheduled: store.discoverySchedule.latest(boardId, user.id, identifier(scopes[0]), principal) });
         }
@@ -2398,7 +2398,7 @@ export function createMonAppServer({
         }
       }
       case undefined: {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
           throw new RequestError(403, 'board_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
@@ -2487,7 +2487,7 @@ export function createMonAppServer({
         break;
       }
       case 'group-grants': {
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'board_group_account_changed', 'Le compte actif a changé. Rouvrez le partage du tableau.');
         }
@@ -2561,7 +2561,7 @@ export function createMonAppServer({
         if (!visitorOrigin) return failNotFound();
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) {
-          const commentCapabilities = request.headersDistinct['x-monapp-visitor-note-comments'];
+          const commentCapabilities = request.headersDistinct['x-canevif-visitor-note-comments'];
           if (commentCapabilities && (commentCapabilities.length !== 1 || commentCapabilities[0] !== '1')) {
             throw invalid('Capacité de commentaire invalide.');
           }
@@ -2701,7 +2701,7 @@ export function createMonAppServer({
         break;
       }
       case 'comment-follows': {
-        const pinned = request.headers['x-monapp-account'];
+        const pinned = request.headers['x-canevif-account'];
         if ((method === 'PATCH' || pinned !== undefined) && pinned !== user.id) {
           throw new RequestError(403, 'comment_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour ajuster vos notifications.');
         }
@@ -2836,7 +2836,7 @@ export function createMonAppServer({
       case 'note-keyword-clusters':
       case 'note-theme-clusters': {
         if (method !== 'POST' || url.search || (itemId && itemId !== 'preview' && itemId !== 'history')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'note_cluster_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
@@ -2900,19 +2900,19 @@ export function createMonAppServer({
           return json(response, 200, removed);
         }
         if (itemId && method === 'GET') {
-          const pins = request.headersDistinct['x-monapp-account'];
+          const pins = request.headersDistinct['x-canevif-account'];
           if (pins && (pins.length !== 1 || pins[0] !== user.id)) throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
-          const formats = request.headersDistinct['x-monapp-version-text-formats'];
+          const formats = request.headersDistinct['x-canevif-version-text-formats'];
           const textFormats = formats?.length === 1 && formats[0] === '1';
-          const shapes = request.headersDistinct['x-monapp-version-shape-labels'];
+          const shapes = request.headersDistinct['x-canevif-version-shape-labels'];
           if (shapes && (!textFormats || shapes.length !== 1 || shapes[0] !== '1')) {
             throw invalid('Les libellés de forme exigent les formats de texte de la version.');
           }
-          const cells = request.headersDistinct['x-monapp-version-table-text-formats'];
+          const cells = request.headersDistinct['x-canevif-version-table-text-formats'];
           if (cells && (!textFormats || cells.length !== 1 || cells[0] !== '1')) {
             throw invalid('Les formats de cellule exigent les formats de texte de la version.');
           }
-          const cellLinks = request.headersDistinct['x-monapp-version-table-text-links'];
+          const cellLinks = request.headersDistinct['x-canevif-version-table-text-links'];
           if (cellLinks && (!cells || cellLinks.length !== 1 || cellLinks[0] !== '1')) {
             throw invalid('Les liens de cellule exigent les formats de cellule de la version.');
           }
@@ -2964,7 +2964,7 @@ export function createMonAppServer({
       }
       case 'replays': {
         const principal = organizationMemberPrincipal(request, user, hash);
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'replay_account_changed', 'Le compte actif a changé. Rouvrez le parcours.');
         }
@@ -2991,7 +2991,7 @@ export function createMonAppServer({
       }
       case 'live-embed': {
         if (!liveBoardEmbedsOrigin || itemId || url.search || !ingress.allowsHost(request) || !['GET', 'POST', 'DELETE'].includes(method)) return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'live_board_embed_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
@@ -3010,7 +3010,7 @@ export function createMonAppServer({
       }
       case 'version-embed': {
         if (!versionEmbedsOrigin || itemId || url.search || !['GET', 'POST', 'DELETE'].includes(method)) return failNotFound();
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'version_embed_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
@@ -3086,7 +3086,7 @@ export function createMonAppServer({
         break;
       case 'classification': {
         if (itemId || (method !== 'GET' && method !== 'PUT')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'classification_account_changed', 'Rouvrez la classification avec le compte actif.');
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'GET') return json(response, 200, store.classifications.read(boardId, user.id, principal));
@@ -3151,7 +3151,7 @@ export function createMonAppServer({
       }
       case 'preview': {
         if (itemId || method !== 'GET' || url.search) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_account_changed', 'Rouvrez l’accueil avec le compte actif.');
         const asked = { boardId, principal: organizationMemberPrincipal(request, user, hash) };
         await signedIn(previews.ready(user.id));
@@ -3172,7 +3172,7 @@ export function createMonAppServer({
           return response.end(method === 'HEAD' ? undefined : cover.bytes);
         }
         if (!itemId && method === 'PUT') {
-          const pins = request.headersDistinct['x-monapp-account'];
+          const pins = request.headersDistinct['x-canevif-account'];
           if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_cover_account_changed', 'Rouvrez la couverture avec le compte actif.');
           const input = requireRecord(await readJson(request, false, boardCoverBodyLimit));
           if (Object.keys(input).length !== 3 || !Object.hasOwn(input, 'image') || !Object.hasOwn(input, 'expectedTag') || !Object.hasOwn(input, 'draftScope')) {
@@ -3202,23 +3202,23 @@ export function createMonAppServer({
             return answer;
           }));
         }
-        const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
+        const paragraphHeaders = request.headersDistinct['x-canevif-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format d’étape invalide.');
-        const frameHeaders = request.headersDistinct['x-monapp-outline-frames'];
+        const frameHeaders = request.headersDistinct['x-canevif-outline-frames'];
         if (frameHeaders && (!paragraphHeaders || frameHeaders.length !== 1 || frameHeaders[0] !== '1')) {
           throw invalid('Les étapes de zone exigent la prise en charge des paragraphes.');
         }
-        const nestingHeaders = request.headersDistinct['x-monapp-outline-nesting'];
+        const nestingHeaders = request.headersDistinct['x-canevif-outline-nesting'];
         if (nestingHeaders && (!frameHeaders || nestingHeaders.length !== 1 || nestingHeaders[0] !== '1')) {
           throw invalid('L’imbrication du plan exige la prise en charge des zones.');
         }
-        const objectHeaders = request.headersDistinct['x-monapp-outline-objects'];
+        const objectHeaders = request.headersDistinct['x-canevif-outline-objects'];
         if (objectHeaders && (!frameHeaders || objectHeaders.length !== 1 || objectHeaders[0] !== '1')) {
           throw invalid('Les étapes d’objet exigent la prise en charge des zones.');
         }
         const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders), objects: Boolean(objectHeaders) };
         if (itemId === 'instructions') {
-          const markHeaders = request.headersDistinct['x-monapp-outline-marks'];
+          const markHeaders = request.headersDistinct['x-canevif-outline-marks'];
           if (markHeaders && (markHeaders.length !== 1 || markHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
           if (method === 'GET') {
             const generation = url.searchParams.get('generation');
@@ -3237,9 +3237,9 @@ export function createMonAppServer({
             return result;
           }));
         }
-        const previewHeaders = request.headersDistinct['x-monapp-outline-instructions'];
+        const previewHeaders = request.headersDistinct['x-canevif-outline-instructions'];
         if (previewHeaders && (previewHeaders.length !== 1 || previewHeaders[0] !== '1')) throw invalid('Format de consigne invalide.');
-        const titleHeaders = request.headersDistinct['x-monapp-outline-titles'];
+        const titleHeaders = request.headersDistinct['x-canevif-outline-titles'];
         if (titleHeaders && (titleHeaders.length !== 1 || titleHeaders[0] !== '1')) throw invalid('Format de titre invalide.');
         const showTitles = Boolean(titleHeaders);
         const outlineOptions = { ...kinds, showInstructions: Boolean(previewHeaders), showTitles };
@@ -3256,15 +3256,15 @@ export function createMonAppServer({
       case 'presentation-sequence': {
         const principal = organizationMemberPrincipal(request, user, hash);
         if (itemId === 'editable-export' && method === 'GET' && !url.search) {
-          const pins = request.headersDistinct['x-monapp-account'];
+          const pins = request.headersDistinct['x-canevif-account'];
           if (pins?.length !== 1 || pins[0] !== user.id) {
             throw new RequestError(403, 'editable_presentation_account_changed', 'Rouvrez le tableau avec le compte actif.');
           }
-          const formats = request.headersDistinct['x-monapp-pptx-text-formats'];
+          const formats = request.headersDistinct['x-canevif-pptx-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== '1')) {
             throw invalid('La version des formats du PowerPoint modifiable est invalide.');
           }
-          const planners = request.headersDistinct['x-monapp-pptx-planners'];
+          const planners = request.headersDistinct['x-canevif-pptx-planners'];
           if (planners && (planners.length !== 1 || planners[0] !== '1' || !formats)) {
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
@@ -3286,7 +3286,7 @@ export function createMonAppServer({
       }
       case 'timeline-milestones': {
         if (itemId || url.search || (method !== 'GET' && method !== 'PUT')) break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'timeline_milestones_account_changed', 'Le compte actif a changé. Rouvrez la chronologie.');
         }
@@ -3302,7 +3302,7 @@ export function createMonAppServer({
       }
       case 'presenter-notes': {
         if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
-        if (request.headers['x-monapp-account'] !== user.id) {
+        if (request.headers['x-canevif-account'] !== user.id) {
           throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes privées.');
         }
         const frameId = segment(itemId);
@@ -3314,7 +3314,7 @@ export function createMonAppServer({
       }
       case 'frame-stages': {
         if (!itemId || !['GET', 'PUT', 'POST'].includes(method)) break;
-        if (request.headers['x-monapp-account'] !== user.id) {
+        if (request.headers['x-canevif-account'] !== user.id) {
           throw new RequestError(403, 'frame_stage_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à votre préparation privée.');
         }
         const frameId = segment(itemId);
@@ -3333,7 +3333,7 @@ export function createMonAppServer({
       }
       case 'room-chat': {
         if (itemId || (method !== 'GET' && method !== 'POST')) break;
-        if (request.headers['x-monapp-account'] !== user.id) {
+        if (request.headers['x-canevif-account'] !== user.id) {
           throw new RequestError(403, 'room_chat_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à la conversation.');
         }
         const principal = organizationMemberPrincipal(request, user, hash);
@@ -3535,7 +3535,7 @@ export function createMonAppServer({
       }
       case 'activities': {
         if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;
-        const pins = request.headersDistinct['x-monapp-account'];
+        const pins = request.headersDistinct['x-canevif-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
           throw new RequestError(403, 'activity_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour participer à l’activité.');
         }
@@ -3690,7 +3690,7 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         const document = store.publishedDocumentExport(boardId, user.id, segment(itemId), principal, validators?.[0]);
         if (validators) {
-          response.writeHead(204, { 'Cache-Control': 'no-store', 'X-MonApp-Board-Revision': String(document.revision) });
+          response.writeHead(204, { 'Cache-Control': 'no-store', 'X-Canevif-Board-Revision': String(document.revision) });
           return response.end();
         }
         response.setHeader('ETag', document.etag);
@@ -3698,13 +3698,13 @@ export function createMonAppServer({
       }
       case 'document-suggestions': {
         if (!itemId || !['GET', 'POST'].includes(method)) break;
-        if (request.headers['x-monapp-account'] !== user.id) {
+        if (request.headers['x-canevif-account'] !== user.id) {
           throw new RequestError(403, 'document_suggestion_account_changed', 'Le compte actif a changé. Rouvrez le document.');
         }
         const objectId = identifier(segment(itemId));
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'GET') return json(response, 200,
-          store.documentSuggestions.read(boardId, user.id, objectId, request.headers['x-monapp-draft-scope'], principal));
+          store.documentSuggestions.read(boardId, user.id, objectId, request.headers['x-canevif-draft-scope'], principal));
         const input = documentSuggestionInput(await readJson(request, false, documentSuggestionBodyLimit));
         requirePrincipalSession(request, principal);
         const { receipt, changed, commits, conflict } = store.documentSuggestions.change(boardId, user.id, objectId, input, principal);
@@ -3896,7 +3896,7 @@ export function createMonAppServer({
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
-    const handler = withPageLanguage(request.headers['x-monapp-language'], async () => {
+    const handler = withPageLanguage(request.headers['x-canevif-language'], async () => {
       if (isFormerPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
       // Pas sur un fichier : un cache partagé pourrait garder le témoin avec lui.
       const former = request.url.startsWith('/api/') && formerCookies(request.headers.cookie);
@@ -3912,7 +3912,7 @@ export function createMonAppServer({
       const lost = error.code === databaseLinkLost || isLeaseLost(error);
       if (isLeaseLost(error)) pods?.doubt();
       if (lost) response.setHeader('Retry-After', '1');
-      if (!expected) console.error('MonApp request:', error.code ?? error.name);
+      if (!expected) console.error('Canevif request:', error.code ?? error.name);
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
         code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
@@ -3925,7 +3925,7 @@ export function createMonAppServer({
   const server = (https ? https.createServer : createServer)(accept);
   // Après une coupure, ce que le processus gardait en mémoire peut différer de ce qui s’est enregistré : chaque page repart de la base.
   function databaseLost(error) {
-    console.error('MonApp database:', error.code);
+    console.error('Canevif database:', error.code);
     live.restartConnections();
     visitorLive?.restartConnections();
     if (error.code === databaseTaken) onDatabaseTaken?.(error);
@@ -3951,7 +3951,7 @@ export function createMonAppServer({
       if (visitorLive && url.pathname === '/api/visitors/live') void visitUpgrade(request, socket, head, url).catch(() => socket.destroy());
       else live.upgrade(request, socket, head, url);
     } catch (error) {
-      console.error('MonApp WebSocket:', error.code ?? error.name);
+      console.error('Canevif WebSocket:', error.code ?? error.name);
       socket.destroy();
     }
   };
@@ -4072,11 +4072,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   stopOnFormerSettings();
   try { await refuseFormerInstallation(); } catch (error) { console.error(error.message); process.exit(1); }
   const groupCallRuntime = await startBoardCallGroup();
-  if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
+  if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
   const dbPath = configuredDatabase();
   const tls = httpsConfig(process.env, dbPath);
   const https = tls ? await prepareHttps(tls) : undefined;
-  const app = createMonAppServer({ groupCallRuntime, dbPath, https,
+  const app = createCanevifServer({ groupCallRuntime, dbPath, https,
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
@@ -4087,11 +4087,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await app.desksReady;
   await app.relay?.listen();
   await app.relay?.agree();
-  server.listen(port, host, () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
+  server.listen(port, host, () => console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
   let forced;
   async function stop() {
     forced ??= setTimeout(() => process.exit(1), forcedExit).unref();
-    await app.stop({ severalPods: Boolean(process.env.MONAPP_POD_PORT) });
+    await app.stop({ severalPods: Boolean(process.env.CANEVIF_POD_PORT) });
     clearTimeout(forced);
   }
   for (const signal of ['SIGINT', 'SIGTERM']) {

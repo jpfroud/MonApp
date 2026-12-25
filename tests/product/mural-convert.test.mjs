@@ -79,7 +79,7 @@ test('un tableau Mural devient des objets modifiables, avec leur place, et le se
 
   const owner = await account(app.url, 'Ancienne personne de Mural');
   const imported = await fetch(`${app.url}/api/boards/import`, { method: 'POST',
-    headers: { Cookie: owner.cookie, 'Content-Type': 'application/json', 'X-MonApp-Account': owner.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    headers: { Cookie: owner.cookie, 'Content-Type': 'application/json', 'X-Canevif-Account': owner.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' },
     body: JSON.stringify({ format: 'canevif-board', version: 2, name: result.name, scene: result.scene }) });
   const { board, error } = await imported.json();
   assert.equal(imported.status, 201, JSON.stringify(error));

@@ -160,7 +160,7 @@
     "y": 416,
     "w": 900,
     "h": 508,
-    "text": "monapp-table/1\n[[\"\",\"Sujet\",\"Qui\",\"Durée\"],[\"1\",\"Accueil et but de la réunion\",\"\",\"5 min\"],[\"2\",\"Un sujet, formulé comme une question\",\"\",\"20 min\"],[\"3\",\"\",\"\",\"\"],[\"4\",\"\",\"\",\"\"],[\"5\",\"\",\"\",\"\"],[\"6\",\"Relire les décisions et les suites\",\"\",\"10 min\"]]",
+    "text": "canevif/table\n[[\"\",\"Sujet\",\"Qui\",\"Durée\"],[\"1\",\"Accueil et but de la réunion\",\"\",\"5 min\"],[\"2\",\"Un sujet, formulé comme une question\",\"\",\"20 min\"],[\"3\",\"\",\"\",\"\"],[\"4\",\"\",\"\",\"\"],[\"5\",\"\",\"\",\"\"],[\"6\",\"Relire les décisions et les suites\",\"\",\"10 min\"]]",
     "points": [
      {
       "x": 2304001,
@@ -422,7 +422,7 @@
     "y": 353,
     "w": 1024,
     "h": 508,
-    "text": "monapp-table/1\n[[\"Action, avec un verbe\",\"Qui\",\"Pour quand\"],[\"Envoyer le compte rendu\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "text": "canevif/table\n[[\"Action, avec un verbe\",\"Qui\",\"Pour quand\"],[\"Envoyer le compte rendu\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
     "points": [
      {
       "x": 2304001,

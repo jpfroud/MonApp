@@ -2,6 +2,6 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: monapp-postgres-ca
-  labels: { app.kubernetes.io/name: monapp-postgres }
+  name: canevif-postgres-ca
+  labels: { app.kubernetes.io/name: canevif-postgres }
   annotations: { service.beta.openshift.io/inject-cabundle: 'true' }

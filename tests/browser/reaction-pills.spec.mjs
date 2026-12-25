@@ -100,7 +100,7 @@ test('la pastille ne gêne ni les étiquettes, ni les points de connexion, et ce
   try {
     await grantByApi(page, board.id, await registerByApi(other, 'Lou'), 'editor');
     const { user } = await (await other.request.get('/api/auth/me')).json();
-    for (const kind of ['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']) await react(other, board.id, { 'X-MonApp-Account': user.id }, note.id, kind);
+    for (const kind of ['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']) await react(other, board.id, { 'X-Canevif-Account': user.id }, note.id, kind);
   } finally { await other.close(); }
   await expect.poll(async () => (await pills(page)).length).toBe(6);
   expect((await pills(page)).every(({ mine }) => !mine)).toBe(true);

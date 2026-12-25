@@ -12,7 +12,7 @@ const live = page => expect(page.locator('#connection-status')).toContainText('E
 async function fixture(page, { grouped = false, mixed = false } = {}) {
   await registerByApi(page, 'Anne Atelier');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const frame = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -300, y: -140, w: 550, h: 270 };
   const group = grouped ? { groupId: randomUUID(), frameParentId: frame.id } : {};
   const first = { id: randomUUID(), type: 'sticky', text: 'Projet alpha\nPhase suivante', ...group,
@@ -35,7 +35,7 @@ async function fixture(page, { grouped = false, mixed = false } = {}) {
   expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   async function archive() {
     const response = await page.request.get(path + '/native-archive', { headers: {
-      ...headers, 'X-MonApp-Native-Archive-Version': '2', 'X-MonApp-Native-Archive-Links': '1',
+      ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
     } });
     expect(response.status()).toBe(200);
     const { revision, objects, textFormats } = await response.json();

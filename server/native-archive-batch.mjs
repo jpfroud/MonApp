@@ -39,7 +39,7 @@ export function packNativeArchiveBatch(archives) {
     const sanitized = archive.name.normalize('NFC').replace(/[<>:"/\\|?*\p{C}]/gu, '_').trim();
     const title = Array.from(sanitized).slice(0, 52).join('').replace(/[. ]+$/u, '') || 'Tableau';
     const rank = String(++index).padStart(2, '0');
-    files[`${rank} - ${title}.monapp.json`] = [bytes, { mtime }];
+    files[`${rank} - ${title}.canevif.json`] = [bytes, { mtime }];
   }
   return zipSync(files, { level: 0 });
 }

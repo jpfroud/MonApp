@@ -17,7 +17,7 @@ const near = (color, hex) => [1, 3, 5].every((offset, index) => Math.abs(color[i
 async function openScene(page, name, objects) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const response = await page.request.post('/api/boards/import-batch', {
-    headers: { 'X-MonApp-Account': user.id }, data: { importId: randomUUID(), boards: [{ name, objects }] },
+    headers: { 'X-Canevif-Account': user.id }, data: { importId: randomUUID(), boards: [{ name, objects }] },
   });
   expect(response.status()).toBe(201);
   const { boards: [board] } = await response.json();

@@ -1,6 +1,6 @@
-# Premier prompt de reprise de MonApp
+# Premier prompt de reprise de Canevif
 
-Reprends MonApp au stade d’implémentation. Lis les instructions du dépôt, le profil Entreprise, le plan courant et les décisions D-001, D-002 et D-006. Consulte l’état Git s’il est disponible. Applique `starter-resume` s’il est chargé et vérifie le routage GStack réellement disponible dans Codex. La décision D-006 accepte le mode consultatif. [Instructions](AGENTS.md) · [Plan courant](docs/plans/current.md) · [Décisions](docs/project/decisions.md) · [Procédure Codex](docs/engineering/codex.md)
+Reprends Canevif au stade d’implémentation. Lis les instructions du dépôt, le profil Entreprise, le plan courant et les décisions D-001, D-002 et D-006. Consulte l’état Git s’il est disponible. Applique `starter-resume` s’il est chargé et vérifie le routage GStack réellement disponible dans Codex. La décision D-006 accepte le mode consultatif. [Instructions](AGENTS.md) · [Plan courant](docs/plans/current.md) · [Décisions](docs/project/decisions.md) · [Procédure Codex](docs/engineering/codex.md)
 
 Poursuis en autonomie le prochain parcours utile avec la spécification et ses critères d’acceptation. Préserve l’interface originale, les droits et les écritures acquittées. Les modèles de tableaux et d’espaces restent différés. Consulte T009 pour le rendu et l’installation partagée et T169 pour la publication et la reprise des imports par tranches. [Périmètre](docs/project/feature-parity.md) · [Spécification](specs/001-tableau-collaboratif/spec.md) · [Tâches](specs/001-tableau-collaboratif/tasks.md)
 

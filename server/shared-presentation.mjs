@@ -453,7 +453,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (room.sharedPresentation !== state) return;
         try { refreshPlan(room, true); }
         catch (error) {
-          console.error('MonApp shared presentation:', error.code ?? error.name);
+          console.error('Canevif shared presentation:', error.code ?? error.name);
           stop(room);
         }
       }, planSettles).unref();

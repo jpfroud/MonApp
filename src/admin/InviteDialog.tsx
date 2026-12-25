@@ -62,7 +62,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
     </div>
     <div className="dialog-actions">
       <button ref={create} type="button" className={`button ${invitation ? 'button-secondary' : 'button-primary'}`} disabled={action.busy} onClick={() => void action.run(
-        signal => request<Invitation>(`${organizationsPath}/${encodeURIComponent(organization.id)}/invites`, signal, 'POST', role === 'guest' ? { role } : {}, { 'X-MonApp-Account': accountId }),
+        signal => request<Invitation>(`${organizationsPath}/${encodeURIComponent(organization.id)}/invites`, signal, 'POST', role === 'guest' ? { role } : {}, { 'X-Canevif-Account': accountId }),
         result => { setInvitation(result); setCopyStatus(''); },
       )}>{invitation ? t('Créer un autre lien') : t('Créer un lien d’invitation')}</button>
       {invitation && <button ref={copy} type="button" className="button button-primary" onClick={() => void copyLink()}>{t('Copier le lien')}</button>}

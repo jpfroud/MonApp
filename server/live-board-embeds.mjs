@@ -71,9 +71,9 @@ export const liveBoardEmbedSchema = `
 `;
 
 export function liveBoardEmbedOrigin(env, secureCookies) {
-  if (env.MONAPP_LIVE_BOARD_EMBEDS !== '1') return null;
-  const origin = embedParentOrigin(env.MONAPP_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('MONAPP_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin');
+  if (env.CANEVIF_LIVE_BOARD_EMBEDS !== '1') return null;
+  const origin = embedParentOrigin(env.CANEVIF_PUBLIC_ORIGIN);
+  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin');
   return origin;
 }
 

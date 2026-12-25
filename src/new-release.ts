@@ -91,7 +91,7 @@ export function watchRelease(announce: () => void) {
  */
 const typed = new Set<HTMLElement>();
 export function watchTyping() {
-  const note = ({ target }: Event) => { if (target instanceof HTMLElement && !target.closest('.monapp-canvas__editor')) typed.add(target); };
+  const note = ({ target }: Event) => { if (target instanceof HTMLElement && !target.closest('.canevif-canvas__editor')) typed.add(target); };
   document.addEventListener('input', note, true);
   return () => document.removeEventListener('input', note, true);
 }

@@ -50,12 +50,12 @@ test('l’encre suit le papier : posée, saisie, changée de couleur, choisie pu
 
   // Saisie : le champ, ou l’aperçu peint, garde la même encre.
   await page.mouse.dblclick(...at(-160, 0));
-  await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+  await expect(page.locator('.canevif-canvas__editor')).toBeFocused();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
   await expect.poll(() => pixels(page, area(dark), '#ffffff')).toBeLessThan(200);
   await page.keyboard.type('MMMM MMMM');
-  await expect(page.locator('.monapp-canvas__editor')).toHaveValue('MMMM MMMM');
+  await expect(page.locator('.canevif-canvas__editor')).toHaveValue('MMMM MMMM');
   await expect.poll(() => pixels(page, area(dark), '#ffffff')).toBeGreaterThan(400);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');

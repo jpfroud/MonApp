@@ -20,7 +20,7 @@ essai() {
   mkdir "$options/$1"
   { echo "resources: [$(realpath --relative-to="$options/$1" "../../kubernetes/$2")]"; echo 'components:'
     for piece in "${@:3}"; do echo "  - $(realpath --relative-to="$options/$1" "../../kubernetes/components/$piece")"; done
-    echo "configMapGenerator: [{ name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://canevif.example.test'] }]"; } > "$options/$1/kustomization.yaml"
+    echo "configMapGenerator: [{ name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://canevif.example.test'] }]"; } > "$options/$1/kustomization.yaml"
 }
 essai tout-openshift overlays/openshift ia ia-autorite sso appels adresse
 essai reprise-et-modeles overlays/openshift ia-modeles appels-reprise sans-sauvegarde adresse
@@ -45,7 +45,7 @@ suite() {
   { echo 'namespace: canevif-huit'; echo "resources: [$(realpath --relative-to="$options/$1" ../../kubernetes/exemple)]"
     echo "patches: [{ target: { kind: PersistentVolumeClaim }, patch: '- { op: add, path: /spec/storageClassName, value: $2 }' }"
     # Les tailles du rendu d’avant, comme le guide le demande.
-    echo ", { target: { kind: PersistentVolumeClaim, name: monapp-data }, patch: '- { op: replace, path: /spec/resources/requests/storage, value: 10Gi }' }]"; } > "$options/$1/kustomization.yaml"
+    echo ", { target: { kind: PersistentVolumeClaim, name: canevif-data }, patch: '- { op: replace, path: /spec/resources/requests/storage, value: 10Gi }' }]"; } > "$options/$1/kustomization.yaml"
   "$kubectl" apply -k "$options/$1" --dry-run=server 2>&1
 }
 said=$(suite mise-a-jour bloc) || { echo "$said"; echo 'REFUSÉ : mise à jour de la huitième'; exit 1; }
@@ -68,7 +68,7 @@ for passage in 1 2; do
 import base64, json, sys
 journal = open(sys.argv[1]).read()
 values = {s["metadata"]["name"]: {k: base64.b64decode(v).decode() for k, v in s["data"].items()} for s in json.load(sys.stdin)["items"]}
-assert sorted(values) == ["canevif-base", "canevif-cles", "monapp-postgres-tls"], sorted(values)
+assert sorted(values) == ["canevif-base", "canevif-cles", "canevif-postgres-tls"], sorted(values)
 assert len({*values["canevif-base"].values()}) == 3 and all(len(v) >= 24 for v in values["canevif-base"].values())
 assert not any(v.strip() in journal for s in values.values() for v in s.values()), "une valeur est au journal"' "$trace"
   "${ici[@]}" delete job canevif-cles > /dev/null

@@ -18,11 +18,11 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
   const [error, setError] = useState<{ about: 'load' | 'name' | 'password'; text: string } | null>(null);
   const [status, setStatus] = useState('');
   const form = useRef<HTMLFormElement>(null);
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
 
   useEffect(() => {
     const controller = new AbortController();
-    void request<Profile>('/auth/profile', 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id })
+    void request<Profile>('/auth/profile', 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id })
       .then(value => { if (!controller.signal.aborted) { setProfile(value); setName(value.name); } })
       .catch(failure => { if (!controller.signal.aborted) setError({ about: 'load', text: errorText(failure) }); });
     return () => controller.abort();

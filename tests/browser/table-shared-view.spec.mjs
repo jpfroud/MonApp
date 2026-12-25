@@ -18,7 +18,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     }
     const { user: owner } = await json(await page.request.get('/api/auth/me'));
     const { user: observer } = await json(await reader.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Équipe de la grille' } }), 201);
     const org = '/api/organizations/' + organization.id;
     const { space } = await json(await page.request.post(org + '/spaces', { data: { name: 'Vues de recette' } }), 201);
@@ -41,7 +41,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     const { board } = await json(await page.request.post('/api/boards', { data: {
       name: 'Tableau de vues partagées', spaceId: space.id,
     } }), 201);
-    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     const socket = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
     try {
       await socket.open;

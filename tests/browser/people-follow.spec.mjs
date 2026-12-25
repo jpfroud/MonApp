@@ -458,7 +458,7 @@ test('un mode privé arrête les suivis, et le volet dit pourquoi', async ({ pag
     const [lila] = room.views;
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const command = async (endpoint, data) => {
-      const response = await page.request.post(`/api/boards/${room.id}/${endpoint}`, { headers: { 'X-MonApp-Account': user.id }, data });
+      const response = await page.request.post(`/api/boards/${room.id}/${endpoint}`, { headers: { 'X-Canevif-Account': user.id }, data });
       expect(response.ok(), await response.text()).toBe(true);
       return response.json();
     };

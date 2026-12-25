@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from './axe.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { chooseBarCommand, armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
 
@@ -422,7 +422,7 @@ test('selects matching objects across outline pages and packs them only after a 
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const bounded = await page.request.patch(`${path}/appearance/canvas-bounds`, {
-    headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 12000, height: 6000 }, draftScope },
+    headers: { 'X-Canevif-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 12000, height: 6000 }, draftScope },
   });
   expect(bounded.status()).toBe(200);
   const snapshot = () => page.request.get(path).then(response => response.json());
@@ -527,7 +527,7 @@ test('copies connected objects between boards and tracks a group as a single und
   expect(clonedSecond.y - clonedFirst.y).toBeCloseTo(second.y - first.y);
   expect(await boardObjects(page, board.id)).toEqual(original);
 
-  const invalid = 'MonApp/1\n' + JSON.stringify([first, { ...second, shape: 'unknown-shape' }]);
+  const invalid = 'Canevif/1\n' + JSON.stringify([first, { ...second, shape: 'unknown-shape' }]);
   expect((await clipboard(canvas, 'paste', [['text/plain', invalid]])).handled).toBe(true);
   await expect(page.getByRole('status').filter({ hasText: 'Style d’objet inconnu.' })).toBeVisible();
   expect(await boardObjects(page, target)).toHaveLength(3);
@@ -886,7 +886,7 @@ test('people exchange temporary reactions while a frame is being presented', asy
 async function draftRecords(page, boardId, marker) {
   return page.evaluate(async ({ boardId, marker }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -926,7 +926,7 @@ test('recovers an acknowledged-on-server edit once and waits for the draft key o
   let unavailableResponses = 0;
   const writes = [];
   try {
-    app = createMonAppServer({ dbPath: database.path, authRateLimit: false });
+    app = createCanevifServer({ dbPath: database.path, authRateLimit: false });
     const listeners = app.server.listeners('request');
     expect(listeners).toHaveLength(1);
     const [handle] = listeners;

@@ -216,7 +216,7 @@ test('une version à l’ancien nom garde son guide et son paquet, une version r
   writeFileSync(path, kept);
   state.revision = head;
   const next = prepare(latest);
-  assert.match(next.guide, /deployment\/monapp\b/u);
+  assert.match(next.guide, /deployment\/canevif\b/u);
   assert.match(execFileSync('unzip', ['-l', join(next.out, `canevif-essai-${head.slice(0, 7)}.zip`)], { encoding: 'utf8' }), /scripts\/passage-ancien-nom\.sh/u);
 });
 
@@ -227,7 +227,7 @@ test('les résultats d’un autre commit ne sont jamais publiés', linux, () => 
 
 test('l’état non contrôlé dit d’abord ce qui manque, avec la CI de son propre commit', linux, () => {
   state.revision = head;
-  state.passes = [{ id: 30, head_sha: head, status: 'completed', conclusion: 'failure', event: 'pull_request' }, { id: 50, head_sha: head, status: 'completed', conclusion: 'success', head_repository: { full_name: 'autre/MonApp' } }, { id: 20, head_sha: head, status: 'completed', conclusion: 'success' }, { id: 40, head_sha: commit, status: 'completed', conclusion: 'success' }];
+  state.passes = [{ id: 30, head_sha: head, status: 'completed', conclusion: 'failure', event: 'pull_request' }, { id: 50, head_sha: head, status: 'completed', conclusion: 'success', head_repository: { full_name: 'autre/Canevif' } }, { id: 20, head_sha: head, status: 'completed', conclusion: 'success' }, { id: 40, head_sha: commit, status: 'completed', conclusion: 'success' }];
   for (const pass of state.passes) pass.head_repository ??= { full_name: 'jpfroud/MonApp' };
   state.jobs = [{ name: 'unité', conclusion: 'success' }, { name: 'firefox 2', conclusion: 'failure' }, { name: 'CI Success', conclusion: null }];
   const ready = prepare(latest);

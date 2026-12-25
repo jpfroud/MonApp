@@ -2,7 +2,7 @@
  * Clés communes : elles signent un aperçu, un repère de page ou un auteur, et recalculent l’adresse d’un lien visiteur. `label` sépare les usages.
  * Le fil principal et ses postes (board-desks.mjs) partagent le même secret : ce que l’un signe, un autre le relit.
  *
- * Un seul pod tire son secret au démarrage et ne l’enregistre nulle part. Plusieurs pods le lisent dans MONAPP_KEYS, le dossier d’un Secret monté :
+ * Un seul pod tire son secret au démarrage et ne l’enregistre nulle part. Plusieurs pods le lisent dans CANEVIF_KEYS, le dossier d’un Secret monté :
  * — `current` signe. 64 caractères hexadécimaux : openssl rand -hex 32 ;
  * — `accepted`, facultatif, relit ce qu’a signé l’autre clé pendant une rotation (docs/operations/postgresql.md) ;
  * — `visitor-link-key`, facultatif, reprend la clé qu’un pod seul gardait à côté de sa base.
@@ -12,7 +12,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
-const refused = message => Object.assign(new Error(`MONAPP_KEYS : ${message}`), { code: 'shared_keys_invalid' });
+const refused = message => Object.assign(new Error(`CANEVIF_KEYS : ${message}`), { code: 'shared_keys_invalid' });
 
 export const newProcessSecret = () => ({ current: randomBytes(32), accepted: [] });
 
@@ -30,7 +30,7 @@ function read(folder, name) {
 
 /** `required` : plusieurs pods servent, et chacun doit relire ce que signe un autre. */
 export function processSecret(env = process.env, { required = false } = {}) {
-  const given = env.MONAPP_KEYS;
+  const given = env.CANEVIF_KEYS;
   if (given === undefined) {
     if (required) throw refused('plusieurs pods partagent des clés, à monter depuis un Secret. Voir docs/operations/postgresql.md.');
     return newProcessSecret();

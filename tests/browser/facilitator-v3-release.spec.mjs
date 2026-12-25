@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { facilitatorLockClaimSchema } from '../../server/facilitator-locks.mjs';
 import { facilitatorLockV3 } from '../../server/facilitator-lock-contract.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
@@ -19,7 +19,7 @@ async function service() {
     using db = new DatabaseSync(database.path);
     db.exec(`BEGIN IMMEDIATE; DROP TRIGGER facilitator_lock_claim_checked; ${facilitatorLockClaimSchema(facilitatorLockV3)} COMMIT;`);
   }
-  const app = createMonAppServer({ dbPath: database.path, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { url: `http://127.0.0.1:${app.server.address().port}`, database,
@@ -56,7 +56,7 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     const { draftScope } = ownerState;
     await grantByApi(owner, board.id, email, 'editor');
     expect((await owner.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-    expect((await owner.request.patch(path + '/appearance/canvas-bounds', { headers: { 'X-MonApp-Account': user.id },
+    expect((await owner.request.patch(path + '/appearance/canvas-bounds', { headers: { 'X-Canevif-Account': user.id },
       data: { draftScope, expectedVersion: 0, bounds: { width: 320, height: 320 } } })).status()).toBe(200);
     {
       using db = new DatabaseSync(app.database.path);

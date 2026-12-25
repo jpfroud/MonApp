@@ -21,7 +21,7 @@ export async function gridBoard(page, { x, y, w, size, fills = {} }) {
     return response.json();
   };
   const { draftScope, revision, objects } = await read();
-  const made = await page.request.post(path + '/grid-areas', { headers: { 'X-MonApp-Account': user.id }, data: {
+  const made = await page.request.post(path + '/grid-areas', { headers: { 'X-Canevif-Account': user.id }, data: {
     id: randomUUID(), draftScope, observedRevision: revision,
     areas: [{ id: randomUUID(), expected: null, next: { x, y, w, text: 'Idées', noteIds: notes.map(note => note.id) } }],
     notes: notes.map(({ id }) => { const note = objects.find(object => object.id === id);

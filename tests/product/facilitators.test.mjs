@@ -81,7 +81,7 @@ test('only the owner designates, and only among the people who can edit', async 
   for (const actor of [f.editor, f.commenter, f.viewer]) assert.equal((await f.designate(f.editor, true, actor)).status, 403, 'un membre ne désigne pas');
   for (const actor of [f.former, f.outsider]) assert.equal((await f.designate(f.editor, true, actor)).status, 404);
   assert.equal((await f.call(null, `/facilitators/${f.editor.id}`, 'PUT', { facilitator: true })).status, 401);
-  assert.equal((await f.call(f.owner, `/facilitators/${f.editor.id}`, 'PUT', { facilitator: true }, { 'X-MonApp-Account': f.editor.id })).data.code,
+  assert.equal((await f.call(f.owner, `/facilitators/${f.editor.id}`, 'PUT', { facilitator: true }, { 'X-Canevif-Account': f.editor.id })).data.code,
     'facilitator_account_changed');
   for (const body of [{}, { facilitator: 'oui' }, { facilitator: true, role: 'owner' }]) {
     assert.equal((await f.call(f.owner, `/facilitators/${f.editor.id}`, 'PUT', body)).status, 400);
@@ -378,7 +378,7 @@ test('a burst of commands or a stale account stops at the door', async t => {
   const f = await animated(t);
   await f.designate(f.facilitator);
   const stop = headers => f.call(f.facilitator, '/workshop', 'POST', { action: 'timer-stop' }, headers);
-  assert.equal((await stop({ 'X-MonApp-Account': f.owner.id })).data.code, 'workshop_account_changed');
+  assert.equal((await stop({ 'X-Canevif-Account': f.owner.id })).data.code, 'workshop_account_changed');
   const replies = await Promise.all(Array.from({ length: 64 }, () => stop()));
   const statuses = replies.map(({ status }) => status);
   assert.equal(statuses.filter(status => status === 200).length, 60);

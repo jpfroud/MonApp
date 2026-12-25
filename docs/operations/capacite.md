@@ -124,7 +124,7 @@ Mesuré le 25 décembre 2026, avec 3 000 comptes, 6 000 tableaux, cinq personnes
 
 ### Combien de pods
 
-Le schéma en admet 64. **Canevif s’arrête à 16**, mise à jour comprise, tant que l’exploitation ne règle pas `MONAPP_PODS_MAX` : 5 restent libres pour une mise à jour, donc 11 servent au plus, 10 dans le réglage fourni. Les épreuves et mesures vont jusqu’à 8 pods complets ; à 20, seules l’entrée des pods, leur bail et une écriture ont été essayés.
+Le schéma en admet 64. **Canevif s’arrête à 16**, mise à jour comprise, tant que l’exploitation ne règle pas `CANEVIF_PODS_MAX` : 5 restent libres pour une mise à jour, donc 11 servent au plus, 10 dans le réglage fourni. Les épreuves et mesures vont jusqu’à 8 pods complets ; à 20, seules l’entrée des pods, leur bail et une écriture ont été essayés.
 
 | Pods | Connexions à PostgreSQL au pire | Demandes à vide |
 |---|---|---|

@@ -202,7 +202,7 @@ test('opening metadata omits the roster without changing account and board acces
   })).status, 200);
 
   for (const actor of [owner, reader]) {
-    const options = { cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id } };
+    const options = { cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id } };
     const standard = await request(app.url, `${path}?metadata=1`, options);
     const { members, ...metadata } = standard.data;
     assert.equal(members.length, 2);
@@ -215,7 +215,7 @@ test('opening metadata omits the roster without changing account and board acces
     finally { await connection.close(); }
   }
   assert.ok(dropped(await request(app.url, openingPath, { cookie: outsider.cookie })));
-  const wrongAccount = await request(app.url, openingPath, { cookie: reader.cookie, headers: { 'X-MonApp-Account': owner.id } });
+  const wrongAccount = await request(app.url, openingPath, { cookie: reader.cookie, headers: { 'X-Canevif-Account': owner.id } });
   assert.equal(wrongAccount.status, 403);
   assert.equal(wrongAccount.data.code, 'board_account_changed');
 });

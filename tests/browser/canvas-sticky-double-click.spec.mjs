@@ -131,7 +131,7 @@ test('note creation shortcuts use distinct presets and leave the double-click si
   const board = await createBoardByApi(page, 'Formats de post-it');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   await page.addInitScript(({ userId, boardId }) => {
-    localStorage.setItem(`monapp.sticky-size.v1:${JSON.stringify([userId, boardId])}`, JSON.stringify({ w: 215, h: 128 }));
+    localStorage.setItem(`canevif.sticky-size.v1:${JSON.stringify([userId, boardId])}`, JSON.stringify({ w: 215, h: 128 }));
   }, { userId: user.id, boardId: board });
   expect((await page.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   const canvas = await openBoard(page, board);
@@ -356,7 +356,7 @@ test('switching from a shape to a note keeps both clicks on the canvas before th
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
   const box = await canvas.boundingBox();
   await canvas.click({ position: { x: box.width / 2 - 200, y: box.height / 2 + 144 } });
-  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  const toolbar = page.locator('.canevif-canvas__selection-toolbar');
   await expect(toolbar).toBeVisible();
   const bar = await toolbar.boundingBox();
   const target = { x: box.x + box.width / 2 + 203, y: bar.y + bar.height / 2 };

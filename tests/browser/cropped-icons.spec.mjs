@@ -147,7 +147,7 @@ test('une icône recadrée par une version précédente redevient nette quand on
   const object = (await live())[0];
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get('/api/boards/' + id)).json();
-  const path = `/api/boards/${id}/image-crops/${object.id}`, headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Draft-Scope': draftScope };
+  const path = `/api/boards/${id}/image-crops/${object.id}`, headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Draft-Scope': draftScope };
   const { proof } = await (await page.request.get(path, { headers })).json();
   const crop = { left: 24, top: 60, width: 84, height: 52 };
   const old = await page.evaluate(async ({ url, left, top, width, height }) => {

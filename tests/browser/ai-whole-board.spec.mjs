@@ -17,7 +17,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await installation(browser, { viewport, answer: () => JSON.stringify(report) }, async ({ page, llm, user, create }) => {
       const board = await create();
       const id = crypto.randomUUID();
-      const vote = async data => expect((await page.request.post(`/api/boards/${board.board.id}/voting`, { headers: { 'X-MonApp-Account': user.id }, data })).ok()).toBe(true);
+      const vote = async data => expect((await page.request.post(`/api/boards/${board.board.id}/voting`, { headers: { 'X-Canevif-Account': user.id }, data })).ok()).toBe(true);
       await vote({ action: 'start', id, name: 'Priorités', votes: 3, closers: 'editors', kinds: ['sticky'], objectIds: null });
       await vote({ action: 'vote', id, expectedVersion: 0, votes: ['n0', 'n0', 'n3'] });
       await vote({ action: 'close', id });
@@ -102,7 +102,7 @@ test('grand tableau : l’avancement se voit, et le volet dit ce qui n’a pas �
     if (calls === 2) await held;
     return body.messages[1].content.includes('sont une partie d') ? `- Relevé [${contentsOf(body)[0].n}]` : JSON.stringify(report);
   };
-  await installation(browser, { answer, env: { MONAPP_AI_CONTEXT_TOKENS: '4096', MONAPP_AI_OUTPUT_TOKENS: '512' } }, async ({ page, create }) => {
+  await installation(browser, { answer, env: { CANEVIF_AI_CONTEXT_TOKENS: '4096', CANEVIF_AI_OUTPUT_TOKENS: '512' } }, async ({ page, create }) => {
     await create(Array.from({ length: 300 }, (_, index) => ({ id: `n${index}`, type: 'sticky', text: `Idée ${index} ${'mot '.repeat(60)}`, x: index % 20 * 200, y: Math.floor(index / 20) * 240, w: 160, h: 160 })));
     await open(page, 'Compte rendu');
     await button(panel(page), 'Faire le compte rendu').click();

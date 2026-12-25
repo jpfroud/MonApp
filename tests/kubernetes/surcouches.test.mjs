@@ -11,20 +11,20 @@ const every = Object.fromEntries([['base', 'base'], ['exemple', 'exemple'], ...o
 const several = Object.keys(every).filter(name => name.endsWith('plusieurs-pods'));
 const single = Object.keys(every).filter(name => !several.includes(name));
 const templates = objects => objects.map(({ kind, spec }) => kind === 'CronJob' ? spec.jobTemplate.spec.template : spec?.template).filter(template => template?.spec?.containers);
-const podOf = objects => one(objects, 'Deployment', 'monapp').spec.template.spec;
-const appOf = objects => podOf(objects).containers.find(({ name }) => name === 'monapp');
+const podOf = objects => one(objects, 'Deployment', 'canevif').spec.template.spec;
+const appOf = objects => podOf(objects).containers.find(({ name }) => name === 'canevif');
 const setting = (container, name) => container.env.find(entry => entry.name === name)?.value;
 const settings = objects => one(objects, 'ConfigMap', 'canevif').data;
 
 test('par défaut, un seul pod, remplacé et jamais doublé, et trois sondes distinctes', () => {
   for (const name of single) {
-    const { spec } = one(every[name], 'Deployment', 'monapp');
+    const { spec } = one(every[name], 'Deployment', 'canevif');
     // Un second Canevif refuse la base tant que le premier la sert : une mise à jour roulante attendrait sans fin.
     assert.deepEqual([spec.replicas, spec.strategy], [1, { type: 'Recreate' }], name);
     const app = appOf(every[name]);
     assert.deepEqual([app.startupProbe, app.readinessProbe, app.livenessProbe].map(({ httpGet }) => httpGet.path), ['/api/health', '/api/ready', '/api/health']);
     assert.ok(app.livenessProbe.periodSeconds * app.livenessProbe.failureThreshold > 90, 'une base muette 90 s ne fait pas tuer le service');
-    assert.equal(setting(app, 'MONAPP_POD_PORT'), undefined);
+    assert.equal(setting(app, 'CANEVIF_POD_PORT'), undefined);
     assert.deepEqual(every[name].filter(({ kind }) => ['HorizontalPodAutoscaler', 'PodDisruptionBudget'].includes(kind)), []);
   }
 });
@@ -73,20 +73,20 @@ test('une variable citée dans une autre est écrite avant elle, sinon Kubernete
 
 test('PostgreSQL n’est joignable que par Canevif et ses outils, et chaque conteneur ne lit que son mot de passe', () => {
   for (const [name, objects] of Object.entries(every)) {
-    const [rule] = one(objects, 'NetworkPolicy', 'monapp-postgres').spec.ingress;
-    assert.deepEqual(rule.from.map(({ podSelector }) => podSelector.matchLabels['app.kubernetes.io/name']), ['monapp', 'monapp-postgres-sauvegarde', ...several.includes(name) ? ['monapp-schema'] : []]);
+    const [rule] = one(objects, 'NetworkPolicy', 'canevif-postgres').spec.ingress;
+    assert.deepEqual(rule.from.map(({ podSelector }) => podSelector.matchLabels['app.kubernetes.io/name']), ['canevif', 'canevif-postgres-sauvegarde', ...several.includes(name) ? ['canevif-schema'] : []]);
     const reads = {};
     for (const { metadata, spec } of templates(objects)) for (const container of [...spec.initContainers ?? [], ...spec.containers]) {
       const keys = container.volumeMounts?.flatMap(mount => spec.volumes.find(volume => volume.name === mount.name)?.secret).filter(secret => secret?.secretName === 'canevif-base').flatMap(({ items }) => items.map(({ key }) => key));
       if (keys?.length) reads[`${metadata.labels['app.kubernetes.io/name']}/${container.name}`] = keys;
     }
     assert.deepEqual(reads, {
-      'monapp-postgres/postgres': ['owner-password', 'service-password', 'backup-password'],
-      [several.includes(name) ? 'monapp-schema/schema' : 'monapp/schema']: ['owner-password'],
-      'monapp/monapp': ['service-password'],
-      'monapp-postgres-sauvegarde/sauvegarde': ['backup-password'],
+      'canevif-postgres/postgres': ['owner-password', 'service-password', 'backup-password'],
+      [several.includes(name) ? 'canevif-schema/schema' : 'canevif/schema']: ['owner-password'],
+      'canevif/canevif': ['service-password'],
+      'canevif-postgres-sauvegarde/sauvegarde': ['backup-password'],
     }, name);
-    assert.equal(postgresLocation(setting(appOf(objects), 'MONAPP_DB').replace('$(CANEVIF_PROJET)', 'projet')).host, 'monapp-postgres.projet.svc');
+    assert.equal(postgresLocation(setting(appOf(objects), 'CANEVIF_DB').replace('$(CANEVIF_PROJET)', 'projet')).host, 'canevif-postgres.projet.svc');
   }
 });
 
@@ -102,8 +102,8 @@ test('la base ne demande rien qui soit propre à OpenShift', () => {
 
 test('l’adresse ne s’écrit qu’une fois : Route, Ingress et sondes la suivent', () => {
   for (const [from, components, kind] of [['overlays/openshift', ['adresse'], 'Route'], ['base', ['ingress', 'adresse'], 'Ingress']]) {
-    const objects = install({ from, components, settings: { MONAPP_PUBLIC_ORIGIN: 'https://atelier.example.test' } });
-    const { spec } = one(objects, kind, 'monapp');
+    const objects = install({ from, components, settings: { CANEVIF_PUBLIC_ORIGIN: 'https://atelier.example.test' } });
+    const { spec } = one(objects, kind, 'canevif');
     assert.deepEqual(kind === 'Route' ? [spec.host] : [spec.rules[0].host, spec.tls[0].hosts[0]], kind === 'Route' ? ['atelier.example.test'] : ['atelier.example.test', 'atelier.example.test']);
     const app = appOf(objects);
     for (const probe of [app.startupProbe, app.readinessProbe, app.livenessProbe]) assert.deepEqual(probe.httpGet.httpHeaders, [{ name: 'Host', value: 'atelier.example.test' }]);
@@ -111,21 +111,21 @@ test('l’adresse ne s’écrit qu’une fois : Route, Ingress et sondes la suiv
 });
 
 test('un réglage changé redémarre Canevif, et lui seul', () => {
-  const [before, after] = ['0', '1'].map(value => install({ components: ['adresse'], settings: { MONAPP_VISITOR_CONTRIBUTION: value } }));
+  const [before, after] = ['0', '1'].map(value => install({ components: ['adresse'], settings: { CANEVIF_VISITOR_CONTRIBUTION: value } }));
   assert.notEqual(appOf(before).envFrom[0].configMapRef.name, appOf(after).envFrom[0].configMapRef.name);
-  assert.deepEqual(one(before, 'StatefulSet', 'monapp-postgres'), one(after, 'StatefulSet', 'monapp-postgres'));
+  assert.deepEqual(one(before, 'StatefulSet', 'canevif-postgres'), one(after, 'StatefulSet', 'canevif-postgres'));
 });
 
 test('les liens visiteurs ne sont ouverts que derrière une adresse HTTPS, et les réglages en attente restent éteints', () => {
   for (const [name, objects] of Object.entries(every)) {
-    const { MONAPP_PUBLIC_ORIGIN, MONAPP_VISITOR_LINKS, MONAPP_VISITOR_CONTRIBUTION, MONAPP_SECURE_COOKIES, MONAPP_VISITOR_HISTORY_V13_STYLES, MONAPP_MIND_MAP_BRANCH_STYLES } = settings(objects);
-    const open = MONAPP_PUBLIC_ORIGIN.startsWith('https://') ? '1' : '0';
-    assert.deepEqual([MONAPP_VISITOR_LINKS, MONAPP_VISITOR_CONTRIBUTION, MONAPP_SECURE_COOKIES, MONAPP_VISITOR_HISTORY_V13_STYLES, MONAPP_MIND_MAP_BRANCH_STYLES], [open, open, '1', '0', '0'], name);
+    const { CANEVIF_PUBLIC_ORIGIN, CANEVIF_VISITOR_LINKS, CANEVIF_VISITOR_CONTRIBUTION, CANEVIF_SECURE_COOKIES, CANEVIF_VISITOR_HISTORY_V13_STYLES, CANEVIF_MIND_MAP_BRANCH_STYLES } = settings(objects);
+    const open = CANEVIF_PUBLIC_ORIGIN.startsWith('https://') ? '1' : '0';
+    assert.deepEqual([CANEVIF_VISITOR_LINKS, CANEVIF_VISITOR_CONTRIBUTION, CANEVIF_SECURE_COOKIES, CANEVIF_VISITOR_HISTORY_V13_STYLES, CANEVIF_MIND_MAP_BRANCH_STYLES], [open, open, '1', '0', '0'], name);
   }
 });
 
 test('la Route retire ce qu’un navigateur prétend de son adresse', () => {
-  const { metadata, spec } = one(every.openshift, 'Route', 'monapp');
+  const { metadata, spec } = one(every.openshift, 'Route', 'canevif');
   assert.equal(metadata.annotations['haproxy.router.openshift.io/set-forwarded-headers'], 'replace');
   assert.deepEqual(spec.tls, { termination: 'edge', insecureEdgeTerminationPolicy: 'Redirect' });
   // MicroShift 4.20 a refusé la valeur null déduite d’une liste absente.
@@ -134,8 +134,8 @@ test('la Route retire ce qu’un navigateur prétend de son adresse', () => {
 
 test('Docker Desktop : HTTPS par Canevif lui-même, sur ce PC, sans contrôleur Ingress', () => {
   const objects = every['docker-desktop'];
-  assert.deepEqual([settings(objects).MONAPP_HTTPS, settings(objects).MONAPP_PUBLIC_ORIGIN], ['1', 'https://localhost:8443']);
-  assert.deepEqual([one(objects, 'Service', 'monapp').spec.type, one(objects, 'Service', 'monapp').spec.ports], ['LoadBalancer', [{ name: 'http', port: 8443, protocol: 'TCP', targetPort: 'http' }]]);
+  assert.deepEqual([settings(objects).CANEVIF_HTTPS, settings(objects).CANEVIF_PUBLIC_ORIGIN], ['1', 'https://localhost:8443']);
+  assert.deepEqual([one(objects, 'Service', 'canevif').spec.type, one(objects, 'Service', 'canevif').spec.ports], ['LoadBalancer', [{ name: 'http', port: 8443, protocol: 'TCP', targetPort: 'http' }]]);
   const app = appOf(objects);
   for (const probe of [app.startupProbe, app.readinessProbe, app.livenessProbe]) assert.deepEqual([probe.httpGet.scheme, probe.httpGet.httpHeaders[0].value], ['HTTPS', 'localhost:8443']);
   assert.ok(objects.every(({ kind, metadata }) => ['Namespace'].includes(kind) || metadata.namespace === 'canevif'));
@@ -144,22 +144,22 @@ test('Docker Desktop : HTTPS par Canevif lui-même, sur ce PC, sans contrôleur 
 test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son délai', () => {
   for (const name of several) {
     const objects = every[name];
-    const { spec } = one(objects, 'Deployment', 'monapp');
+    const { spec } = one(objects, 'Deployment', 'canevif');
     const pod = podOf(objects), app = appOf(objects);
     assert.deepEqual(spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
     assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
     const pause = Number(/(\d+)\)$/u.exec(app.lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
     assert.ok(pause >= 5 && pod.terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);
     assert.ok(spec.minReadySeconds * 2 > pod.terminationGracePeriodSeconds, 'pas plus de deux pods qui finissent à la fois');
-    assert.deepEqual(one(objects, 'PodDisruptionBudget', 'monapp').spec, { maxUnavailable: 1, unhealthyPodEvictionPolicy: 'AlwaysAllow', selector: spec.selector });
-    const { behavior } = one(objects, 'HorizontalPodAutoscaler', 'monapp').spec;
+    assert.deepEqual(one(objects, 'PodDisruptionBudget', 'canevif').spec, { maxUnavailable: 1, unhealthyPodEvictionPolicy: 'AlwaysAllow', selector: spec.selector });
+    const { behavior } = one(objects, 'HorizontalPodAutoscaler', 'canevif').spec;
     assert.ok(behavior.scaleDown.stabilizationWindowSeconds > behavior.scaleUp.stabilizationWindowSeconds);
     assert.ok(!pod.volumes.some(volume => volume.persistentVolumeClaim), 'aucun volume partagé');
-    assert.equal(postgresLocation(setting(app, 'MONAPP_DB').replace('$(CANEVIF_PROJET)', 'projet')).files, undefined);
+    assert.equal(postgresLocation(setting(app, 'CANEVIF_DB').replace('$(CANEVIF_PROJET)', 'projet')).files, undefined);
     // Le port des pods n’est ouvert qu’à eux.
-    const peers = [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'monapp' } } }];
-    assert.deepEqual(one(objects, 'NetworkPolicy', 'monapp-pods').spec.ingress, [{ ports: [{ protocol: 'TCP', port: 4173 }] }, { from: peers, ports: [{ protocol: 'TCP', port: Number(setting(app, 'MONAPP_POD_PORT')) }] }]);
-    assert.ok(one(objects, 'Service', 'monapp').spec.ports.every(({ targetPort }) => targetPort === 'http'));
+    const peers = [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'canevif' } } }];
+    assert.deepEqual(one(objects, 'NetworkPolicy', 'canevif-pods').spec.ingress, [{ ports: [{ protocol: 'TCP', port: 4173 }] }, { from: peers, ports: [{ protocol: 'TCP', port: Number(setting(app, 'CANEVIF_POD_PORT')) }] }]);
+    assert.ok(one(objects, 'Service', 'canevif').spec.ports.every(({ targetPort }) => targetPort === 'http'));
   }
 });
 
@@ -169,12 +169,12 @@ test('les connexions de tous les pods tiennent dans celles de PostgreSQL, et cha
   // Un nouveau nom ici demande une part de plus ci-dessous. manage-accounts est un outil, hors du service ; store et index sont la même connexion.
   assert.deepEqual(opening.sort(), ['board-version-capture-worker.mjs', 'desk-worker.mjs', 'index.mjs', 'manage-accounts.mjs', 'organization-discovery-worker.mjs', 'presentation-quiz-rank-worker.mjs', 'store.mjs']);
   for (const name of several) {
-    const desks = Number(setting(appOf(every[name]), 'MONAPP_BOARD_DESKS'));
+    const desks = Number(setting(appOf(every[name]), 'CANEVIF_BOARD_DESKS'));
     const perPod = Object.values({ service: 1, postes: desks, versions: 1, classification: Number(/maximumWorkers = (\d)/u.exec(read('organization-discovery-worker.mjs'))[1]), quiz: 2, canal: 1, limites: 4 }).reduce((sum, each) => sum + each);
     // Pendant une mise à jour : un neuf, deux anciens qui finissent, un neuf abandonné par un retour, un retiré par un nœud qu’on vide.
     const passing = 5, kept = 10, together = 16;
-    const { minReplicas, maxReplicas } = one(every[name], 'HorizontalPodAutoscaler', 'monapp').spec;
-    const connections = Number(one(every[name], 'StatefulSet', 'monapp-postgres').spec.template.spec.containers[0].env.find(entry => entry.name === 'POSTGRESQL_MAX_CONNECTIONS').value);
+    const { minReplicas, maxReplicas } = one(every[name], 'HorizontalPodAutoscaler', 'canevif').spec;
+    const connections = Number(one(every[name], 'StatefulSet', 'canevif-postgres').spec.template.spec.containers[0].env.find(entry => entry.name === 'POSTGRESQL_MAX_CONNECTIONS').value);
     assert.ok(minReplicas >= 2 && maxReplicas + passing <= together, 'le bail des tableaux admet 16 pods à la fois');
     assert.ok((maxReplicas + passing) * perPod + kept <= connections);
   }
@@ -182,13 +182,13 @@ test('les connexions de tous les pods tiennent dans celles de PostgreSQL, et cha
 
 test('sur Docker Desktop, l’étape de schéma prépare l’administration générale, à un pod comme à plusieurs', () => {
   const alone = podOf(every['docker-desktop']).initContainers.find(({ name }) => name === 'schema');
-  const [many] = one(every['docker-desktop-plusieurs-pods'], 'Job', 'monapp-schema').spec.template.spec.containers;
+  const [many] = one(every['docker-desktop-plusieurs-pods'], 'Job', 'canevif-schema').spec.template.spec.containers;
   for (const { command } of [alone, many]) assert.deepEqual(command.slice(-3), ['migrate', '--contract', 'application-administration']);
 });
 
 test('à plusieurs pods sur Docker Desktop, tous servent le même certificat', () => {
   const objects = every['docker-desktop-plusieurs-pods'];
-  assert.equal(setting(appOf(objects), 'MONAPP_HTTPS_CERT_FILE'), '/run/secrets/canevif-https/tls.crt');
+  assert.equal(setting(appOf(objects), 'CANEVIF_HTTPS_CERT_FILE'), '/run/secrets/canevif-https/tls.crt');
   assert.equal(setting(one(objects, 'Job', 'canevif-cles').spec.template.spec.containers[0], 'CANEVIF_HTTPS_NOM'), 'localhost');
 });
 

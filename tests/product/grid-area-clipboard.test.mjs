@@ -4,8 +4,8 @@ import { normalizeNativeGridAreas } from '../../server/board-native-grid-areas.m
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { copyClipboardScene, copyObjects, readClipboardScene, readSelection, writeClipboardScene, writeSelection } from '../../src/clipboard.ts';
 
-const mime = 'application/x-monapp-selection';
-const header = 'MonApp/1\n';
+const mime = 'application/x-canevif-selection';
+const header = 'Canevif/1\n';
 
 function transfer(initial = []) {
   const contents = new Map(initial);
@@ -39,7 +39,7 @@ test('clipboard V3 preserves a complete grid and its style while remapping canon
   const text = data.getData('text/plain');
   assert.equal(data.getData(mime), text);
   assert.deepEqual(JSON.parse(text.slice(header.length)), { version: 3, objects: portable, textFormats, gridAreas });
-  const decoded = readClipboardScene(transfer(), text.replace(header, 'MonApp/1\r\n'));
+  const decoded = readClipboardScene(transfer(), text.replace(header, 'Canevif/1\r\n'));
   assert.deepEqual(readClipboardScene(data, ''), decoded);
   assert.deepEqual(decoded, { objects: portable, textFormats, gridAreas });
   assert.throws(() => readSelection(data, ''), /invalide/u);

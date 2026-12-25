@@ -45,7 +45,7 @@ test('adding dependencies preserves an existing positional view until its column
   await button(view, 'Ajouter la dépendance').click();
   await button(view, 'Enregistrer les cellules').click();
   const fieldsUrl = '/api/boards/' + board.id + '/table-fields/' + object.id;
-  const readFields = async () => (await page.request.get(fieldsUrl, { headers: { 'X-MonApp-Table-Relations': '1' } })).json();
+  const readFields = async () => (await page.request.get(fieldsUrl, { headers: { 'X-Canevif-Table-Relations': '1' } })).json();
   await expect.poll(async () => (await readFields()).rowLayout?.legacyColumnIds.length).toBe(2);
 
   await page.reload();
@@ -104,7 +104,7 @@ test('named table views survive reload on one device and remain private to the a
 
     const encrypted = await page.evaluate(async ({ marker, filter }) => {
       const database = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('monapp-table-views', 1);
+        const open = indexedDB.open('canevif-table-views', 1);
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
       });

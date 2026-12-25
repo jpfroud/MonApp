@@ -17,7 +17,7 @@ export const newsLife = 600_000;
 export const newsPage = 2000;
 
 /** Côté fil principal : distribue ce que lit le fil du bail. Un abonné qui échoue n’empêche pas les autres. */
-export function createPodNews({ report = error => console.error('MonApp pod news:', error.code ?? error.name) } = {}) {
+export function createPodNews({ report = error => console.error('Canevif pod news:', error.code ?? error.name) } = {}) {
   const listeners = new Map();
   const missed = new Set();
   const tell = (among, ...args) => { for (const listener of [...among ?? []]) try { listener(...args); } catch (error) { report(error); } };

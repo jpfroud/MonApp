@@ -49,7 +49,7 @@ async function fixture(t, { restricted = false, previous } = {}) {
   t.after(async () => { for (const close of cleanups.reverse()) await close(); });
   const [owner, editor, viewer] = await Promise.all(['Lou', 'Jo', 'Noa'].map(name => account(app.url, name)));
   const call = async (path, method, body, headers) => {
-    const result = await request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id, ...headers } });
+    const result = await request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id, ...headers } });
     assert.ok(result.status < 300, result.data?.message);
     return result.data;
   };
@@ -60,7 +60,7 @@ async function fixture(t, { restricted = false, previous } = {}) {
     const { space } = await call(org + '/spaces', 'POST', { name: 'Atelier' });
     const { token } = await call(org + '/invites', 'POST');
     assert.equal((await request(app.url, '/api/organization-invites/redeem', { method: 'POST', cookie: editor.cookie,
-      headers: { 'X-MonApp-Account': editor.id }, body: { token } })).status, 200);
+      headers: { 'X-Canevif-Account': editor.id }, body: { token } })).status, 200);
     await call('/api/spaces/' + space.id + '/members/' + editor.id, 'PUT', { role: 'editor' });
     const label = { id: 'team', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true };
     const { state } = await call(org + '/classification', 'PUT', { expectedVersion: 0, catalog: { labels: [label], defaultId: label.id } });
@@ -87,8 +87,8 @@ async function fixture(t, { restricted = false, previous } = {}) {
   }
   if (restricted) assert.equal((await (await open(owner)).send({ kind: 'create', id: randomUUID(), object: image })).type, 'op');
   async function openPrevious() {
-    const { createMonAppServer } = await import(pathToFileURL(previous).href);
-    const old = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false });
+    const { createCanevifServer } = await import(pathToFileURL(previous).href);
+    const old = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false });
     old.server.listen(0, '127.0.0.1');
     await once(old.server, 'listening');
     cleanups.push(() => old.close());
@@ -97,7 +97,7 @@ async function fixture(t, { restricted = false, previous } = {}) {
   return { owner, editor, viewer, open, scene, openPrevious, database: database.path, boardId: board.id,
     tools: (draftScope, active, expectedVersion) => call(base + '/workshop/tools', 'PATCH',
       { active, images: false, drawing: true, draftScope, expectedVersion }),
-    crop: (scope, body) => call(base + '/image-crops/' + image.id, body ? 'PUT' : 'GET', body, { 'X-MonApp-Draft-Scope': scope }) };
+    crop: (scope, body) => call(base + '/image-crops/' + image.id, body ? 'PUT' : 'GET', body, { 'X-Canevif-Draft-Scope': scope }) };
 }
 
 test('la couleur applique seulement le PNG, confirme le rejeu et protège les deux sens de l’historique', async t => {
@@ -339,9 +339,9 @@ test('la classification réservant la réplication au propriétaire reste opposa
   assert.equal((await (await f.open(f.owner)).send(color(before))).type, 'op');
 });
 
-const previous = process.env.MONAPP_PICTOGRAM_PREVIOUS_SERVER;
+const previous = process.env.CANEVIF_PICTOGRAM_PREVIOUS_SERVER;
 test('la version précédente affiche la couleur confirmée et refuse la garde inconnue', {
-  skip: previous ? false : 'Définir MONAPP_PICTOGRAM_PREVIOUS_SERVER avec le chemin du serveur précédent.',
+  skip: previous ? false : 'Définir CANEVIF_PICTOGRAM_PREVIOUS_SERVER avec le chemin du serveur précédent.',
 }, async t => {
   const f = await fixture(t, { previous });
   const author = await f.open();

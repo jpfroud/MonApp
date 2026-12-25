@@ -17,7 +17,7 @@ const undo = page => button(page, 'Annuler (Ctrl+Z)');
 async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
   await registerByApi(page, 'Animation des consignes');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const objects = types.map((type, i) => ({
     id: randomUUID(), type, text: 'Repère ' + (i + 1), locked: i === ordinary,
     x: -315 + (i % 5) * 156, y: -70 + Math.floor(i / 5) * 137, w: 138, h: 105,
@@ -244,7 +244,7 @@ async function prepareEditor(page, request, board) {
   return async locked => {
     const { revision } = await board.read();
     const response = await request.post(board.path + '/object-lock', {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { selection: true, requestId: randomUUID(), draftScope, observedRevision: revision,
         items: board.objects.map(object => ({ objectId: object.id, expectedLocked: !locked, locked })) },
     });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Joue des essais du produit sur le vrai service PostgreSQL, postes compris : tests/postgres/served.sh [essais…]. Sans argument, tous ceux qui
-# n’ouvrent pas eux-mêmes la base et ne rangent rien à côté d’elle, sans ancienne version. MONAPP_BOARD_DESKS=0 les rejoue sans poste ; CANEVIF_TEST_COLUMNS=1, avec une colonne de plus dans chaque table ; PARTS=4 fichiers à la fois.
+# n’ouvrent pas eux-mêmes la base et ne rangent rien à côté d’elle, sans ancienne version. CANEVIF_BOARD_DESKS=0 les rejoue sans poste ; CANEVIF_TEST_COLUMNS=1, avec une colonne de plus dans chaque table ; PARTS=4 fichiers à la fois.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
@@ -13,7 +13,7 @@ export CANEVIF_TEST_SERVED=modele_$$ NODE_NO_WARNINGS=1
 node tests/postgres/served.mjs "$CANEVIF_TEST_SERVED" || exit 1
 [ $# -gt 0 ] || mapfile -t files < <(grep -l temporaryDatabase tests/product/*.test.mjs | xargs grep -L 'node:sqlite\|server/store.mjs\|server/database.mjs\|dirname(\|database\.path +\|copyFile\|join(database\|startRelease')
 [ $# -gt 0 ] && files=("$@")
-results=.local/logs/served${MONAPP_BOARD_DESKS:-}
+results=.local/logs/served${CANEVIF_BOARD_DESKS:-}
 rm -rf "$results" && mkdir -p "$results"
 printf '%s\0' "${files[@]}" | xargs -0 -P "${PARTS:-4}" -I{} sh -c 'timeout 180 node --test --test-reporter=tap "$1" > "$2/$(basename "$1" .test.mjs).tap" 2>&1' _ {} "$results"
 psql -q -h "$CANEVIF_TEST_POSTGRES" -U canevif postgres -c "DROP DATABASE $CANEVIF_TEST_SERVED WITH (FORCE)"

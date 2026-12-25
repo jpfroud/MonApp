@@ -76,7 +76,7 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
           aria-label={plural(count, 'Afficher 1 nœud caché', 'Afficher {count} nœuds cachés', { count })} title={t('Afficher les nœuds enfants')}
           onPointerDown={keepFocus} onClick={event => {
             // Le bouton disparaît avec le repli : le clavier revient au tableau.
-            if (document.activeElement === event.currentTarget) event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+            if (document.activeElement === event.currentTarget) event.currentTarget.closest('.canevif-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
             toggle(id);
           }}>{count}</button>
           : count > 0 && node.mindMapParentId !== null && active.includes(id) && <button type="button" tabIndex={-1} className="mind-map-tools__fold" aria-expanded

@@ -88,7 +88,7 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
         if (!canEdit || saving) { event.preventDefault(); return; }
         dragging.current = frame.id;
         event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('application/x-monapp-frame', frame.id);
+        event.dataTransfer.setData('application/x-canevif-frame', frame.id);
       }} onDragEnd={() => { dragging.current = null; }} onDragOver={event => { if (dragging.current) event.preventDefault(); }}
         onDrop={event => {
           if (!dragging.current) return;

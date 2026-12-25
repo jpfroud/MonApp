@@ -247,9 +247,9 @@ test('a session, a link and a continuity only open their own board, and for thei
   const elsewhere = await server.board(owner, 'Autre tableau', [sticky(0, 0)]);
   const stranger = await server.guest(await server.link(owner, elsewhere));
   const command = (extra = {}) => ({ id: randomUUID(), kind: 'edit', operations, ...extra });
-  await refused(() => guest.post(command(), { 'X-MonApp-Visit-Scope': peer.headers['X-MonApp-Visit-Scope'] }), 401, 'continuité d’un autre visiteur');
+  await refused(() => guest.post(command(), { 'X-Canevif-Visit-Scope': peer.headers['X-Canevif-Visit-Scope'] }), 401, 'continuité d’un autre visiteur');
   await refused(() => stranger.post(command()), 404, 'session d’un autre tableau, son propre lien');
-  await refused(() => stranger.post(command(), { 'X-MonApp-Visit': link.id }), 401, 'session d’un autre tableau, ce lien');
+  await refused(() => stranger.post(command(), { 'X-Canevif-Visit': link.id }), 401, 'session d’un autre tableau, ce lien');
   // Sans visite valable, un envoi lourd n’est même pas lu.
   const heavy = { id: randomUUID(), kind: 'edit', operations: [create(sticky(0, 0, { text: 'a'.repeat(1100 * 1024) }))] };
   await refused(() => server.call('/api/visitors/notes', { method: 'POST', body: heavy, headers: guest.headers }), 401, 'envoi lourd sans session');
@@ -275,7 +275,7 @@ test('a reading visit can neither vote nor comment, whatever continuity it sends
   const boardId = await server.board(owner, 'Lecture seule', [note]);
   const link = await server.link(owner, boardId, null);
   const reader = await server.guest(link);
-  assert.match(reader.headers['X-MonApp-Visit-Scope'], /^[a-f0-9]{64}$/u);
+  assert.match(reader.headers['X-Canevif-Visit-Scope'], /^[a-f0-9]{64}$/u);
   const { revision } = await server.scene(owner, boardId);
   const send = (path, body) => server.call(path, { cookie: reader.cookie, method: 'POST', body, headers: reader.headers });
   // Demandes bien formées : c’est le droit qui manque, pas un champ.

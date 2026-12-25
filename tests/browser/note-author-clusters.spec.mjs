@@ -51,7 +51,7 @@ test('separates two active homonyms and publishes neutral author titles unless t
       await action();
       const response = await observed;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(ownerAccount.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(ownerAccount.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 

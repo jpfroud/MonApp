@@ -191,7 +191,7 @@ test('chacun ne voit que ce qu’il peut faire', async ({ page, browser }) => {
   await expect(editor.locator('#connection-status')).toContainText('En direct');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
-  expect((await page.request.patch(`/api/boards/${id}/workshop/tools?participantTools=1`, { headers: { 'X-MonApp-Account': user.id },
+  expect((await page.request.patch(`/api/boards/${id}/workshop/tools?participantTools=1`, { headers: { 'X-Canevif-Account': user.id },
     data: { draftScope, expectedVersion: 0, active: true, hidden: ['sticky'] } })).status()).toBe(200);
   await openCommandPalette(editor);
   await field(editor).fill('ajouter 10 post-it');

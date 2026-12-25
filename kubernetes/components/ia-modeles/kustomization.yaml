@@ -5,13 +5,13 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
-      metadata: { name: monapp }
+      metadata: { name: canevif }
       spec:
         template:
           spec:
             containers:
-              - name: monapp
-                env: [{ name: MONAPP_AI_MODELS_FILE, value: /run/config/canevif-ai-models/models.json }]
+              - name: canevif
+                env: [{ name: CANEVIF_AI_MODELS_FILE, value: /run/config/canevif-ai-models/models.json }]
                 volumeMounts:
                   - { name: canevif-ai, mountPath: /run/secrets/canevif-ai, readOnly: true }
                   - { name: canevif-ai-models, mountPath: /run/config/canevif-ai-models, readOnly: true }

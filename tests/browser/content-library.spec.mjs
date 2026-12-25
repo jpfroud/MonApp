@@ -25,7 +25,7 @@ const textsOf = async (page, id) => (await objectsOf(page, id)).map(({ text }) =
 
 async function headersOf(page) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  return { 'X-MonApp-Account': user.id };
+  return { 'X-Canevif-Account': user.id };
 }
 /** Contenus de la personne connectée, tels que le serveur les garde. */
 async function kept(page) {
@@ -117,14 +117,14 @@ function canonical({ objects, ...sidecars }) {
 }
 /** Tout ce que garde un tableau, mises en forme et colonnes comprises. */
 async function wholeBoard(page, id) {
-  const response = await page.request.get(`${boardPath(id)}/native-archive`, { headers: { ...await headersOf(page), 'X-MonApp-Native-Archive-Version': '3',
-    'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Cell-Formats': '1' } });
+  const response = await page.request.get(`${boardPath(id)}/native-archive`, { headers: { ...await headersOf(page), 'X-Canevif-Native-Archive-Version': '3',
+    'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Cell-Formats': '1' } });
   expect(response.status()).toBe(200);
   return response.json();
 }
 /** Fonds des textes : seule la liaison en direct les donne. */
 async function backgroundsOf(page, id) {
-  const account = (await headersOf(page))['X-MonApp-Account'];
+  const account = (await headersOf(page))['X-Canevif-Account'];
   return page.evaluate(path => new Promise((resolve, reject) => {
     const socket = new WebSocket(`${location.origin.replace('http', 'ws')}${path}`);
     socket.addEventListener('error', () => reject(new Error('Lecture interrompue')));

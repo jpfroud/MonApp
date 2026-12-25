@@ -9,7 +9,7 @@ const outline = page => page.getByRole('complementary', { name: 'Rechercher', ex
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 test('a script publishes one live note after the owner delegates creation and stops after revocation', async ({ page, browser, baseURL }) => {
-  test.skip(process.env.MONAPP_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
+  test.skip(process.env.CANEVIF_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();
@@ -37,7 +37,7 @@ test('a script publishes one live note after the owner delegates creation and st
     const output = dialog.getByRole('textbox', { name: 'Jeton de création de notes', exact: true });
     await expect(output).toBeFocused();
     const token = await output.inputValue();
-    expect(/^monapp_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
+    expect(/^canevif_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
     const text = 'Retour de terrain synthétique';
     const noteName = text + ' Note';
     const endpoint = new URL('/api/v1/boards/' + board.id + '/sticky-notes', baseURL);
@@ -72,7 +72,7 @@ test('a script publishes one live note after the owner delegates creation and st
 });
 
 test('explicit note management edits and removes the script note live while preserving the original creation scope', async ({ page, browser, baseURL }) => {
-  test.skip(process.env.MONAPP_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
+  test.skip(process.env.CANEVIF_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();

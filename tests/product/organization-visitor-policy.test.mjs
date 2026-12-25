@@ -18,11 +18,11 @@ const visitorComments = '/api/visitors/comments';
 const policyName = 'visitor-link-policy';
 
 function visitorEnvironment(start, withSso) {
-  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
-    MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined,
-    MONAPP_ORGANIZATION_SSO_RUNTIME: undefined,
-    ...(withSso && { NODE_ENV: 'test', MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId,
-      MONAPP_OIDC_CLIENT_SECRET: randomUUID() }) };
+  const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined,
+    CANEVIF_ORGANIZATION_SSO_RUNTIME: undefined,
+    ...(withSso && { NODE_ENV: 'test', CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId,
+      CANEVIF_OIDC_CLIENT_SECRET: randomUUID() }) };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
   function apply(values) {
     for (const [name, value] of Object.entries(values)) {
@@ -104,7 +104,7 @@ test('organization visitor policy gates scoped notes and retires links after pol
   const put = (path, body, session) => call(app.url, path, { method: 'PUT', body, session });
   async function account(name) {
     const result = await expectStatus(post('/api/auth/register', { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }), 201);
-    return { Cookie: result.cookies[0].split(';', 1)[0], 'X-MonApp-Account': result.data.user.id };
+    return { Cookie: result.cookies[0].split(';', 1)[0], 'X-Canevif-Account': result.data.user.id };
   }
   const owner = await account('Propriétaire de recette');
   const member = await account('Membre de recette');
@@ -177,7 +177,7 @@ test('organization visitor policy gates scoped notes and retires links after pol
   await assign('ouvert');
   assert.deepEqual(await refusals(), { contribution: 'policy', manages: true });
   await expectStatus(issue('read', { Cookie: owner.Cookie }), 403);
-  await expectStatus(issue('read', { ...owner, 'X-MonApp-Account': member['X-MonApp-Account'] }), 403);
+  await expectStatus(issue('read', { ...owner, 'X-Canevif-Account': member['X-Canevif-Account'] }), 403);
   await expectStatus(issue('contribute'), [403, 404]);
 
   async function admit(role, cookiePrefix, noteComments = false) {
@@ -186,11 +186,11 @@ test('organization visitor policy gates scoped notes and retires links after pol
     assert.equal(response.data.linkId, link.id);
     assert.equal(response.cookies.length, 1);
     const [cookie, ...attributes] = response.cookies[0].split(/;\s*/u);
-    assert.ok(cookie.startsWith(`__Host-monapp_visitor=${cookiePrefix}.`));
+    assert.ok(cookie.startsWith(`__Host-canevif_visitor=${cookiePrefix}.`));
     for (const attribute of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(attributes.includes(attribute));
-    const session = { Cookie: cookie, 'X-MonApp-Visit': link.id };
+    const session = { Cookie: cookie, 'X-Canevif-Visit': link.id };
     const live = role === 'contribute' ? await openVisitorLive(app.url, sockets, session, link.id) : null;
-    if (live) session['X-MonApp-Visit-Scope'] = live.scope;
+    if (live) session['X-Canevif-Visit-Scope'] = live.scope;
     return { link, token, session, live };
   }
   const guestRead = guest => send(visitorBoard, guest.session);
@@ -231,7 +231,7 @@ test('organization visitor policy gates scoped notes and retires links after pol
   const before = (await expectStatus(guestRead(contributor), 200)).data;
   assert.equal(before.contribution.writable, true);
   assert.equal(contributor.live.revision, before.revision);
-  await expectStatus(post(visitorNotes, note, { ...contributor.session, 'X-MonApp-Visit-Scope': 'f'.repeat(64) }), 401);
+  await expectStatus(post(visitorNotes, note, { ...contributor.session, 'X-Canevif-Visit-Scope': 'f'.repeat(64) }), 401);
   await expectStatus(post(visitorNotes, note, { ...contributor.session, Origin: 'https://exterieur-recette.example.test' }), 403);
   const { data: receipt } = await expectStatus(visitorWrite(contributor, note), 200);
   assert.deepEqual(receipt, { operationId: note.id, objectId: note.object.id, createdRevision: before.revision + 1,
