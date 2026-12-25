@@ -2,10 +2,10 @@
 # Joue les commandes OpenShift du guide d'une préversion, dans l'ordre, sur les fichiers de son ZIP.
 #   scripts/agent/preversion-essais/guide.sh <dossier des quatre fichiers>
 # Seuls les blocs « bash » sont joués : écrire en « sh » une boucle sans fin ou une commande qui attend une valeur.
-# oc, skopeo et curl sont imités : ni cluster ni registre. Le manifeste final est rendu pour de vrai, puis relu ici.
+# oc, skopeo et curl sont imités : ni cluster ni registre. Le manifeste final est rendu pour de vrai par kubectl (KUBECTL), puis relu ici.
 set -euo pipefail
 files=$(realpath "$1")
-export WORK=$(mktemp -d)
+export WORK=$(mktemp -d) KUBECTL=${KUBECTL:-kubectl}
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir "$WORK/bin" "$WORK/essai"
@@ -15,35 +15,12 @@ cat > "$WORK/bin/oc" <<'OC'
 case "$1 $2" in
   'whoami --show-server') echo https://api.recette.example.test:6443;;
   'project -q') echo "$PROJET_ESSAI";;
-  'process --local') shift 2; python3 -I "$WORK/bin/modele.py" "$@";;
-  'create secret') for part in "$@"; do case "$part" in --from-file=*) [ "$(wc -c < "${part#*=}")" -ge 24 ] && [ "$(stat -c %a "${part#*=}")" = 600 ] && basename "${part#*=}" >> "$WORK/secrets"; esac; done;;
-  'apply --dry-run=server') jq -e '.kind == "List"' "$4" > /dev/null;;
-  'apply -f') cp "$3" "$WORK/applique.json";;
+  'kustomize kubernetes/chez-nous') "$KUBECTL" kustomize "$2";;
+  'apply -k') "$KUBECTL" kustomize "$3" > "$WORK/applique.yaml"; [ "${4:-}" = --dry-run=server ] || touch "$WORK/pose";;
   'rollout status') ;;
   *) echo "Commande oc inconnue : $*" >&2; exit 9;;
 esac
 OC
-cat > "$WORK/bin/modele.py" <<'PY'
-# Rend un modèle comme « oc process --local -f <modèle> -p CLE=valeur … -o json ».
-import json, re, sys
-options = list(zip(sys.argv[1::2], sys.argv[2::2]))
-template = json.load(open(dict(options)['-f'], encoding='utf8'))
-values = {p['name']: p.get('value', '') for p in template['parameters']}
-for key, value in (pair.split('=', 1) for option, pair in options if option == '-p'):
-    if key not in values: sys.exit('Paramètre inconnu : ' + key)
-    values[key] = value
-for p in template['parameters']:
-    if p.get('required') and not values[p['name']]: sys.exit('Paramètre requis : ' + p['name'])
-def fill(node):
-    if isinstance(node, dict): return {key: fill(value) for key, value in node.items()}
-    if isinstance(node, list): return [fill(value) for value in node]
-    if not isinstance(node, str): return node
-    whole = re.fullmatch(r'\$\{\{(\w+)\}\}', node)
-    return json.loads(values[whole[1]]) if whole else re.sub(r'\$\{(\w+)\}', lambda m: values[m[1]], node)
-items = fill(template['objects'])
-for item in items: item.setdefault('metadata', {}).setdefault('labels', {}).update(template.get('labels') or {})
-json.dump({'kind': 'List', 'apiVersion': 'v1', 'metadata': {}, 'items': items}, sys.stdout)
-PY
 cat > "$WORK/bin/skopeo" <<'PY'
 #!/usr/bin/env python3
 # « copy » garde l'identité de l'image derrière une empreinte de registre inventée ; « inspect » la relit.
@@ -78,15 +55,15 @@ print('\n'.join(textwrap.dedent(block) for block in re.findall(r'^ *```bash\n(.*
 PY
 
 cd "$WORK/essai"
-export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/monapp ROUTE_HOST=canevif.example.test STORAGE_CLASS=local DATA_SIZE=10Gi \
-  OIDC_ISSUER=https://sso.example.test/realms/recette OIDC_CLIENT_ID=canevif
+export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/monapp ROUTE_HOST=canevif.example.test
 PATH="$WORK/bin:$PATH" bash "$WORK/commandes.sh" 2>&1 | tee "$WORK/sortie.txt"
 expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Vérifié'|^verifier ")
 verified=$(grep -cx 'Vérifié' "$WORK/sortie.txt" || true)
 echo "Contrôles du guide : $verified sur $expected."
 [ "$expected" -gt 0 ] && [ "$verified" = "$expected" ] && ! grep -q ARRÊTER "$WORK/sortie.txt"
-[ "$(sort "$WORK/secrets" | tr '\n' ' ')" = 'owner-password service-password ' ]
+[ -e "$WORK/pose" ]
 # Canevif et sa base, chacun dans son pod ; l'image envoyée ; l'étape de schéma avant le service.
+python3 -I -c 'import json, sys, yaml; json.dump({"items": [d for d in yaml.safe_load_all(sys.stdin) if d]}, sys.stdout)' < "$WORK/applique.yaml" > "$WORK/applique.json"
 jq -e --arg digest "$(cat "$WORK"/essai/canevif-*/digest-registre.txt)" '
   [.items[] | select(.kind == "StatefulSet")] as $base | [.items[] | select(.kind == "Deployment")] as $service
   | ($base | length) == 1 and ($service | length) == 1

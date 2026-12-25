@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { identifier, invalid, requireRecord, requiredText, RequestError } from './validation.mjs';
+import { signedBy } from './process-keys.mjs';
 
 const uuidSource = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + uuidSource + '$', 'iu');
@@ -79,8 +80,8 @@ export function createVisitorComments(db, cursorKey = randomBytes(32)) {
   const memberPage = db.prepare(pageSql(''));
   const visitorPage = db.prepare(pageSql('AND link_id = :linkId'));
 
-  function cursorMac(topic, identity, value) {
-    return createHmac('sha256', cursorKey)
+  function cursorMac(topic, identity, value, key = cursorKey) {
+    return createHmac('sha256', key)
       .update(JSON.stringify([topic.boardId, topic.linkId ?? null, topic.objectId, topic.createdRevision, identity, value]))
       .digest();
   }
@@ -92,7 +93,7 @@ export function createVisitorComments(db, cursorKey = randomBytes(32)) {
     const [, id, mac] = match;
     const actual = Buffer.from(mac, 'base64url');
     if (actual.length !== 32 || actual.toString('base64url') !== mac
-      || !timingSafeEqual(actual, cursorMac(topic, identity, id))) throw badCursor();
+      || !signedBy(cursorKey, key => timingSafeEqual(actual, cursorMac(topic, identity, id, key)))) throw badCursor();
     const boundary = cursorSequence.get(topic.boardId, id);
     if (!boundary) throw badCursor();
     return boundary.sequence;

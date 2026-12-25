@@ -119,7 +119,7 @@ Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écou
 
 **Prendre un projet OpenShift neuf et une autre adresse.** L’installation d’avant n’est alors pas touchée, et le retour consiste à la rouvrir.
 
-Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo`, `oc`, `openssl` et Node.js 24. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
+Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo` et `oc`. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
 
 ### 1. Vérifier et envoyer l’image
 
@@ -153,58 +153,35 @@ verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .co
 
 `REGISTRY_REPOSITORY` sert si votre poste atteint le registre par une autre adresse que les pods. Le cluster doit aussi pouvoir télécharger l’image de PostgreSQL, depuis `quay.io` ou une copie interne ; l’équipe des bases peut sinon [fournir la sienne](postgresql.md#openshift).
 
-### 2. Fabriquer les mots de passe de la base
+### 2. Remplir votre fichier
 
-Une seule fois. Ils ne s’affichent pas et ne passent pas en argument.
+Copier l’exemple, puis y écrire l’image, l’adresse et le projet. Aucun secret n’y va.
 
 ```bash
-(umask 077; DOSSIER="$(mktemp -d)"
-  openssl rand -hex 32 | tr -d '\n' > "$DOSSIER/owner-password"
-  openssl rand -hex 32 | tr -d '\n' > "$DOSSIER/service-password"
-  oc -n "$PROJET_ESSAI" create secret generic canevif-base --from-file="$DOSSIER/owner-password" --from-file="$DOSSIER/service-password" \
-    && echo 'Vérifié' || echo 'ARRÊTER : le secret n’a pas été créé'
-  rm "$DOSSIER"/*-password)
+cp -r kubernetes/exemple kubernetes/chez-nous
+sed -i -e "s#registre.example.test/canevif/canevif#$IMAGE_REPOSITORY#" -e "s#sha256:0\{64\}#$DIGEST#" \
+  -e "s#canevif.example.test#${ROUTE_HOST:?}#" -e "s#^namespace: canevif#namespace: $PROJET_ESSAI#" kubernetes/chez-nous/kustomization.yaml
+verifier "$(oc kustomize kubernetes/chez-nous | grep -o -F -e "$IMAGE_REPOSITORY@$DIGEST" -e "host: $ROUTE_HOST" | sort -u | wc -l)" 2 'l’image ou l’adresse n’est pas dans le fichier'
 ```
 
-### 3. Préparer le manifeste
+Ouvrir ensuite le fichier pour choisir la classe de stockage, si celle du cluster ne convient pas, le SSO ([guide](sso-installation.md)) ou une IA ([guide](ia-installation.md)). Les liens visiteurs sont ouverts, en lecture et en modification ; mettre les deux réglages à `0` les refuse partout.
+
+Les mots de passe de la base se tirent au sort dans le cluster, à la première installation. Personne ne les voit.
+
+### 3. Installer
 
 ```bash
-oc process --local -f monapp-template.json \
-  -p "IMAGE_REPOSITORY=$IMAGE_REPOSITORY" -p "IMAGE_SHA256=${DIGEST#sha256:}" \
-  -p "ROUTE_HOST=${ROUTE_HOST:?}" -p "STORAGE_CLASS=${STORAGE_CLASS:?}" -p "DATA_SIZE=${DATA_SIZE:?}" \
-  -p "TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}" -p MONAPP_VISITOR_LINKS=1 -p MONAPP_VISITOR_CONTRIBUTION=1 -o json > canevif-base.json \
-  && BASE=canevif-base.json && echo 'Vérifié' || echo 'ARRÊTER : le manifeste n’est pas complet'
-```
-
-Les deux `1` permettent les liens visiteurs, en lecture et en modification. Pour les refuser partout, mettre `0`.
-
-Avec le SSO, ajouter le rendu OIDC. Le secret est fourni à part par l’exploitation ([guide SSO](sso-installation.md)).
-
-```bash
-node openshift/render-oidc.mjs --issuer "$OIDC_ISSUER" --client-id "$OIDC_CLIENT_ID" \
-  --secret-name canevif-oidc --auto-login < "$BASE" > canevif-sso.json \
-  && BASE=canevif-sso.json && echo 'Vérifié' || echo 'ARRÊTER : le rendu SSO a échoué'
-```
-
-Pour brancher une IA, ajouter [son rendu](ia-installation.md) ici. Celui de PostgreSQL vient **toujours en dernier** :
-
-```bash
-node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size "$DATA_SIZE" \
-  < "$BASE" > canevif-postgres.json && echo 'Vérifié' || echo 'ARRÊTER : le rendu PostgreSQL a échoué'
-```
-
-### 4. Installer
-
-```bash
-oc -n "$PROJET_ESSAI" apply --dry-run=server -f canevif-postgres.json
-oc -n "$PROJET_ESSAI" apply -f canevif-postgres.json
+oc apply -k kubernetes/chez-nous --dry-run=server
+oc apply -k kubernetes/chez-nous
 oc -n "$PROJET_ESSAI" rollout status deployment/monapp --timeout=10m
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 ```
 
+Une huitième préversion installée d’après son guide garde ses données dans SQLite : elles ne se reprennent pas. Si PostgreSQL y avait été ajouté, elle se met à jour sur place : [la marche à suivre](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus).
+
 **Un seul Canevif sert la base.** Une mise à jour de Canevif ou de PostgreSQL coupe donc le service quelques instants : il répond « 503 », puis reprend seul.
 
-Sauvegarder, restaurer, changer un mot de passe, installer l’administration générale : [Canevif sur PostgreSQL](postgresql.md). **Aucune sauvegarde n’est planifiée** ; elle est à votre charge.
+Sauvegarder, restaurer, changer un mot de passe, installer l’administration générale : [Canevif sur PostgreSQL](postgresql.md). Une archive se fait chaque nuit **dans le cluster** ; la copier ailleurs est à votre charge.
 
 ## Revenir à la version d’avant
 

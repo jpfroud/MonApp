@@ -1,0 +1,95 @@
+# Une archive par nuit, relue avant d’être annoncée, dans son propre volume. Elle reste dans le cluster : la copier ailleurs revient à l’exploitation.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monapp-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+spec:
+  accessModes: [ReadWriteOnce]
+  volumeMode: Filesystem
+  resources: { requests: { storage: 20Gi } }
+---
+# Ce pod lit toute la base : personne n’y entre, et il ne joint qu’elle.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monapp-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: # Les noms du cluster, là où Kubernetes ou OpenShift les tient. L’espace qui n’existe pas n’ouvre rien.
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: openshift-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }, { protocol: UDP, port: 5353 }, { protocol: TCP, port: 5353 }]
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: monapp-postgres } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: monapp-postgres-sauvegarde
+  labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+spec:
+  schedule: 17 2 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
+        spec:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 0
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: sauvegarde
+              image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+              imagePullPolicy: IfNotPresent
+              # La règle réseau n’admet un pod neuf qu’après quelques secondes : sans attente, chaque nouvel essai serait refusé de même.
+              command: [bash, -c, 'for _ in {1..30}; do pg_isready -q && break; sleep 2; done; PGPASSWORD=$(cat /run/secrets/canevif-sauvegarde/backup-password) exec bash /outils/sauvegarder.sh']
+              env:
+                - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+                - { name: PGHOST, value: monapp-postgres.$(CANEVIF_PROJET).svc }
+                - { name: PGUSER, value: canevif_sauvegarde } # Lit toute la base, n’écrit rien.
+                - { name: PGSSLMODE, value: verify-full }
+                - { name: PGSSLROOTCERT, value: /run/config/canevif-postgres/ca.crt }
+                - { name: CANEVIF_SAUVEGARDES_JOURS, value: '14' }
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: '1', memory: 512Mi }
+              volumeMounts:
+                - { name: sauvegardes, mountPath: /sauvegardes }
+                - { name: tmp, mountPath: /tmp }
+                - { name: outils, mountPath: /outils, readOnly: true }
+                - { name: canevif-sauvegarde, mountPath: /run/secrets/canevif-sauvegarde, readOnly: true }
+                - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
+          volumes:
+            - { name: sauvegardes, persistentVolumeClaim: { claimName: monapp-postgres-sauvegarde } }
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+            - { name: outils, configMap: { name: monapp-postgres-sauvegarde, defaultMode: 0444 } }
+            - { name: canevif-sauvegarde, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: backup-password, path: backup-password }] } }
+            - { name: canevif-postgres-ca, secret: { secretName: monapp-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

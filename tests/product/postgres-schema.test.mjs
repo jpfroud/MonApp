@@ -31,13 +31,13 @@ function beyondAdding(sql, earlier = migrations) {
     const called = /^CREATE FUNCTION (\w+)\(/u.exec(text)?.[1];
     if (called) return taken.has(called);
     if (/^CREATE (?:TABLE \w+ \(|SEQUENCE \w+)/u.test(text)) return false;
-    const on = /^CREATE (?:UNIQUE )?INDEX \w+ ON (\w+)/u.exec(text) ?? /^CREATE TRIGGER \w+ [^]*? ON (\w+)/u.exec(text) ?? /^ALTER TABLE (\w+) ADD FOREIGN KEY/u.exec(text) ?? /^INSERT INTO (\w+)/u.exec(text);
+    const on = /^CREATE (?:UNIQUE )?INDEX \w+ ON (\w+)/u.exec(text) ?? /^CREATE TRIGGER \w+ [^]*? ON (\w+)/u.exec(text) ?? /^ALTER TABLE (\w+) (?:ADD FOREIGN KEY|SET UNLOGGED$)/u.exec(text) ?? /^INSERT INTO (\w+)/u.exec(text);
     return !on || !(created.has(on[1]) || on[1] === 'cv_meta' && text.startsWith('INSERT'));
   });
 }
 test('a step declared additive only adds beside what the previous version uses', () => {
   for (const name of additive) { assert.ok(migrations.indexOf(name) > 0, name); assert.deepEqual(beyondAdding(step(name).sql, migrations.slice(0, migrations.indexOf(name))), [], name); }
-  for (const sql of ['ALTER TABLE boards ADD COLUMN essai bigint', 'CREATE INDEX essai ON boards (id)', 'CREATE OR REPLACE FUNCTION cv_parsed(x text) RETURNS text', "SELECT cv_drop_trigger('essai')", 'DROP TABLE boards',
+  for (const sql of ['ALTER TABLE boards ADD COLUMN essai bigint', 'CREATE INDEX essai ON boards (id)', 'CREATE OR REPLACE FUNCTION cv_parsed(x text) RETURNS text', "SELECT cv_drop_trigger('essai')", 'DROP TABLE boards', 'ALTER TABLE boards SET UNLOGGED',
     'CREATE TABLE essais (id text REFERENCES boards (id))', 'CREATE TABLE essais (id text references\n "boards" (id))', 'CREATE FUNCTION cv_parsed(x bigint) RETURNS text', 'INSERT INTO cv_meta (slot) VALUES (1) ON CONFLICT (slot) DO UPDATE SET value = 0',
     'CREATE TRIGGER essai BEFORE INSERT ON boards FOR EACH ROW EXECUTE FUNCTION essai()', "UPDATE boards SET name = 'x'"]) assert.equal(beyondAdding(sql).length, 1, sql);
   assert.equal(beyondAdding('CREATE TABLE essais (id text PRIMARY KEY); ALTER TABLE essais ADD FOREIGN KEY (id) REFERENCES boards (id)').length, 1);

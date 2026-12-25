@@ -1,0 +1,17 @@
+# Autorité propre au serveur de modèles : ConfigMap autorite-ia, clé ca.crt. Avec components/ia.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: monapp
+                env: [{ name: MONAPP_AI_CA_FILE, value: /run/config/canevif-ai/ca.crt }]
+                volumeMounts: [{ name: canevif-ai-ca, mountPath: /run/config/canevif-ai, readOnly: true }]
+            volumes:
+              - { name: canevif-ai-ca, configMap: { name: autorite-ia, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

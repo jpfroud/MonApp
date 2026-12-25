@@ -289,6 +289,8 @@ test('a right reduced while a guest types gives the text back, keeps the board o
     await stage.dblclick(-180, -90);
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.insertText('Phrase en cours');
+    // Le double-clic crée déjà la note : la compter avant sa réponse donnerait zéro.
+    await expect.poll(async () => (await notes()).length).toBe(1);
     const before = (await notes()).length;
     await change('read');
     for (const page of pages) {

@@ -10,7 +10,7 @@ Docker et OpenShift sont les cibles principales. L’image OCI Linux amd64 embar
 docker compose up --build
 ```
 
-Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique et sa base PostgreSQL. Pour recetter le partage sans compte, utiliser une image et un modèle compatibles et activer les liens visiteurs sur la Route HTTPS. [Guide OpenShift](openshift/README.md) · [Essayer sur OpenShift Local](openshift/apercu-local.md) · [Activation du partage sans compte](openshift/README.md#recette-du-partage-dun-tableau-sans-compte) · [Exploitation](docs/operations/runbook.md)
+Une même base Kubernetes sert partout : un Kubernetes ordinaire, OpenShift, ou Docker Desktop sur un PC Windows. Le service utilise un seul pod et sa base PostgreSQL. [Installer sur Kubernetes, OpenShift ou Docker Desktop](kubernetes/README.md) · [Exploitation](docs/operations/runbook.md)
 
 ## Démarrer en local
 

@@ -9,9 +9,6 @@ const termLimit = 8;
 const termPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const visibleTextObjects = new Set(['sticky', 'rect', 'ellipse', 'text', 'code', 'document', 'chart', 'frame', 'card', 'table', 'line', 'arrow', 'connector']);
 const tablePrefix = 'monapp-table/1\n';
-const burstSize = 20;
-const windowMs = 10_000;
-const maxSearchers = 8_192;
 const objectIndexBatchBytes = 256 * 1024;
 const objectIndexBatchRows = 512;
 
@@ -74,7 +71,7 @@ function objectText(object) {
   return text;
 }
 
-function searchTerms(query) {
+export function searchTerms(query) {
   if (typeof query !== 'string' || query.length > 80) throw invalid('La recherche accepte jusqu’à 80 caractères.');
   const text = requiredText(query, 'La recherche', 80).normalize('NFC');
   const terms = text.match(termPattern) ?? [];
@@ -128,7 +125,7 @@ function boardExcerpt(name, description, terms) {
   return remaining.length ? excerpt(description, remaining) : excerpt(name, terms);
 }
 
-export function createLibrarySearch(db, transaction, { ssoScoped = false, charged = false } = {}) {
+export function createLibrarySearch(db, transaction, { ssoScoped = false } = {}) {
   const visibleObjects = `SELECT o.board_id, o.payload FROM board_objects o JOIN boards b ON b.id = o.board_id
     WHERE o.deleted = 0 AND b.archived = 0`;
   const visibleComments = `SELECT c.board_id, c.id, c.body FROM comments c JOIN boards b ON b.id = c.board_id
@@ -280,24 +277,6 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false, charge
     statement.removeBoardDocuments.run(boardId);
   }
 
-  const searchers = new Map();
-  function charge(userId) {
-    const now = Date.now();
-    while (searchers.size) {
-      const [id, oldest] = searchers.entries().next().value;
-      if (oldest.until > now) break;
-      searchers.delete(id);
-    }
-    const slot = searchers.get(userId);
-    if (slot) {
-      if (slot.count >= burstSize) throw new RequestError(429, 'rate_limited', 'Patientez avant de relancer la recherche.');
-      slot.count++;
-      return;
-    }
-    if (searchers.size >= maxSearchers) throw new RequestError(429, 'rate_limited', 'La recherche est très sollicitée. Réessayez dans un instant.');
-    searchers.set(userId, { count: 1, until: now + windowMs });
-  }
-
   return {
     initialize() {
       if (statement.version.get()?.version === schemaVersion) return;
@@ -328,12 +307,9 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false, charge
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    /** Compte cette recherche dans le fil qui la reçoit, avant de la confier à un poste. */
-    charge(userId, query) { if (searchTerms(query).length) charge(userId); },
     search(userId, query, allowedOrganizations = null) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
-      if (!charged) charge(userId);
       const expression = matchExpression(terms);
       const account = { userId };
       const rows = allowedOrganizations === null ? statement.search.all(account, expression, resultLimit)

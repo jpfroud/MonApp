@@ -9,7 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { step } from '../../../server/postgres/frozen.mjs';
+import { additive, step } from '../../../server/postgres/frozen.mjs';
 import { folder, node, pod, query, root, serviceBase, until } from './support.mjs';
 
 const exec = promisify(execFile);
@@ -96,7 +96,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const service = await writing(t, former, base.address());
     const served = await epoch(base);
     const [first, second] = await Promise.all([base.manage('migrate'), base.manage('migrate')]);
-    assert.deepEqual([first, second].map(({ stdout }) => stdout.split('\n')[0]).toSorted(), ['Schéma déjà à jour.', 'Étapes installées : 0002-pods.'].toSorted(), 'une seule migration à la fois');
+    assert.deepEqual([first, second].map(({ stdout }) => stdout.split('\n')[0]).toSorted(), ['Schéma déjà à jour.', `Étapes installées : ${additive.join(', ')}.`].toSorted(), 'une seule migration à la fois');
     await service.more(40);
     assert.match((await base.manage('migrate')).stdout, /^Schéma déjà à jour/u, 'rejouable');
     const { board, confirmed, refused, slowest } = await service.stop();

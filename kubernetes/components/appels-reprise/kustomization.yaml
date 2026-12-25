@@ -1,0 +1,30 @@
+# Appels de groupe, le relais fabriquant lui-même ses identifiants et reprenant après une panne. Remplace components/appels ; Secret canevif-relais seul.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components: [../appels]
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: schema # En tête : l’ordre de cette liste devient celui du pod.
+              - name: call-socket-init
+                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }]
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /relay-credentials-volume }]
+              - name: call-relay
+                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }, { name: MONAPP_RELAY_STANDBY_ON_STALE_VOLUME, value: '1' }]
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials }]
+              - name: call-wait
+                env: [{ name: MONAPP_RELAY_RECOVERY, value: '1' }]
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials, readOnly: true }]
+            containers:
+              - name: monapp
+                volumeMounts: [{ name: call-relay-credentials, mountPath: /run/secrets/monapp-call-group, subPath: credentials, readOnly: true }]
+            volumes:
+              - { name: call-app-secrets, $patch: delete }
+              - { name: call-relay-credentials, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+              - { name: call-relay-tmp, emptyDir: { medium: Memory, sizeLimit: 64Mi } }

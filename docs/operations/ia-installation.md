@@ -81,29 +81,31 @@ La commande essaie chaque modèle : liste annoncée, contexte s’il est donné,
 
 **Taille du modèle.** Résumer passe avec un petit modèle. Regrouper par thème demande davantage : un modèle de 1,5 milliard de paramètres rend un tri au bon format, mais range mal une partie des post-it. Essayer avec de faux contenus avant d’ouvrir l’IA aux ateliers.
 
-## OpenShift
+## OpenShift et Kubernetes
 
-Créer le Secret et, au besoin, la ConfigMap de l’autorité dans le projet, hors du dépôt. La clé du Secret se nomme `api-key` ; avec `--headers`, il porte aussi `headers.json`. L’autorité se nomme `ca.crt`. Le rendu de l’IA vient **en dernier**, après les appels, le SSO et le mode roulant.
+Créer dans le projet, hors du dépôt, le Secret `canevif-ai` avec la clé `api-key` ; au besoin `headers.json` à côté, et la ConfigMap `autorite-ia` avec `ca.crt`. Puis, dans [votre copie de `kubernetes/exemple/`](../../kubernetes/README.md#openshift) :
 
-```bash
-node openshift/render-ai.mjs --base-url https://llm.exemple.fr/v1 --model "$MODELE" --label "Assistant interne" \
-  --secret-name canevif-ai --ca-config-map autorite-interne --context-tokens 32768 \
-  < "$BASE" > canevif-ia.json
-oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f canevif-ia.json
+```yaml
+components:
+  - ../components/ia
+  - ../components/ia-autorite   # seulement avec une autorité interne
+  - ../components/adresse
+configMapGenerator:
+  - name: canevif
+    behavior: merge
+    literals:
+      - MONAPP_PUBLIC_ORIGIN=https://canevif.exemple.fr
+      - MONAPP_AI_BASE_URL=https://llm.exemple.fr/v1
+      - MONAPP_AI_MODEL=mistral-small
+      - MONAPP_AI_CONTEXT_TOKENS=32768
+      # - MONAPP_AI_HEADERS_FILE=/run/secrets/canevif-ai/headers.json
 ```
 
-**Plusieurs modèles.** Mettre `models.json` dans une ConfigMap et chaque clé dans le même Secret, puis remplacer les options d’un seul modèle par `--models-config-map canevif-ai-modeles --secret-name canevif-ai`. Les clés se lisent sous `/run/secrets/canevif-ai/`, l’autorité sous `/run/config/canevif-ai/ca.crt`. Ouvrir la sortie vers chaque serveur.
+Les autres réglages et les limites se donnent de même, sous les noms des tableaux ci-dessus. Un réglage faux ne se voit pas au rendu : Canevif refuse de démarrer et dit lequel.
 
-Les limites se règlent par `--person-per-hour`, `--space-per-hour`, `--total-per-hour`, `--concurrent` et `--personal-boards`.
+**Plusieurs modèles.** Mettre `models.json` dans la ConfigMap `modeles-ia`, chaque clé dans le Secret `canevif-ai`, et prendre `ia-modeles` à la place de `ia`, sans `MONAPP_AI_BASE_URL` ni `MONAPP_AI_MODEL`. Les clés se lisent sous `/run/secrets/canevif-ai/`, l’autorité sous `/run/config/canevif-ai/ca.crt`.
 
-**Règle réseau de sortie.** `--egress-to` ajoute une NetworkPolicy. Elle n’ouvre que le DNS du cluster et les destinations nommées ; **tout le reste se ferme**. Nommer aussi le fournisseur d’identité et tout autre service que Canevif joint :
-
-```bash
-  --egress-to 10.20.0.15/32:443 --egress-to 10.20.0.8/32:443   # LLM, puis fournisseur d’identité
-  --egress-to llm:8000                                         # LLM dans le projet « llm » du même cluster
-```
-
-Le rendu refuse cette règle avec le relais des appels de groupe, qu’elle couperait. Si le projet a déjà ses règles, n’ajouter que la destination du LLM à celles-ci.
+**Règle réseau de sortie.** La pièce `sortie-fermee` n’ouvre que les noms du cluster et la base ; **tout le reste se ferme**. Y ajouter le serveur de modèles, le fournisseur d’identité et tout autre service que Canevif joint : [exemple](../../kubernetes/README.md#options). Elle ne va pas avec les appels de groupe, qu’elle couperait. Si le projet a déjà ses règles, n’ajouter que la destination du modèle à celles-ci.
 
 ## Compose
 

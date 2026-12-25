@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { createProcessKeys, processSecret, signedBy } from '../../server/process-keys.mjs';
 import { createStore } from '../../server/store.mjs';
 import { createVisitorLinkKey } from '../../server/visitor-link-key.mjs';
 import { copyBase } from '../support/copies.mjs';
@@ -87,4 +91,49 @@ test('two processes share one key, and a refused folder still issues links', asy
   const nowhere = createVisitorLinkKey('/dossier/absent/base.sqlite');
   assert.notEqual(nowhere.issue('lien'), nowhere.issue('lien'));
   assert.equal(nowhere.recall('lien'), null);
+});
+
+test('shared keys come from a mounted folder, are refused clearly, and never show in a message', async t => {
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'canevif-cles-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const env = { MONAPP_KEYS: folder };
+  const put = (name, value) => value === undefined ? rm(join(folder, name), { force: true }) : writeFile(join(folder, name), value);
+  const newKey = () => randomBytes(32).toString('hex');
+  const refused = (expected, ...hidden) => assert.throws(() => processSecret(env), error => {
+    assert.equal(error.code, 'shared_keys_invalid');
+    assert.match(error.message, expected);
+    for (const value of hidden) assert.equal(error.message.includes(value.trim()), false);
+    return true;
+  });
+  // Un pod seul n’a rien à fournir ; plusieurs, si.
+  assert.equal(processSecret({}).shared, undefined);
+  assert.notDeepEqual(processSecret({}).current, processSecret({}).current);
+  assert.throws(() => processSecret({}, { required: true }), { code: 'shared_keys_invalid' });
+  assert.throws(() => processSecret({ MONAPP_KEYS: 'cles' }), /chemin absolu/u);
+  assert.throws(() => processSecret({ MONAPP_KEYS: '' }), /chemin absolu/u);
+
+  refused(/« current » manque/u);
+  const [current, next] = [newKey(), newKey()];
+  for (const wrong of ['', '0'.repeat(64), current.slice(1), `${current}0`, `${current}\n\n`, 'à remplacer']) { await put('current', wrong); refused(/« current »/u, ...wrong.length > 9 ? [wrong] : []); }
+  await put('current', `${current}\n`);
+  assert.deepEqual(processSecret(env, { required: true }), { current: Buffer.from(current, 'hex'), accepted: [], shared: true });
+  await put('accepted', current);
+  refused(/« accepted » répète/u, current);
+  await put('accepted', 'x'.repeat(64));
+  refused(/« accepted »/u, 'x'.repeat(64));
+  await put('accepted', next);
+  await put('visitor-link-key', randomBytes(31));
+  refused(/« visitor-link-key »/u);
+  await put('visitor-link-key');
+
+  // Une rotation : chacun relit l’autre, avant et après l’échange ; une clé étrangère ne relit rien.
+  const signs = (key, other) => signedBy(key, one => one.equals(other));
+  const before = createProcessKeys(processSecret(env))('usage');
+  await put('current', next);
+  await put('accepted', current);
+  const after = createProcessKeys(processSecret(env))('usage');
+  assert.equal(before.equals(after), false);
+  assert.ok(signs(before, after) && signs(after, before));
+  assert.equal(signs(createProcessKeys()('usage'), after), false);
+  assert.equal(createProcessKeys(processSecret(env))('autre').equals(after), false);
 });

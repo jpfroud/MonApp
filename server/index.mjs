@@ -112,13 +112,16 @@ import { openPods, podSettings } from './pods.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
-import { configuredDatabase, databaseLinkLost, databaseTaken, isLeaseLost } from './database.mjs';
+import { configuredDatabase, databaseLinkLost, databaseTaken, isLeaseLost, openShared } from './database.mjs';
 import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
+import { createProcessKeys, processSecret } from './process-keys.mjs';
+import { createSharedLimits } from './shared-limits.mjs';
+import { searchTerms } from './library-search.mjs';
+import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
-import { newProcessSecret } from './process-keys.mjs';
 import { withPageLanguage } from './board-words.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
@@ -472,9 +475,12 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const publishComments = (boardId, comments) => { for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment }); };
+  // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
+  const podSetting = podSettings(podEnv ?? env);
   /** Les mêmes règles pour le stockage de ce fil et pour celui des postes. */
   const storeRules = {
-    processSecret: newProcessSecret(),
+    // À plusieurs pods, chacun doit relire ce que signe un autre.
+    processSecret: processSecret(env, { required: Boolean(podSetting) }),
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
@@ -485,8 +491,6 @@ export function createMonAppServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
   let desks, live;
-  // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
-  const podSetting = podSettings(podEnv ?? env);
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */
   const tends = () => !pods || pods.tends();
@@ -495,7 +499,6 @@ export function createMonAppServer({
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
-    onLinkUsage: (...usage) => desks?.tell([['usage', usage]]),
     onObjectsForgotten(boardId) { desks?.tell([['objects', boardId]]); live?.forgetScene(boardId); },
   });
   desks = createBoardDesks({
@@ -506,21 +509,27 @@ export function createMonAppServer({
   if (pods) store.onPodNews(pods.wake);
   for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
-  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress, passwordRegistration });
+  const sharedState = openShared(dbPath);
+  const sharedLimits = createSharedLimits({ state: sharedState, secret: createProcessKeys(storeRules.processSecret)('limits') });
+  const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
     report: phase => console.error('MonApp quiz publication cleanup:', phase), enter: pods?.enter,
   });
-  const oidc = createOidc(oidcConfig, auth, store);
+  const oidc = createOidc(oidcConfig, auth, store, sharedState);
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
   // Chaque commentaire part à toute la salle et revient à chaque ouverture ; une version ou un contenu gardé se relit en entier.
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
-  const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
+  const refusedReads = () => new RequestError(429, 'rate_limited', 'Trop de lectures en peu de temps. Réessayez dans une minute.');
+  const heavyReads = sharedLimits.budget('heavy-reads', { most: 120, window: 60_000, refuse: refusedReads });
   // Une page relit ses derniers éditeurs à chaque modification du tableau, quelques fois par seconde au plus.
-  const editorReadRate = createMutationRate({ limit: 900, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
+  const editorReads = sharedLimits.budget('editor-reads', { most: 900, window: 60_000, refuse: refusedReads });
+  const searches = sharedLimits.budget('searches', { most: 20, window: 10_000, refuse: () => new RequestError(429, 'rate_limited', 'Patientez avant de relancer la recherche.') });
+  // En millisecondes de préparation : un aperçu déjà prêt ne coûte rien.
+  const previews = sharedLimits.budget('previews', { most: previewShare.time, window: previewShare.window, refuse: () => new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.') });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
@@ -543,9 +552,9 @@ export function createMonAppServer({
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
-    try { auth.cleanup({ stored: tends() }); oidc.cleanup(); } catch (error) {
-      console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
-    }
+    const failed = error => console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
+    try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
+    Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
@@ -558,7 +567,7 @@ export function createMonAppServer({
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
-  const limitVisitors = visitorOrigin ? createVisitorRateLimits({ reads: 1200 }) : null;
+  const limitVisitors = visitorOrigin ? createVisitorRateLimits(sharedLimits, 'visitors', { reads: 1200 }) : null;
   const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
@@ -579,24 +588,28 @@ export function createMonAppServer({
     },
   });
   let scheduledDiscovery = startDiscovery();
-  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
-  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
+  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds') : null;
+  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds') : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
-  const limitBoardReadGrants = createVisitorRateLimits();
-  const limitPeople = createVisitorRateLimits({ reads: 120 });
-  const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
+  const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants');
+  const limitReadTokens = createVisitorRateLimits(sharedLimits, 'board-read-tokens');
+  const limitPeople = createVisitorRateLimits(sharedLimits, 'people', { reads: 120 });
+  const limitPeoplePage = createVisitorRateLimits(sharedLimits, 'people-page', { reads: 120 });
   // À part : tout compte lit la page d’une personne, et ne doit pas priver un propriétaire de la sienne.
-  const limitPersonPage = createVisitorRateLimits({ reads: 120 });
+  const limitPersonPage = createVisitorRateLimits(sharedLimits, 'person-page', { reads: 120 });
   // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
   // Avant toute recherche : le refus ne dit rien de l’espace visé.
-  const limitOpenings = createVisitorRateLimits({ reads: 60 });
-  const limitApplication = createVisitorRateLimits({ reads: 120 });
-  const limitInvitations = createVisitorRateLimits({ reads: 60 });
-  const limitStickyReactions = createVisitorRateLimits();
+  const limitOpenings = createVisitorRateLimits(sharedLimits, 'openings', { reads: 60 });
+  const limitApplication = createVisitorRateLimits(sharedLimits, 'application', { reads: 120 });
+  const limitInvitations = createVisitorRateLimits(sharedLimits, 'invitations', { reads: 60 });
+  const limitStickyReactions = createVisitorRateLimits(sharedLimits, 'sticky-reactions');
   const limitObjectActivity = createObjectActivityRateLimit();
-  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
+  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-grants') : undefined;
+  const limitNoteTokens = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-tokens') : undefined;
+  // Un jeton inconnu ne prend rien au compte des autres : le magasin le refuse ensuite.
+  const countToken = async (limit, action, grants, token, boardId) => { const id = grants.counted(token, boardId); if (id) await limit(action, id); };
   const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
-  const limitActivity = createAudienceRateLimits();
+  const limitActivity = createAudienceRateLimits(sharedLimits);
   const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
   const visitorCleanup = visitorOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
@@ -626,7 +639,7 @@ export function createMonAppServer({
 
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
-    oidc.endSessions(ended);
+    void oidc.endSessions(ended).catch(error => console.error('MonApp sign-in cleanup:', error.code ?? error.name));
     for (const hash of ended) live.endSession(hash, { renewed });
   }
 
@@ -766,7 +779,7 @@ export function createMonAppServer({
       const origin = liveBoard ? liveBoardEmbedsOrigin : versionEmbedsOrigin;
       if (!origin || !staticRoot || !presentation || url.search || !ingress.allowsHost(request)
         || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
-      (liveBoard ? limitLiveEmbeds : limitEmbeds)('read', ingress.clientAddress(request));
+      await (liveBoard ? limitLiveEmbeds : limitEmbeds)('read', ingress.clientAddress(request));
       const entry = resolve(staticRoot, 'embed.html');
       const info = await fileInfo(entry);
       if (!info) return failNotFound();
@@ -831,32 +844,36 @@ export function createMonAppServer({
       const noteMethod = note?.[2] ? ['GET', 'PATCH', 'DELETE'].includes(method) : method === 'POST';
       try {
         if (note && noteMethod && !url.search && allowsBoardNoteGrants?.(request)) {
-          limitBoardNoteGrants('redeem', ingress.clientAddress(request));
+          await limitBoardNoteGrants('redeem', ingress.clientAddress(request));
           const token = delegatedNoteBearer(request);
           const boardId = identifier(segment(note[1]));
           if (method === 'POST') {
             const input = delegatedNoteInput(request, await readJson(request, false, 16 * 1024));
+            await countToken(limitNoteTokens, 'issue', store.boardNoteGrants, token, boardId);
             const { receipt, commits } = store.boardNoteGrants.create(token, boardId, input);
             if (commits.length) live.publishOperations(boardId, commits);
             return json(response, commits.length ? 201 : 200, receipt);
           }
           const objectId = identifier(segment(note[2]));
           if (method === 'GET') {
+            await countToken(limitNoteTokens, 'issue', store.boardNoteGrants, token, boardId);
             const { item, etag } = store.boardNoteGrants.item(token, boardId, objectId);
             response.setHeader('ETag', etag);
             return json(response, 200, { item });
           }
           const input = delegatedNoteChange(request, await readJson(request, method === 'DELETE', 16 * 1024));
+          await countToken(limitNoteTokens, 'issue', store.boardNoteGrants, token, boardId);
           const { receipt, commits, etag } = store.boardNoteGrants.change(token, boardId, objectId, input);
           if (commits.length) live.publishOperations(boardId, commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
           if (etag) response.setHeader('ETag', etag);
           return json(response, 200, receipt);
         }
         if (!route || method !== 'GET' || !allowsBoardReadGrants(request)) return failNotFound();
-        limitBoardReadGrants('read', ingress.clientAddress(request));
+        await limitBoardReadGrants('read', ingress.clientAddress(request));
         const digest = delegatedBoardBearer(request);
         const [, rawBoard, collection, rawItem, changes] = route;
         if (((!collection && !changes) || rawItem) && url.search) throw invalid('Cette lecture ne prend pas de paramètres.');
+        await countToken(limitReadTokens, 'read', store.boardReadGrants, digest, rawBoard && identifier(segment(rawBoard)));
         if (!rawBoard) return json(response, 200, store.boardReadGrants.boards(digest));
         const boardId = identifier(segment(rawBoard));
         if (changes) return json(response, 200, store.boardReadGrants.changes(digest, boardId, boardReadChangesQuery(url.searchParams)));
@@ -880,7 +897,7 @@ export function createMonAppServer({
         if (!liveBoardEmbedsOrigin || !embed || url.search || !ingress.allowsHost(request)
           || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
         const address = ingress.clientAddress(request);
-        limitLiveEmbeds('read', address);
+        await limitLiveEmbeds('read', address);
         let finish = reserveLiveEmbedTransfer('download', address);
         try {
           const { body, etag, leaseMs } = store.liveBoardEmbeds.read(embed[1], versionEmbedBearer(request));
@@ -898,7 +915,7 @@ export function createMonAppServer({
       const embed = /^\/api\/embeds\/([a-f0-9-]{36})$/u.exec(path);
       if (!versionEmbedsOrigin || !embed || url.search || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
       const address = ingress.clientAddress(request);
-      limitEmbeds('read', address);
+      await limitEmbeds('read', address);
       const token = versionEmbedBearer(request);
       if (method === 'HEAD') {
         store.versionEmbeds.read(embed[1], token, { metadataOnly: true });
@@ -951,7 +968,7 @@ export function createMonAppServer({
       const input = await readJson(request, false, 256);
       if (Object.keys(input).length) throw invalid('Cette vérification ne prend pas de paramètres.');
       if (path === '/api/auth/oidc/verify') return json(response, 200, await oidc.start(request, response, 'verify'));
-      const { user, previous } = oidc.completeVerification(request, response);
+      const { user, previous } = await oidc.completeVerification(request, response);
       try { return json(response, 200, { user }); }
       finally { endSessions([previous], { renewed: true }); }
     }
@@ -961,12 +978,12 @@ export function createMonAppServer({
       const authenticate = registering ? auth.register : auth.login;
       const { user, previous } = await authenticate(request, response, input);
       endSessions([previous]);
-      oidc.cancel(request, response);
+      await oidc.cancel(request, response);
       return json(response, registering ? 201 : 200, { user });
     }
     if (method === 'POST' && path === '/api/auth/logout') {
       endSessions([auth.logout(request, response)]);
-      oidc.cancel(request, response);
+      await oidc.cancel(request, response);
       return json(response, 200, { ok: true });
     }
     if (path.startsWith('/api/visitors/')) {
@@ -974,14 +991,14 @@ export function createMonAppServer({
       if (method === 'POST' && path === '/api/visitors/redeem') {
         requireCanonicalOrigin(request, visitorOrigin);
         const address = ingress.clientAddress(request);
-        limitVisitors('redeem', address);
+        await limitVisitors('redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
         const previous = visitorSessionHash(request);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          limitVisitors('password-ip', address);
-          limitVisitors('password-link', challenge.linkId);
+          await limitVisitors('password-ip', address);
+          await limitVisitors('password-link', challenge.linkId);
           if (!await visitorVerifier.verify(passphrase, challenge)) throw visitorPassphraseRequired();
           if (response.destroyed) return;
         }
@@ -992,7 +1009,7 @@ export function createMonAppServer({
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
       if (method === 'GET' && path === '/api/visitors/board') {
-        limitVisitors('read', ingress.clientAddress(request));
+        await limitVisitors('read', ingress.clientAddress(request));
         const sessionHash = visitorSessionHash(request);
         const version = visitorBoardVersion(url);
         const linkId = visitorLinkPin(request);
@@ -1019,7 +1036,7 @@ export function createMonAppServer({
         const linkPin = visitorLinkPin(request);
         const scopePin = visitorScopePin(request);
         const address = ingress.clientAddress(request);
-        limitVisitors('write', address);
+        await limitVisitors('write', address);
         const acceptsEdits = visitorEditsCapability(request);
         // Un envoi volumineux n’est lu que d’une visite qui peut écrire.
         const sessionHash = visitorSessionHash(request);
@@ -1029,7 +1046,7 @@ export function createMonAppServer({
           const visited = writable ?? visitedBoard(sessionHash, linkPin);
           return boardRequests.visit(visited, 'note', sessionHash, () => {
             // Les reprises parties avant celle-ci ont été comptées : elle attend si elles ont tout pris.
-            if (acceptsEdits) limitVisitors('object', address, 0);
+            if (acceptsEdits) limitVisitors.check('object', address);
             return [linkPin, asked, scopePin, visited && live.hasActiveBreakout(visited)];
           }, result => { publish(result); return result; });
         };
@@ -1037,8 +1054,8 @@ export function createMonAppServer({
         if (acceptsEdits && isVisitorEdit(input)) {
           const edit = visitorEditInput(input);
           const images = edit.operations?.filter(({ kind, object }) => kind === 'create' && object.type === 'image').length;
-          if (images) limitVisitors('image', address, images);
-          limitVisitors('object', address, edit.operations?.length);
+          if (images) await limitVisitors('image', address, images);
+          await limitVisitors('object', address, edit.operations?.length);
           const { receipt } = await writeVisit(edit, ({ commit, commits, boardId, textFormat }) => {
             if (commit || commits) visitorLive.invalidate();
             if (commits) {
@@ -1071,12 +1088,12 @@ export function createMonAppServer({
         const sessionHash = visitorSessionHash(request);
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
-          limitVisitors('voting', address);
+          await limitVisitors('voting', address);
           return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed), live.voters));
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
-          limitVisitors('write', address);
+          await limitVisitors('write', address);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
           if (boardRequests.parallel) {
@@ -1091,7 +1108,7 @@ export function createMonAppServer({
       if ((visitedVote || path === '/api/visitors/presentation') && visitorContributionEnabled) {
         if (method !== 'GET' || url.search) return failNotFound();
         const visit = [visitorSessionHash(request), visitorLinkPin(request), visitorScopePin(request)];
-        limitVisitors(visitedVote ? 'voting' : 'read', ingress.clientAddress(request));
+        await limitVisitors(visitedVote ? 'voting' : 'read', ingress.clientAddress(request));
         const voteId = visitedVote && visitedVote !== 'history' && votingSessionId(segment(visitedVote));
         // Un grand plan se relit en entier : ces lectures attendent leur tour, comme celles du tableau.
         return await visitorReadTurn(() => json(response, 200, !visitedVote ? store.visitorPresentation.read(...visit)
@@ -1102,13 +1119,13 @@ export function createMonAppServer({
         const scope = visitorScopePin(request);
         const address = ingress.clientAddress(request);
         if (method === 'GET') {
-          limitVisitors('read', address);
+          await limitVisitors('read', address);
           return json(response, 200, store.visitorLinks.readComments(visitorSessionHash(request), linkId, scope,
             visitorCommentQuery(url.searchParams)));
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
-          limitVisitors('write', address);
+          await limitVisitors('write', address);
           const input = visitorCommentInput(await readJson(request));
           if (response.destroyed) return;
           const sessionHash = visitorSessionHash(request);
@@ -1136,7 +1153,7 @@ export function createMonAppServer({
       if (path === '/api/audience/quiz-ranking') {
         if (!audienceQuizRankingEnabled) return failNotFound();
         if (method === 'GET') {
-          limitActivity('read', address);
+          await limitActivity('read', address);
           const scope = audienceScope(request);
           if (url.searchParams.size > 1 || (url.searchParams.size === 1 && !url.searchParams.has('cursor'))) {
             throw invalid('Page de classement invité invalide.');
@@ -1146,7 +1163,7 @@ export function createMonAppServer({
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, audienceOrigin);
-          limitActivity('answer', address);
+          await limitActivity('answer', address);
           const scope = audienceScope(request);
           const input = await readJson(request, false, 512);
           if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'consent') || input.consent !== true) {
@@ -1161,23 +1178,15 @@ export function createMonAppServer({
       if (url.search) return failNotFound();
       if (method === 'POST' && path === '/api/audience/join') {
         requireCanonicalOrigin(request, audienceOrigin);
-        limitActivity('join', address);
+        await limitActivity('join', address);
         const input = await readJson(request, false, 512);
-        const { token, maxAgeSeconds, ...participation } = await activityWrites.write(() => {
-          limitActivity('invalid', address, { checkOnly: true });
-          try {
-            const code = audienceCodeInput(input);
-            return store.activityAudience.join(code, audienceRequestHash(request));
-          } catch (error) {
-            if (error instanceof RequestError && error.status === 404) limitActivity('invalid', address);
-            throw error;
-          }
-        });
+        const { token, maxAgeSeconds, ...participation } = await limitActivity.guess(address, activityWrites.write,
+          () => store.activityAudience.join(audienceCodeInput(input), audienceRequestHash(request)));
         if (token) response.setHeader('Set-Cookie', audienceCookie(token, maxAgeSeconds));
         return json(response, 200, participation);
       }
       if (method === 'GET' && path === '/api/audience/round') {
-        limitActivity('read', address);
+        await limitActivity('read', address);
         const conditions = request.headersDistinct['if-none-match'];
         const { tag, notModified, ...participation } = store.activityAudience.read(
           audienceRequestHash(request), audienceScope(request), conditions?.length === 1 ? conditions[0] : null,
@@ -1191,7 +1200,7 @@ export function createMonAppServer({
       }
       if (method === 'POST' && path === '/api/audience/round') {
         requireCanonicalOrigin(request, audienceOrigin);
-        limitActivity('answer', address);
+        await limitActivity('answer', address);
         const scope = audienceScope(request);
         const input = activityAction(await readJson(request, false, 4 * 1024));
         if (input.action !== 'answer') throw invalid('Seule une réponse peut être envoyée depuis cette session.');
@@ -1203,7 +1212,7 @@ export function createMonAppServer({
         const scope = audienceScope(request);
         const hash = audienceRequestHash(request);
         if (hash) {
-          limitActivity('leave', address);
+          await limitActivity('leave', address);
           await activityWrites.write(() => store.activityAudience.leave(hash, scope));
         }
         return json(response, 200, { ok: true });
@@ -1214,6 +1223,10 @@ export function createMonAppServer({
     const { user, hash } = auth.requireSession(request);
     const member = { userId: user.id, sessionHash: hash };
     const reader = { response, ...member };
+    /** Une limite a pu attendre la base : la session, contrôlée avant, se relit. Une personne déconnectée entre-temps n’obtient plus rien. */
+    const signedIn = async limited => {
+      if (await limited && auth.requireSession(request).hash !== hash) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    };
     if (path === '/api/account/color-palette') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
       const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
@@ -1225,11 +1238,11 @@ export function createMonAppServer({
       return json(response, 200, store.accountColorPalette.replace(user.id, hash, input));
     }
     if (isContentLibraryPath(path)) {
-      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, heavyReadRate, json, readJson, segment,
+      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, heavyReads, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (isBoardTemplatesPath(path)) {
-      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReadRate, templateRate, json, readJson, segment,
+      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
@@ -1251,7 +1264,7 @@ export function createMonAppServer({
       const principal = accountPrincipal(request, user, hash);
       if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash));
       if (method === 'PATCH') {
-        limitPeople('issue', user.id);
+        await signedIn(limitPeople('issue', user.id));
         const name = profileInput(await readJson(request, false, 1024));
         requirePrincipalSession(request, principal);
         const { user: renamed, changed, boardIds } = store.accountProfile.rename(user.id, hash, name);
@@ -1270,7 +1283,7 @@ export function createMonAppServer({
       const principal = libraryPrincipal(request, user, hash);
       const { query } = await readJson(request, false, 2048);
       requirePrincipalSession(request, principal);
-      if (desks.parallel) store.chargeSearch(user.id, query);
+      if (searchTerms(query).length) await signedIn(searches.take(user.id));
       const found = await readBoard('search', reader, { query, principal });
       if (!found) return;
       // Un tableau quitté pendant la recherche n’y paraît plus.
@@ -1300,7 +1313,7 @@ export function createMonAppServer({
       return answerApplicationAdministration({
         request, response, url, administration: store.applicationAdministration, assistant, json, readJson, segment, failNotFound,
         principal: () => departurePrincipal(request, user, hash), requirePrincipalSession,
-        limit: kind => limitApplication(kind, user.id),
+        limit: kind => signedIn(limitApplication(kind, user.id)),
         endSessions,
         visitorsChanged() {
           visitorLive?.invalidate();
@@ -1313,7 +1326,7 @@ export function createMonAppServer({
     if (personMatch) {
       if (url.search || method !== 'GET') return failNotFound();
       const principal = departurePrincipal(request, user, hash);
-      limitPersonPage('read', user.id);
+      await signedIn(limitPersonPage('read', user.id));
       const page = store.boardPeople.person(segment(personMatch[1]), user.id, principal);
       return page ? json(response, 200, page) : failNotFound();
     }
@@ -1322,7 +1335,7 @@ export function createMonAppServer({
       const target = openingMatch[1];
       if (url.search || method !== (target ? 'POST' : 'GET')) return failNotFound();
       const principal = departurePrincipal(request, user, hash);
-      limitOpenings(target ? 'issue' : 'read', user.id);
+      await signedIn(limitOpenings(target ? 'issue' : 'read', user.id));
       if (!target) return json(response, 200, { openings: store.spaceOpenings.list(principal) });
       const action = spaceEntryInput(await readJson(request, false, 128));
       requirePrincipalSession(request, principal);
@@ -2031,11 +2044,11 @@ export function createMonAppServer({
             throw invalid('Révision du post-it invalide.');
           }
           // Survoler les réactions n’épuise pas les lectures du volet.
-          limitStickyReactions(typeof named === 'string' ? 'names' : 'read', user.id);
+          await signedIn(limitStickyReactions(typeof named === 'string' ? 'names' : 'read', user.id));
           return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision), named));
         }
         if (url.search) break;
-        limitStickyReactions('write', user.id);
+        await signedIn(limitStickyReactions('write', user.id));
         if (method === 'PATCH') {
           const input = stickyReactionToggleInput(await readJson(request, false, 256));
           requirePrincipalSession(request, principal);
@@ -2069,7 +2082,7 @@ export function createMonAppServer({
         if (notes && noteApiOrigin) requireCanonicalOrigin(request, noteApiOrigin);
         if (method === 'DELETE') return json(response, 200, grants.revoke(boardId, user.id, hash, identifier(segment(itemId)), principal));
         const limit = notes ? limitBoardNoteGrants : limitBoardReadGrants;
-        limit('issue', user.id);
+        await signedIn(limit('issue', user.id));
         const parse = notes ? boardNoteGrantInput : boardReadGrantInput;
         const input = parse(await readJson(request, false, 1024));
         requirePrincipalSession(request, principal);
@@ -2371,7 +2384,7 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' && !itemId) {
           if (secureCookies) throw new RequestError(403, 'invite_required', 'Créez un lien d’invitation pour ajouter une personne.');
-          limitInvitations('read', user.id);
+          await signedIn(limitInvitations('read', user.id));
           const { email, role } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2404,7 +2417,7 @@ export function createMonAppServer({
         }
         if (itemId === 'members' && method === 'POST' && !url.search) {
           requireBoardAccount(principal, user.id);
-          limitInvitations('read', user.id);
+          await signedIn(limitInvitations('read', user.id));
           const { userId: memberId, role, ...rest } = await readJson(request, false, 1_024);
           requirePrincipalSession(request, principal);
           if (Object.keys(rest).length || !roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2415,7 +2428,7 @@ export function createMonAppServer({
         // Le texte cherché voyage dans le corps : une adresse se retrouve dans les journaux du proxy.
         if (itemId === 'candidates' && method === 'POST' && !url.search) {
           requireBoardAccount(principal, user.id);
-          limitPeople('read', user.id);
+          await signedIn(limitPeople('read', user.id));
           const query = inviteeQuery(await readJson(request, false, 1_024));
           requirePrincipalSession(request, principal);
           return json(response, 200, { people: store.boardInvitees.search(boardId, user.id, query, principal) });
@@ -2456,7 +2469,7 @@ export function createMonAppServer({
           return json(response, 200, result);
         }
         if (method === 'POST') {
-          auth.limitBoardJoin(request, user.id);
+          await signedIn(auth.limitBoardJoin(request, user.id));
           if (Object.keys(await readJson(request, true, 64)).length) throw invalid('Entrée invalide.');
           requirePrincipalSession(request, principal);
           const { changed, arrived } = store.generalAccess.join(boardId, user.id, principal);
@@ -2469,7 +2482,7 @@ export function createMonAppServer({
       case 'invite':
         if (method === 'POST' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
-          limitInvitations('read', user.id);
+          await signedIn(limitInvitations('read', user.id));
           const { role, durationHours } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
@@ -2513,7 +2526,7 @@ export function createMonAppServer({
           const { end, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
           if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
-          limitVisitors('issue', user.id);
+          await signedIn(limitVisitors('issue', user.id));
           let secret = null;
           let expectedBasis;
           if (passphrase !== null) {
@@ -2531,7 +2544,7 @@ export function createMonAppServer({
           const { end, passphrase, role, noteComments } = visitorLinkChange(await readJson(request, false, 1_024));
           if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
-          limitVisitors('issue', user.id);
+          await signedIn(limitVisitors('issue', user.id));
           if (role) {
             const link = store.visitorLinks.changeRole(boardId, user.id, linkId, { role, noteComments }, principal);
             visitorLive?.invalidate();
@@ -2669,7 +2682,7 @@ export function createMonAppServer({
           throw new RequestError(403, 'note_editor_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         if (method === 'GET') {
-          editorReadRate(user.id);
+          await signedIn(editorReads.take(user.id));
           if (itemId) {
             const value = url.searchParams.get('observedRevision');
             const observedRevision = Number(value);
@@ -2784,7 +2797,7 @@ export function createMonAppServer({
         if (mode === 'themes') {
           // Une annulation reste possible quand l’IA a été débranchée depuis.
           if (!assistant.enabled && action !== 'history') return failNotFound();
-          heavyReadRate(user.id);
+          await signedIn(heavyReads.take(user.id));
         }
         const input = noteClusterInput(await readJson(request, false, noteClusterBodyLimit), action, mode);
         requirePrincipalSession(request, principal);
@@ -2821,7 +2834,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'ai_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
-        heavyReadRate(user.id);
+        await signedIn(heavyReads.take(user.id));
         return answerBoardAi({ request, response, feature: itemId, boardId, assistant, boardAi: store.boardAi, principal, readJson, requirePrincipalSession });
       }
       case 'versions': {
@@ -2855,7 +2868,7 @@ export function createMonAppServer({
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
           if (textFormats) requirePrincipalSession(request, principal);
-          heavyReadRate(user.id);
+          await signedIn(heavyReads.take(user.id));
           return sendWritten(response, await readBoard('version', reader, { boardId, versionId: segment(itemId), principal,
             options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) } }));
         }
@@ -2936,7 +2949,7 @@ export function createMonAppServer({
         const current = auth.requireSession(request);
         if (current.user.id !== user.id || current.hash !== hash) return failNotFound();
         if (method === 'POST') {
-          limitLiveEmbeds('issue', user.id);
+          await signedIn(limitLiveEmbeds('issue', user.id));
           const result = store.liveBoardEmbeds.publish(boardId, current.user.id, current.hash, input);
           return json(response, result.created ? 201 : 200, result);
         }
@@ -2954,7 +2967,7 @@ export function createMonAppServer({
         const payload = await readJson(request, false, 1_024);
         auth.requireSession(request);
         if (method === 'POST') {
-          limitEmbeds('issue', user.id);
+          await signedIn(limitEmbeds('issue', user.id));
           const result = store.versionEmbeds.publish(boardId, user.id, payload);
           return json(response, result.created ? 201 : 200, result);
         }
@@ -2993,7 +3006,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
         }
-        limitPeoplePage('read', user.id);
+        await signedIn(limitPeoplePage('read', user.id));
         return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
       }
       case 'membership': {
@@ -3088,7 +3101,12 @@ export function createMonAppServer({
         if (itemId || method !== 'GET' || url.search) break;
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'board_account_changed', 'Rouvrez l’accueil avec le compte actif.');
-        return sendWritten(response, await readBoard('preview', reader, { boardId, principal: organizationMemberPrincipal(request, user, hash) }));
+        const asked = { boardId, principal: organizationMemberPrincipal(request, user, hash) };
+        await signedIn(previews.ready(user.id));
+        // Relu au départ de la lecture : les précédentes ont pu tout prendre.
+        const answer = await readBoard('preview', reader, () => { previews.check(user.id); return asked; });
+        if (answer) previews.charge(user.id, Math.ceil(answer.spent));
+        return sendWritten(response, answer);
       }
       case 'cover': {
         const principal = organizationMemberPrincipal(request, user, hash);
@@ -3408,7 +3426,7 @@ export function createMonAppServer({
             return json(response, 200, store.presentationQuizzes.audience(boardId, user.id, principal, context, query.run));
           }
           requireCanonicalOrigin(request, audienceOrigin);
-          limitActivity('member', user.id);
+          await signedIn(limitActivity('member', user.id));
           const action = presentationQuizAudienceAction(await readJson(request, false, 512));
           const ranking = await activityWrites.write(() => {
             requirePrincipalSession(request, principal);
@@ -3420,7 +3438,7 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           return json(response, 200, store.presentationQuizzes.read(boardId, user.id, principal, context, query));
         }
-        limitActivity('member', user.id);
+        await signedIn(limitActivity('member', user.id));
         const action = presentationQuizAction(await readJson(request, false, 12 * 1024));
         if (action.action === 'publish' && quizPublisher) {
           const result = await quizPublisher.publish({ boardId, id: action.id, userId: user.id, principal,
@@ -3445,7 +3463,7 @@ export function createMonAppServer({
           if (itemId === 'history') return json(response, 200, store.voting.history(boardId, user.id, principal));
           return json(response, 200, store.voting.results(boardId, user.id, votingSessionId(segment(itemId)), principal));
         }
-        limitActivity('member', user.id);
+        await signedIn(limitActivity('member', user.id));
         const input = votingAction(await readJson(request, false, 32 * 1024));
         let changed = false;
         let snapshot;
@@ -3475,7 +3493,7 @@ export function createMonAppServer({
           if (method === 'GET') return json(response, 200, store.activityAudience.current(boardId, user.id, principal));
           if (method !== 'POST' && method !== 'PUT' && method !== 'DELETE') break;
           requireCanonicalOrigin(request, audienceOrigin);
-          limitActivity('issue', user.id);
+          await signedIn(limitActivity('issue', user.id));
           const body = await readJson(request, false, 512);
           const invitation = await activityWrites.write(() => {
             requirePrincipalSession(request, principal);
@@ -3499,7 +3517,7 @@ export function createMonAppServer({
           if (commits.length) live.publishOperations(boardId, commits);
           return json(response, commits.length ? 201 : 200, receipt);
         }
-        limitActivity('member', user.id);
+        await signedIn(limitActivity('member', user.id));
         const input = activityAction(await readJson(request, false, 12 * 1024));
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
@@ -3648,7 +3666,7 @@ export function createMonAppServer({
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
         if (method === 'GET') {
           const noteId = identifier(segment(itemId));
-          heavyReadRate(user.id);
+          await signedIn(heavyReads.take(user.id));
           return json(response, 200, store.privateWorkshop.readContent(boardId, user.id, noteId, principal));
         }
         if (method === 'POST' && !itemId) {
@@ -3794,7 +3812,7 @@ export function createMonAppServer({
     }
     try {
       const url = requestUrl(request);
-      if (visitorLive && url.pathname === '/api/visitors/live') visitorLive.upgrade(request, socket, head, url);
+      if (visitorLive && url.pathname === '/api/visitors/live') void visitorLive.upgrade(request, socket, head, url).catch(() => socket.destroy());
       else live.upgrade(request, socket, head, url);
     } catch (error) {
       console.error('MonApp WebSocket:', error.code ?? error.name);
@@ -3868,6 +3886,7 @@ export function createMonAppServer({
             await Promise.all([deskShutdown, discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown]);
             activityWrites.close();
             store.close();
+            await sharedState.close();
             await pods?.close();
             if (await groupShutdown === false) reject(new Error('Group relay shutdown could not be confirmed'));
             else if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
