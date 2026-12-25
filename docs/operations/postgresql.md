@@ -212,9 +212,11 @@ Pour qui développe. Le schéma PostgreSQL est figé dans `server/postgres/schem
 
 ```bash
 node scripts/postgres-schema.mjs           # compare ; la suite du produit le vérifie aussi
-node scripts/postgres-schema.mjs --write   # réécrit les fichiers
+node scripts/postgres-schema.mjs --write   # écrit les étapes pas encore gelées
+node scripts/postgres-schema.mjs --freeze  # gèle ce qui est écrit, avant de publier la version
 ```
 
-- **Aujourd’hui**, aucune base PostgreSQL n’est en service : après un changement de schéma, lancer `--write` et committer.
-- **Dès la première mise en service**, `0001-socle` ne change plus : écrire une étape `0002-…` et l’ajouter à `server/postgres/frozen.mjs`. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
+- **Le socle et les neuf contrats sont gelés** depuis le 25 décembre 2026 : leurs empreintes sont dans `server/postgres/schema/empreintes.json`. La suite du produit refuse qu’un de ces fichiers change.
+- **Pour faire évoluer le schéma** : le déclarer dans `server/store.mjs` comme avant, écrire le SQL qui y mène dans `evolutions` de `scripts/postgres-schema.mjs`, sous le nom `0002-…`, ajouter ce nom à `migrations` dans `server/postgres/frozen.mjs`, puis lancer `--write`. L’outil refuse si l’étape ne mène pas exactement au schéma déclaré.
+- Une étape ajoute des tables, des index, des déclencheurs et des colonnes, ou remplace un déclencheur. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
 - `tests/postgres/run.sh <essai>` joue un essai sur un PostgreSQL jetable, avec la version 16 installée sur le poste.

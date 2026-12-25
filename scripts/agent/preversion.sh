@@ -49,13 +49,18 @@ sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s~\]\(([
 if grep -nE '@[A-Z]+@' "$out/GUIDE-ESSAI-BASCULE.md"; then echo 'Un repère du guide reste à remplir.'; exit 1; fi
 
 cd "$source"
+# Un commit d’avant le retrait de SQLite (lot 44, B2) a encore le mode roulant et un Compose à part pour PostgreSQL.
+for former in compose.postgres.yaml openshift/render-rolling.mjs docs/operations/rolling.md; do
+  if [ -f "$former" ]; then cp --parents "$former" "$package"; fi
+done
 cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} \
   server/organization-sso-proof.mjs docs/operations/{sso-installation,runbook}.md \
   specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
 # Un commit d’avant le lot 68 n’a pas l’IA.
 if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs docs/operations/ia-installation.md "$package"; fi
-cp --parents openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"
+# Un commit d’avant le lot 44 n’a pas PostgreSQL.
+if [ -f openshift/render-postgres.mjs ]; then cp --parents openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"; fi
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 if [ -f scripts/windows/canevif.ps1 ]; then
   cp compose.https.yaml "$package"

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { frozenFiles } from '../../scripts/postgres-schema.mjs';
+import { altered, frozen, frozenFiles, stepFiles } from '../../scripts/postgres-schema.mjs';
+import { openScratchDatabase } from '../../server/database.mjs';
 import { contracts, migrations, plan, requireInstalled, step } from '../../server/postgres/frozen.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 import { certainRefusal } from '../../server/postgres/refusals.mjs';
@@ -10,12 +11,25 @@ import { certainRefusal } from '../../server/postgres/refusals.mjs';
 test('the frozen PostgreSQL schema says exactly what the server gives a new database', async () => {
   const folder = new URL('../../server/postgres/schema/', import.meta.url);
   const files = frozenFiles();
-  assert.deepEqual((await readdir(folder)).toSorted(), [...files.keys()].toSorted());
+  assert.deepEqual((await readdir(folder)).toSorted(), [...files.keys(), 'empreintes.json'].toSorted());
   for (const [name, content] of files) {
     assert.ok(await readFile(new URL(name, folder), 'utf8') === content,
       `${name} diffère : le schéma a changé. Voir « Changer le schéma » dans docs/operations/postgresql.md.`);
   }
   assert.deepEqual([...files.keys()].filter(name => name.endsWith('.sql')).map(name => name.slice(0, -4)).toSorted(), [...migrations, ...contracts].toSorted());
+});
+
+test('published steps are frozen, and the schema grows by one step more', () => {
+  assert.deepEqual(altered(), [], 'une étape gelée ne se réécrit pas : ajouter une étape');
+  for (const name of ['0001-socle', ...contracts]) for (const end of ['.sql', '.sqlite.json']) assert.match(frozen[name + end], /^[0-9a-f]{64}$/u, name);
+  const shadow = openScratchDatabase();
+  try {
+    for (const sql of step('0001-socle').statements) shadow.exec(sql);
+    const files = stepFiles(shadow, '0002-essai', "ALTER TABLE boards ADD COLUMN essai INTEGER; CREATE TABLE essais (id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id)) STRICT; CREATE INDEX essais_board ON essais(board_id)");
+    assert.match(files.get('0002-essai.sql'), /ALTER TABLE boards ADD COLUMN[^;]*essai bigint[^;]*;[^]*CREATE TABLE essais[^]*CREATE INDEX essais_board/u);
+    assert.equal(JSON.parse(files.get('0002-essai.sqlite.json')).statements.length, 3);
+    assert.throws(() => stepFiles(shadow, '0003-essai', 'DROP TABLE essais'), /une étape ajoute/u);
+  } finally { shadow.close(); }
 });
 
 test('a database of another version is refused, and a contract brings those it needs', () => {

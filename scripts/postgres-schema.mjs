@@ -1,9 +1,11 @@
 /**
  * Fige le schéma PostgreSQL dans server/postgres/schema/, à partir de celui que déclare le serveur (declareSchema, store.mjs).
  *   node scripts/postgres-schema.mjs            compare, et sort en erreur s’il manque une étape
- *   node scripts/postgres-schema.mjs --write    réécrit les fichiers, tant qu’aucune base PostgreSQL n’est en service
- * Une fois une base en service, ces fichiers ne changent plus : écrire une étape de plus et l’ajouter à frozen.mjs.
+ *   node scripts/postgres-schema.mjs --write    écrit les étapes qui ne sont pas encore gelées
+ *   node scripts/postgres-schema.mjs --freeze   gèle les étapes écrites, juste avant de publier la version qui les porte
+ * Une étape gelée (schema/empreintes.json) ne se réécrit jamais : des bases la portent. Le schéma change par une étape de plus, dans `evolutions`.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +29,11 @@ import { visitorNoteHistoryV13Schema } from '../server/visitor-note-history.mjs'
 import { workspaceAdministrationSchema } from '../server/workspace-administration-schema.mjs';
 
 const folder = new URL('../server/postgres/schema/', import.meta.url);
+/**
+ * Étapes après le socle, dans l’ordre de frozen.mjs : '0002-nom' → le SQL qui mène de l’étape d’avant au schéma que déclare le serveur. Tables,
+ * index, vues et déclencheurs nouveaux, déclencheurs remplacés (DROP puis CREATE), colonnes ajoutées (ALTER TABLE … ADD COLUMN).
+ */
+const evolutions = {};
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,
   'visitor-history-v13': visitorNoteHistoryV13Schema,
@@ -52,42 +59,77 @@ const catalogOf = db => db.prepare("SELECT name, type, sql FROM sqlite_schema WH
 
 /** Tables d’abord : une base SQLite accepte ainsi chaque instruction, quel que soit l’ordre de naissance. */
 const ordered = rows => ['table', 'index', 'view', 'trigger'].flatMap(type => rows.filter(row => row.type === type).map(row => row.sql));
+const mark = '-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n';
+const digest = content => createHash('sha256').update(content).digest('hex');
+const read = name => { try { return readFileSync(new URL(name, folder), 'utf8'); } catch { return undefined; } };
+/** Fichiers gelés et leur empreinte. */
+export const frozen = JSON.parse(read('empreintes.json') ?? '{}');
 
+/** Joue `sql` sur `db` et rend les deux fichiers de cette étape. */
+export function stepFiles(db, name, sql) {
+  const before = new Map(catalogOf(db).map(row => [row.name, row]));
+  const former = schemaOf(db);
+  db.exec(sql);
+  const after = catalogOf(db);
+  const changed = after.filter(row => before.has(row.name) && before.get(row.name).sql !== row.sql);
+  const added = statementsOf(sql).map(statement => statement.sql).filter(statement => /^\s*ALTER\s+TABLE\b/iu.test(statement));
+  const kept = new Set(after.map(row => row.name));
+  if (changed.some(row => row.type !== 'trigger' && !(row.type === 'table' && added.length)) || [...before.keys()].some(item => !kept.has(item))) {
+    throw new Error(`${name} : une étape ajoute des objets ou des colonnes, et ne remplace que des déclencheurs`);
+  }
+  const replaced = changed.filter(row => row.type === 'trigger');
+  const skipped = new Set([...before.keys()].filter(item => !replaced.some(row => row.name === item)));
+  const schema = schemaOf(db);
+  const drops = replaced.map(row => `DROP TRIGGER ${row.name}`);
+  return new Map([
+    [`${name}.sql`, `${mark}${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...added.flatMap(sql => translate(sql, { schema: former }).statements), ...scriptOf(db, schema, [], skipped)])}`],
+    [`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...added, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`],
+  ]);
+}
+
+/** Les fichiers des étapes. Le SQL d’une étape gelée est celui du dossier : une traduction améliorée depuis ne change pas ce que des bases portent. */
 export function frozenFiles() {
+  const files = new Map();
+  const keep = made => { for (const [name, content] of made) files.set(name, name.endsWith('.sql') && frozen[name] ? read(name) : content); };
+  const declared = openScratchDatabase();
   const db = openScratchDatabase();
   try {
     // Le classement du quiz fait partie du socle : ses tables ne servent que si l’option est active.
-    declareSchema(db);
-    const files = new Map();
+    declareSchema(declared);
     const temporary = [heldContentGuard, objectHoldGuard].flatMap(statementsOf).map(({ sql }) => ({ name: /EXISTS (\w+)/u.exec(sql)[1], sql }));
-    const base = catalogOf(db);
-    files.set('0001-socle.sql', `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${readFileSync(new URL('../server/postgres/compatibility.sql', import.meta.url), 'utf8')}${service}\n${text(scriptOf(db, schemaOf(db), temporary))}`);
-    files.set('0001-socle.sqlite.json', `${JSON.stringify({ statements: ordered(base), temporary }, null, 1)}\n`);
-    for (const [name, sql] of Object.entries(contracts)) {
-      const before = new Map(catalogOf(db).map(row => [row.name, row.sql]));
-      db.exec(sql);
-      const after = catalogOf(db);
-      const changed = after.filter(row => before.has(row.name) && before.get(row.name) !== row.sql);
-      if (changed.some(row => row.type !== 'trigger') || after.length < before.size) throw new Error(`${name} : seul un déclencheur peut être remplacé`);
-      const skipped = new Set([...before.keys()].filter(item => !changed.some(row => row.name === item)));
-      const schema = schemaOf(db);
-      const drops = changed.map(row => `DROP TRIGGER ${row.name}`);
-      files.set(`${name}.sql`, `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...scriptOf(db, schema, [], skipped)])}`);
-      files.set(`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`);
-    }
+    const compatibility = `${mark}${readFileSync(new URL('../server/postgres/compatibility.sql', import.meta.url), 'utf8')}${service}\n`;
+    const socle = frozen['0001-socle.sqlite.json'] ? JSON.parse(read('0001-socle.sqlite.json')).statements : ordered(catalogOf(declared));
+    keep([['0001-socle.sqlite.json', `${JSON.stringify({ statements: socle, temporary }, null, 1)}\n`],
+      ['0001-socle.sql', `${compatibility}${text(scriptOf(declared, schemaOf(declared), temporary))}`]]);
+    if (!files.get('0001-socle.sql').startsWith(compatibility)) throw new Error('compatibility.sql a changé après le gel du socle : porter la fonction dans une étape de plus.');
+    db.exec('PRAGMA foreign_keys = OFF');
+    for (const sql of socle) db.exec(sql);
+    for (const [name, sql] of Object.entries(evolutions)) keep(stepFiles(db, name, sql));
+    const wanted = new Map(catalogOf(declared).map(row => [row.name, row.sql]));
+    const given = new Map(catalogOf(db).map(row => [row.name, row.sql]));
+    const apart = [...new Set([...wanted.keys(), ...given.keys()])].filter(name => wanted.get(name) !== given.get(name));
+    if (apart.length) throw new Error(`Le serveur déclare un autre schéma que les étapes, sur : ${apart.join(', ')}. Ajouter une étape. Voir « Changer le schéma » dans docs/operations/postgresql.md.`);
+    for (const [name, sql] of Object.entries(contracts)) keep(stepFiles(db, name, sql));
     return files;
-  } finally { db.close(); }
+  } finally { declared.close(); db.close(); }
 }
+/** Fichiers gelés qui ne sont plus ce qu’ils étaient. */
+export const altered = () => Object.entries(frozen).filter(([name, was]) => digest(read(name) ?? '') !== was).map(([name]) => name);
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const files = frozenFiles();
-  const read = name => { try { return readFileSync(new URL(name, folder), 'utf8'); } catch { return undefined; } };
-  const different = [...files].filter(([name, content]) => read(name) !== content).map(([name]) => name);
-  if (process.argv.includes('--write')) {
-    for (const name of different) writeFileSync(new URL(name, folder), files.get(name));
-    console.log(different.length ? `Écrits : ${different.join(', ')}` : 'Rien à changer.');
-  } else if (different.length) {
-    console.error(`Le schéma du serveur et le schéma PostgreSQL figé diffèrent : ${different.join(', ')}. Voir docs/operations/postgresql.md.`);
-    process.exitCode = 1;
-  } else console.log('Schéma PostgreSQL à jour.');
+  const fail = message => { console.error(message); process.exitCode = 1; };
+  try {
+    const files = frozenFiles();
+    const different = [...files].filter(([name, content]) => read(name) !== content).map(([name]) => name);
+    const touched = [...new Set([...altered(), ...different.filter(name => frozen[name])])];
+    if (touched.length) fail(`Des étapes gelées ont changé : ${touched.join(', ')}. Les remettre, puis ajouter une étape. Voir docs/operations/postgresql.md.`);
+    else if (process.argv.includes('--write')) {
+      for (const name of different) writeFileSync(new URL(name, folder), files.get(name));
+      console.log(different.length ? `Écrits : ${different.join(', ')}` : 'Rien à changer.');
+    } else if (different.length) fail(`Le schéma du serveur et le schéma PostgreSQL figé diffèrent : ${different.join(', ')}. Voir docs/operations/postgresql.md.`);
+    else if (process.argv.includes('--freeze')) {
+      writeFileSync(new URL('empreintes.json', folder), `${JSON.stringify(Object.fromEntries([...files].map(([name, content]) => [name, digest(content)]).sort()), null, 1)}\n`);
+      console.log(`Étapes gelées : ${files.size / 2}.`);
+    } else console.log('Schéma PostgreSQL à jour.');
+  } catch (error) { fail(error.message); }
 }
