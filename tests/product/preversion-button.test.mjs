@@ -78,6 +78,10 @@ before(() => {
   for (const path of ['scripts/agent', '.github/workflows', 'docs/operations']) cpSync(join(root, path), join(repo, path), { recursive: true });
   const write = (path, text) => writeFileSync(join(repo, path), text);
   write('.github/workflows/preversion.yml', workflow('preversion.yml').replace(/(PREVERSION_COMMIT: )\w+/u, `$1${commit}`));
+  // Au changement de nom, deux guides se suivent : celui de la version contrôlée, à l’ancien nom, et celui du développement.
+  const guide = readFileSync(join(root, 'docs/operations/guide-preversion.md'), 'utf8');
+  write('docs/operations/guide-preversion-suivante.md', guide);
+  write('docs/operations/guide-preversion.md', guide.replaceAll('deployment/canevif', `deployment/${sealedName}`));
   write('docs/operations/page-preversion.md', `Page [guide](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-${commit.slice(0, 7)}/G.md), [passe](https://github.com/jpfroud/MonApp/actions/runs/1)\n\nCommit ${commit}\n`);
   write('docs/operations/controles-preversion.md', '## Contrôles de ce paquet\n\nTout va bien ([passe](https://github.com/jpfroud/MonApp/actions/runs/1), [image](https://github.com/jpfroud/MonApp/actions/runs/2)).\n');
   write('docs/security/controls.md', `| **EXC-02** · scan | commit \`${commit.slice(0, 8)}\`, \`sha256:${digest}\` |\n`);
@@ -145,7 +149,7 @@ test('la version contrôlée reprend l’image gardée, puis passe de brouillon 
   assert.equal(ready.built, false);
   assert.match(ready.publication.body, new RegExp(`Commit ${commit}`, 'u'));
   assert.match(ready.guide, /Tout va bien/u);
-  assert.doesNotMatch(ready.publication.body + ready.guide, /reconstruite|non contrôlée/u);
+  assert.doesNotMatch(ready.publication.body + ready.guide, /reconstruite|Version non contrôlée/u);
   assert.match(ready.publication.body, /<!-- canevif:controlee -->/u, 'la mise à jour automatique peut la prendre');
   assert.ok(state.calls.every(call => call.startsWith('GET ')), 'la préparation ne fait que lire');
   assert.equal(publish(ready.out).code, 0);

@@ -2,7 +2,7 @@
 
 Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
 
-**Mise à jour depuis `aa058e7`** : votre compte et vos tableaux sont là. **Depuis une version plus ancienne, ou pour une installation neuve**, la base est vide : créez d’abord votre compte.
+**Mise à jour depuis `4b48470` ou `aa058e7`** : votre compte et vos tableaux sont là ; reconnectez-vous une fois. **Depuis une version plus ancienne, ou pour une installation neuve**, la base est vide : créez d’abord votre compte.
 
 **Il vous faut :**
 
@@ -20,8 +20,8 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 1.1 | Sur l’accueil, **Nouveau tableau**, puis **Créer le tableau** sans donner de nom. | Le tableau « Tableau sans titre » s’ouvre. Cliquez son nom pour le changer. |
-| 1.2 | Double-cliquez dans le vide et écrivez. Appuyez sur `Tab`, écrivez encore. | Un post-it, puis un autre posé à côté, prêt à écrire. Tirez ensuite un de ses coins : la lettre grandit avec lui. **Nouveau.** |
-| 1.3 | Copiez trois lignes d’un document, placez la souris dans le vide, puis `Ctrl+V`. | **Options de collage** propose d’abord des post-it, posés sous la souris. Choisissez **Coller en post-it**. **Nouveau.** |
+| 1.2 | Double-cliquez dans le vide et écrivez. Appuyez sur `Tab`, écrivez encore. | Un post-it, puis un autre posé à côté, prêt à écrire. Tirez ensuite un de ses coins : la lettre grandit avec lui. |
+| 1.3 | Copiez trois lignes d’un document, placez la souris dans le vide, puis `Ctrl+V`. | **Options de collage** propose d’abord des post-it, posés sous la souris. Choisissez **Coller en post-it**. |
 | 1.4 | Glissez une image puis un PDF depuis votre ordinateur. | L’image se pose à l’endroit choisi, le PDF devient une tuile. Un double-clic l’ouvre. |
 | 1.5 | Écrivez dans un post-it, puis tirez un des quatre points qui l’entourent jusqu’à un autre. | Le texte est gardé et une flèche relie les deux. Déplacez l’un d’eux : elle suit. Sans points : **Formes et connecteurs**, tout en bas, allumez **Points de connexion**. |
 | 1.6 | Choisissez un post-it et **cliquez** un de ses points, sans tirer. | Un post-it vide se pose à côté, relié, prêt à écrire. |
@@ -33,7 +33,7 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 2.1 | Glissez un post-it près d’un autre. Recommencez en tenant `Alt`. | Des repères aident à l’aligner. Avec `Alt`, une copie se pose et l’original reste. |
-| 2.2 | Choisissez un post-it, puis `Ctrl+D` trois fois. | Les copies se rangent à droite, à la même hauteur. Aucune ne cache l’original. |
+| 2.2 | Choisissez un post-it, puis `Ctrl+D` trois fois. Choisissez de nouveau le premier et refaites `Ctrl+D`. | Les copies se rangent à droite, à la même hauteur. Aucune n’en cache une autre. **Nouveau.** |
 | 2.3 | Dans **Tableaux et zones**, prenez **Zone** et tapez un titre. Dans la barre qui paraît, **Disposition de la zone**, puis **Disposition en grille**. | Une zone titrée, qui se resserre en grille. |
 | 2.4 | Glissez trois post-it dans cette grille, l’un après l’autre. Tenez le dernier entre les deux autres avant de lâcher. | Ils s’écartent et la place est montrée. Le post-it arrive là où elle était. |
 | 2.5 | Dans **Tableaux et zones**, prenez **Planificateur**. Glissez un post-it dans « À faire », puis dans « Fait ». | Le post-it porte une étiquette, qui change avec la colonne. |
@@ -49,7 +49,7 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 3.1 | **Partager**, écrivez l’adresse de Lou, **Inviter**, puis **Copier**. Ouvrez ce lien dans le navigateur de Lou. | Lou entre sur le tableau. Aucun courriel ne part : c’est vous qui envoyez le lien. Il sert une seule fois. |
-| 3.2 | Avec Lou, écrivez dans un nouveau post-it, sans terminer. | Son texte paraît chez vous pendant la frappe, avec son nom. |
+| 3.2 | Avec Lou, écrivez dans un nouveau post-it, un mot en gras, sans terminer. | Son texte paraît chez vous pendant la frappe, gras compris, avec son nom. **Nouveau.** |
 | 3.3 | Cliquez la pastille de Lou, en bas, pour suivre sa vue. Déplacez la vue chez Lou. | La vôtre l’accompagne. Bouger la vôtre arrête le suivi. |
 | 3.4 | Appuyez sur `C`, cliquez dans le vide, écrivez une question, `Entrée`. Répondez avec Lou. | Une pastille reste sur le tableau, avec les deux messages. |
 
@@ -60,9 +60,9 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 4.1 | **Animer**, **Minuteur**, **5 min**, **Démarrer le minuteur**. | Le décompte s’affiche en haut, chez vous et chez Lou. |
 | 4.2 | **Animer**, **Mode privé**, **Lancer le mode privé**. Avec Lou, validez le message, posez un post-it et collez une image. | Vous ne voyez ni l’un ni l’autre. |
 | 4.3 | **Tout révéler**, puis **Révéler**. | Le post-it et l’image de Lou paraissent, sans son nom. |
-| 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Une invitation s’ouvre chez vous et chez Lou : **Commencer à voter**, puis cliquez des post-it. **Nouveau.** | Une pastille rouge marque chaque vote. L’autre ne voit pas votre choix. |
-| 4.5 | **Terminer**, puis **Terminer** encore dans la question. Fermez ensuite la page des résultats. **Nouveau.** | Les résultats s’ouvrent chez vous et chez Lou, classés, sans nom. Une fois la page fermée, les voix restent sur les post-it. La question s’affiche à un ou deux votants, car le total peut trahir un choix, ou s’il reste des votes à placer. À partir de trois votants qui ont fini, un seul clic suffit. |
-| 4.6 | Chez Lou, **Masquer les votes** dans la bande du haut, puis bouton **Vote** en haut à droite et **Afficher les votes**. **Nouveau.** | Les voix disparaissent chez Lou seulement, puis reviennent. Lou ne peut pas animer. |
+| 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Une invitation s’ouvre chez vous et chez Lou : **Commencer à voter**, puis cliquez des post-it. | Une pastille rouge marque chaque vote. L’autre ne voit pas votre choix. |
+| 4.5 | **Terminer**, puis **Terminer** encore dans la question. Fermez ensuite la page des résultats. | Les résultats s’ouvrent chez vous et chez Lou, classés, sans nom. Une fois la page fermée, les voix restent sur les post-it. La question s’affiche à un ou deux votants, car le total peut trahir un choix, ou s’il reste des votes à placer. À partir de trois votants qui ont fini, un seul clic suffit. |
+| 4.6 | Chez Lou, **Masquer les votes** dans la bande du haut, puis bouton **Vote** en haut à droite et **Afficher les votes**. | Les voix disparaissent chez Lou seulement, puis reviennent. Lou ne peut pas animer. |
 
 ### 5. Présenter · 4 minutes
 
@@ -70,7 +70,7 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 |---|---|---|
 | 5.1 | **Présenter**, puis avancez avec la barre du bas. | Chaque zone est une étape. **Terminer** ramène au tableau. |
 | 5.2 | Recommencez et activez **Faire suivre**. Chez Lou, **Rejoindre la présentation**. | La vue de Lou suit vos étapes. |
-| 5.3 | Cliquez dans le vide du tableau, puis `Ctrl+E`. Choisissez **PDF** et exportez. | Un fichier lisible, avec tout le contenu. |
+| 5.3 | Cliquez dans le vide du tableau, puis `Ctrl+E`. Choisissez **PDF** et exportez. Dans le fichier, cherchez un mot avec `Ctrl+F`. | Un fichier lisible, avec tout le contenu. Le mot se trouve et se copie. **Nouveau.** |
 
 ### 6. Partager avec un visiteur · 4 minutes
 
@@ -79,7 +79,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 6.1 | **Partager**, puis **Peut modifier** sous **Toute autre personne avec le lien**, puis **Copier le lien**. | La date de fin du lien est écrite. Si la ligne manque, les liens visiteurs sont éteints sur votre installation. |
-| 6.2 | Ouvrez le lien dans la fenêtre privée, donnez un nom, **Entrer en visiteur**, posez un post-it. | Le visiteur entre sans compte et son post-it paraît chez vous. |
+| 6.2 | Ouvrez le lien dans la fenêtre privée, donnez un nom, **Entrer en visiteur**, posez deux post-it. Choisissez-les et tirez un coin, puis `Ctrl+F` et un mot du tableau. | Le visiteur entre sans compte et ses post-it paraissent chez vous. Ils s’étirent ensemble, et le mot est trouvé. **Nouveau.** |
 | 6.3 | Chez le visiteur, **Présenter**, avancez, puis **Terminer**. | Les étapes défilent chez le visiteur seul. Votre écran ne bouge pas. |
 | 6.4 | Dans **Partager**, repassez à **Aucun accès**. | Chez le visiteur : « Visite indisponible ». |
 
@@ -96,7 +96,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne cinquante-quatre essais ; les étapes 46 à 54 sont les nouveautés.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne soixante-deux essais ; les étapes 55 à 62 sont les nouveautés.
 
 ## À décider par vous
 

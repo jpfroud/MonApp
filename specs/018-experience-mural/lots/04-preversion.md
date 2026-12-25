@@ -8,6 +8,55 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Onzième préversion : `d26589d4`, 25 décembre 2026
+
+**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. **Elle remplace `4b484701` sur place, données gardées.** Cette fois seulement, une coupure d’une à deux minutes : les noms des pods, volumes et services changent, et chacun se reconnecte.
+
+**Où est l’image.** [Passe 51856417171](https://github.com/jpfroud/MonApp/actions/runs/51856417171), artefact 17875564126, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:3ef303c5c2dd3a0d0c6a835e73b62de3720912e386bafa51515c6b6695c487b7`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `4b484701`** : lots 80 (l’ancien nom disparaît, passage des installations), 77 (mise à jour en une commande et `-MettreAJour`, mise en forme en direct, PDF cherchable, visiteurs, `Ctrl+D` répété), et des essais rendus stables. Le schéma ne change pas. Aucune option éteinte n’a été allumée.
+
+**Deux gels.** `d207e376` avait un rouge : `docker-windows`, qui allait au bout sous Windows pour la première fois. `d26589d4` le corrige.
+
+### CI
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `kubernetes-windows`, passe `51850534484`, coupé à 20 minutes | Un essai attendait en vain que Canevif réponde, à chaque lancement | `d652ed9e` : il répond ; les deux scripts Windows dans deux travaux, tous deux exigés |
+| `former-storage:47`, WebKit, même passe | Essai : WebKit rouvre sa liaison en direct pendant une coupure simulée, et le texte s’enregistrait | `d207e376` : une liaison ouverte pendant la coupure n’aboutit pas |
+| `docker-windows`, 6 essais sur 11, passe `51855757911` | `canevif.ps1` cherchait les deux noms par un filtre à barre verticale ; cmd.exe, qui relaie le docker imité, la coupait. Le vrai `docker.exe` ne passe pas par cmd.exe | `d26589d4` : deux filtres. Le docker imité refuse ces caractères sous Linux aussi |
+
+### Contrôles de `d26589d4`
+
+- *Passe complète* [`51856371375`](https://github.com/jpfroud/MonApp/actions/runs/51856371375), **entièrement verte** : 2 909 parcours réussis sous Chromium, 2 871 sous Firefox, 2 873 sous WebKit, aucun échec ; 3 819 essais du serveur réussis, cinq écarts attendus, 58 non joués ; les deux scripts Windows réussis en PowerShell 5.1 et 7.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Dixième → onzième, Kubernetes, plusieurs pods*, depuis le vrai ZIP, par la commande du guide : mise à jour, retour, nouvelle mise à jour : 100,5, 80,4 et 81,0 s sans réponse au plus, avec d’autres essais sur la même machine (88 à 94 s à l’aller sur les paquets provisoires) ; démonstration et `-MettreAJour` vers la version suivante : **0 refus**, 0,4 s au plus ; désinstallation puis reprise, mêmes données. Comptes, tableaux, jetons et liens visiteurs gardés à chaque étape.
+- *Un pod* : mêmes étapes : 55,2, 40,3 et 37,8 s ; `-MettreAJour` vers la version suivante : 7,0 s.
+- *Docker* : `script-windows versions`, mêmes étapes, jetons et liens compris. `neuf`, `suite` et `guide-windows` : réussis.
+- *`-MettreAJour`* : l’adresse de GitHub est remplacée par un serveur local dans `mise-a-jour.ps1`, seul fichier du ZIP modifié ; la « version suivante » est la même image sous un autre numéro. Le vrai GitHub n’a pas pu être essayé avant la publication.
+- *120 personnes*, `epreuves.sh`, fausse version suivante : 37 236 écritures confirmées, 0 perdue, 0 doublée ; 0 refus pendant la mise à jour et le retour ; 21,1 s d’attente au plus (pod isolé). Deux lancements écartés : l’un coupé par la limite de temps de la session, l’autre arrêté parce que le serveur de mesures du cluster jetable ne répondait pas. La dixième ne peut pas y servir de version d’avant : ses objets portent l’ancien nom.
+- *Séance à deux langues* : les trois moteurs, aux deux largeurs. `postgres.mjs`, `https-postgres.sh`, `visiteur-modele`, `visiteur-sso`, `guide.sh` : réussis.
+- *ZIP seul* : empreintes justes, les quatre modules se lisent, les cinq installations Kustomize se rendent.
+
+### Relecture de sécurité
+
+Par un agent, dans le code changé depuis `4b484701`, sauf une partie des modèles et de l’interface : **rien de bloquant ni d’important**. Deux points mineurs, à reprendre après la préversion :
+
+- `src/pdf-text.ts` écarte les textes transparents, pas ceux de la couleur du fond : invisibles, ils se copient depuis le PDF. Écrit dans le guide.
+- `canevif-kubernetes.ps1`, `Resservir` : si un nouveau pod a été prêt un instant puis est tombé, le script revient aux anciens volumes sans dire que des écritures ont pu rester dans les nouveaux. Lu dans le code, pas reproduit.
+
+### Décisions prises en autonomie
+
+| Décision | Alternative | Raison | Pour revenir |
+|---|---|---|---|
+| Un filtre du script corrigé après le premier gel | Corriger l’essai seul | Le travail Windows doit être vert sur le commit publié, et deux filtres simples ne dépendent plus du programme qui les relaie | Reprendre le filtre d’avant |
+| Les deux points mineurs restent | Un troisième gel | Rares, sans fuite vers une autre personne ; le premier est écrit dans le guide | Les corriger avant de publier |
+
+### Limites
+
+- Jamais essayés : un vrai Windows avec Docker Desktop, un vrai OpenShift. Sous Windows, les scripts sont joués en CI avec Docker et Kubernetes imités.
+- `pannes`, `coupures` et `remises`, sur un vrai Docker, n’ont pas été rejoués. Les essais Windows imités couvrent une coupure et une reprise.
+
 ## Dixième préversion : `4b484701`, 25 décembre 2026
 
 **Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. **Elle remplace `aa058e7f` sur place, données gardées** : même base, mêmes étapes de schéma, mêmes scripts d’installation.
@@ -437,7 +486,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la dixième, `4b484701`, plus haut.
+Modèle à suivre : la onzième, `d26589d4`, plus haut.
 
 1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -467,10 +516,10 @@ Modèle à suivre : la dixième, `4b484701`, plus haut.
    - `SUIVANTE=canevif:recette-<sha7 d’avant>`, donné à `prepare` et à `joue`, fait passer `epreuves.sh` d’une vraie version à l’autre : « mise-a-jour » revient à l’ancienne, « retour » ramène à la nouvelle.
    - Vers une version sur SQLite, seul le retour à l’ancienne installation s’éprouve : aucune donnée ne passe d’une base à l’autre. Les essais de bascule et `deux-images.mjs` ne servent plus.
 5. **Vérifier le ZIP seul.** Sur ses seuls fichiers : chaque module `.mjs` se charge, chaque Compose et chaque surcouche se rendent.
-6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes. Pour la onzième, reprendre `page-preversion-suivante.md` en tête de `page-preversion.md`, avec le numéro court à la place de `@COURT@`, puis le supprimer ; l’essai de `tests/windows/canevif.mjs` compare la commande de la page à celle du guide : le faire suivre.
+6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes. La commande à coller doit être la même dans le guide et sur la page, où le numéro court s’écrit en clair : `tests/windows/canevif.mjs` le vérifie.
 7. **Pousser ensemble** le guide, `controles-preversion.md`, `page-preversion.md`, la ligne EXC-02 et `PREVERSION_COMMIT`, égal à `PREVERSION_SUIVANTE`. Vérifier d’abord avec `preparer.mjs` en local, sans rien publier. Le propriétaire appuie ensuite sur [son bouton](../../../docs/operations/bouton-preversion.md). Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, `8847ed90` : artefact 17864995084, tous trois jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, `8847ed90` : artefact 17864995084, `4b484701` : artefact 17867867807, `d26589d4` : artefact 17875564126, tous cinq jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 

@@ -78,7 +78,6 @@ export const exceptions = [
   { match: /^tests\/product\/former-name(?:-check)?\.test\.mjs$/u, why: 'essais du passage' },
   { match: /^docs\/operations\/passage-ancien-nom\.md$/u, why: 'marche à suivre du passage' },
   { match: /^specs\/018-experience-mural\/lots\/80-ancien-nom\.md$/u, why: 'fiche du lot' },
-  { match: /^docs\/operations\/(?:guide|page|controles)-preversion\.md$/u, why: 'publiés par le bouton avec la dixième, qui porte l’ancien nom ; à retirer d’ici quand la onzième les remplace' },
 ];
 
 export const renamedPath = path => path.replace(/monapp/gu, 'canevif');
