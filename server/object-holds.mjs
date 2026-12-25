@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 
 /**
@@ -34,10 +35,10 @@ export const lockedObjectSql = `(EXISTS (SELECT 1 FROM board_facilitator_locks A
  */
 export const objectHoldGuard = `CREATE TEMP TRIGGER IF NOT EXISTS object_hold_update
   BEFORE UPDATE ON main.board_objects WHEN OLD.deleted = 0 AND ${heldObjectSql('OLD')}
-  BEGIN SELECT RAISE(ABORT, 'monapp_facilitator_lock'); END;
+  BEGIN SELECT RAISE(ABORT, '${sealedName}_facilitator_lock'); END;
 CREATE TEMP TRIGGER IF NOT EXISTS object_hold_delete
   BEFORE DELETE ON main.board_objects WHEN OLD.deleted = 0 AND ${heldObjectSql('OLD')}
-  BEGIN SELECT RAISE(ABORT, 'monapp_facilitator_lock'); END;`;
+  BEGIN SELECT RAISE(ABORT, '${sealedName}_facilitator_lock'); END;`;
 
 /** Empreinte d’un objet enregistré, sans égard à l’ordre de ses champs. Un champ effacé vaut `null` dans une page, rien au serveur. */
 export function contentDigest(payload) {

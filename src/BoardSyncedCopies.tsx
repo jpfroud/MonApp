@@ -1,3 +1,4 @@
+import { formerClipboard } from '../server/former-name.mjs';
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { HandRoute, LinkedCellLink, Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -29,7 +30,7 @@ const lineAnchors = new Set(['center', 'outline']);
 const linePatterns = new Set(['solid', 'dashed', 'dotted']);
 const lineArrows = new Set(['none', 'arrow']);
 const knownTips: ReadonlySet<string> = new Set(lineTips);
-const clipboardVersion = 'monapp-linked-copy/v1';
+const clipboardVersion = 'canevif-linked-copy/v1';
 const emptyIds: ReadonlySet<string> = new Set();
 const emptyContent: ReadonlyMap<string, SyncedCopyContent> = new Map();
 
@@ -552,11 +553,11 @@ export function supportsSyncedCopy(type: string) { return allowedTypes.has(type)
 export function syncedCopyClipboardText(link: URL) { return `${clipboardVersion}\n${link.href}`; }
 
 export function syncedCopyLinkFromClipboard(text: string): string | undefined {
-  if (!text.startsWith('monapp-linked-copy/')) return;
+  if (![clipboardVersion, formerClipboard.link].some(known => text.startsWith(known.slice(0, known.indexOf('/') + 1)))) return;
   if (text.length > 1024) throw new Error(t('La référence de copie liée est invalide.'));
   const lines = text.split(/\r?\n/u);
   const [version, link] = lines;
-  if (lines.length !== 2 || version !== clipboardVersion || !/^https?:\/\//u.test(link) || !parseObjectLink(link)) {
+  if (lines.length !== 2 || (version !== clipboardVersion && version !== formerClipboard.link) || !/^https?:\/\//u.test(link) || !parseObjectLink(link)) {
     throw new Error(t('Cette référence de copie liée n’est pas valide pour ce site Canevif.'));
   }
   return link;

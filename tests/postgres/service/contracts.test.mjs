@@ -1,4 +1,5 @@
 /** Les contrats facultatifs sur une vraie base PostgreSQL : chacun s’active par une commande, et le service démarre avec. */
+import { sealedName } from '../../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -57,7 +58,7 @@ test('la réparation remet les protections de l’administration générale et f
   assert.deepEqual(await sql('SELECT digest, reason FROM board_live_embeds'), [{ digest: null, reason: 'owner_suspended' }]);
   assert.deepEqual(await sql('SELECT user_id, suspended_at::float8 AS at FROM application_account_suspensions'), [{ user_id: user.id, at: now }]);
   assert.deepEqual(await sql('SELECT 1 FROM sessions'), []);
-  await assert.rejects(session(), /monapp_account_suspended/u);
+  await assert.rejects(session(), new RegExp(`${sealedName}_account_suspended`, 'u'));
   assert.match((await base.manage('repair')).stdout, /^Rien à réparer/u);
   assert.equal((await sql("SELECT 1 FROM application_audit WHERE type = 'application.contract.repaired'")).length, 1);
 
@@ -75,7 +76,7 @@ test('la réparation remet les protections de l’administration générale et f
     await sql(`DROP TRIGGER application_suspended_account_session ON sessions; CREATE TRIGGER application_suspended_account_session ${changed} EXECUTE FUNCTION application_suspended_account_session_fn()`);
     assert.throws(() => createStore(base.address()), { code: 'postgres_schema_incomplete' }, changed);
     assert.match((await base.manage('repair')).stdout, /remises en place/u);
-    await assert.rejects(session(), /monapp_account_suspended/u);
+    await assert.rejects(session(), new RegExp(`${sealedName}_account_suspended`, 'u'));
   }
 
   // Un autre défaut annule tout : la réparation ne le cache pas.

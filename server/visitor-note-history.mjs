@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { RequestError } from './validation.mjs';
 import { isVisitorBasicShapeType, isVisitorConnectorStyleField, isVisitorNoteTextStyleField, isVisitorShapeColorField,
   visitorFreeTextStyleHistoryType, visitorNoteBounds, visitorNoteTextStyleField, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue } from './visitor-note-operations.mjs';
@@ -50,7 +51,7 @@ const visitorHistoryV13TriggerSchema = `
         WHERE board_id = NEW.board_id AND author_id = NEW.author_id ORDER BY revision DESC LIMIT 1) IS 13)
       AND (CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.visitorHistoryVersion') ELSE NULL END) IS NOT 13
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_visitor_history_v13');
+      SELECT RAISE(ABORT, '${sealedName}_visitor_history_v13');
     END;
 `;
 export const visitorNoteHistoryV13Schema = historySchema(visitorHistoryV13Table) + visitorHistoryV13TriggerSchema;

@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -10,7 +11,8 @@ import { inviteeQuery, invitationId, invitationLifetime, isInvitationId } from '
 import { votingAction, votingSessionId } from './voting.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
-import { isNextPage, stopOnNextSettings } from './former-name.mjs';
+import { refuseFormerInstallation } from './former-installation.mjs';
+import { formerCookies, isFormerPage, stopOnFormerSettings } from './former-name.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
@@ -159,7 +161,7 @@ const inviteLifetime = 24 * 60 * 60 * 1000;
 function inviteDigest(token) {
   return createHash('sha256').update(token).digest('hex');
 }
-const organizationInviteDigest = (token) => createHash('sha256').update('monapp:organization-invite:').update(token).digest('hex');
+const organizationInviteDigest = (token) => createHash('sha256').update(`${sealedName}:organization-invite:`).update(token).digest('hex');
 const mimeTypes = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
@@ -1030,7 +1032,7 @@ export function createMonAppServer({
           if (response.destroyed) return;
         }
         const result = store.visitorLinks.redeem(token, previous, challenge);
-        if (result.token) response.setHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
+        if (result.token) response.appendHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
         if (result.token && previous) visitorLive?.invalidate();
         const { linkId, expiresAt, role } = result;
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
@@ -1176,7 +1178,7 @@ export function createMonAppServer({
         requireCanonicalOrigin(request, visitorOrigin);
         const linkPin = visitorLinkPin(request);
         if (store.visitorLinks.leave(visitorSessionHash(request), linkPin)) visitorLive?.invalidate();
-        if (linkPin === null) response.setHeader('Set-Cookie', visitorCookie('', 0));
+        if (linkPin === null) response.appendHeader('Set-Cookie', visitorCookie('', 0));
         return json(response, 200, { ok: true });
       }
       return failNotFound();
@@ -1217,7 +1219,7 @@ export function createMonAppServer({
         const input = await readJson(request, false, 512);
         const { token, maxAgeSeconds, ...participation } = await limitActivity.guess(address, activityWrites.write,
           () => store.activityAudience.join(audienceCodeInput(input), audienceRequestHash(request)));
-        if (token) response.setHeader('Set-Cookie', audienceCookie(token, maxAgeSeconds));
+        if (token) response.appendHeader('Set-Cookie', audienceCookie(token, maxAgeSeconds));
         return json(response, 200, participation);
       }
       if (method === 'GET' && path === '/api/audience/round') {
@@ -3895,7 +3897,13 @@ export function createMonAppServer({
     response.once('finish', finished);
     response.once('close', finished);
     const handler = withPageLanguage(request.headers['x-monapp-language'], async () => {
-      if (isNextPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
+      if (isFormerPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
+      // Pas sur un fichier : un cache partagé pourrait garder le témoin avec lui.
+      const former = request.url.startsWith('/api/') && formerCookies(request.headers.cookie);
+      if (former) {
+        request.headers.cookie = former.cookie;
+        for (const answer of former.answers) response.appendHeader('Set-Cookie', answer);
+      }
       return serveRequest(request, response);
     }).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
@@ -4061,7 +4069,8 @@ export function createMonAppServer({
 export const forcedExit = 28_000;
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  stopOnNextSettings();
+  stopOnFormerSettings();
+  try { await refuseFormerInstallation(); } catch (error) { console.error(error.message); process.exit(1); }
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
   const dbPath = configuredDatabase();

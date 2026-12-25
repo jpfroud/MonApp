@@ -49,7 +49,7 @@ try {
   const archive = async () => (await call(b, 'POST', '/api/boards/native-archive-batch', { ...who, body: { boardIds: [board, other] } })).status;
   const tab = randomUUID();
   const open = async () => {
-    const socket = new WebSocket(`wss://127.0.0.1:${a.port}/api/boards/${board}/live?tab=${tab}`, { ...tls, headers: { ...base, Cookie: cookie } });
+    const socket = new WebSocket(`wss://127.0.0.1:${a.port}/api/boards/${board}/live?page=canevif&tab=${tab}`, { ...tls, headers: { ...base, Cookie: cookie } });
     const inbox = [];
     socket.on('message', raw => inbox.push(JSON.parse(raw)));
     const next = async wanted => { for (let tries = 0; tries < 200; tries++) { const found = inbox.find(wanted); if (found) return found; await pause(50); } throw new Error(`jamais reçu ; reçus : ${inbox.map(({ type }) => type)}`); };

@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -262,7 +263,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
 
       const { version } = await post('/versions', { name: 'First' });
       const token = randomBytes(32).toString('base64url');
-      const digest = createHash('sha256').update('monapp-version-embed\0').update(token).digest('hex');
+      const digest = createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest('hex');
       // Un autre port du même hôte : pour le navigateur, le même site, donc le même choix de langue.
       let shown = '';
       const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(visitorCertificates, file))));

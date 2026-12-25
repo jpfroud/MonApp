@@ -6,6 +6,7 @@
 // puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
 // une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
 // pour les autres modes, la version plus ancienne est sur SQLite.
+import { sealedName } from '../../../server/former-name.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -79,15 +80,22 @@ function another(short, broken) {
 const secure = 'https://localhost:8443';
 const ready = async () => { for (let tries = 0; tries < 160; tries += 1) { try { if ((await call(secure, 'GET', '/api/ready')).status === 200) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
 const cookies = answered => answered.cookies.map(line => line.split(';')[0]).join('; ');
+/** Une version d’avant la onzième attend l’en-tête à l’ancien nom, et la nouvelle le refuse. */
+let olderIsFormer;
+function accountHeader() {
+  if (!older || served() !== image(older)) return 'X-MonApp-Account';
+  olderIsFormer ??= docker('image', 'inspect', '--format', '{{.Config.WorkingDir}}', image(older)) === `/opt/${sealedName}`;
+  return olderIsFormer ? `X-${sealedName}-Account` : 'X-MonApp-Account';
+}
 async function person(name) {
   const account = { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
   const made = await call(secure, 'POST', '/api/auth/register', { body: account });
   if (made.status !== 201) throw new Error(`Compte refusé : ${made.status} ${JSON.stringify(made.body)}`);
-  return { ...account, id: made.body.user.id, headers: { 'X-MonApp-Account': made.body.user.id, Cookie: cookies(made) } };
+  return { ...account, id: made.body.user.id, headers: { [accountHeader()]: made.body.user.id, Cookie: cookies(made) } };
 }
 async function signIn(who) {
   const answered = await call(secure, 'POST', '/api/auth/login', { body: { email: who.email, password: who.password } });
-  return answered.status === 200 ? { ...who, headers: { 'X-MonApp-Account': who.id, Cookie: cookies(answered) } } : undefined;
+  return answered.status === 200 ? { ...who, headers: { [accountHeader()]: who.id, Cookie: cookies(answered) } } : undefined;
 }
 const makeBoard = async (who, text) => (await call(secure, 'POST', '/api/boards/import', { headers: who.headers, body: { name: 'Gardé', objects: [sticky(text, 0, 0)] } })).body.board.id;
 /** Vrai si cette personne entre et retrouve son tableau. */
@@ -106,7 +114,7 @@ const copies = () => existsSync(join(work, 'profil/Canevif/copies')) ? readdirSy
 const tidy = () => { const { actuelle, avant, encours } = state(); return !encours && folders().every(name => [actuelle, avant].includes(name)); };
 /** L’empreinte du fichier SQLite : cette version ne le lit ni ne l’écrit. */
 const image = folder => /\$image = '(canevif:recette-\w+)'/u.exec(readFileSync(join(folder, 'canevif.ps1'), 'utf8'))[1];
-const untouched = () => docker('run', '--rm', '--network', 'none', '-v', 'canevif-donnees:/d:ro', '--entrypoint', 'node', image(current), '-p', "const f=require('node:fs');f.readdirSync('/d').filter(n=>/^monapp\\.sqlite/.test(n)&&!/-shm$|https/.test(n)).map(n=>n+require('node:crypto').createHash('sha256').update(f.readFileSync('/d/'+n)).digest('hex')).join()");
+const untouched = () => docker('run', '--rm', '--network', 'none', '-v', 'canevif-donnees:/d:ro', '--entrypoint', 'node', image(current), '-p', `const f=require('node:fs');f.readdirSync('/d').filter(n=>n.startsWith('${sealedName}.sqlite')&&!/-shm$|https/.test(n)).map(n=>n+require('node:crypto').createHash('sha256').update(f.readFileSync('/d/'+n)).digest('hex')).join()`);
 function clean() {
   for (const id of mine()) remove('rm', '--force', '--volumes', id);
   for (const name of volumes()) remove('volume', 'rm', name);

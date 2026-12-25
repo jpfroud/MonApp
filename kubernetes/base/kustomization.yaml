@@ -6,7 +6,7 @@ resources: [canevif.yaml, postgres.yaml, sauvegarde.yaml, cles.yaml]
 images:
   - name: canevif
     newTag: a-choisir # L’image se fige par son empreinte dans la surcouche : newName et digest.
-generatorOptions: { labels: { app.kubernetes.io/name: canevif } }
+generatorOptions: { labels: { app.kubernetes.io/name: canevif-reglages } } # À part : les réglages se posent avant l’application.
 # Un nom par contenu : changer un réglage redémarre ce qui le lit, et rien d’autre.
 configMapGenerator:
   - name: canevif

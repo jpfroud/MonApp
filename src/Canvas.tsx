@@ -1,3 +1,4 @@
+import { writtenPrefix } from '../server/former-name.mjs';
 import { heavyPicture } from './images/heavy-picture.ts';
 import { picturePixelLimit } from '../server/picture-size.mjs';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1162,7 +1163,7 @@ function withoutCellText(object: BoardObject, { row, column }: TableCell) {
   const { rows } = layoutTable(object, bounds(object));
   if (!rows[row]?.[column]) return object;
   const next = rows.map((cells, index) => index === row ? cells.map((text, position) => position === column ? '' : text) : cells);
-  const table = { ...object, text: `monapp-table/1\n${JSON.stringify(next)}` };
+  const table = { ...object, text: `${writtenPrefix('table')}${JSON.stringify(next)}` };
   editedTables.set(object, { address, table });
   return table;
 }
@@ -1175,7 +1176,7 @@ function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?
     const { row, column } = preview.cell;
     const { rows } = layoutTable(object, bounds(object));
     if (rows[row]?.[column] === undefined || rows[row][column] === preview.text) return;
-    return writtenObject(object, preview, () => ({ ...object, text: `monapp-table/1\n${JSON.stringify(rows.map((cells, index) => index === row
+    return writtenObject(object, preview, () => ({ ...object, text: `${writtenPrefix('table')}${JSON.stringify(rows.map((cells, index) => index === row
       ? cells.map((text, position) => position === column ? preview.text : text) : cells))}` }));
   }
   if (fieldText(object) === preview.text) return;

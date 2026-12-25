@@ -1,3 +1,4 @@
+import { prefixOf } from '../server/former-name.mjs';
 import { decodeBoardChart } from '../server/board-chart.mjs';
 import { boardDocumentMarkdown, boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { normalizeObjectLink } from '../server/object-link.mjs';
@@ -24,7 +25,7 @@ function gridText(text: string): string {
   if (!hasText(text)) return '';
   const rows = parseTableText(text);
   // The grid reader keeps its input as the first cell when it falls back to legacy text.
-  if (rows[0][0] === text) return /^(?:monapp-table\/\d+|canevif\/table)\r?\n/u.test(text) ? '' : text;
+  if (rows[0][0] === text) return prefixOf('table', text.replace('\r\n', '\n')) ? '' : text;
   return rows.some(row => row.some(hasText)) ? rows.map(tabulatedLine).join('\n') : '';
 }
 

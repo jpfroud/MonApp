@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 import { invalid, RequestError } from './validation.mjs';
 import { personalInvite } from './general-access.mjs';
@@ -8,7 +9,7 @@ const hour = 60 * 60 * 1000;
 const durations = new Set([24, 168]);
 
 /** Repère public d’une invitation : il désigne la ligne sans rien donner de l’empreinte ni du jeton. */
-export const invitationId = tokenHash => createHash('sha256').update('monapp:invitation-id:').update(tokenHash).digest('hex').slice(0, 32);
+export const invitationId = tokenHash => createHash('sha256').update(`${sealedName}:invitation-id:`).update(tokenHash).digest('hex').slice(0, 32);
 export const isInvitationId = value => typeof value === 'string' && /^[a-f0-9]{32}$/u.test(value);
 
 /** Durée d’une invitation : un jour, ou sept. */

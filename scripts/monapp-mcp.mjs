@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { Socket } from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { boardReaderConfig, BoardToolError, createBoardReader, mcpCallLimit } from './monapp-mcp-reader.mjs';
-import { stopOnNextSettings } from '../server/former-name.mjs';
+import { stopOnFormerSettings } from '../server/former-name.mjs';
 import { isRecord } from '../server/validation.mjs';
 
 const protocolVersion = '2025-11-25';
@@ -173,7 +173,7 @@ async function run(input, config) {
   }
 }
 
-stopOnNextSettings();
+stopOnFormerSettings();
 try {
   await run(process.stdin, boardReaderConfig(process.env));
 } catch {

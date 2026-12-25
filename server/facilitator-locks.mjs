@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { randomUUID } from 'node:crypto';
 import { centeredOnCanvas } from './canvas-area.mjs';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
@@ -30,13 +31,13 @@ OR NOT EXISTS (
     ELSE 0 END
 )
 BEGIN
-  SELECT RAISE(ABORT, 'monapp_facilitator_lock_target');
+  SELECT RAISE(ABORT, '${sealedName}_facilitator_lock_target');
 END;
 
 CREATE TRIGGER IF NOT EXISTS facilitator_lock_claim_immutable
 BEFORE UPDATE ON board_facilitator_locks
 BEGIN
-  SELECT RAISE(ABORT, 'monapp_facilitator_lock_immutable');
+  SELECT RAISE(ABORT, '${sealedName}_facilitator_lock_immutable');
 END;
 
 CREATE TRIGGER IF NOT EXISTS facilitator_lock_object_update
@@ -44,21 +45,21 @@ BEFORE UPDATE ON board_objects
 WHEN EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = OLD.board_id AND object_id = OLD.id)
   OR EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = NEW.board_id AND object_id = NEW.id)
 BEGIN
-  SELECT RAISE(ABORT, 'monapp_facilitator_lock');
+  SELECT RAISE(ABORT, '${sealedName}_facilitator_lock');
 END;
 
 CREATE TRIGGER IF NOT EXISTS facilitator_lock_object_delete
 BEFORE DELETE ON board_objects
 WHEN EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = OLD.board_id AND object_id = OLD.id)
 BEGIN
-  SELECT RAISE(ABORT, 'monapp_facilitator_lock');
+  SELECT RAISE(ABORT, '${sealedName}_facilitator_lock');
 END;
 
 CREATE TRIGGER IF NOT EXISTS facilitator_lock_object_insert
 BEFORE INSERT ON board_objects
 WHEN EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = NEW.board_id AND object_id = NEW.id)
 BEGIN
-  SELECT RAISE(ABORT, 'monapp_facilitator_lock');
+  SELECT RAISE(ABORT, '${sealedName}_facilitator_lock');
 END;
 `;
 

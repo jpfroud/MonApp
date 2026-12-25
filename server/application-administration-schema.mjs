@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 // Contrat facultatif de l’administration générale : absent par défaut, installé seulement par
 // server/postgres/manage.mjs migrate --contract application-administration, après les espaces à rejoindre. Aucune table existante n’est modifiée.
 // Les déclencheurs tiennent aussi sous une image qui ignore ce contrat.
@@ -36,7 +37,7 @@ const objects = [
     BEFORE INSERT ON sessions
     WHEN EXISTS (SELECT 1 FROM application_account_suspensions s WHERE s.user_id = NEW.user_id)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_account_suspended');
+      SELECT RAISE(ABORT, '${sealedName}_account_suspended');
     END`],
   ['trigger', 'application_suspended_account_grants', `
     AFTER INSERT ON application_account_suspensions
@@ -53,19 +54,19 @@ const objects = [
     WHEN EXISTS (SELECT 1 FROM application_settings s
       WHERE s.visitor_mode = 'closed' OR NEW.expires_at - NEW.created_at > s.visitor_max_hours * 3600000)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_visitor_ceiling');
+      SELECT RAISE(ABORT, '${sealedName}_visitor_ceiling');
     END`],
   ['trigger', 'application_visitor_link_extension', `
     BEFORE UPDATE OF expires_at ON board_visitor_links
     WHEN EXISTS (SELECT 1 FROM application_settings s WHERE NEW.expires_at - NEW.created_at > s.visitor_max_hours * 3600000)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_visitor_ceiling');
+      SELECT RAISE(ABORT, '${sealedName}_visitor_ceiling');
     END`],
   ['trigger', 'application_visitor_contribution_ceiling', `
     BEFORE INSERT ON board_visitor_contribution_links
     WHEN EXISTS (SELECT 1 FROM application_settings s WHERE s.visitor_mode <> 'contribute')
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_visitor_ceiling');
+      SELECT RAISE(ABORT, '${sealedName}_visitor_ceiling');
     END`],
 ].map(([type, name, body]) => ({ type, name, sql: `CREATE ${type.toUpperCase()} ${name} ${body}` }));
 

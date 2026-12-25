@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 // Contrat facultatif de l’administration avancée : absent par défaut, installé seulement par
 // server/postgres/manage.mjs migrate --contract workspace-administration. Aucune table existante n’est modifiée.
 // Une image qui l’ignore garde ses tables : chaque donnée échoue du bon côté (docs/operations/administration-avancee.md).
@@ -45,7 +46,7 @@ const objects = [
     WHEN EXISTS (SELECT 1 FROM organization_member_suspensions s
       WHERE s.organization_id = NEW.organization_id AND s.user_id = NEW.user_id)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_member_suspended');
+      SELECT RAISE(ABORT, '${sealedName}_member_suspended');
     END`],
   ['trigger', 'organization_suspension_bars_boards', `
     BEFORE INSERT ON board_members
@@ -53,7 +54,7 @@ const objects = [
       JOIN organization_member_suspensions s ON s.organization_id = l.organization_id AND s.user_id = NEW.user_id
       WHERE l.board_id = NEW.board_id)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_member_suspended');
+      SELECT RAISE(ABORT, '${sealedName}_member_suspended');
     END`],
   // Point 7.
   ['table', 'organization_guests', `(
@@ -76,14 +77,14 @@ const objects = [
     BEFORE INSERT ON organization_admins
     WHEN EXISTS (SELECT 1 FROM organization_guests g WHERE g.organization_id = NEW.organization_id AND g.user_id = NEW.user_id)
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_guest_administrator');
+      SELECT RAISE(ABORT, '${sealedName}_guest_administrator');
     END`],
   ['trigger', 'organization_administrator_never_guest', `
     BEFORE INSERT ON organization_guests
     WHEN EXISTS (SELECT 1 FROM organization_admins a WHERE a.organization_id = NEW.organization_id AND a.user_id = NEW.user_id)
       OR EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id = NEW.organization_id AND m.user_id = NEW.user_id AND m.role <> 'member')
     BEGIN
-      SELECT RAISE(ABORT, 'monapp_guest_administrator');
+      SELECT RAISE(ABORT, '${sealedName}_guest_administrator');
     END`],
   // Point 9.
   ['table', 'organization_file_policies', `(

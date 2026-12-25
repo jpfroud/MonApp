@@ -32,7 +32,7 @@ try {
   for (let index = 0; index < 120; index++) {
     const person = people[index % people.length];
     const started = performance.now();
-    const socket = new WebSocket(`${server.url.replace('http', 'ws')}/api/boards/${board.id}/live?presentationVeil=1&presentationComments=1&presentationCommentPosting=1&account=${person.id}&tab=${randomUUID()}`, { headers: { Cookie: person.cookie, Origin: server.url } });
+    const socket = new WebSocket(`${server.url.replace('http', 'ws')}/api/boards/${board.id}/live?presentationVeil=1&presentationComments=1&presentationCommentPosting=1&account=${person.id}&page=canevif&tab=${randomUUID()}`, { headers: { Cookie: person.cookie, Origin: server.url } });
     const page = { person, socket, on: () => {} };
     page.snapshot = await new Promise(resolve => socket.on('message', raw => { const message = JSON.parse(raw); if (message.type === 'snapshot') resolve(message); else page.on(message); }));
     page.send = (type, fields) => socket.send(JSON.stringify({ type, draftScope: page.snapshot.draftScope, ...fields }));

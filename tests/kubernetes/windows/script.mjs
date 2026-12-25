@@ -1,5 +1,6 @@
 // Joue scripts/windows/canevif-kubernetes.ps1 pour de vrai, avec un kubectl et un docker imités : décisions, refus, reprises, état gardé.
 //   node --test tests/kubernetes/windows/script.mjs        POWERSHELL=powershell pour Windows PowerShell 5.1, pwsh sinon
+import { sealedName as formerName } from '../../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -49,6 +50,7 @@ before(async () => {
   for (const [version, commit] of Object.entries(versions)) {
     const folder = join(root, version);
     cpSync(join(repository, 'kubernetes'), join(folder, 'kubernetes'), { recursive: true });
+    cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
     writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
     const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
@@ -72,7 +74,7 @@ beforeEach(async () => {
   profile = windows ? process.env.LOCALAPPDATA : join(root, `profil-${count += 1}`);
   mkdirSync(profile, { recursive: true });
   rmSync(join(profile, 'Canevif-Kubernetes'), { recursive: true, force: true });
-  writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ server: 'https://127.0.0.1:6443', docker: 'npipe:////./pipe/dockerDesktopLinuxEngine', uid, pose: null,
+  writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ server: 'https://127.0.0.1:6443', docker: 'npipe:////./pipe/dockerDesktopLinuxEngine', uid, formerName, pose: null,
     commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])) }));
 });
 
@@ -212,4 +214,46 @@ test('plusieurs pods : une installation à part, le schéma avant les pods, la v
 
   assert.equal((await several('aaaaaaa', '-Desinstaller')).code, 0);
   assert.deepEqual([cluster().pods.version, cluster().pose.version], ['', a], 'l’autre installation n’a pas bougé');
+});
+
+test('une installation à l’ancien nom : données copiées une fois, échec sans perte, retour, coupure en pleine copie', async () => {
+  const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
+  const place = () => cluster().espaces.canevif;
+  assert.equal((await install('aaaaaaa')).code, 0);
+  // Telle que la laisse une version d’avant la onzième.
+  const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
+  writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
+  change({ sessions: 3, espaces: { canevif: { volumes: [old], copies: [] } }, pose: { ...cluster().pose, famille: formerName } });
+
+  change({ copieRatee: true });
+  const failed = await play('bbbbbbb');
+  assert.equal(failed.code, 1, failed.output);
+  assert.match(failed.output, /n'a pas pu être copié/u);
+  assert.deepEqual([cluster().pose.version, cluster().pose.famille, place().donnees], [a, formerName, formerName], 'l’ancienne sert, sur ses volumes');
+
+  change({ copieRatee: false, espaces: { canevif: { ...place(), copies: [] } } });
+  // La copie est faite, puis le cluster refuse la nouvelle version : personne n’y a écrit.
+  change({ refuse: b });
+  assert.equal((await play('bbbbbbb')).code, 1);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().copies], [a, formerName, [`${old} > canevif-postgres`]]);
+
+  change({ refuse: '', espaces: { canevif: { ...place(), copies: [] } } });
+  const passed = await play('bbbbbbb');
+  assert.equal(passed.code, 0, passed.output);
+  assert.deepEqual([cluster().pose.version, cluster().pose.famille, place().donnees, cluster().sessions], [b, 'canevif', 'canevif', 0]);
+  assert.deepEqual([place().copies, place().volumes], [[`${old} > canevif-postgres`], [old, 'canevif-postgres']]);
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.equal(place().copies.length, 1, 'une mise à jour suivante ne copie rien');
+
+  assert.equal((await play('bbbbbbb', '-Retour')).code, 0);
+  assert.deepEqual([cluster().pose.version, cluster().pose.famille, place().copies.at(-1)], [a, formerName, `canevif-postgres > ${old}`], 'le retour emporte les données d’aujourd’hui');
+
+  // Coupé en pleine copie, plus rien n’est en place : les deux chemins restent ouverts.
+  change({ pose: null, espaces: { canevif: { ...place(), donnees: formerName } } });
+  const states = join(profile, 'Canevif-Kubernetes', uid, 'etat.json');
+  writeFileSync(states, JSON.stringify({ actuelle: b, avant: a, servi: 'oui' }));
+  const back = await play('bbbbbbb', '-Retour');
+  assert.equal(back.code, 0, back.output);
+  assert.deepEqual([cluster().pose.version, cluster().pose.famille], [a, formerName]);
+  assert.ok(!calls().some(call => /persistentvolumeclaim|secret/u.test(call.join(' ')) && call.includes('delete')));
 });

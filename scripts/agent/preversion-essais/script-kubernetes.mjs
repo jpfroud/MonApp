@@ -3,9 +3,10 @@
 // Avant : kind create cluster --name bureau, contexte renommé docker-desktop, image de PostgreSQL copiée dans le nœud ; docker, kubectl et pwsh dans le PATH.
 // Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
 // la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
+import { sealedName } from '../../../server/former-name.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,12 +26,16 @@ const unpack = (from, to) => { mkdirSync(join(work, to)); execFileSync('unzip', 
 const current = unpack(files, 'nouvelle version'), older = unpack(oldFiles, 'ancienne');
 const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
 
+// Depuis une version d’avant la onzième, tout change de nom : une coupure est permise, et chacun se reconnecte.
+const passage = readFileSync(join(older, 'canevif-kubernetes.ps1'), 'utf8').includes(`${sealedName}-postgres`) && sealedName !== 'monapp';
+const named = () => passage && !kube('-n', space, 'get', 'deployment', 'monapp', '--ignore-not-found', '-o', 'name') ? sealedName : 'monapp';
+
 // Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
 const inside = docker('inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', node);
 let door, doorNode;
 const opening = setInterval(() => {
   let target;
-  try { target = kube('-n', space, 'get', 'service', 'monapp', '--ignore-not-found', '-o', 'jsonpath={.spec.ports[0].nodePort}'); } catch { return; }
+  try { target = kube('-n', space, 'get', 'service', named(), '--ignore-not-found', '-o', 'jsonpath={.spec.ports[0].nodePort}'); } catch { return; }
   if (target === doorNode) return;
   door?.close(); door = undefined; doorNode = target;
   if (!target) return;
@@ -53,15 +58,15 @@ const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.
 let headers;
 const enter = async path => {
   const { status, cookies, body } = await call(base, 'POST', path, { body: person });
-  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], 'X-MonApp-Account': body.user.id };
+  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], [named() === 'monapp' ? 'X-MonApp-Account' : `X-${sealedName}-Account`]: body.user.id };
   return status;
 };
 const board = async name => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); return status === 201 ? { id: body.board.id, name } : undefined; };
 const intact = async list => { for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
-const sql = text => kube('-n', space, 'exec', 'monapp-postgres-0', '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
+const sql = text => kube('-n', space, 'exec', `${named()}-postgres-0`, '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
 const added = () => sql("SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? sql("SELECT string_agg(name, ' ' ORDER BY name) FROM cv_steps") : 'aucune';
 // Un pod qui s’arrête ne sert déjà plus : le Service l’a quitté.
-const serves = from => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${short(from)}`)); };
+const serves = from => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${short(from)}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
   const made = []; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
@@ -72,7 +77,8 @@ async function during(action) {
   await Promise.all([reading, writing]);
   return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus`, refused };
 }
-const calm = ({ refused }) => !several || refused === 0;
+const calm = ({ refused }) => !several || passage || refused === 0;
+const reconnected = async () => !passage || await enter('/api/auth/login') === 200;
 
 try {
   const first = await play(older, several ? [] : ['-Port', String(port)]);
@@ -82,17 +88,17 @@ try {
   const before = added();
   const updated = await during(() => play(current, []));
   kept.push(...updated.made);
-  check(`mise à jour (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await intact(kept), updated.text + updated.said);
+  check(`mise à jour (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await reconnected() && await intact(kept), updated.text + updated.said);
   const administration = await play(current, ['-Administrateur', person.email]);
   check('administration générale confiée', administration.status === 0, administration.text);
   const again = await play(current, []);
   check('même commande relancée : rien ne se perd', again.status === 0 && serves(files) && await intact(kept), again.text);
   const back = await during(() => play(current, ['-Retour']));
   kept.push(...back.made);
-  check(`retour (${back.said}) : l’ancienne sert, données d’aujourd’hui`, back.status === 0 && serves(oldFiles) && calm(back) && await intact(kept), back.text + back.said);
+  check(`retour (${back.said}) : l’ancienne sert, données d’aujourd’hui`, back.status === 0 && serves(oldFiles) && calm(back) && await reconnected() && await intact(kept), back.text + back.said);
   const forth = await during(() => play(current, ['-Retour']));
   kept.push(...forth.made);
-  check(`et de nouveau la nouvelle (${forth.said})`, forth.status === 0 && serves(files) && calm(forth) && await intact(kept), forth.text + forth.said);
+  check(`et de nouveau la nouvelle (${forth.said})`, forth.status === 0 && serves(files) && calm(forth) && await reconnected() && await intact(kept), forth.text + forth.said);
   if (several) {
     const shown = await during(() => play(current, ['-Demonstration'], '\n\n'));
     kept.push(...shown.made);

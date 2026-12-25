@@ -1,5 +1,6 @@
+import { formerClipboard } from '../server/former-name.mjs';
 import { boardTagList, type BoardTag } from '../server/board-tag-rules.mjs';
-import { clipboardCodeLimit, clipboardFormat, readableSelectionText, selectionRows } from './clipboard.ts';
+import { clipboardCodeLimit, clipboardSelection, readableSelectionText, selectionRows } from './clipboard.ts';
 import { localImageType } from './image-formats.ts';
 import type { BoardObject } from './model';
 import { plural, t } from './i18n/text.ts';
@@ -8,7 +9,7 @@ import { plural, t } from './i18n/text.ts';
  * Ce que Canevif met dans le presse-papiers. Un autre logiciel y lit du texte ou un tableau ; Canevif y retrouve ses objets,
  * dans un format à lui et, pour un autre navigateur, dans un attribut du HTML qui ne s’affiche nulle part.
  */
-const tagsFormat = 'application/x-monapp-tags';
+const tagsFormat = 'application/x-canevif-tags';
 const codeAttribute = 'data-canevif-selection';
 const tagsAttribute = 'data-canevif-tags';
 
@@ -49,12 +50,12 @@ export const clipboardImages = (data: DataTransfer) => Array.from(data.files).fi
 
 /** Les objets Canevif du presse-papiers, encore codés ; à défaut, le texte, où les versions précédentes mettaient ce code. */
 export function clipboardCode(data: DataTransfer) {
-  return data.getData(clipboardFormat) || attribute(data.getData('text/html'), codeAttribute) || data.getData('text/plain');
+  return clipboardSelection(data) || attribute(data.getData('text/html'), codeAttribute) || data.getData('text/plain');
 }
 
 /** Étiquettes et couleurs copiées avec les post-it ; vide si rien de valide n’est joint. */
 export function clipboardTags(data: DataTransfer): BoardTag[] {
-  const raw = data.getData(tagsFormat) || attribute(data.getData('text/html'), tagsAttribute);
+  const raw = data.getData(tagsFormat) || data.getData(formerClipboard.tags) || attribute(data.getData('text/html'), tagsAttribute);
   if (!raw || raw.length > 64 * 1024) return [];
   try { return boardTagList(JSON.parse(raw)) ?? []; }
   catch { return []; }

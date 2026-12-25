@@ -83,6 +83,6 @@ function main(options) {
     mkdirSync(dirname(join(folder, to)), { recursive: true });
     execFileSync('git', ['-C', folder, 'mv', from, to]);
   }
-  console.log('Écrit. Suite : --controler, puis les essais.');
+  console.log('Écrit. Suite : node scripts/templates/build.mjs, --controler, puis les essais.');
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
@@ -4045,7 +4046,7 @@ test('live board embeds use bearer without cookies and stay personal under an ac
   await f.restart({ MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
   const publishInput = () => {
     const token = randomBytes(32).toString('base64url');
-    const digest = createHash('sha256').update('monapp-live-board-embed\0').update(token).digest('hex');
+    const digest = createHash('sha256').update(`${sealedName}-live-board-embed\0`).update(token).digest('hex');
     return { token, body: { id: randomUUID(), parentOrigin: 'https://parent.example.test', days: 1, digest } };
   };
 
@@ -4184,7 +4185,7 @@ test('visitor comments remain private through export, import, embeds and transfe
   const { version } = await h.post(passwordOwner, path + '/versions', { name: 'Version de recette sans fil' });
   for (const [kind, suffix, discriminator] of [['live-board', 'live-embed', 'live/'], ['version', 'version-embed', '']]) {
     const token = randomBytes(32).toString('base64url');
-    const digest = createHash('sha256').update('monapp-' + kind + '-embed\0').update(token).digest('hex');
+    const digest = createHash('sha256').update(`${sealedName}-` + kind + '-embed\0').update(token).digest('hex');
     const id = randomUUID();
     await h.post(passwordOwner, `${path}/${suffix}`, { id, parentOrigin: 'https://parent.example.test', days: 1, digest,
       ...(kind === 'version' && { versionId: version.id }) });
@@ -4693,7 +4694,7 @@ for (const lostRole of ['host', 'publisher']) {
 async function hostedWorkshop(t) {
   const h = await protectedSharingFixture(t);
   const member = await activityParticipant(h, 'editor');
-  const query = tab => [['presentationVeil', '1'], ['followControls', '1'], ['tab', tab]];
+  const query = tab => [['presentationVeil', '1'], ['followControls', '1'], ['tab', tab], ['page', 'canevif']];
   const open = async (actor, tab = randomUUID()) => {
     const connection = await contributionSocket(h, actor, query(tab));
     const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(10_000) });

@@ -1,3 +1,4 @@
+import { carryFormerDrafts } from './former-database.ts';
 import { atomicLifecycleOperations, operationInput } from '../server/validation.mjs';
 import type { BoardOperation } from './model';
 import type { ProtectedBoardLocalDataKey } from './board-local-data-key';
@@ -32,7 +33,7 @@ type SsoVersion = typeof ssoVersions[number];
 type CipherVersion = PersonalVersion | SsoVersion;
 const cipherVersions = [...personalVersions, ...ssoVersions];
 
-const databaseName = 'monapp-drafts';
+const databaseName = 'canevif-drafts';
 const storeName = 'operations';
 const keys = new Map<string, Promise<CryptoKey>>();
 const encoder = new TextEncoder();
@@ -51,7 +52,7 @@ function openDatabase() {
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => { database.close(); openingDatabase = undefined; };
-      resolve(database);
+      void carryFormerDrafts(database).then(() => resolve(database));
     };
   }).catch(error => { openingDatabase = undefined; throw error; });
   return openingDatabase;
@@ -60,13 +61,13 @@ function openDatabase() {
 // Older readers query the lanes they support. Every lane shares the IndexedDB sequence.
 function personalScope(scope: string, version: PersonalVersion) {
   if (version === 1) return scope;
-  if (version === 2) return `\u0000monapp-table-fields:${scope}`;
-  return version === 4 ? `\u0000monapp-table-formulas:${scope}` : `\u0000monapp-table-relations:${scope}`;
+  if (version === 2) return `\u0000canevif-table-fields:${scope}`;
+  return version === 4 ? `\u0000canevif-table-formulas:${scope}` : `\u0000canevif-table-relations:${scope}`;
 }
 
 function ssoPrefix(version: SsoVersion) {
-  if (version === 3) return '\u0000monapp-sso:';
-  return version === 5 ? '\u0000monapp-sso-formulas:' : '\u0000monapp-sso-relations:';
+  if (version === 3) return '\u0000canevif-sso:';
+  return version === 5 ? '\u0000canevif-sso-formulas:' : '\u0000canevif-sso-relations:';
 }
 
 function isSsoVersion(version: CipherVersion): version is SsoVersion {

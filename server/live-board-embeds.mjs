@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { drawingLookFields } from './drawing-looks.mjs';
 import { shownFrame } from './frame-appearance.mjs';
@@ -12,7 +13,7 @@ const maximumObjectBytes = 128 * 1024;
 const maximumBytes = 2 * 1024 * 1024;
 const maximumInspectedBytes = 4 * 1024 * 1024;
 const timestamp = "CAST(round(unixepoch('subsec') * 1000) AS INTEGER)";
-const domain = 'monapp-live-board-embed\0';
+const domain = `${sealedName}-live-board-embed\0`;
 const digestFormat = /^[0-9a-f]{64}$/u;
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);

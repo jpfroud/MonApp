@@ -1,3 +1,4 @@
+import { formerClipboard } from '../server/former-name.mjs';
 import { nativeGridAreasFromObjects, normalizeNativeGridAreas, type NativeGridArea } from '../server/board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import { normalizeNativeTables, type NativeTable } from '../server/board-native-tables.mjs';
@@ -20,11 +21,14 @@ import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
 import { t } from './i18n/text.ts';
 
-const format = 'application/x-monapp-selection';
-const prefix = 'MonApp/1\n';
-const windowsPrefix = 'MonApp/1\r\n';
+const format = 'application/x-canevif-selection';
+const prefix = 'Canevif/1\n';
+/** Le début d’une sélection codée, d’ici ou d’un onglet de l’ancienne version, avec les fins de ligne de Windows ou non. */
+const headers = [prefix, 'Canevif/1\r\n', `${formerClipboard.prefix}\n`, `${formerClipboard.prefix}\r\n`];
+const headerOf = (text: string) => headers.find(header => text.startsWith(header));
+const selectionOf = (data: DataTransfer) => data.getData(format) || data.getData(formerClipboard.selection);
 const lengthLimit = 8 * 1024 * 1024;
-export { format as clipboardFormat, lengthLimit as clipboardCodeLimit };
+export { selectionOf as clipboardSelection, lengthLimit as clipboardCodeLimit };
 const objectLimit = 200;
 
 export type ClipboardScene = {
@@ -122,12 +126,12 @@ export function selectionRows(objects: readonly BoardObject[]): { rows: string[]
 export function readableSelectionText(objects: readonly BoardObject[]): string {
   // Un bloc de code copié seul se colle tel quel dans un éditeur, retraits et tabulations compris.
   const [code] = objects;
-  if (objects.length === 1 && code.type === 'code' && code.opacity !== 0 && code.text?.trim() && !code.text.startsWith(prefix)) return code.text;
+  if (objects.length === 1 && code.type === 'code' && code.opacity !== 0 && code.text?.trim() && !headerOf(code.text)) return code.text;
   const items = selectionRows(objects);
   if (!items.some(({ rows }) => rows.some(row => row.some(cell => cell.trim())))) return '';
   // A pair of labels can otherwise look like the native object clipboard payload.
   const plain = items.flatMap(({ rows }) => rows.map(row => row.join('\t'))).join('\n');
-  const text = plain.startsWith(prefix) ? "'" + plain : plain;
+  const text = headerOf(plain) ? "'" + plain : plain;
   if (text.length > lengthLimit) throw new Error(t('La sélection dépasse la taille disponible dans le presse-papiers.'));
   return text;
 }
@@ -238,16 +242,16 @@ export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, o
 }
 
 /** `code` est la sélection telle que le presse-papiers la porte ; un texte qui a la forme d’une sélection doit dire la même chose. */
-export function matchesClipboardScene(data: DataTransfer, encoded: string, code = data.getData(format) || data.getData('text/plain')) {
+export function matchesClipboardScene(data: DataTransfer, encoded: string, code = selectionOf(data) || data.getData('text/plain')) {
   const text = data.getData('text/plain');
-  const coded = text.startsWith(prefix) || text.startsWith(windowsPrefix);
-  const matches = (raw: string) => (raw.startsWith(windowsPrefix) ? prefix + raw.slice(windowsPrefix.length) : raw) === encoded;
+  const coded = headerOf(text) !== undefined;
+  const matches = (raw: string) => (raw === encoded || prefix + raw.slice(headerOf(raw)?.length ?? raw.length) === encoded);
   return Boolean(code) && matches(code) && (!coded || matches(text));
 }
 
 function readSelectionPayload(encoded: string): unknown {
-  const header = encoded.startsWith(windowsPrefix) ? windowsPrefix : prefix;
-  if (!encoded.startsWith(header)) return undefined;
+  const header = headerOf(encoded);
+  if (!header) return undefined;
   if (encoded.length > lengthLimit) throw new Error(t('Le contenu du presse-papiers est trop volumineux.'));
   try { return JSON.parse(encoded.slice(header.length)); }
   catch { throw new Error(t('Sélection Canevif illisible.')); }
@@ -265,12 +269,12 @@ function readPortableObjects(input: unknown, gridSelection = false) {
 }
 
 export function readSelection(data: DataTransfer, text: string): BoardObject[] | undefined {
-  const input = readSelectionPayload(data.getData(format) || text);
+  const input = readSelectionPayload(selectionOf(data) || text);
   return input === undefined ? undefined : readPortableObjects(input);
 }
 
 export function readClipboardScene(data: DataTransfer, text: string, options?: ClipboardFormatOptions): ClipboardScene | undefined {
-  const selection = data.getData(format);
+  const selection = selectionOf(data);
   const input = readSelectionPayload(selection || text);
   if (input === undefined) {
     if (selection) throw new Error(t('Sélection Canevif illisible.'));

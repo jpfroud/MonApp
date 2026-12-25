@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { signedBy } from './process-keys.mjs';
@@ -55,7 +56,7 @@ export function createBoardSpaceMoveReceipts(db, key = randomBytes(32)) {
   }
 
   function receipt(token, binding) {
-    return createHash('sha256').update('monapp:board-space-move:receipt:v1\0')
+    return createHash('sha256').update(`${sealedName}:board-space-move:receipt:v1\0`)
       .update(JSON.stringify([token, binding])).digest('hex');
   }
 

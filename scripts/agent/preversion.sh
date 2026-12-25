@@ -20,7 +20,9 @@ git -C "$repo" archive --format=tar "$commit" | tar -x -C "$source"
 
 layers() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1"; }
 if [ -n "${MONAPP_NODE_IMAGE:-}" ]; then
-  pinned=$(sed -n 's/^ARG MONAPP_NODE_IMAGE=//p' "$source/Dockerfile")
+  # Le Dockerfile d’un commit d’avant le lot 80 nomme autrement cette variable.
+  node_arg=$(sed -n 's/^ARG \([A-Z]*_NODE_IMAGE\)=.*/\1/p' "$source/Dockerfile")
+  pinned=$(sed -n "s/^ARG $node_arg=//p" "$source/Dockerfile")
   docker image inspect "$pinned" > /dev/null 2>&1 || docker pull --quiet "$pinned" > /dev/null
   expected=$(layers "$pinned")
   [ "$(layers "$MONAPP_NODE_IMAGE" | head -n "$(wc -l <<< "$expected")")" = "$expected" ] \
@@ -30,7 +32,7 @@ fi
 if [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" != "$commit" ]; then
   [ -z "${PREVERSION_IMAGE:-}" ] || { echo "$PREVERSION_IMAGE ne contient pas l'image de $commit."; exit 1; }
   docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false --progress=plain --network host \
-    ${MONAPP_NODE_IMAGE:+--build-arg MONAPP_NODE_IMAGE="$MONAPP_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
+    ${MONAPP_NODE_IMAGE:+--build-arg "$node_arg"="$MONAPP_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
     --label "org.opencontainers.image.revision=$commit" --target production --tag "$image" "$source" > "$out/construction.log" 2>&1 \
     || { tail -15 "$out/construction.log"; exit 1; }
 fi
@@ -63,14 +65,16 @@ if [ -f compose.ai.yaml ]; then cp --parents compose.ai.yaml server/ai/config.mj
 if [ -d kubernetes ]; then
   cp -r kubernetes "$package"; cp --parents docs/operations/{postgresql,plusieurs-pods}.md "$package"
 else
-  cp --parents openshift/{monapp-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} "$package"
-  cp openshift/monapp-template.json "$package"
+  cp --parents openshift/{*-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} "$package"
+  cp openshift/*-template.json "$package"
 fi
 if [ -f openshift/render-ai.mjs ]; then cp --parents openshift/render-ai.mjs "$package"; fi
 # Un commit d’avant le lot 44 n’a pas PostgreSQL.
 if [ -f openshift/render-postgres.mjs ]; then cp --parents openshift/render-postgres.mjs openshift/postgres/* server/postgres/location.mjs docs/operations/postgresql.md "$package"; fi
 # Un commit d’avant l’étape D7 du lot 44 n’a pas ce module, que partagent les rendus.
 if [ -f openshift/rendering.mjs ]; then cp --parents openshift/rendering.mjs "$package"; fi
+# Le passage de l’ancien nom au nouveau, hors Windows. La dixième a déjà le script, mais ne porte pas les nouveaux noms : son paquet ne change pas.
+if [ -f server/former-installation.mjs ]; then cp --parents scripts/passage-ancien-nom.sh docs/operations/passage-ancien-nom.md "$package"; fi
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 if [ -f scripts/windows/canevif.ps1 ]; then cp compose.https.yaml "$package"; fi
 for script in scripts/windows/*.ps1; do

@@ -48,7 +48,12 @@ passage_docker() {
   projet=$(compose config --format json | jq -r .name)
   conteneur() { docker ps -aq --filter "label=com.docker.compose.project=$projet" --filter "label=com.docker.compose.service=$1" --filter 'label=com.docker.compose.oneoff=False' | head -1; }
   # Un conteneur fini retient ses volumes : l’exploitation ne pourrait pas les effacer.
-  retirer_neuf() { compose rm --stop --force canevif schema postgres-cles > /dev/null 2>&1 || true; }
+  retirer_neuf() { compose rm --stop --force canevif schema postgres-cles > /dev/null 2>&1 || true; marquer; }
+  # Les nouveaux volumes ne doivent plus servir : cles.sh refuse alors un « docker compose up » lancé sans nouveau passage.
+  marquer() {
+    ! docker volume inspect "${projet}_canevif-cles" > /dev/null 2>&1 || docker run --rm --network none --user 0:0 -v "${projet}_canevif-cles:/neuf" --entrypoint touch "$postgres_image" /neuf/.retour \
+      || dire 'Ne pas lancer « docker compose up » avec la nouvelle version avant d’avoir effacé canevif-data et canevif-cles.' >&2
+  }
   ancien=$(conteneur monapp) neuf=$(conteneur canevif)
   [ -n "$ancien" ] || arreter "aucun ancien service Canevif dans le projet Compose « $projet »."
   case $action in
@@ -96,7 +101,7 @@ passage_docker() {
       docker start "$ancien" > /dev/null
       trap - EXIT
       retirer_neuf
-      dire "Ancienne version relancée en $(($(date +%s) - debut)) s, sur la même base : rien de ce qui a été fait depuis n’est perdu. Avant un nouveau passage, effacer soi-même les volumes canevif-data et canevif-cles." ;;
+      dire "Ancienne version relancée en $(($(date +%s) - debut)) s, sur la même base : rien de ce qui a été fait depuis n’est perdu. L’adresse d’un lien visiteur créé depuis peut ne plus se réafficher : le lien marche, en refaire un au besoin. Avant un nouveau passage, effacer soi-même les volumes canevif-data et canevif-cles." ;;
     *) arreter 'docker verifier, passer ou revenir.' ;;
   esac
 }
@@ -114,6 +119,8 @@ accord() { dire "À LIRE : $*"; local reponse=''; read -r -p 'Taper OUI pour con
 # --- Kubernetes et OpenShift -------------------------------------------------------------------------------------------------------------------
 
 k() { "${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} -n "$espace" "$@"; }
+# Le cluster du début jusqu’à la fin, même si une autre fenêtre en choisit un autre entre-temps. Dans un pod, il n’y a pas de contexte.
+viser() { CONTEXTE=${CONTEXTE:-$("${KUBECTL:-kubectl}" config current-context 2> /dev/null || true)}; dire "Cluster : ${CONTEXTE:-celui de ce pod}."; }
 # Présent ou absent ; une erreur du cluster n’est jamais prise pour une absence.
 a() { local vu; vu=$(k get "$@" --ignore-not-found -o name) || arreter "le cluster ne répond pas, ou refuse de lire : $1."; [ -n "$vu" ]; }
 sql() { k exec "$1-0" -c postgres -- psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 "$2" "${@:3}"; }
@@ -138,10 +145,29 @@ etat() { k get configmap canevif-passage -o jsonpath="{.data.$1}"; }
 anciens_objets() { k get secret canevif-passage-objets -o jsonpath='{.data.objets}' | base64 -d; }
 noter() { k patch configmap canevif-passage --type merge -p "$(jq -nc --arg c "$1" --arg v "$2" '{data: {($c): $v}}')" > /dev/null; }
 
+# La surcouche et tout ce qu’elle reprend ailleurs sur ce poste.
+dossiers_de() { # dossier ou fichier
+  local vus=$'\n' reste=("$1") lieu liste mot
+  while [ ${#reste[@]} -gt 0 ]; do
+    lieu=$(realpath -m "${reste[0]}"); reste=("${reste[@]:1}")
+    case $vus in *$'\n'"$lieu"$'\n'*) continue ;; esac
+    [ -e "$lieu" ] || continue
+    vus+=$lieu$'\n'
+    for liste in "$lieu"/kustomization.yaml "$lieu"/kustomization.yml "$lieu"/Kustomization; do
+      [ -f "$liste" ] || continue
+      while read -r mot; do reste+=("$lieu/$mot"); done < <(sed 's/#.*//' "$liste" | grep -oE '[A-Za-z0-9_.@/-]+' | grep / || true)
+    done
+  done
+  printf '%s' "${vus#?}"
+}
+
 lire_surcouche() {
+  local noms
   [ -d "$surcouche" ] || arreter "dossier $surcouche introuvable."
   # kustomize ignore sans rien dire un correctif dont la cible n’existe plus.
-  if grep -rniE 'monapp' "$surcouche" | grep -viE 'jpfroud/monapp' | cut -d: -f1,2 | sed 's/^/  /' | grep . && [ "${NOMS_VUS:-}" != 1 ]; then
+  noms=$(dossiers_de "$surcouche" | sort -u | tr '\n' '\0' | { xargs -0 grep -rniHE 'monapp' || true; } | { grep -viE 'jpfroud/monapp' || true; } | cut -d: -f1,2 | sort -u | sed 's/^/  /')
+  if [ -n "$noms" ] && [ "${NOMS_VUS:-}" != 1 ]; then
+    printf '%s\n' "$noms"
     arreter 'ces lignes de la surcouche portent encore l’ancien nom : les renommer, kustomize les ignorerait sans rien dire. S’il ne reste que l’adresse de votre site ou de votre base, relancer avec NOMS_VUS=1.'
   fi
   rendu=$("${KUBECTL:-kubectl}" kustomize "$surcouche") || arreter 'la surcouche ne se rend pas.'
@@ -158,8 +184,9 @@ volumes() { jq -r '.[] | select(.kind == "PersistentVolumeClaim") | .metadata.na
 ancien_volume() { printf 'monapp%s' "${1#canevif}"; }
 
 verifier() {
+  viser
   lire_surcouche
-  local volume octets=0 regles ligne manque partages
+  local volume octets=0 regles ligne manque partages changes
   if a configmap canevif-passage; then
     case $(etat etape) in copie | ouverture | demarrage | rendu | reprise) arreter 'un passage a été interrompu ici : lancer d’abord « revenir », qui remet l’ancienne version en service.' ;; esac
   fi
@@ -187,7 +214,8 @@ verifier() {
       | select($s.hard[.[0]] and (($s.hard[.[0]] | octets) - ($s.used[.[0]] // "0" | octets) < .[1])) | "\($nom) (\(.[0]) : \($s.used[.[0]]) sur \($s.hard[.[0]]))"')
     [ -z "$manque" ] || arreter "le quota du projet ne laisse pas la place des deux jeux de volumes : $manque."
   fi
-  regles=$(k get networkpolicy,service -o json | jq -r '.items[] | select(.metadata.name | test("^(monapp|canevif)") | not) | select(tostring | test("monapp")) | .metadata.name')
+  # Seuls les objets de Canevif lui-même sont remplacés ; une règle ajoutée par l’exploitant cesserait de protéger sans rien dire.
+  regles=$(k get networkpolicy,service -o json | jq -r --argjson livres "$(jq -c '[.[] | select(.kind == "NetworkPolicy" or .kind == "Service") | .metadata.name | ., sub("^canevif"; "monapp")]' <<< "$objets")" '.items[] | select(.metadata.name as $n | $livres | index($n) | not) | select(tostring | test("monapp")) | .metadata.name')
   [ -z "$regles" ] || [ "${REGLES_VUES:-}" = 1 ] || arreter "ces règles réseau ou services de votre projet visent l’ancien nom et ne vaudraient plus : $(tr '\n' ' ' <<< "$regles"). Leur ajouter le nouveau nom à côté de l’ancien, puis relancer avec REGLES_VUES=1."
   partages=$(objets_de monapp | jq -r 'select([.spec.rules[]?.http?.paths[]?.backend.service.name, .spec.defaultBackend?.service?.name, .spec.alternateBackends[]?.name] | map(select(. != null and . != "monapp")) | length > 0) | .kind + "/" + .metadata.name')
   [ -z "$partages" ] || arreter "$(tr '\n' ' ' <<< "$partages")sert aussi une autre application, qui serait coupée : lui donner sa propre adresse d’abord."
@@ -196,6 +224,8 @@ verifier() {
     arreter "votre organisation a fourni monapp-postgres-tls : créer canevif-postgres-tls, au nom canevif-postgres.$espace.svc. Aucun certificat ne sera fabriqué à sa place."
   fi
   if [ "$base" = oui ]; then octets=$(k exec monapp-postgres-0 -c postgres -- du -sm /var/lib/pgsql/data | cut -f1); [[ $octets =~ ^[0-9]+$ ]] || arreter 'taille de la base illisible.'; fi
+  changes=$(jq -nr --slurpfile a <(reglages monapp) --slurpfile b <(reglages_prevus) '[($a[0] + $b[0] | keys[]) | select($a[0][.] != $b[0][.])] | join(", ")') || arreter 'les réglages des deux versions n’ont pas pu être comparés.'
+  [ -z "$changes" ] || [ "${REGLAGES_VUS:-}" = 1 ] || arreter "ces réglages ne sont pas les mêmes dans la surcouche et dans l’installation en place : $changes. Si c’est voulu, relancer avec REGLAGES_VUS=1."
   dire "Installation « $espace » : $(volumes | grep -c . || true) volume(s) à copier, base de ${octets} Mo. Coupure probable : $((1 + octets / 3000)) à $((3 + octets / 1200)) minutes, selon le stockage."
 }
 
@@ -379,13 +409,18 @@ ecarts() {
   dire '  suspensions, SSO obligatoire et réglages d’espace reviennent aussi à la date du passage'
 }
 
-reglages() { # deployment
+# Un Deployment sur l’entrée, ses ConfigMaps par la commande donnée : tous ses réglages, sans secret ni la version que l’API ajoute.
+reglages_de() {
   local json nom
-  json=$(k get deployment "$1" -o json) || return 1
-  { for nom in $(jq -r '.spec.template.spec.containers[0].envFrom[]?.configMapRef.name // empty' <<< "$json"); do k get configmap "$nom" -o json | jq -c '.data // {}' || return 1; done
-    jq -c '.spec.template.spec.containers[0] | ([.envFrom[]? | select(.secretRef) | {("Secret " + .secretRef.name): true}] | add // {}) + ([.env[]? | {(.name): (.value // .valueFrom // "")}] | add // {})' <<< "$json"
+  json=$(cat) || return 1
+  { for nom in $(jq -r '.spec.template.spec.containers[0].envFrom[]?.configMapRef.name // empty' <<< "$json"); do "$1" "$nom" | jq -ce '.data // {}' || return 1; done
+    jq -c '.spec.template.spec.containers[0] | ([.envFrom[]? | select(.secretRef) | {("Secret " + .secretRef.name): true}] | add // {}) + ([.env[]? | {(.name): (.value // (.valueFrom | del(.fieldRef.apiVersion)) // "")}] | add // {})' <<< "$json"
   } | jq -s "$normes add | normes"
 }
+carte_en_place() { k get configmap "$1" -o json; }
+carte_prevue() { jq -ce --arg n "$1" '.[] | select(.kind == "ConfigMap" and .metadata.name == $n)' <<< "$objets"; }
+reglages() { local json; json=$(k get deployment "$1" -o json) && reglages_de carte_en_place <<< "$json"; }
+reglages_prevus() { rendu_de '.kind == "Deployment" and .metadata.name == "canevif"' | jq -c '.[0]' | reglages_de carte_prevue; }
 
 # « revenir » interrompu avant que l’ancienne base ait les données : la nouvelle version, intacte, reprend.
 renoncer() {
@@ -398,6 +433,7 @@ renoncer() {
 revenir() {
   local jour=oui debut etape cote compter
   [ "${1:-}" != --donnees-du-passage ] || jour=non
+  viser
   espace=${ESPACE:-$("${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} config view --minify -o jsonpath='{..namespace}')}
   [ -n "$espace" ] || arreter 'donner l’espace de noms : ESPACE=…'
   a configmap canevif-passage && a deployment monapp || arreter "aucun passage à défaire dans « $espace »."
@@ -412,7 +448,8 @@ revenir() {
     prepare) arreter 'le passage n’avait pas commencé : l’ancienne installation n’a pas été touchée.' ;;
     *) arreter 'le passage a déjà été défait.' ;;
   esac
-  if a deployment canevif; then comparer <(reglages canevif) <(reglages monapp); fi
+  if a deployment canevif; then comparer <(reglages canevif) <(reglages monapp)
+  elif [ "$etape" = passe ]; then accord 'le Deployment « canevif » n’existe plus : les réglages n’ont pas pu être comparés, et ceux d’avant le passage pourraient rouvrir un accès. Avec une base de l’organisation, les sessions ouvertes depuis restent valables.'; fi
   # Notés : un retour tué puis relancé les trouverait à zéro.
   if [ -z "$(etat pods_neufs)" ]; then
     noter autoscaler "$(k get horizontalpodautoscaler.autoscaling -o json | jq -c "[.items[] | select(.metadata.name == \"canevif\") | $propre]")"
@@ -438,8 +475,9 @@ revenir() {
   if a deployment canevif; then k scale deployment/canevif --replicas=0 > /dev/null; fi
   sans_pod canevif || arreter 'la nouvelle application ne s’arrête pas.'
   if [ "$base" = non ]; then
-    # Sans application créée, personne n’a rouvert de session depuis le passage.
-    ! a deployment canevif || k get deployment canevif -o json | fermer_sessions || arreter 'les sessions n’ont pas pu être fermées dans la base de l’organisation.'
+    # Sans application créée, personne n’a rouvert de session depuis le passage ; effacée depuis, l’accord est déjà donné.
+    if a deployment canevif; then k get deployment canevif -o json | fermer_sessions
+    fi || arreter 'les sessions n’ont pas pu être fermées dans la base de l’organisation.'
   elif [ $jour = oui ]; then
     # D’une base à l’autre sans fichier : une archive coupée arrête tout avant l’échange des noms.
     sql canevif-postgres canevif -c 'DELETE FROM sessions'

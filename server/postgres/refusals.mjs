@@ -1,4 +1,5 @@
 /** Les erreurs de PostgreSQL, dites comme SQLite les dirait, et le tri entre un refus certain et un sort inconnu. */
+import { renamedRefusal } from '../former-name.mjs';
 import { boardLeaseLost, databaseLinkLost, podLeaseLost } from './codes.mjs';
 
 const primaries = { 1: 'SQL logic error', 5: 'database is locked', 8: 'attempt to write a readonly database', 14: 'unable to open database file',
@@ -41,7 +42,7 @@ export function translated(error, statement) {
   function refusal() {
     if (code === linkLost) return lostLink(message);
     if (code?.startsWith('postgres_')) return Object.assign(new Error(message), { code }); // Refus de servir, dit tel quel (worker.mjs).
-    if (code === 'CV001') return sqliteError(1811, message);
+    if (code === 'CV001') return sqliteError(1811, renamedRefusal(message));
     if (code === '23505') {
       const columns = /^Key \(([^=]*)\)=/u.exec(detail)?.[1];
       const plain = columns && !/[():]/u.test(columns);

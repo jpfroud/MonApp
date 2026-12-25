@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { besideDatabase } from './database.mjs';
@@ -36,7 +37,7 @@ export function createVisitorLinkKey(dbPath, secret) {
     finally { rmSync(draft, { force: true }); }
     return read();
   }
-  const derive = (secret, linkId) => createHmac('sha256', secret).update(`monapp:visitor-link:v1\0${linkId}`).digest('base64url');
+  const derive = (secret, linkId) => createHmac('sha256', secret).update(`${sealedName}:visitor-link:v1\0${linkId}`).digest('base64url');
 
   return {
     issue(linkId) {

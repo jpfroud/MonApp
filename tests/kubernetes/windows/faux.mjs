@@ -25,8 +25,43 @@ if (program === 'docker') {
   let place = 'canevif';
   if (rest[0] === '-n') { place = rest[1]; if (!['canevif', 'canevif-pods'].includes(place)) fail('mauvais espace'); rest.splice(0, 2); }
   const [verb, kind, name] = rest;
-  if (place === 'canevif-pods' || name === 'canevif-pods' || verb === 'apply' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) several(rest);
+  if (renamed(place, rest)) save();
+  else if (place === 'canevif-pods' || name === 'canevif-pods' || verb === 'apply' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) several(rest);
   else single(rest);
+}
+/** Ce qui suit les données d’un nom à l’autre : volumes, copies, note sur l’espace. Vrai si la commande est de celles-là. */
+function renamed(place, rest) {
+  const [verb, kind, name] = rest;
+  if (verb === 'apply' && kind === '-k' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) place = 'canevif-pods';
+  const there = (cluster.espaces ??= {})[verb === 'get' && kind === 'namespace' || verb === 'annotate' ? name : place] ??= { volumes: [], copies: [] };
+  const pose = place === 'canevif-pods' ? cluster.pods : cluster.pose;
+  if (verb === 'annotate') { there.donnees = rest[3].split('=')[1]; return true; }
+  if (verb === 'get' && kind === 'namespace' && name === 'canevif') { say({ metadata: { annotations: there.donnees && { 'canevif/donnees': there.donnees } } }); return true; }
+  if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name } }); return true; }
+  if (verb === 'get' && kind === 'pod') { say(name.startsWith('copie-') ? { status: { phase: cluster.copieRatee ? 'Failed' : 'Succeeded' } } : { metadata: { name } }); return true; }
+  if (verb === 'exec' && rest.includes('DELETE FROM sessions')) { cluster.sessions = 0; return true; }
+  if (verb === 'delete' && kind === 'pod' && name.startsWith('copie-')) return true;
+  if (verb === 'get' && ['deployment', 'service'].includes(kind) && pose && name !== (pose.famille ?? 'canevif')) return true;
+  if (verb === 'delete' && kind.startsWith('deployment,') && pose && !new RegExp(`[(,]${pose.famille ?? 'canevif'}[,)]`, 'u').test(rest.join(' '))) return true;
+  if (verb !== 'apply') return false;
+  if (kind === '-f') {
+    const object = JSON.parse(readFileSync(0, 'utf8'));
+    if (object.kind === 'PersistentVolumeClaim') there.volumes.push(object.metadata.name);
+    else {
+      if (pose?.version && pose.famille) fail('l’ancienne version tourne encore');
+      there.copies.push(object.spec.volumes.map(volume => volume.persistentVolumeClaim.claimName).join(' > '));
+    }
+    return true;
+  }
+  const family = readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes(`kind: Service, name: ${cluster.formerName} `) ? cluster.formerName : 'canevif';
+  const volume = `${family}-postgres`;
+  if (rest.includes('--dry-run=client')) {
+    say({ items: [{ kind: 'PersistentVolumeClaim', metadata: { name: volume } }, { kind: 'StatefulSet', spec: { template: { spec: { securityContext: {}, containers: [{ image: 'postgres' }], volumes: [{ persistentVolumeClaim: { claimName: volume } }] } } } }] });
+    return true;
+  }
+  if (!there.volumes.includes(volume)) there.volumes.push(volume);
+  cluster.famille = family;
+  return false;
 }
 function several([verb, kind, name, ...more]) {
   const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
@@ -40,7 +75,7 @@ function several([verb, kind, name, ...more]) {
     if (more[0] === '-l') { if (cluster.schemaRate) group.rate = true; else group.schema = true; }
     else {
       if (!group.schema) fail('pods posés avant leur schéma');
-      Object.assign(group, { version: /newTag: recette-(\w+)/u.exec(text)[1], port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), noms: [], attendre: 1 });
+      Object.assign(group, { famille: cluster.famille, version: /newTag: recette-(\w+)/u.exec(text)[1], port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), noms: [], attendre: 1 });
       fresh();
     }
   } else if (verb === 'delete' && kind === 'job') Object.assign(group, name === 'canevif-cles' ? { schema: false, rate: false } : {});
@@ -79,7 +114,7 @@ function single(rest) {
   else if (verb === 'apply' && kind === '-k') {
     const version = basename(dirname(name)), text = readFileSync(join(name, 'kustomization.yaml'), 'utf8');
     if (cluster.refuse === version) fail('refusé par le cluster');
-    cluster.pose = { version, port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), marque: 'canevif-kubernetes.ps1', attendre: 1 };
+    cluster.pose = { famille: cluster.famille, version, port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), marque: 'canevif-kubernetes.ps1', attendre: 1 };
     save();
     // Le script est tué ici, une fois la version posée et avant qu’elle serve.
     if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8'))); }

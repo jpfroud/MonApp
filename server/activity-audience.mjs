@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
@@ -45,7 +46,7 @@ const atCapacity = () => new RequestError(429, 'activity_audience_limit', 'La ca
 const inviteChanged = () => new RequestError(409, 'activity_audience_changed', 'L’invitation a changé. Actualisez son état avant de continuer.');
 
 function digest(domain, value) {
-  return createHash('sha256').update(`monapp:activity-audience:${domain}:`).update(value).digest('hex');
+  return createHash('sha256').update(`${sealedName}:activity-audience:${domain}:`).update(value).digest('hex');
 }
 
 export function audienceSessionHash(rawToken) {

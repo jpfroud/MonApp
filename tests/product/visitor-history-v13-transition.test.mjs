@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -157,7 +158,7 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
     stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['Priorité'] } };
   const request = visitorNoteOperation(input, ...Array(9).fill(false), true, true);
   // A synthetic receipt uses the same canonical command digest as the later placement binary.
-  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(request)).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(request)).digest('hex');
   f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
   const old = f.openStore(false);
   const scope = old.visitorLinks.liveStates([f.actor])[0].scope;
@@ -323,7 +324,7 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   const decode = value => visitorNoteOperation(value, ...Array(11).fill(false), true, true);
   assert.throws(() => visitorNoteOperation(input, ...Array(9).fill(false), true, true));
   const command = decode(input);
-  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(command)).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
   db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
   function write(store, request) {
     const [state] = store.visitorLinks.liveStates([f.actor]);
@@ -410,7 +411,7 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
   assert.throws(() => decode({ ...input, patch: { strokeWidth: 33 } }));
   assert.throws(() => decode({ ...input, patch: { strokeWidth: null } }));
   const command = decode(input);
-  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(command)).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
   db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
   function write(store, request) {
     const [state] = store.visitorLinks.liveStates([f.actor]);
@@ -520,7 +521,7 @@ test('the sticky silhouette bridge restores implicit shape and dimensions and fe
   assert.throws(() => decode({ ...input, patch: { shape: 'ellipse', w: 170, h: 160 } }));
   assert.throws(() => decode({ ...input, patch: { shape: 'triangle', w: 160, h: 160 } }));
   const command = decode(input);
-  const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(command)).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
   db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
   function write(store, request) {
     const [state] = store.visitorLinks.liveStates([f.actor]);

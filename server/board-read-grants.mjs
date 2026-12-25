@@ -1,3 +1,4 @@
+import { eitherName } from './former-name.mjs';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { identifier, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 
@@ -5,7 +6,7 @@ const lifetimes = new Map([['1h', 60 * 60_000], ['24h', 24 * 60 * 60_000]]);
 const maximumActiveGrants = 8;
 const pageSize = 50;
 const maximumPageBytes = 512 * 1024;
-const tokenPattern = /^Bearer ((?:monapp|canevif)_read_[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = new RegExp(`^Bearer (${eitherName}_read_[a-zA-Z0-9_-]{43})$`, 'iu');
 const cursorPattern = /^[a-zA-Z0-9_-]{1,250}\.[a-zA-Z0-9_-]{43}$/u;
 
 export const boardReadGrantSchema = `
@@ -237,7 +238,7 @@ export function createBoardReadGrants(db, {
           throw new RequestError(409, 'read_grant_limit', 'Révoquez un jeton actif avant d’en créer un autre.');
         }
         const id = randomUUID();
-        const token = `monapp_read_${randomBytes(32).toString('base64url')}`;
+        const token = `canevif_read_${randomBytes(32).toString('base64url')}`;
         const expiresAt = time + duration;
         insert.run(id, boardId, userId, label, digestToken(token), randomBytes(32).toString('hex'), current.guard, time, expiresAt);
         recordBoardEvent(boardId, 'board.read_grant.created', userId, { subjectId: id });

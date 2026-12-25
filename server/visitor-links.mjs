@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { phrase } from './phrase.mjs';
 import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ import { concealCovered } from './outline-covered-view.mjs';
 import { isVisitorEditable, visitorEditHistoryType, visitorEditLimit, visitorEditOperationId } from './visitor-board-edits.mjs';
 import { createVisitorLinkUsage } from './visitor-link-usage.mjs';
 
-const cookieName = '__Host-monapp_visitor';
+const cookieName = '__Host-canevif_visitor';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/u;
 const protectedSessionPrefix = 'p1.';
 const contributionSessionPrefix = 'c1.';
@@ -46,7 +47,7 @@ const snapshotTooLarge = () => new RequestError(413, 'visitor_board_too_large', 
 const notAvailable = () => new RequestError(404, 'visitor_link_unavailable', 'Ce lien visiteur est indisponible.');
 const accessUnavailable = () => new RequestError(401, 'visitor_access_unavailable', 'L’accès visiteur a expiré ou a été fermé.');
 export const visitorPassphraseRequired = () => new RequestError(401, 'visitor_passphrase_required', 'Saisissez la phrase secrète de ce lien.');
-const hash = (domain, data) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(data).digest('hex');
+const hash = (domain, data) => createHash('sha256').update(`${sealedName}:visitor:${domain}:`).update(data).digest('hex');
 const contributionSessionHash = token => `${contributionSessionPrefix}${hash('contribution-session', token)}`;
 const organizationSessionHash = (prefix, token) => `${prefix}${hash('organization-session-' + prefix, token)}`;
 const freshToken = () => randomBytes(32).toString('base64url');

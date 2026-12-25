@@ -29,7 +29,7 @@ async function fixture(t, { graceMs = 5_000 } = {}) {
   const share = (user, role) => call(owner, '/share', { email: user.email, role });
   for (const user of [editor, guest]) assert.equal((await share(user, 'editor')).status, 200);
   async function open(user, tab = randomUUID()) {
-    const client = connectBoard(app.url, id, user.cookie, [...['presentationVeil', 'presentationComments', 'presentationCommentPosting', 'followControls'].map(name => [name, '1']), ['account', user.id], ['tab', tab]]);
+    const client = connectBoard(app.url, id, user.cookie, [...['presentationVeil', 'presentationComments', 'presentationCommentPosting', 'followControls'].map(name => [name, '1']), ['account', user.id], ['tab', tab], ['page', 'canevif']]);
     const log = [];
     client.socket.on('message', raw => log.push(JSON.parse(raw)));
     sockets.push(client);

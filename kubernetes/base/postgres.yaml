@@ -65,7 +65,7 @@ spec:
           image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
           imagePullPolicy: IfNotPresent
           # L’image exige un mot de passe d’administration : un tirage oublié aussitôt, puisque ce compte n’entre que de l’intérieur du pod.
-          command: [container-entrypoint, bash, -c, 'POSTGRESQL_ADMIN_PASSWORD=$(openssl rand -hex 32) exec run-postgresql']
+          command: [container-entrypoint, bash, -c, '[ ! -e /var/lib/pgsql/data/.copie-en-cours ] || { echo Copie inachevée, relancer le passage. >&2; exit 1; }; POSTGRESQL_ADMIN_PASSWORD=$(openssl rand -hex 32) exec run-postgresql']
           ports: [{ name: postgres, containerPort: 5432, protocol: TCP }]
           securityContext:
             privileged: false

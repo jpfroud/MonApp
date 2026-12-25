@@ -1,3 +1,5 @@
+import { carryFormerTableViews } from './former-database.ts';
+import { sealedName } from '../server/former-name.mjs';
 import type { SharedTableViewAccess } from './TableSharedView';
 import { requestBoardLocalDataKey } from './board-local-data-key';
 import { localBoardDataKey } from './board-outbox';
@@ -28,20 +30,20 @@ let opening: Promise<IDBDatabase> | undefined;
 
 function openDatabase() {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('monapp-table-views', 1);
+    const open = indexedDB.open('canevif-table-views', 1);
     open.onupgradeneeded = () => open.result.createObjectStore(storeName, { keyPath: ['scope', 'id'] }).createIndex('table', 'scope');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const database = open.result;
       database.onversionchange = () => { database.close(); opening = undefined; };
-      resolve(database);
+      void carryFormerTableViews(database).then(() => resolve(database));
     };
   }).catch(error => { opening = undefined; throw error; });
   return opening;
 }
 
 function associatedData(scope: RecordScope, id: string) {
-  return encoder.encode(JSON.stringify(['monapp-table-view', scope.length === 4 ? 1 : 2, scope, id]));
+  return encoder.encode(JSON.stringify([`${sealedName}-table-view`, scope.length === 4 ? 1 : 2, scope, id]));
 }
 
 function result<T>(request: IDBRequest<T>) {

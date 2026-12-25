@@ -1,6 +1,7 @@
 // Joue les blocs « powershell » du guide, dans l'ordre, dans un vrai PowerShell 7 sous Linux relié au Docker de la machine.
 //   node scripts/agent/preversion-essais/guide-windows.mjs <dossier des quatre fichiers> <image d’avant PostgreSQL>
 // Une installation d'avant PostgreSQL est d'abord en place. L'IA est imitée. Ne dit rien de Windows ni de Docker Desktop.
+import { sealedName } from '../../../server/former-name.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,13 +57,13 @@ try {
   const inside = script => `Set-Location '${folder}'\n${script}`;
   const ports = () => docker('port', 'canevif-app-monapp-1');
 
-  docker('run', '-d', '--name', 'canevif', '-p', '127.0.0.1:4173:4173', '-v', 'canevif-donnees:/var/lib/monapp', '-e', 'MONAPP_SECURE_COOKIES=0', older);
+  docker('run', '-d', '--name', 'canevif', '-p', '127.0.0.1:4173:4173', '-v', `canevif-donnees:/var/lib/${sealedName}`, '-e', `${sealedName.toUpperCase()}_SECURE_COOKIES=0`, older);
   check('ancienne version : prête', await ready(plain));
   const account = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
   /** L'adresse change avec HTTPS : la personne se reconnecte, comme dans son navigateur. */
   const enter = async (base, path, body) => {
     const answered = await call(base, 'POST', path, { body });
-    return { 'X-MonApp-Account': answered.body?.user?.id, Cookie: answered.cookies.map(line => line.split(';')[0]).join('; ') };
+    return { [base === plain ? `X-${sealedName}-Account` : 'X-MonApp-Account']: answered.body?.user?.id, Cookie: answered.cookies.map(line => line.split(';')[0]).join('; ') };
   };
   const first = await enter(plain, '/api/auth/register', { ...account, name: 'Camille Martin' });
   const { board } = (await call(plain, 'POST', '/api/boards/import', { headers: first, body: { name: 'PC', objects: [sticky('Gardé', 0, 0)] } })).body;

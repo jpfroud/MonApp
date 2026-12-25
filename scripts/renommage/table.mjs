@@ -41,19 +41,12 @@ export const seams = [
   { name: 'refus levés par la base', why: 'les étapes gelées lèvent ces codes et ne se réécrivent pas',
     in: /^(server|scripts)\/(?!postgres\/schema\/)/u, match: /monapp_(?:facilitator_lock(?:_target|_immutable)?|account_suspended|visitor_ceiling|visitor_history_v13|member_suspended|guest_administrator)/u },
   { name: 'témoins du navigateur', why: 'un visiteur ou un participant garderait son identité', in: /^server\//u, match: /__Host-monapp_(?:visitor|activity)/u },
-  { name: 'stockage du navigateur', why: 'texte non enregistré, dernière vue et préférences', in: /^src\//u,
-    match: /monapp-(?:drafts|typing|table-views?|table-fields|table-formulas|table-relations|sso(?:-formulas|-relations)?)(?=[':])|(?<=[`'])monapp[:.][a-z-]+(?=[.:'$])/u },
-  { name: 'étapes de connexion du navigateur', why: 'une vérification, une invitation ou une activité commencée avant le passage', in: /^src\//u,
-    match: /monapp-(?:audience-session|oidc-(?:verification|invitation)|(?:activity|board|invitation|replay)-sign-in)/u },
-  { name: 'relais entre pods', why: 'il retire tout en-tête x-canevif-* : une fois renommés, le compte affiché et le bail SSO disparaîtraient en silence. Ne retirer que x-canevif-relay',
-    in: /^server\/pod-relay\.mjs$/u, match: /startsWith\('x-canevif-'\)/u },
-  { name: 'scripts Windows', why: 'ils lisent les réglages et les conteneurs de l’ancienne version : une inscription fermée se rouvrirait', in: /^scripts\/windows\//u, match: /monapp/iu },
   { name: 'presse-papiers', why: 'une sélection copiée depuis un onglet resté ouvert', in: /^src\//u, match: /application\/x-monapp-(?:selection|tags)|MonApp\/1(?=\\[nr])|monapp-linked-copy\//u },
 ];
 
 /**
- * Renommés exprès, sans couture, car ils ne vivent que quelques minutes : aperçus de déplacement et de regroupement, retour de connexion
- * (oidc-flow), identifiant TURN. Au pire, une action à refaire.
+ * Renommés exprès, sans couture : le stockage du navigateur, que src/former-storage.ts et src/former-database.ts reprennent, et ce qui ne vit que
+ * quelques minutes : aperçus de déplacement et de regroupement, retour de connexion (oidc-flow), identifiant TURN. Au pire, une action à refaire.
  *
  * Dans l’ordre : la première famille qui reconnaît un nom le garde. `keep` : le nom reste, pour la raison donnée. */
 export const families = [
@@ -81,9 +74,11 @@ export const exceptions = [
   { match: /^scripts\/windows\/ancien-nom\.ps1$/u, why: 'les mêmes anciens noms pour PowerShell, qui ne lit pas un module JavaScript ; un essai compare les deux' },
   { match: /^scripts\/passage-ancien-nom\.sh$/u, why: 'passage des installations Docker et Kubernetes' },
   { match: /^scripts\/renommage\//u, why: 'cet outil, retiré avec le fichier des anciens noms' },
+  { match: /^tests\/browser\/former-storage\.spec\.mjs$/u, why: 'essais du passage dans le navigateur' },
   { match: /^tests\/product\/former-name(?:-check)?\.test\.mjs$/u, why: 'essais du passage' },
   { match: /^docs\/operations\/passage-ancien-nom\.md$/u, why: 'marche à suivre du passage' },
   { match: /^specs\/018-experience-mural\/lots\/80-ancien-nom\.md$/u, why: 'fiche du lot' },
+  { match: /^docs\/operations\/(?:guide|page|controles)-preversion\.md$/u, why: 'publiés par le bouton avec la dixième, qui porte l’ancien nom ; à retirer d’ici quand la onzième les remplace' },
 ];
 
 export const renamedPath = path => path.replace(/monapp/gu, 'canevif');

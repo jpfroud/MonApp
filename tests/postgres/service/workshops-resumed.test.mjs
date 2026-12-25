@@ -41,7 +41,7 @@ function seat(servers, board, person, index) {
   page.working = (async () => {
     for (let turn = index; !page.stopped; turn++) {
       const { url } = servers[turn % servers.length];
-      const socket = new WebSocket(`${url.replace('http', 'ws')}/api/boards/${board}/live?${abilities}&account=${person.id}&tab=${page.tab}`, { headers: { Cookie: person.cookie, Origin: url } });
+      const socket = new WebSocket(`${url.replace('http', 'ws')}/api/boards/${board}/live?${abilities}&account=${person.id}&page=canevif&tab=${page.tab}`, { headers: { Cookie: person.cookie, Origin: url } });
       page.socket = socket;
       socket.on('error', () => {});
       socket.on('message', raw => receive(JSON.parse(raw)));

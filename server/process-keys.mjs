@@ -7,6 +7,7 @@
  * — `accepted`, facultatif, relit ce qu’a signé l’autre clé pendant une rotation (docs/operations/postgresql.md) ;
  * — `visitor-link-key`, facultatif, reprend la clé qu’un pod seul gardait à côté de sa base.
  */
+import { sealedName } from './former-name.mjs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -50,7 +51,7 @@ export function processSecret(env = process.env, { required = false } = {}) {
 
 /** La clé d’un usage. `.accepted` : celles qui relisent encore, sans jamais signer. */
 export function createProcessKeys({ current, accepted = [] } = newProcessSecret()) {
-  const derive = (secret, label) => createHmac('sha256', secret).update(`monapp:process-key:v1\0${label}`).digest();
+  const derive = (secret, label) => createHmac('sha256', secret).update(`${sealedName}:process-key:v1\0${label}`).digest();
   return label => Object.assign(derive(current, label), { accepted: accepted.map(secret => derive(secret, label)) });
 }
 

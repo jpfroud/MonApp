@@ -34,6 +34,8 @@ param(
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ancien-nom.ps1'))) { Write-Host 'ARRÊT : ancien-nom.ps1 manque. Décompresser de nouveau tout le ZIP.'; exit 1 }
+. (Join-Path $PSScriptRoot 'ancien-nom.ps1')
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 $version = '@COURT@'
@@ -41,6 +43,8 @@ $commit = '@COMMIT@'
 $image = "canevif:recette-$version"
 $archive = 'canevif-linux-amd64.tar'
 $espace = if ($PlusieursPods) { 'canevif-pods' } else { 'canevif' }
+# Le début du nom des objets d'une installation. Avant la onzième préversion : $ancienNom.
+$nouveauNom = 'canevif'
 $option = if ($PlusieursPods) { ' -PlusieursPods' } else { '' }
 # Le dossier du ZIP peut partir : ce qui sert au retour est gardé ici.
 # Un dossier par cluster : celui d'un autre, ou d'avant « Reset Kubernetes Cluster », ne dit rien de celui-ci. Verifier-Cluster le choisit.
@@ -53,10 +57,10 @@ function Dire([string]$texte) { Write-Host $texte }
 
 # Lance un programme et rend sa réponse. Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument :
 # Windows PowerShell 5.1 et PowerShell 7 ne les transmettent pas de la même façon.
-function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer) {
+function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer, [string]$Entree) {
   $avant = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
-  try { $lignes = @($null | & $programme @arguments 2>&1) } finally { $ErrorActionPreference = $avant }
+  try { $lignes = @($(if ($Entree) { $Entree }) | & $programme @arguments 2>&1) } finally { $ErrorActionPreference = $avant }
   if ($LASTEXITCODE -eq 0) { $lignes = @($lignes | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) }
   $texte = (@($lignes | ForEach-Object { "$_" }) -join "`n").Trim()
   if ($LASTEXITCODE -ne 0 -and -not $Tolerer) { throw "$programme a échoué : $texte" }
@@ -64,6 +68,7 @@ function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer) {
 }
 # Toujours le contexte vérifié, jamais celui du moment : un autre terminal peut en changer pendant l'installation.
 function Kube([string[]]$arguments, [switch]$Tolerer) { return Lancer 'kubectl' (@('--context', $Contexte) + $arguments) -Tolerer:$Tolerer }
+function Kube-Poser($objet) { Lancer 'kubectl' @('--context', $Contexte, '-n', $espace, 'apply', '-f', '-') -Entree ($objet | ConvertTo-Json -Depth 40 -Compress) | Out-Null }
 function Kube-Objet([string[]]$arguments) {
   $texte = Kube ($arguments + @('--ignore-not-found', '-o', 'json'))
   if (-not $texte) { return $null }
@@ -142,6 +147,10 @@ function Preparer-Dossier([string]$nom, [string[]]$fichiers, [int]$port) {
   New-Item -ItemType Directory -Force -Path (Dossier-De $nom) | Out-Null
   Ecrire-Installation $nom $port ''
 }
+# Le nom des objets de cette version. Celle qu'on quitte garde ses fichiers, donc le sien.
+function Famille-De([string]$nom) {
+  if ([IO.File]::ReadAllText((Join-Path (Dossier-De $nom) 'kustomization.yaml')) -match "kind: Service, name: $ancienNom ") { return $ancienNom } else { return $nouveauNom }
+}
 function Version-De([string]$nom) { return $nom -replace '-\d+$', '' }
 # À plusieurs pods, l'image de $quittee donne encore ses fichiers aux pages ouvertes pendant le remplacement.
 function Ecrire-Installation([string]$nom, [int]$port, [string]$quittee) {
@@ -150,7 +159,7 @@ function Ecrire-Installation([string]$nom, [int]$port, [string]$quittee) {
   $images = "{ name: canevif, newName: canevif, newTag: recette-$(Version-De $nom) }"
   if ($PlusieursPods) {
     $surcouche = 'docker-desktop-plusieurs-pods'
-    if ($quittee -and (Version-De $quittee) -ne (Version-De $nom)) {
+    if ($quittee -and (Version-De $quittee) -ne (Version-De $nom) -and (Famille-De $quittee) -eq $nouveauNom) {
       $pieces = "../kubernetes/components/version-precedente, $pieces"
       $images += ", { name: canevif-precedent, newName: canevif, newTag: recette-$(Version-De $quittee) }"
     }
@@ -164,9 +173,9 @@ resources: [../kubernetes/overlays/$surcouche]
 components: [$pieces]
 images: [$images]
 configMapGenerator:
-  - { name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://localhost:$port'] }
+  - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://localhost:$port'] }
 patches:
-  - { target: { kind: Service, name: monapp }, patch: '- { op: replace, path: /spec/ports/0/port, value: $port }' }
+  - { target: { kind: Service, name: $nouveauNom }, patch: '- { op: replace, path: /spec/ports/0/port, value: $port }' }
 "@
 }
 
@@ -215,33 +224,113 @@ function Charger-Dans-Noeuds([string]$nomImage) {
 
 function Champ($objet, [string]$nom) { if ($objet -and $objet.PSObject.Properties[$nom]) { return $objet.$nom } else { return 0 } }
 # Tous les pods voulus sont de cette version et répondent, sans un ancien de reste.
-function Sert {
-  $service = Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')
+function Sert([string]$famille) {
+  $service = Kube-Objet @('-n', $espace, 'get', 'deployment', $famille)
+  if (-not $service) { return $false }
   $statut = Champ $service 'status'
   $prevus = if ($PlusieursPods) { Champ $service.spec 'replicas' } else { 1 }
   if ($PlusieursPods -and $prevus -lt 2) { return $false }
   return (Champ $statut 'observedGeneration') -eq $service.metadata.generation -and (Champ $statut 'updatedReplicas') -eq $prevus -and (Champ $statut 'replicas') -eq $prevus -and (Champ $statut 'availableReplicas') -eq $prevus
 }
-function Schema-Pret {
-  $statut = Champ (Kube-Objet @('-n', $espace, 'get', 'job', 'monapp-schema')) 'status'
-  if ((Champ $statut 'failed') -gt 4) { throw "Le schéma de la base n'a pas pu être préparé : les pods n'ont pas changé. $(Kube @('-n', $espace, 'logs', 'job/monapp-schema', '--tail=8') -Tolerer)" }
+function Schema-Pret([string]$famille) {
+  $statut = Champ (Kube-Objet @('-n', $espace, 'get', 'job', "$famille-schema")) 'status'
+  if ((Champ $statut 'failed') -gt 4) { throw "Le schéma de la base n'a pas pu être préparé : les pods n'ont pas changé. $(Kube @('-n', $espace, 'logs', "job/$famille-schema", '--tail=8') -Tolerer)" }
   return (Champ $statut 'succeeded') -ge 1
+}
+# Tout, sauf les volumes, les mots de passe et l'espace.
+function Retirer([string[]]$noms) {
+  Kube @('-n', $espace, 'delete', 'deployment,statefulset,horizontalpodautoscaler,poddisruptionbudget,cronjob,job,service,networkpolicy,configmap,rolebinding,role,serviceaccount', '-l', "app.kubernetes.io/name in ($($noms -join ','))", '--wait=true') | Out-Null
+}
+# Sous quel nom sont les données d'aujourd'hui : écrit sur l'espace du cluster, qui survit au dossier de ce PC. Vide : aucune donnée.
+function Donnees-Chez {
+  $lieu = Kube-Objet @('get', 'namespace', $espace)
+  if (-not $lieu) { return '' }
+  if ($lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']) { return $lieu.metadata.annotations.'canevif/donnees' }
+  foreach ($famille in @($ancienNom, $nouveauNom)) { if (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$famille-postgres")) { return $famille } }
+  return ''
+}
+function Noter-Donnees([string]$famille) { Kube @('annotate', 'namespace', $espace, "canevif/donnees=$famille", '--overwrite') | Out-Null }
+# Arrête et retire les programmes de l'autre nom, puis en copie les volumes sous celui de cette version. Les volumes d'avant restent.
+function Amener-Donnees([string]$nom, [string]$famille) {
+  $autre = if ($famille -eq $ancienNom) { $nouveauNom } else { $ancienNom }
+  $chez = Donnees-Chez
+  if ($chez -eq $autre) { Dire 'Les données changent de nom : Canevif s''arrête le temps de les copier. Une fois fait, chacun se reconnecte.'; Noter-Donnees $autre }
+  elseif (-not (Kube-Objet @('-n', $espace, 'get', 'deployment', $autre))) { return }
+  # L'application d'abord : aucune session ne s'ouvre après leur fermeture.
+  Retirer @($autre, "$autre-schema", "$autre-postgres-sauvegarde")
+  Attendre-Sans-Pod @($autre, "$autre-schema", "$autre-postgres-sauvegarde")
+  if ($chez -ne $autre) { Retirer @("$autre-postgres"); return }
+  # Le navigateur garde l'ancien témoin : après un retour, il rouvrirait une session quittée depuis.
+  if (Kube-Objet @('-n', $espace, 'get', 'pod', "$autre-postgres-0")) {
+    Kube @('-n', $espace, 'exec', "$autre-postgres-0", '-c', 'postgres', '--', 'psql', '--no-psqlrc', '-q', '-v', 'ON_ERROR_STOP=1', 'canevif', '-c', 'DELETE FROM sessions') | Out-Null
+  } elseif (Kube-Objet @('-n', $espace, 'get', 'statefulset', "$autre-postgres")) { throw "PostgreSQL ne répond pas : les sessions n'ont pas pu être fermées. Relancer la même commande dans une minute." }
+  Retirer @("$autre-postgres")
+  Attendre-Sans-Pod @("$autre-postgres")
+  # Ce que cette version va poser dit qui lit chaque volume, et avec quel compte.
+  $prevus = @((Kube @('apply', '-k', (Dossier-De $nom), '--dry-run=client', '-o', 'json') | ConvertFrom-Json).items)
+  foreach ($volume in @($prevus | Where-Object { $_.kind -eq 'PersistentVolumeClaim' })) {
+    $cible = $volume.metadata.name
+    $source = $autre + $cible.Substring($famille.Length)
+    if (-not (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', $source))) { continue }
+    $lecteur = @($prevus | Where-Object { @('Deployment', 'StatefulSet', 'CronJob') -contains $_.kind -and ($_ | ConvertTo-Json -Depth 40 -Compress).Contains("`"claimName`":`"$cible`"") })[0]
+    $pod = if ($lecteur.kind -eq 'CronJob') { $lecteur.spec.jobTemplate.spec.template.spec } else { $lecteur.spec.template.spec }
+    $outil = @($prevus | Where-Object { $_.kind -eq 'StatefulSet' })[0].spec.template.spec.containers[0].image
+    if (-not (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', $cible))) { Kube-Poser $volume }
+    $copie = "copie-$cible"
+    Kube @('-n', $espace, 'delete', 'pod', $copie, '--ignore-not-found', '--wait=true') | Out-Null
+    Kube-Poser @{ apiVersion = 'v1'; kind = 'Pod'; metadata = @{ name = $copie; labels = @{ 'app.kubernetes.io/name' = 'canevif-copie' } }
+      spec = @{ restartPolicy = 'Never'; automountServiceAccountToken = $false; enableServiceLinks = $false; securityContext = $pod.securityContext
+        containers = @(@{ name = 'copie'; image = $outil; command = @('bash', '-c', $copieDeVolume.Replace("`r", ''))
+            securityContext = @{ allowPrivilegeEscalation = $false; readOnlyRootFilesystem = $true; capabilities = @{ drop = @('ALL') } }
+            volumeMounts = @(@{ name = 'de'; mountPath = '/de'; readOnly = $true }, @{ name = 'vers'; mountPath = '/vers' }) })
+        volumes = @(@{ name = 'de'; persistentVolumeClaim = @{ claimName = $source } }, @{ name = 'vers'; persistentVolumeClaim = @{ claimName = $cible } }) } }
+    $fin = (Get-Date).AddMinutes(30)
+    do {
+      Start-Sleep -Seconds 1
+      $phase = "$(Champ (Champ (Kube-Objet @('-n', $espace, 'get', 'pod', $copie)) 'status') 'phase')"
+    } while (@('Succeeded', 'Failed') -notcontains $phase -and (Get-Date) -lt $fin)
+    if ($phase -ne 'Succeeded') { throw "Le volume $source n'a pas pu être copié. $(Kube @('-n', $espace, 'logs', $copie, '--tail=5') -Tolerer)" }
+    Kube @('-n', $espace, 'delete', 'pod', $copie, '--wait=true') | Out-Null
+  }
+  Noter-Donnees $famille
+  Dire "  Copie faite et comparée. Les volumes d'avant, « $autre-… », restent dans le cluster."
+}
+function Attendre-Sans-Pod([string[]]$noms) {
+  $fin = (Get-Date).AddMinutes(4)
+  while ($true) {
+    $pods = Kube-Objet @('-n', $espace, 'get', 'pods', '-l', "app.kubernetes.io/name in ($($noms -join ','))")
+    if (-not $pods -or -not @($pods.items | Where-Object { $_ -and @('Succeeded', 'Failed') -notcontains (Champ (Champ $_ 'status') 'phase') }).Count) { return }
+    if ((Get-Date) -gt $fin) { throw "Des programmes ne s'arrêtent pas : $($noms -join ', ')." }
+    Start-Sleep -Seconds 1
+  }
+}
+# Remet $bonne après l'échec de $ratee. Si les données venaient de changer de nom et que personne n'a pu y écrire, celles d'avant servent telles quelles.
+function Resservir([string]$ratee, [string]$bonne) {
+  $famille = Famille-De $ratee
+  if ($famille -ne (Famille-De $bonne) -and (Donnees-Chez) -eq $famille -and -not @(Pods-Prets $famille).Count) {
+    Retirer @($famille, "$famille-schema", "$famille-postgres-sauvegarde")
+    Attendre-Sans-Pod @($famille)
+    Noter-Donnees (Famille-De $bonne)
+  }
+  Servir $bonne
 }
 # Pose une version et attend qu'elle serve.
 $podsTouches = $false # Un schéma en échec laisse les pods comme ils étaient : il n'y a alors rien à remettre.
 function Servir([string]$nom) {
-  $script:podsTouches = -not $PlusieursPods
+  $famille = Famille-De $nom
+  $script:podsTouches = -not $PlusieursPods -or (Donnees-Chez) -ne $famille
+  Amener-Donnees $nom $famille
   # Un Job ne se modifie pas. Ceux-ci sont finis ; leurs Secrets restent.
-  Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', 'monapp-schema', '--ignore-not-found') | Out-Null
+  Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', "$famille-schema", '--ignore-not-found') | Out-Null
   if ($PlusieursPods) {
     # La base et son schéma d'abord : les pods en service continuent, et les neufs trouvent tout en place.
     if (-not (Kube-Objet @('get', 'namespace', $espace))) { Kube @('create', 'namespace', $espace) | Out-Null }
-    Kube @('apply', '-k', (Dossier-De $nom), '-l', 'app.kubernetes.io/name in (monapp-postgres,monapp-schema,canevif,canevif-cles)') | Out-Null
-    Attendre { Schema-Pret } 'job/monapp-schema'
+    Kube @('apply', '-k', (Dossier-De $nom), '-l', "app.kubernetes.io/name in ($famille-postgres,$famille-schema,$(if ($famille -eq $ancienNom) { 'canevif' } else { 'canevif-reglages' }),canevif-cles)") | Out-Null
+    Attendre { Schema-Pret $famille } "job/$famille-schema"
   }
   $script:podsTouches = $true
   Kube @('apply', '-k', (Dossier-De $nom)) | Out-Null
-  Attendre { Sert } 'deployment/monapp'
+  Attendre { Sert $famille } "deployment/$famille"
 }
 function Attendre([scriptblock]$fini, [string]$quoi) {
   $fin = (Get-Date).AddMinutes(12)
@@ -280,8 +369,8 @@ function Port-De([string]$nom) {
   if ((Get-Content -LiteralPath (Join-Path (Dossier-De $nom) 'kustomization.yaml') -Raw -Encoding UTF8) -match 'https://localhost:(\d+)') { return [int]$Matches[1] }
   throw "Le dossier de la version $nom est abîmé."
 }
-function Pods-Prets {
-  $pods = Kube-Objet @('-n', $espace, 'get', 'pods', '-l', 'app.kubernetes.io/name=monapp')
+function Pods-Prets([string]$famille) {
+  $pods = Kube-Objet @('-n', $espace, 'get', 'pods', '-l', "app.kubernetes.io/name=$famille")
   foreach ($pod in @(if ($pods) { $pods.items })) {
     if ($pod.metadata.PSObject.Properties['deletionTimestamp'] -or -not $pod.PSObject.Properties['status'] -or -not $pod.status.PSObject.Properties['conditions']) { continue }
     if (@($pod.status.conditions | Where-Object { $_.type -eq 'Ready' -and $_.status -eq 'True' }).Count) { $pod.metadata.name }
@@ -292,24 +381,25 @@ function Demontrer {
   if (-not $PlusieursPods) { throw 'La démonstration demande plusieurs pods : ajouter -PlusieursPods.' }
   $etat = Lire-Etat
   if (-not $etat.actuelle -or -not (En-Place)) { throw 'Installer d''abord : la même commande, sans -Demonstration.' }
-  $noms = @(Pods-Prets)
+  $famille = Famille-De $etat.actuelle
+  $noms = @(Pods-Prets $famille)
   if ($noms.Count -lt 2) { throw "Il faut deux pods prêts, il y en a $($noms.Count). Attendre une minute, puis recommencer." }
   Dire "$($noms.Count) pods servent la même base : $($noms -join ', ')."
   Dire "1. Ouvrir un même tableau dans deux fenêtres : https://localhost:$(Port-De $etat.actuelle). Écrire dans l'une, lire dans l'autre."
   Read-Host 'Entrée pour arrêter net un pod, sans le prévenir' | Out-Null
   # Le pod qui tient le tableau ouvert : son arrêt se voit de toutes les fenêtres.
-  $tient = Kube @('-n', $espace, 'exec', 'monapp-postgres-0', '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', 'SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE position(chr(58) in l.subject) = 0 LIMIT 1') -Tolerer
-  $noms = @(Pods-Prets)
+  $tient = Kube @('-n', $espace, 'exec', "$famille-postgres-0", '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', 'SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE position(chr(58) in l.subject) = 0 LIMIT 1') -Tolerer
+  $noms = @(Pods-Prets $famille)
   $vise = if ($noms -contains $tient) { $tient } else { Dire '   Aucun tableau n''est ouvert : la coupure ne se verra pas.'; $noms[0] }
   Kube @('-n', $espace, 'delete', 'pod', $vise, '--grace-period=0', '--force') | Out-Null
   Dire "2. $vise est arrêté. Continuer d'écrire : la page peut dire qu'elle se reconnecte, le plus souvent moins de dix secondes, puis tout s'enregistre. Rien n'est à recharger."
-  Attendre { (Sert) -and @(Pods-Prets).Count -ge $noms.Count } 'deployment/monapp'
-  Dire "   Un autre a pris sa place : $(@(Pods-Prets) -join ', ')."
+  Attendre { (Sert $famille) -and @(Pods-Prets $famille).Count -ge $noms.Count } "deployment/$famille"
+  Dire "   Un autre a pris sa place : $(@(Pods-Prets $famille) -join ', ')."
   Read-Host 'Entrée pour remplacer tous les pods un par un, comme le fait une mise à jour' | Out-Null
-  Kube @('-n', $espace, 'rollout', 'restart', 'deployment/monapp') | Out-Null
+  Kube @('-n', $espace, 'rollout', 'restart', "deployment/$famille") | Out-Null
   Dire '3. Continuer d''écrire. Cela prend deux à trois minutes…'
-  Attendre { Sert } 'deployment/monapp'
-  Dire "   Fini. Tous les pods sont neufs : $(@(Pods-Prets) -join ', ')."
+  Attendre { Sert $famille } "deployment/$famille"
+  Dire "   Fini. Tous les pods sont neufs : $(@(Pods-Prets $famille) -join ', ')."
   Dire 'Vérifier que tout ce qui a été écrit est là, une seule fois. Une vraie mise à jour se fait en lançant le script du ZIP suivant avec -PlusieursPods.'
 }
 function Montrer([string]$nom) {
@@ -325,14 +415,14 @@ function Montrer([string]$nom) {
     Start-Sleep -Seconds 2
   }
   Dire "Canevif tourne, mais Docker Desktop n'ouvre pas le port $port. L'ouvrir ainsi, et garder cette fenêtre ouverte :"
-  Dire "  kubectl --context $Contexte -n $espace port-forward service/monapp ${port}:$port"
+  Dire "  kubectl --context $Contexte -n $espace port-forward service/$(Famille-De $nom) ${port}:$port"
   Dire "puis aller à https://localhost:$port"
 }
 # Une copie relue de la base, dans le volume des sauvegardes du cluster. Sans elle, rien ne change.
 function Sauvegarder {
   $nom = 'sauvegarde-' + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
   Dire 'Sauvegarde de la base…'
-  Kube @('-n', $espace, 'create', 'job', $nom, '--from=cronjob/monapp-postgres-sauvegarde') | Out-Null
+  Kube @('-n', $espace, 'create', 'job', $nom, "--from=cronjob/$(Famille-En-Place)-postgres-sauvegarde") | Out-Null
   $fin = (Get-Date).AddMinutes(10)
   $issue = ''
   while (-not $issue -and (Get-Date) -lt $fin) {
@@ -349,8 +439,9 @@ function Sauvegarder {
   Dire "  $journal"
 }
 # Un Canevif posé autrement, par exemple avec oc, n'est jamais modifié ni retiré d'ici.
+function Famille-En-Place { if (Kube-Objet @('-n', $espace, 'get', 'deployment', $ancienNom)) { return $ancienNom } else { return $nouveauNom } }
 function En-Place {
-  $pose = Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')
+  $pose = Kube-Objet @('-n', $espace, 'get', 'deployment', (Famille-En-Place))
   if (-not $pose) { return $false }
   $marques = if ($pose.metadata.PSObject.Properties['annotations']) { $pose.metadata.annotations } else { $null }
   if (-not $marques -or -not $marques.PSObject.Properties['canevif/pose-par'] -or $marques.'canevif/pose-par' -ne 'canevif-kubernetes.ps1') {
@@ -366,7 +457,7 @@ function Installer {
   $enPlace = En-Place
   $choisi = $Port
   if (-not $portDonne -and $etat.actuelle) { $choisi = Port-De $etat.actuelle }
-  $service = Kube-Objet @('-n', $espace, 'get', 'service', 'monapp')
+  $service = Kube-Objet @('-n', $espace, 'get', 'service', (Famille-En-Place))
   # Le dossier de ce PC a pu disparaître : le cluster dit encore le port.
   if (-not $portDonne -and -not $etat.actuelle -and $enPlace -and $service) { $choisi = [int]$service.spec.ports[0].port }
   if (-not ($service -and $service.spec.ports[0].port -eq $choisi) -and (Port-Pris $choisi)) {
@@ -380,7 +471,7 @@ function Installer {
   Preparer-Dossier $nom $fichiers $choisi
   if ($enPlace) { Ecrire-Installation $nom $choisi $(if ($etat.actuelle -eq $nom) { $etat.avant } else { $etat.actuelle }) }
   # Une première installation coupée n'a encore ni base ni données : la reprendre, sans attendre une sauvegarde impossible.
-  if ($enPlace -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
+  if ($enPlace -and (Donnees-Chez) -eq (Famille-En-Place) -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
   elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Les autres installations de ce PC gardent les leurs.' }
   Dire 'Installation. La première fois, l''image de PostgreSQL se télécharge : cela peut prendre quelques minutes…'
   # Avant de poser : si le script est coupé ici, la même commande reprend, et -Retour connaît déjà la version d'avant.
@@ -393,7 +484,7 @@ function Installer {
   catch {
     if (-not $enPlace -or -not $etat.servi -or -not $quittee -or $quittee -eq $nom) { throw }
     $raison = "$_"
-    if ($podsTouches) { Dire 'Cette version ne démarre pas : retour à celle d''avant…'; Servir $quittee }
+    if ($podsTouches) { Dire 'Cette version ne démarre pas : retour à celle d''avant…'; Resservir $nom $quittee }
     $etat.actuelle = $quittee; $etat.avant = $plusAvant
     Ecrire-Etat $etat
     throw "La version d'avant sert de nouveau, avec ses données. $raison"
@@ -408,15 +499,19 @@ function Installer {
 
 function Revenir {
   $etat = Lire-Etat
-  if (-not $etat.actuelle -or -not $etat.avant -or -not (En-Place)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
+  # Coupé pendant une copie des données, plus rien n'est en place, mais elles sont là.
+  $enPlace = En-Place
+  $chez = Donnees-Chez
+  if (-not $etat.actuelle -or -not $etat.avant -or -not ($enPlace -or $chez)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
   Port-De $etat.avant | Out-Null
-  Sauvegarder
-  Ecrire-Installation $etat.avant (Port-De $etat.avant) $etat.actuelle
+  if ($enPlace -and $chez -eq (Famille-En-Place)) { Sauvegarder }
+  # Le fichier d'une version à l'ancien nom reste celui qu'elle a écrit.
+  if ((Famille-De $etat.avant) -eq $nouveauNom) { Ecrire-Installation $etat.avant (Port-De $etat.avant) $etat.actuelle }
   # L'état ne change qu'une fois la version d'avant en service : coupé avant, -Retour reprend le même chemin.
   try { Servir $etat.avant }
   catch {
     $raison = "$_"
-    if ($podsTouches) { Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'; Servir $etat.actuelle }
+    if ($podsTouches) { Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'; Resservir $etat.avant $etat.actuelle }
     throw "Rien n'a changé. $raison"
   }
   $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle
@@ -427,8 +522,7 @@ function Revenir {
 
 function Desinstaller {
   En-Place | Out-Null
-  $etiquettes = 'app.kubernetes.io/name in (monapp,monapp-postgres,monapp-postgres-sauvegarde,monapp-schema,canevif-cles,canevif)'
-  Kube @('-n', $espace, 'delete', 'deployment,statefulset,horizontalpodautoscaler,poddisruptionbudget,cronjob,job,service,networkpolicy,configmap,rolebinding,role,serviceaccount', '-l', $etiquettes, '--wait=true') | Out-Null
+  Retirer @($ancienNom, "$ancienNom-postgres", "$ancienNom-postgres-sauvegarde", "$ancienNom-schema", $nouveauNom, "$nouveauNom-postgres", "$nouveauNom-postgres-sauvegarde", "$nouveauNom-schema", 'canevif-reglages', 'canevif-cles')
   Dire 'Canevif est retiré du cluster. Ses données et ses mots de passe y restent : relancer le script sans option les reprend.'
 }
 
@@ -444,7 +538,7 @@ try {
   elseif ($Demonstration) { Demontrer }
   elseif ($Administrateur) {
     if ($Administrateur -notmatch '^[^\s"@]+@[^\s"@]+$') { throw 'Donner l''adresse e-mail du compte.' }
-    Dire "Administration générale confiée à : $(Kube @('-n', $espace, 'exec', 'deployment/monapp', '-c', 'monapp', '--', 'node', 'server/manage-accounts.mjs', 'administrator', '--email', $Administrateur, '--add'))"
+    Dire "Administration générale confiée à : $(Kube @('-n', $espace, 'exec', "deployment/$(Famille-En-Place)", '-c', (Famille-En-Place), '--', 'node', 'server/manage-accounts.mjs', 'administrator', '--email', $Administrateur, '--add'))"
     Dire 'Recharger la page : « Administration générale » apparaît dans la colonne de gauche de l''accueil.'
   } else { Installer }
 } catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }

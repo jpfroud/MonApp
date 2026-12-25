@@ -1,4 +1,5 @@
 // Le bouton « Publier une préversion », joué avec un faux gh et un faux docker : rien ne sort de la machine.
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -67,11 +68,13 @@ before(() => {
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Essai', '-c', 'user.email=essai@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim();
   execFileSync('git', ['clone', '--quiet', '--shared', root, repo], { stdio: 'ignore' });
   git('remote', 'set-url', 'origin', 'https://github.com/jpfroud/MonApp');
-  // La préversion contrôlée date d’avant PostgreSQL seul ; le développement, d’après.
+  // La préversion contrôlée date d’avant PostgreSQL seul et les nouveaux noms ; le développement, d’après.
   writeFileSync(join(repo, 'compose.postgres.yaml'), 'services: {}\n');
+  rmSync(join(repo, 'server/former-installation.mjs'), { force: true });
   git('add', '--all'); git('commit', '--quiet', '--message', 'Avant');
   commit = git('rev-parse', 'HEAD');
   rmSync(join(repo, 'compose.postgres.yaml'));
+  cpSync(join(root, 'server/former-installation.mjs'), join(repo, 'server/former-installation.mjs'));
   for (const path of ['scripts/agent', '.github/workflows', 'docs/operations']) cpSync(join(root, path), join(repo, path), { recursive: true });
   const write = (path, text) => writeFileSync(join(repo, path), text);
   write('.github/workflows/preversion.yml', workflow('preversion.yml').replace(/(PREVERSION_COMMIT: )\w+/u, `$1${commit}`));
@@ -200,6 +203,21 @@ test('faille nouvelle, accord terminé, correctif paru, secret, langue ou relev�
   stopped(prepare(), /secret/u);
   state.scan = scan(accepted); state.languages = 'he_IL';
   stopped(prepare(), /langue/u);
+});
+
+test('une version à l’ancien nom garde son guide et son paquet, une version renommée exige le sien', linux, () => {
+  const ready = prepare();
+  assert.equal(ready.code, 0, ready.text);
+  assert.match(ready.guide, new RegExp(`deployment/${sealedName}\\b`, 'u'));
+  assert.doesNotMatch(execFileSync('unzip', ['-l', join(ready.out, `canevif-essai-${commit.slice(0, 7)}.zip`)], { encoding: 'utf8' }), /passage-ancien-nom/u);
+  const path = join(repo, '.github/workflows/preversion.yml'), kept = readFileSync(path, 'utf8');
+  writeFileSync(path, kept.replace(commit, head));
+  stopped(prepare(), /doit d’abord remplacer guide-preversion\.md/u);
+  writeFileSync(path, kept);
+  state.revision = head;
+  const next = prepare(latest);
+  assert.match(next.guide, /deployment\/monapp\b/u);
+  assert.match(execFileSync('unzip', ['-l', join(next.out, `canevif-essai-${head.slice(0, 7)}.zip`)], { encoding: 'utf8' }), /scripts\/passage-ancien-nom\.sh/u);
 });
 
 test('les résultats d’un autre commit ne sont jamais publiés', linux, () => {

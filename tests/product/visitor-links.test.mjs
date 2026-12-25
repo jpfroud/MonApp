@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -468,7 +469,7 @@ test('only an opted-in owner can issue a separately scoped contributor credentia
   try {
     const stored = db.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash;
     for (const domain of ['link', 'protected-link', 'contribution-link']) {
-      assert.notEqual(stored, createHash('sha256').update(`monapp:visitor:${domain}:${token}`).digest('hex'));
+      assert.notEqual(stored, createHash('sha256').update(`${sealedName}:visitor:${domain}:${token}`).digest('hex'));
     }
   } finally { db.close(); }
 
@@ -576,7 +577,7 @@ test('an owner can share one projected reader board without exposing a member id
   const persisted = fixtureData.database();
   try {
     const rawSession = guestCookieToken(acquired.cookie);
-    const digest = (domain, raw) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(raw).digest('hex');
+    const digest = (domain, raw) => createHash('sha256').update(`${sealedName}:visitor:${domain}:`).update(raw).digest('hex');
     assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash, digest('link', token));
     assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_sessions WHERE link_id = ?').get(link.id).token_hash, digest('session', rawSession));
     assert.equal(persisted.prepare('SELECT count(*) AS count FROM users').get().count, 2);
@@ -701,7 +702,7 @@ test('protected links keep previous access on failed proof and persist only doma
   const rawSession = rawCookie.slice('p1.'.length);
   const rawLegacyCookie = accepted.cookie.replace('p1.', '');
   assert.equal((await call(visitorBoard, { cookie: rawLegacyCookie })).status, 401);
-  const digest = (domain, value) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(value).digest('hex');
+  const digest = (domain, value) => createHash('sha256').update(`${sealedName}:visitor:${domain}:`).update(value).digest('hex');
   const db = fixtureData.database();
   try {
     const persistedLink = db.prepare('SELECT * FROM board_visitor_links WHERE id = ?').get(link.id);

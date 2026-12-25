@@ -1,6 +1,7 @@
 // Joue scripts/windows/canevif.ps1 pour de vrai, avec un docker imité : décisions, refus, copies, reprises, état gardé.
 //   node --test tests/windows/canevif.mjs        POWERSHELL=powershell pour Windows PowerShell 5.1, pwsh sinon
 // Avec un vrai Docker, sous Linux : scripts/agent/preversion-essais/script-windows.mjs.
+import { sealedName as formerName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -50,6 +51,7 @@ before(() => {
   for (const [version, commit] of Object.entries(versions)) {
     const folder = join(root, version);
     for (const name of files) { mkdirSync(dirname(join(folder, name)), { recursive: true }); cpSync(join(repository, name), join(folder, name)); }
+    cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
     writeFileSync(join(folder, 'canevif.ps1'), script.replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
     writeFileSync(join(folder, 'SHA256SUMS'), ['canevif-linux-amd64.tar', ...files].map(name => `${createHash('sha256').update(readFileSync(join(folder, name))).digest('hex')}  ${name}\n`).join(''));
@@ -63,7 +65,7 @@ beforeEach(() => {
   mkdirSync(profile, { recursive: true });
   rmSync(home(), { recursive: true, force: true });
   writeFileSync(join(bin, 'docker.json'), JSON.stringify({ commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])),
-    base: null, copies: {}, monapp: null, postgres: null, ancien: null }));
+    formerName, volumes: {}, base: null, copies: {}, monapp: null, postgres: null, ancien: null }));
 });
 
 test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde', async () => {
@@ -97,7 +99,7 @@ test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde
 });
 
 test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé', async () => {
-  change({ ancien: { sert: true, environnement: ['MONAPP_VISITOR_LINKS=0', 'AUTRE=1'], montages: ['certificats:/certs'] } });
+  change({ ancien: { sert: true, environnement: [`${formerName.toUpperCase()}_VISITOR_LINKS=0`, 'AUTRE=1'], montages: ['certificats:/certs'] } });
   const refused = await fails('aaaaaaa', [], 'non\n');
   assert.match(refused, /base VIDE/u);
   assert.match(refused, /AUTRE, volume certificats/u);
@@ -157,5 +159,68 @@ test('coupure puis relance refusée, état perdu, état vidé', async () => {
   assert.equal(fake().monapp.environnement.MONAPP_PASSWORD_REGISTRATION, '0', 'réglages retrouvés par Docker');
   writeFileSync(join(home(), 'etat.json'), '');
   assert.match(await fails('bbbbbbb'), /illisible/u);
+  assert.equal(serves(), 'bbbbbbb');
+});
+
+test('un retour qui remettrait une IA retirée la nomme et demande un accord', async () => {
+  const key = join(root, 'aaaaaaa', 'cle.txt');
+  writeFileSync(key, 'essai');
+  await succeeds('aaaaaaa', ['-IaAdresse', 'https://ia.example.test/v1', '-IaModele', 'modele', '-IaCle', 'cle.txt']);
+  await succeeds('bbbbbbb', ['-SansIa']);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /valeur d'avant : CANEVIF_AI_BASE_URL, CANEVIF_AI_KEY_FILE, CANEVIF_AI_MODEL/u);
+  assert.equal(serves(), 'bbbbbbb');
+  await succeeds('bbbbbbb', ['-Retour', '-Rouvrir']);
+  assert.equal(serves(), 'aaaaaaa');
+});
+
+/** L’installation en place telle que la laisse une version d’avant la onzième : son service, ses volumes et ses réglages à l’ancien nom. */
+function age() {
+  const all = fake(), folder = join(home(), state().actuelle), old = name => name.replace(/^[A-Z]+_/u, `${formerName.toUpperCase()}_`);
+  const settings = JSON.parse(readFileSync(join(folder, 'reglages.json'), 'utf8')), { canevif } = settings.services;
+  canevif.environment = Object.fromEntries(Object.entries(canevif.environment).map(([name, value]) => [old(name), value]));
+  writeFileSync(join(folder, 'reglages.json'), JSON.stringify({ ...settings, services: { [formerName]: canevif } }));
+  const volumes = Object.fromEntries(Object.entries(all.volumes).map(([name, pieces]) => [name.replace('canevif', formerName), pieces]));
+  volumes[`${formerName}-data`].push('clé des liens');
+  change({ volumes, sessions: 3, monapp: { ...all.monapp, service: formerName, environnement: canevif.environment } });
+}
+
+test('une installation à l’ancien nom : réglages fermés gardés, volumes suivis, retour et reprise', async () => {
+  await succeeds('aaaaaaa', ['-Inscription', 'fermee']);
+  age();
+  write('avant');
+  const kept = structuredClone(fake().volumes);
+  await succeeds('bbbbbbb');
+  assert.deepEqual([serves(), fake().monapp.service, fake().sessions], ['bbbbbbb', 'canevif', 0]);
+  assert.deepEqual(fake().monapp.environnement, { CANEVIF_PASSWORD_REGISTRATION: '0' });
+  assert.deepEqual(fake().volumes, { ...kept, 'canevif-data': ['clé des liens'], 'canevif-cles': ['mots de passe'] }, 'les anciens volumes restent');
+  assert.deepEqual(fake().base.ecrits, ['avant']);
+
+  // L’inscription rouverte depuis : le retour la referme, et l’inverse se refuse.
+  await succeeds('bbbbbbb', ['-Retour']);
+  assert.deepEqual([serves(), fake().monapp.service], ['aaaaaaa', formerName]);
+  await succeeds('bbbbbbb', ['-Retour']);
+  assert.deepEqual([serves(), fake().monapp.service], ['bbbbbbb', 'canevif']);
+
+  // Sans dossier ni état, seuls les volumes disent l’ancien nom : la base ne se coupe pas de ses mots de passe.
+  await succeeds('bbbbbbb', ['-Retour']);
+  rmSync(home(), { recursive: true, force: true });
+  const { 'canevif-data': _, 'canevif-cles': __, ...only } = fake().volumes;
+  change({ volumes: only });
+  await succeeds('bbbbbbb', [], '\n');
+  assert.deepEqual([serves(), fake().volumes['canevif-cles'], fake().base.ecrits], ['bbbbbbb', ['mots de passe'], ['avant']]);
+  assert.ok(!calls().some(call => /\bvolume (rm|prune)|down\b/u.test(call)));
+});
+
+test('à l’ancien nom : retour refusé s’il rouvre l’inscription, version qui ne démarre pas, coupure puis reprise', async () => {
+  await succeeds('aaaaaaa');
+  age();
+  change({ abimee: 'bbbbbbb' });
+  await fails('bbbbbbb');
+  assert.deepEqual([serves(), fake().monapp.service], ['aaaaaaa', formerName]);
+  change({ abimee: '', couper: 'copie.sh' });
+  assert.notEqual((await play('bbbbbbb')).code, 0);
+  await succeeds('bbbbbbb', ['-Inscription', 'fermee']);
+  assert.deepEqual([serves(), fake().volumes['canevif-data']], ['bbbbbbb', ['clé des liens']]);
+  assert.match(await fails('bbbbbbb', ['-Retour']), /laisse chacun créer un compte/u);
   assert.equal(serves(), 'bbbbbbb');
 });

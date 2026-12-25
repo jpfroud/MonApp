@@ -1,4 +1,5 @@
 import './abort-signals.ts';
+import './former-storage.ts';
 import { createRoot } from 'react-dom/client';
 import { normalizeAudienceCode } from './activity-audience';
 import { startLanguage } from './i18n/language.ts';

@@ -1,3 +1,4 @@
+import { sealedName } from '../server/former-name.mjs';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardObject } from './model';
 import './version-preview-playback.css';
@@ -10,8 +11,8 @@ type VersionProps = BoardContext & { versionId: string; versionObjects: readonly
 type LiveProps = BoardContext & { live: true; versionId?: undefined; versionObjects?: undefined };
 type PublishOptions = { origin: string; days: 1 | 7; frameId?: string };
 type Attempt = { id: string; token: string; digest: string; parentOrigin: string; days: 1 | 7; frameId?: string };
-const versionDomain = 'monapp-version-embed\0';
-const liveDomain = 'monapp-live-board-embed\0';
+const versionDomain = `${sealedName}-version-embed\0`;
+const liveDomain = `${sealedName}-live-board-embed\0`;
 const noVersionObjects: readonly BoardObject[] = [];
 
 function parentOrigin(input: string) {

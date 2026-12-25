@@ -2,7 +2,7 @@
 
 **But.** Tâche T95, onzième préversion. Demande du propriétaire, 25 décembre 2026 : « Quand l’application a été initialisée, elle a été initialisée avec le nom monapp et le nom canevif est venu après. Or, il reste encore des traces de monapp. Je vois ça par exemple dans les pods là, qui sont lancés. Il faut vraiment faire disparaître complètement cet ancien nom. »
 
-**État.** Temps A : inventaire, plan et outil poussés. Dans la dixième, avec l’accord de la session parente : nouveaux noms lus, réglages renommés refusés, relais entre pods corrigé. Temps B : au signal de la session parente, après le gel de la dixième. Passage des installations : écrit et essayé sur une copie renommée, retour compris ; script Windows à faire au temps B.
+**État.** Livré sur la branche, pour la onzième préversion : renommage, coutures, passage et retour des installations, scripts Windows. Restent la passe complète de la CI et la préversion.
 
 ## Ce que l’inventaire a montré
 
@@ -40,10 +40,10 @@
 
 | Couture | Traitement | Retrait |
 |---|---|---|
-| Variables | Au démarrage et dans chaque outil en ligne de commande, avant toute autre lecture : toute variable `MONAPP_*` arrête le programme, valeur vide comprise. Le message donne le nouveau nom, jamais la valeur. Une variable inconnue de la liste arrête aussi. Points d’entrée : serveur, `container-storage`, `container-healthcheck`, relais d’appels, `manage`, `manage-accounts`, `ai/check`, `prepare-organization-sso`, connecteur MCP | 13e |
+| Variables | Au démarrage et dans chaque outil en ligne de commande, avant toute autre lecture : toute variable `MONAPP_*` arrête le programme, valeur vide comprise. Le message donne le nouveau nom, jamais la valeur. Seules les variables de la liste arrêtent : Kubernetes en donne d’autres à l’ancien nom. Points d’entrée : serveur, `container-storage`, `manage`, `manage-accounts`, `ai/check`, `prepare-organization-sso`, connecteur MCP | 13e |
 | Anciens réglages dans `.env` | Compose ne transmet que les variables nommées : un ancien `MONAPP_PASSWORD_REGISTRATION=0` serait ignoré et l’inscription rouverte. Chaque fichier compose transmet un témoin fait des seuls noms encore présents ; non vide, il arrête le démarrage | 13e |
 | Relais entre pods | Fait dans la dixième : seule la marque `x-canevif-relay` est retirée. Avant, le compte affiché et l’échéance SSO auraient disparu en silence entre deux pods | fait |
-| Scripts Windows | Lire `services.monapp` et les anciennes variables dans les réglages et conteneurs d’avant, écrire les nouveaux. Une inscription fermée reste fermée | 13e |
+| Scripts Windows | `ancien-nom.ps1` : anciens services et variables lus dans les réglages et conteneurs d’avant, nouveaux écrits, dans les deux sens. Une inscription fermée reste fermée | 13e |
 | Contenu enregistré | Lire les deux préfixes, écrire `canevif/table`, `canevif/chart`, `canevif/document`. Un caractère de moins que l’ancien : un texte à la limite de taille reste accepté | jamais : les fichiers exportés s’importent toujours |
 | Refus de la base | `monapp_` devient `canevif_` là où l’erreur de PostgreSQL est traduite | avec un futur socle |
 | Jetons de connecteur | Accepter `monapp_read_` et `monapp_note_`, donner `canevif_read_` et `canevif_note_` | quand le dernier ancien jeton a expiré ou a été révoqué |
@@ -60,9 +60,10 @@
 - `__Host-monapp_visitor` et `__Host-monapp_activity` se convertissent : un visiteur ou un participant n’a pas de compte pour se reconnecter et perdrait ses contributions. Conversion seulement si l’ancien témoin est présent une fois et le nouveau absent. Même jeton, même échéance, mêmes attributs `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, sans `Domain` . Toute réponse qui pose ou efface le nouveau efface aussi l’ancien et ferme sa session, sinon une visite quittée reviendrait. `Set-Cookie` s’ajoute, sans écraser un effacement déjà posé.
 
 **Navigateur.** À chaque ouverture, et pas une seule fois, car un ancien onglet peut encore écrire :
-- brouillons : la portée est scellée avec le texte. Chaque ligne se relit avec l’ancienne, se rescelle avec la nouvelle, puis l’ancienne s’efface une fois l’écriture confirmée ; une ligne illisible reste en place ;
-- saisie gardée et vues de tableau : même méthode ;
-- dernière vue, préférences, accueil : copier si la nouvelle clé manque, sans effacer. La langue est déjà sous `canevif_language` ;
+- brouillons : la ligne se copie telle quelle, sans la déchiffrer : le texte scellé contient l’ancien nom, gardé comme les empreintes. Seule la portée qui sert à la retrouver change. L’ancienne s’efface une fois l’écriture confirmée ;
+- saisie gardée et vues de tableau : même méthode ; une saisie qu’un ancien onglet écrit encore lui reste, et se reprend à l’ouverture suivante ;
+- dernière vue, préférences, accueil : copiées une seule fois, sans effacer, sinon un choix retiré depuis reviendrait. La langue est déjà sous `canevif_language` ;
+- une reprise qui échoue n’empêche jamais d’ouvrir le tableau ;
 - une déconnexion volontaire efface aussi les anciennes bases ;
 - la page efface les anciens caches : `sw.js` ne peut pas lire le fichier des anciens noms ;
 - les étapes de connexion en cours (vérification, invitation, activité) sont reprises de la même façon.
@@ -137,7 +138,7 @@ Le passage sur OpenShift ne s’éprouve ici que par le rendu et une vraie API :
 
 ### 6. Passage : ce qui est écrit et essayé
 
-`scripts/passage-ancien-nom.sh` (Docker, Kubernetes, OpenShift, retour), `scripts/renommage/onzieme.mjs` (ce que le renommage change en plus des noms, garde-fous compris), guide `docs/operations/passage-ancien-nom.md`. Rien de tout cela n’agit dans la dixième.
+`scripts/passage-ancien-nom.sh` (Docker, Kubernetes, OpenShift, retour), `canevif.ps1` et `canevif-kubernetes.ps1` (Windows, dans les deux sens), guide `docs/operations/passage-ancien-nom.md`.
 
 Banc : cluster `kind` d’un nœud, images de la dixième et de la copie renommée, base de 73 à 90 Mo. À chaque essai : connexion, tableaux, lien visiteur, jeton de lecture, ancienne session fermée. Une sonde extérieure mesure le plus long silence.
 
@@ -223,6 +224,23 @@ Second avis, sur le code corrigé : plus de bloquant, dix constats résolus, deu
 
 Reste à voir au temps B, sur le code : les quatre bloquants du plan qui concernent le produit (réglages, relais, retour, garde-fou). Un projet qui interdit toute sortie par défaut n’a pas été essayé avec une base fournie ; une règle réseau dédiée est posée pour ce cas.
 
+### Sécurité, onzième, sur le code
+
+Relecture indépendante, en lecture seule, des quatre bloquants du plan et de tout le lot. Aucun bloquant.
+
+| Constat | Suite |
+|---|---|
+| Relais entre pods, réglages oubliés | Résolus |
+| À plusieurs pods, le garde-fou n’était que dans le Job du schéma, que les pods n’attendent pas | Corrigé : chaque pod refuse aussi de démarrer |
+| Le script de passage suivait le contexte `kubectl` du moment | Corrigé : figé au départ, affiché |
+| Une règle réseau de l’exploitant nommée `monapp-…` passait inaperçue | Corrigé : seuls les noms livrés sont écartés |
+| Correctifs d’un dossier voisin non lus | Corrigé, et les réglages sont comparés avant le passage |
+| Le retour Windows ne comparait que deux réglages | Corrigé : tous, nommés |
+| Volumes Docker réutilisables après un retour | Corrigé : marqués, refusés au démarrage |
+| Contrôle sauté si le Deployment ou le pod de la base a disparu | Corrigé : accord demandé ou arrêt |
+| Le superviseur des appels de groupe et la sonde de santé ne refusent pas un ancien réglage | Gardé : aucun accès ouvert, option éteinte par défaut, serveur déjà arrêté |
+| Une réponse lente peut remettre l’ancien témoin d’un visiteur | Gardé : aucun droit mêlé, le visiteur rouvre son lien |
+
 ### Technique (`plan-eng-review`)
 
 Aucune question posée au propriétaire, selon sa consigne d’autonomie : l’option recommandée est prise et notée. Mise à jour de GStack refusée, sa version est épinglée. La relecture de sécurité tient lieu d’avis extérieur ; aucun autre modèle n’a été consulté.
@@ -245,6 +263,30 @@ ancien volume intact du début à la fin ; retour = anciens objets reposés dess
 
 **Ordre et parallélisme :** coutures, puis script, puis passage. Une seule session : les trois touchent les mêmes fichiers.
 
+## Contrôles du temps B
+
+Joués le 25 décembre 2026 sur la copie renommée, en local. Les images et paquets de la dixième (`f280b332`) et de la onzième sont ceux de production, construits ici et jamais publiés. Le rebasage sur `c657beb9`, fait après, n’apporte que le vote, le guide et des essais ; les essais touchés ont été rejoués.
+
+| Contrôle | Résultat |
+|---|---|
+| Contrôle de l’ancien nom, traductions, types, secrets | Réussis |
+| Suite produit entière sur PostgreSQL | 5 écarts attendus, propres à SQLite. `pod-relay` et `pod-trials` ont dépassé leur délai pendant que d’autres essais tournaient ; rejoués seuls deux fois : 16 sur 16 |
+| Manifestes Kubernetes comparés aux anciens | 27 sur 27, une différence de plus, écrite et voulue |
+| Chromium, suite entière | 2 590 réussis, 273 ignorés, 33 échecs. Rejoués seuls : 27 réussis, 6 échecs |
+| Ces 6 échecs, sur la dixième d’origine | Les mêmes, un pour un : ils ne viennent pas du renommage. `shape-rotation` et `tag-colors` sont corrigés depuis dans la dixième, et rejoués ici. `canvas-position-publication`, `kept-typing` (onglet fermé) et `mural-import` à 390 px passent sur GitHub (`741f7f8d`), avec le navigateur du projet ; celui de ce poste est d’une autre version |
+| Même Chromium, vraie dixième puis onzième | Brouillon envoyé, saisie rouverte, préférences reprises, reconnexion demandée |
+| Docker, `passage-ancien-nom.sh` | Coupure de 16 s, retour en 2 s ; « up » sans passage refusé, avant comme après un retour |
+| Kubernetes, un pod | Coupure de 26 s, retour en 12 s ; Deployment effacé : accord demandé |
+| Kubernetes, plusieurs pods | Coupure de 40 s, retour en 22 s ; manifestes posés sans passage : les deux pods et le Job refusent, la dixième sert toujours |
+| Kubernetes, base fournie | Coupure de 30 s, retour en 23 s ; même refus sans passage |
+| Script Windows, vrai Docker | Mise à jour, retour, mise à jour : données gardées |
+| Script Windows, vrai Kubernetes, un et deux pods | Mise à jour, retour, reprise, désinstallation, réinstallation : données gardées ; 53 à 90 s de coupure, sur un poste chargé |
+| Onzième puis version suivante, deux pods, 120 pages | 14 363 écritures confirmées et gardées, aucune demande refusée, dans les deux sens |
+
+Partout, le compte, les tableaux, le jeton de lecture et le lien visiteur donnés avant marchent après, et les sessions d’avant sont fermées.
+
+**Pas joués ici** : Firefox et WebKit (CI), Windows PowerShell 5.1 et Docker Desktop, vrai OpenShift, plusieurs nœuds, base de plusieurs gigaoctets.
+
 ## Décisions prises en autonomie
 
 | Choix | Autre option | Pourquoi | Revenir en arrière |
@@ -257,6 +299,14 @@ ancien volume intact du début à la fin ; retour = anciens objets reposés dess
 | La dixième refuse les onglets de la onzième | Les laisser agir | Trouvé en relecture : ils agiraient au nom d’un autre compte | Retirer une ligne de `index.mjs` |
 | Réglages comparés un par un au retour, tout écart demande un accord | Ne comparer que l’inscription | Un lien visiteur ou un SSO fermé se rouvrirait en silence | Raccourcir la comparaison |
 | Anciens objets gardés dans un Secret | Une ConfigMap | Une Route peut contenir la clé de son certificat | Aucun besoin |
+| Textes scellés du navigateur copiés sans les ouvrir | Les déchiffrer et les resceller | Marche hors connexion, avant que la clé soit rendue | Aucun besoin |
+| Anciennes bases du navigateur vidées, gardées jusqu’à la 13e | Les supprimer | Un ancien onglet peut encore y écrire | Une ligne à la 13e |
+| Cookies convertis sur `/api/` seulement | Partout | Un fichier peut se garder dans un cache partagé, avec le témoin d’une personne | Aucun besoin |
+| Liste connue de réglages refusés | Refuser tout `MONAPP_*` | Kubernetes donne lui-même `MONAPP_PORT` tant que l’ancien Service existe | Aucun besoin |
+| ConfigMaps étiquetées `canevif-reglages` | `canevif`, comme le Deployment | `kubectl apply -l` poserait l’application avant le schéma | Aucun besoin |
+| Windows, Docker : la base reste en place, les petits volumes se complètent | Tout copier | Rien à perdre dans un sens ni dans l’autre | Script de la dixième |
+| Windows, Kubernetes : la base de destination se range dans `.avant-…` | L’écraser | Rien n’est effacé ; compter la place | L’effacer soi-même |
+| Guide, page et contrôles de la dixième laissés à l’ancien nom ; `guide-preversion-suivante.md` pour la suite | Tout renommer | Le bouton lit ces trois documents sur la branche et les publie avec la dixième : renommés, leurs commandes y seraient fausses | Retirer l’exception quand la onzième est contrôlée |
 | Copie de fichiers, base arrêtée | Réplique PostgreSQL | Plus simple à vérifier et à abandonner | Ancien volume intact |
 
 ## GSTACK REVIEW REPORT

@@ -1,3 +1,5 @@
+import { formerStorage, sealedName } from '../../server/former-name.mjs';
+import { carryFormerTyping, openFormerDatabase } from '../former-database.ts';
 import { localBoardDataKey } from '../board-outbox';
 import type { TableCell } from '../table-style';
 import type { TypingPlace } from './typing-previews';
@@ -16,7 +18,7 @@ const storeName = 'texts';
 const departuresName = 'departures';
 const retryInterval = 1000;
 const retryLimit = 10;
-const lockName = (id: string) => `monapp-typing:${id}`;
+const lockName = (id: string) => `canevif-typing:${id}`;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let opening: Promise<IDBDatabase> | undefined;
@@ -25,7 +27,7 @@ const available = () => Boolean(globalThis.indexedDB && globalThis.crypto?.subtl
 
 function openDatabase() {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('monapp-typing', 1);
+    const request = indexedDB.open('canevif-typing', 1);
     request.onupgradeneeded = () => { 
       request.result.createObjectStore(storeName, { keyPath: 'id' });
       request.result.createObjectStore(departuresName);
@@ -34,14 +36,14 @@ function openDatabase() {
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => { database.close(); opening = undefined; };
-      resolve(database);
+      void carryFormerTyping(database).then(() => resolve(database));
     };
   }).catch(error => { opening = undefined; throw error; });
   return opening;
 }
 
-async function write(run: (texts: IDBObjectStore, departures: IDBObjectStore) => void) {
-  const transaction = (await openDatabase()).transaction([storeName, departuresName], 'readwrite');
+async function write(run: (texts: IDBObjectStore, departures: IDBObjectStore) => void, database?: IDBDatabase) {
+  const transaction = (database ?? await openDatabase()).transaction([storeName, departuresName], 'readwrite');
   return new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
@@ -60,21 +62,23 @@ async function select<T>(run: (texts: IDBObjectStore) => IDBRequest<T>) {
 
 /** Ce qui identifie la saisie est scellé avec elle : une ligne déplacée vers un autre compte ou un autre tableau ne s’ouvre pas. */
 const params = ({ id, userId, boardId, savedAt, iv }: Omit<KeptRecord, 'ciphertext'>) => ({ name: 'AES-GCM', iv,
-  additionalData: encoder.encode(JSON.stringify(['monapp-typing', 1, id, userId, boardId, savedAt])) });
+  additionalData: encoder.encode(JSON.stringify([`${sealedName}-typing`, 1, id, userId, boardId, savedAt])) });
 
 /** Gardiens de cette page. */
 const keepers = new Set<{ stop: (account: unknown) => void }>();
-const channelName = 'monapp-typing';
+const channelName = 'canevif-typing';
 /** Déconnexion volontaire : plus aucune saisie de ce compte sur cet appareil, et ses autres onglets n’en gardent plus. */
 export async function forgetKeptTyping(userId: string) {
   if (!available()) return;
   for (const keeper of keepers) keeper.stop(userId);
   if (globalThis.BroadcastChannel) {
-    const channel = new BroadcastChannel(channelName);
-    channel.postMessage(userId);
-    channel.close();
+    for (const name of [channelName, formerStorage.typing]) {
+      const channel = new BroadcastChannel(name);
+      channel.postMessage(userId);
+      channel.close();
+    }
   }
-  await write((texts, departures) => {
+  const forget = (texts: IDBObjectStore, departures: IDBObjectStore) => {
     departures.put(Date.now(), userId);
     const request = texts.openCursor();
     request.onsuccess = () => {
@@ -83,7 +87,11 @@ export async function forgetKeptTyping(userId: string) {
       if ((cursor.value as KeptRecord).userId === userId) cursor.delete();
       cursor.continue();
     };
-  });
+  };
+  await write(forget);
+  // Un ancien onglet encore ouvert garde sa saisie dans l’ancienne base.
+  const former = await openFormerDatabase(formerStorage.typing);
+  if (former) try { await write(forget, former); } finally { former.close(); }
 }
 
 /** Prend un verrou que la page garde jusqu’à sa fermeture, ou rend avec la fonction reçue. Rien si une autre page ouverte tient cette saisie. */

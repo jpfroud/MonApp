@@ -47,7 +47,7 @@ L’ordre compte, et `oc apply` n’attend pas la fin d’un Job.
 oc create job --from=cronjob/monapp-postgres-sauvegarde sauvegarde-avant-mise-a-jour       # 1. sauvegarder
 oc wait --for=condition=complete --timeout=30m job/sauvegarde-avant-mise-a-jour
 oc delete job/monapp-schema job/canevif-cles --ignore-not-found                            # 2. la base et son schéma
-oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (monapp-postgres,monapp-schema,canevif,canevif-cles)'
+oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (monapp-postgres,monapp-schema,canevif-reglages,canevif-cles)'
 oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=monapp-schema
 oc apply -k kubernetes/chez-nous                                                           # 3. les pods, un par un
 oc rollout status deployment/monapp

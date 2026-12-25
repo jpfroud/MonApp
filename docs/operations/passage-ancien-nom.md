@@ -22,7 +22,11 @@ Ajouter à la fin les options habituelles de `docker compose` (`-p`, `-f`, `--en
 
 `docker compose up` lancé sans le passage est refusé et le dit. La base s’arrête alors : lancer `passer`, qui la relance.
 
-Avec le script Windows, rien de tout cela : il fera le passage lui-même.
+## Windows
+
+Rien de spécial : `canevif.ps1` et `canevif-kubernetes.ps1` font le passage pendant la mise à jour, puis le retour avec leur commande habituelle. Tout le monde se reconnecte, et une inscription fermée le reste.
+
+Pour revenir, utiliser **le script de la nouvelle version** : l’ancien ne connaît pas les nouveaux noms. Avec Kubernetes, chaque changement de sens range la base remplacée dans un dossier `.avant-…` du volume : prévoir la place, et l’effacer soi-même plus tard.
 
 ## Kubernetes et OpenShift
 
@@ -37,13 +41,14 @@ Il faut `bash`, `jq`, `kubectl` ou `oc`, le droit de créer volumes, Jobs et rè
 
 3. Prévenir les utilisateurs, puis lancer la même commande avec `passer`.
 
-`CONTEXTE=` choisit le cluster, `ESPACE=` le projet s’il n’est pas dans la surcouche.
+`CONTEXTE=` choisit le cluster, `ESPACE=` le projet s’il n’est pas dans la surcouche. Le script affiche le cluster et le garde jusqu’à la fin.
 
 Les nouveaux volumes, la nouvelle image et une sauvegarde relue sont prêts **avant** la coupure. Si une copie échoue ou si la nouvelle version ne répond pas (`ATTENTE=300` secondes), l’ancienne reprend seule. Si le poste s’éteint en plein passage ou en plein retour, lancer `revenir` : il repart de l’étape atteinte.
 
 | Le script s’arrête sur | Faire |
 |---|---|
 | Une règle réseau ou un service de votre projet | Y ajouter le nouveau nom à côté de l’ancien, puis relancer avec `REGLES_VUES=1` |
+| Des réglages différents entre la surcouche et l’installation en place | Vérifier la surcouche ; si c’est voulu, relancer avec `REGLAGES_VUS=1` |
 | Un certificat `monapp-postgres-tls` fourni par votre organisation | Demander `canevif-postgres-tls`, au nom `canevif-postgres.<projet>.svc` |
 | Un volume `canevif-…` qui existe déjà | Le regarder ; s’il vient d’un essai défait, l’effacer soi-même |
 | Une adresse (Ingress ou Route) qui sert aussi une autre application | Donner à Canevif sa propre adresse |
@@ -60,15 +65,19 @@ ESPACE=mon-projet KUBECTL=oc scripts/passage-ancien-nom.sh revenir
 
 Le script compare d’abord les réglages. Si l’un d’eux a changé depuis le passage, par exemple une inscription fermée, il donne son nom et demande un accord écrit.
 
-Avec Docker, c’est la même base : rien n’est perdu. Avec Kubernetes, les données d’aujourd’hui sont rendues à l’ancienne base ; celles du passage restent à côté, sous `canevif_avant_<date>`.
+Avec Docker, c’est la même base : rien n’est perdu, mais l’adresse d’un lien visiteur créé depuis peut ne plus se réafficher. Avec Kubernetes, les données d’aujourd’hui sont rendues à l’ancienne base ; celles du passage restent à côté, sous `canevif_avant_<date>`.
 
 `revenir --donnees-du-passage` reprend les données telles qu’au jour du passage. **Cela rouvre ce qui a été fermé depuis** : membres retirés, liens et jetons révoqués, anciens mots de passe, suspensions. Le script compte ces écarts et demande un accord écrit.
+
+Un texte pas encore envoyé, gardé par le navigateur, n’est pas retrouvé par l’ancienne version : laisser chacun se reconnecter à la nouvelle avant de revenir.
 
 Revenir à la dixième, pas à la neuvième : celle-ci afficherait en texte brut les tableaux et graphiques modifiés depuis.
 
 ## Après quelques semaines
 
-Quand un retour n’est plus envisagé, effacer soi-même les anciens objets : Deployment, StatefulSet, CronJob et volumes `monapp*`, puis le Secret `canevif-passage-objets`. Ils contiennent tous les comptes et tous les tableaux du jour du passage.
+**Ne pas relancer l’ancienne version à la main**, ni par un outil qui repose une ancienne surcouche : elle ne sait pas que la nouvelle sert déjà. Mettre cet outil à jour avant le passage.
+
+Quand un retour n’est plus envisagé, effacer soi-même les anciens objets : Deployment, StatefulSet, CronJob et volumes `monapp*`, puis le Secret `canevif-passage-objets`. Avec Docker : l’ancien conteneur, et les volumes `…_monapp-data` et `…_monapp-cles`, qui gardent des mots de passe. Ils contiennent tous les comptes et tous les tableaux du jour du passage.
 
 ## Durées mesurées
 

@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { boardWord } from './board-words.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { detachVideoAttachment, identifier, invalid, RequestError, requireRecord, stripCardAssignee } from './validation.mjs';
@@ -115,13 +116,13 @@ export function versionEmbedBearer(request) {
 }
 
 function tokenDigest(token) {
-  return createHash('sha256').update('monapp-version-embed\0').update(token).digest();
+  return createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest();
 }
 
 function digestForScope(digest, frameId) {
   // The historical server can only derive the whole-board digest from the token.
   // It must never accept a frame token and serve the entire snapshot after rollback.
-  return frameId ? createHash('sha256').update('monapp-version-embed-frame\0').update(frameId).update('\0').update(digest).digest() : digest;
+  return frameId ? createHash('sha256').update(`${sealedName}-version-embed-frame\0`).update(frameId).update('\0').update(digest).digest() : digest;
 }
 
 function portableObject(source) {

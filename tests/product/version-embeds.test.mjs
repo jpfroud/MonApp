@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { on } from 'node:events';
@@ -68,7 +69,7 @@ async function expectStatus(pending, status, code) {
 
 function attempt(versionId, options = {}) {
   const token = randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update('monapp-version-embed\0').update(token).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest('hex');
   const body = { id: randomUUID(), versionId, parentOrigin, days: 1, digest, ...options };
   return { token, body, id: body.id };
 }
@@ -520,7 +521,7 @@ const liveApi = id => '/api/embeds/live/' + id;
 const manageLive = board => board + '/live-embed';
 const liveAttempt = () => {
   const token = randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update('monapp-live-board-embed\0').update(token).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-live-board-embed\0`).update(token).digest('hex');
   return { token, body: { id: randomUUID(), parentOrigin, days: 1, digest } };
 };
 

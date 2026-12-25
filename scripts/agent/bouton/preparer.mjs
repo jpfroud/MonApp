@@ -47,8 +47,8 @@ const next = 'docs/operations/guide-preversion-suivante.md', ownGuide = !control
 let guide = read(ownGuide ? next : 'docs/operations/guide-preversion.md'), page, checks, archive, rebuilt = false;
 
 if (controlled) {
-  // Le guide de l’ancienne installation ne doit pas partir avec une version sur PostgreSQL.
-  if (existsSync(join(root, next)) && !run('git', ['ls-tree', '--name-only', commit, 'compose.postgres.yaml']).trim()) stop(`${next} doit d’abord remplacer guide-preversion.md : ${short} est sur PostgreSQL.`);
+  // Le guide d’une version à l’ancien nom ne doit pas partir avec une version renommée (lot 80), dont les commandes ont changé.
+  if (existsSync(join(root, next)) && run('git', ['ls-tree', '--name-only', commit, 'server/former-installation.mjs']).trim()) stop(`${next} doit d’abord remplacer guide-preversion.md : ${short} porte les nouveaux noms.`);
   page = read('docs/operations/page-preversion.md').trimEnd();
   checks = read('docs/operations/controles-preversion.md');
   if (page.split(/\r?\n/u).at(-1) !== `Commit ${commit}` || !page.includes(`/${tag}/`)) stop(`docs/operations/page-preversion.md ne décrit pas ${short}.`);

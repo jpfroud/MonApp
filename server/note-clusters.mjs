@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { identifier, invalid, operationInput, RequestError, requireRecord, requiredText, signature } from './validation.mjs';
@@ -157,7 +158,7 @@ export function createNoteClusterReceipts(db, mode = 'manual', key = randomBytes
   }
 
   function digest(action, input) {
-    return createHash('sha256').update(`monapp:${domain}:action:v1\0`).update(signature([action, input])).digest('hex');
+    return createHash('sha256').update(`${sealedName}:${domain}:action:v1\0`).update(signature([action, input])).digest('hex');
   }
 
   return {

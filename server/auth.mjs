@@ -206,7 +206,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       const hash = sessionHash(request);
       asks(null);
       if (hash) store.deleteSession(hash);
-      response.setHeader('Set-Cookie', cookie(request, '', 0));
+      response.appendHeader('Set-Cookie', cookie(request, '', 0));
       return hash;
     },
     /** Efface, dans la base, les sessions échues ; un seul pod le fait. */

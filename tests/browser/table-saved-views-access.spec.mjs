@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { sealedName } from '../../server/former-name.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showObjectProperties } from './support.mjs';
@@ -93,7 +94,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await savedViews(view).click();
     await expect(nameInput(view)).toBeEnabled();
 
-    await editor.evaluate(() => {
+    await editor.evaluate(sealed => {
       const release = Promise.withResolvers();
       const gate = { release: release.resolve, encrypted: false, writeAttempts: 0 };
       window.__tableViewGate = gate;
@@ -101,7 +102,7 @@ test('saved views cancel across a replication revocation and recover valid entri
       SubtleCrypto.prototype.encrypt = async function(algorithm, key, data) {
         const ciphertext = await encrypt.call(this, algorithm, key, data);
         if (!gate.encrypted && typeof algorithm === 'object' && algorithm.additionalData &&
-          new TextDecoder().decode(algorithm.additionalData).startsWith('["monapp-table-view",')) {
+          new TextDecoder().decode(algorithm.additionalData).startsWith(`["${sealed}-table-view",`)) {
           gate.encrypted = true;
           await release.promise;
         }
@@ -112,7 +113,7 @@ test('saved views cancel across a replication revocation and recover valid entri
         if (this.name === 'views' && this.transaction.db.name === 'monapp-table-views') gate.writeAttempts++;
         return add.apply(this, args);
       };
-    });
+    }, sealedName);
     await search.fill('Ocre');
     await nameInput(view).fill('Tentative révoquée');
     await button(view, 'Enregistrer la vue actuelle').click();

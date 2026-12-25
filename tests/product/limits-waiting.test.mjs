@@ -1,4 +1,5 @@
 /** Une limite partagée se demande à la base : ce qui a changé pendant cette attente compte. */
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -63,7 +64,7 @@ test('une session fermée pendant l’attente d’une limite n’écrit et ne li
   const root = `/api/boards/${board.id}`;
   const version = await call(app, `${root}/versions`, { ...mine, method: 'POST', body: { name: 'Première' } });
   assert.equal(version.status, 201, JSON.stringify(version.data));
-  const digest = createHash('sha256').update('monapp-version-embed\0').update(randomBytes(32).toString('base64url')).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-version-embed\0`).update(randomBytes(32).toString('base64url')).digest('hex');
   const publication = { id: randomUUID(), versionId: version.data.version.id, parentOrigin: 'https://documents.example.test', days: 1, digest };
   const attempts = {
     lien: who => call(app, `${root}/visitor-link`, { ...who, method: 'POST', body: { durationHours: 1 } }),
@@ -94,7 +95,7 @@ test('des lecteurs partis pendant l’attente ne gardent aucune place sur la pub
   const root = `/api/boards/${(await call(app, '/api/boards', { ...mine, method: 'POST', body: { name: 'Atelier' } })).data.board.id}`;
   const version = await call(app, `${root}/versions`, { ...mine, method: 'POST', body: { name: 'Première' } });
   const token = randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update('monapp-version-embed\0').update(token).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest('hex');
   const id = randomUUID();
   assert.equal((await call(app, `${root}/version-embed`, { ...mine, method: 'POST', body: { id, versionId: version.data.version.id, parentOrigin: 'https://documents.example.test', days: 1, digest } })).status, 201);
   const read = () => send(`${app.url}/api/embeds/${id}`, { agent: false, headers: { Host: new URL(origin).host, Authorization: `Bearer ${token}` } });

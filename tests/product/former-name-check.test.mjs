@@ -37,8 +37,8 @@ test('un nom inconnu arrête tout, sans montrer le texte autour', t => {
 });
 
 test('une couture oubliée arrête l’écriture', t => {
-  const cases = { 'server/pod-relay.mjs': "name.startsWith('x-canevif-') // monapp", 'server/visitor-link-key.mjs': '`monapp:visitor-link:v1\\0${linkId}`',
-    'src/board-outbox.ts': "const databaseName = 'monapp-drafts';", 'scripts/windows/canevif.ps1': '$lus.services.monapp' };
+  const cases = { 'server/visitor-link-key.mjs': '`monapp:visitor-link:v1\\0${linkId}`',
+    'src/clipboard.ts': "const prefix = 'MonApp/1\\n';" };
   for (const [path, text] of Object.entries(cases)) {
     const { folder, run } = repository(t, { [path]: text });
     assert.equal(run('--appliquer').status, 1, path);

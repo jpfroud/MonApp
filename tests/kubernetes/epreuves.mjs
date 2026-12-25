@@ -120,7 +120,7 @@ const steps = {
 /** Dans l’ordre du guide : le schéma, puis les pods, un par un. */
 async function change(folder) {
   await kube('delete', 'job', 'monapp-schema', 'canevif-cles', '--ignore-not-found');
-  await kube('apply', '-k', folder, '-l', 'app.kubernetes.io/name in (monapp-schema,canevif,canevif-cles)');
+  await kube('apply', '-k', folder, '-l', 'app.kubernetes.io/name in (monapp-schema,canevif-reglages,canevif-cles)');
   await kube('wait', '--for=condition=complete', 'job/monapp-schema', '--timeout=300s');
   say(`schéma : ${await sql("SELECT string_agg(name, ' ' ORDER BY rank) FROM cv_steps")}`);
   await kube('apply', '-k', folder);

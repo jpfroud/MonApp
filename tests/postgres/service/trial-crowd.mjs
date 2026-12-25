@@ -50,7 +50,7 @@ function line(entries, board, person, index, { from, onMessage, onOpen = () => {
     for (let turn = index; !page.stopped; turn++) {
       const servers = entries();
       const url = servers[turn % servers.length];
-      const socket = new WebSocket(`${url.replace(/^http/u, 'ws')}/api/boards/${board}/live?${abilities}&account=${person.id}&tab=${page.tab}`,
+      const socket = new WebSocket(`${url.replace(/^http/u, 'ws')}/api/boards/${board}/live?${abilities}&account=${person.id}&page=canevif&tab=${page.tab}`,
         { headers: { Cookie: person.cookie, Origin: url }, handshakeTimeout: opening, localAddress: from?.(index) });
       page.socket = socket;
       let heard = performance.now();

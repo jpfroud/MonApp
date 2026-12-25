@@ -10,7 +10,8 @@
 
 | Sujet | État | Où |
 |---|---|---|
-| Huitième préversion, `52b40a9d` | Contrôlée le 25 décembre, proposée par le bouton ; le propriétaire la publie. Ses retours passent en premier, dans le lot 77 | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Dixième préversion, `4b484701` | Contrôlée le 25 décembre, proposée par le bouton ; le propriétaire la publie. Ses retours passent en premier | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Onzième préversion : l’ancien nom disparaît | En cours. Renommage, passage et retour des installations écrits et essayés ; reste la passe complète, puis l’image. Quand elle sera contrôlée, `guide-preversion-suivante.md` remplace `guide-preversion.md`, et l’exception de `scripts/renommage/table.mjs` pour les documents de la dixième se retire | [lot 80](../../specs/018-experience-mural/lots/80-ancien-nom.md), [passage](../operations/passage-ancien-nom.md) |
 | IA compatible OpenAI | Livrée dans `c0af0de1`. Aucun modèle d’entreprise essayé ; risque TM-080 à accepter par le propriétaire | [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
 | Anglais | Livré dans `c2e490e9`. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |

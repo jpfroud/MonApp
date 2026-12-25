@@ -1,3 +1,4 @@
+import { isFormerLivePage } from './former-name.mjs';
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -2497,6 +2498,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const match = /^\/api\/boards\/([^/]+)\/live$/.exec(url.pathname);
     if (!match || request.method !== 'GET') return rejectUpgrade(socket, 404, 'Not Found');
     if (!allowsOrigin(request)) return rejectUpgrade(socket, 403, 'Forbidden');
+    if (isFormerLivePage(url.searchParams)) return rejectUpgrade(socket, 409, 'Conflict');
 
     try {
       const boardId = identifier(decodeURIComponent(match[1]));

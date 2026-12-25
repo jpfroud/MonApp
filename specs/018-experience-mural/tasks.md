@@ -52,7 +52,11 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [74 Sans droit d’animation](lots/74-sans-animation.md) | T89 | 58 | `medium` | livré |
 | [75 Recadrer sans perdre la netteté](lots/75-recadrage-net.md) | T90 | 47, 51 | `medium` | livré, derniers essais en cours |
 | [76 Canevif sert le HTTPS lui-même, sans Caddy](lots/76-https-integre.md) | T91 | 72 | `medium` | livré |
-| [77 Saisie sûre et retours de la huitième](lots/77-saisie-et-retours.md) | T92 | 70, 72, 73 | `medium` | points 1 à 3 livrés, retours attendus |
+| [77 Saisie sûre et retours de la huitième](lots/77-saisie-et-retours.md) | T92 | 70, 72, 73 | `medium` | livré dans la dixième |
+| [78 Kubernetes, OpenShift et Docker Desktop, une seule source](lots/78-kubernetes-et-surcouches.md) | T93 | 44, 72 | `medium` | livré dans la neuvième ; vrai OpenShift et Docker Desktop non essayés |
+| [79 Recette d’ensemble, à la main](lots/79-recette-d-ensemble.md) | T94 | 77 | `medium` | livré dans la dixième, écarts dans la fiche |
+| [80 Faire disparaître l’ancien nom](lots/80-ancien-nom.md) | T95 | 78 ; gel de la dixième | `medium` | renommage, passage et retour écrits et essayés, pour la onzième ; contrôles complets et préversion à faire |
+| [81 Le texte suit son contenant](lots/81-texte-et-contenant.md) | T96 | 79 | `medium` | livré dans la dixième |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | A à D livrées et éprouvées sur un Kubernetes jetable ; reste la recette sur OpenShift |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -183,8 +187,11 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T89 [Lot 74](lots/74-sans-animation.md) : voir les votes et présenter pour soi, sans droit d’animation, visiteur compris
 - [x] T90 Lot 75 : une icône ou un émoji recadré reste net et garde sa couleur
 - [x] T91 Lot 76 : Canevif sert le HTTPS lui-même, l’installation Windows n’utilise plus Caddy
-- [ ] T92 Lot 77 : frappe jamais détournée, vues privées, suite reliée au clavier ; retours sur la huitième préversion
+- [x] T92 Lot 77 : frappe jamais détournée, vues privées, suite reliée au clavier ; retours sur la huitième préversion
 - [x] T93 Lot 78 : une base Kubernetes commune, des surcouches OpenShift et Docker Desktop, un script Windows
+- [x] T94 Lot 79 : recette d’ensemble à la main, cinq parcours comparés à Mural
+- [ ] T95 Lot 80 : l’ancien nom disparaît ; passage et retour des installations. Écrit et essayé ; reste la passe complète et la onzième préversion
+- [x] T96 Lot 81 : le texte suit la taille de son contenant
 
 ## Clôture
 

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { sealedName } from '../../server/former-name.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi, showObjectProperties } from './support.mjs';
@@ -103,19 +104,19 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   await expect(selectView(denied).getByRole('option', { name, exact: true })).toHaveCount(0);
   expect(await viewRows(page)).toEqual(legacyRows);
 
-  await page.evaluate(() => {
+  await page.evaluate(sealed => {
     const gate = Promise.withResolvers();
     const encrypt = SubtleCrypto.prototype.encrypt;
     window.__viewMigration = { reached: false, release: gate.resolve };
     SubtleCrypto.prototype.encrypt = async function(algorithm, key, data) {
       const ciphertext = await encrypt.call(this, algorithm, key, data);
-      if (algorithm.additionalData && new TextDecoder().decode(algorithm.additionalData).startsWith('["monapp-table-view",2,')) {
+      if (algorithm.additionalData && new TextDecoder().decode(algorithm.additionalData).startsWith(`["${sealed}-table-view",2,`)) {
         window.__viewMigration.reached = true;
         await gate.promise;
       }
       return ciphertext;
     };
-  });
+  }, sealedName);
 
   mode = 'protected';
   await button(denied, 'Réessayer').click();
@@ -135,12 +136,12 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   expect(migrated.scope).toEqual(protectedScope);
   expect(migrated.id).toBe(legacyRows[0].id);
   expect(migrated.ciphertext).not.toEqual(legacyRows[0].ciphertext);
-  const authentication = await page.evaluate(async ({ key, migrated, name }) => {
+  const authentication = await page.evaluate(async ({ key, migrated, name, sealed }) => {
     const raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/') + '='), value => value.charCodeAt(0));
     const cryptoKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
     const unseal = scope => crypto.subtle.decrypt({
       name: 'AES-GCM', iv: Uint8Array.from(migrated.iv),
-      additionalData: new TextEncoder().encode(JSON.stringify(['monapp-table-view', 2, scope, migrated.id])),
+      additionalData: new TextEncoder().encode(JSON.stringify([`${sealed}-table-view`, 2, scope, migrated.id])),
     }, cryptoKey, Uint8Array.from(migrated.ciphertext));
     const plaintext = JSON.parse(new TextDecoder().decode(await unseal(migrated.scope)));
     const moved = [...migrated.scope];
@@ -151,7 +152,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
         && plaintext.settings.presentation.group === 0 && plaintext.settings.presentation.title === 1,
       rejectedElsewhere: await unseal(moved).then(() => false, () => true),
     };
-  }, { key, migrated, name });
+  }, { key, migrated, name, sealed: sealedName });
   expect(authentication).toEqual({ expected: true, rejectedElsewhere: true });
 
   await selectView(fresh).selectOption({ label: name });

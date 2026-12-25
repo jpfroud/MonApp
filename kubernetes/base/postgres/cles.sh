@@ -4,7 +4,13 @@
 set -euo pipefail
 umask 027
 chmod 2770 /cles/sauvegardes # Le compte de PostgreSQL y écrit par son groupe ; le volume naît réservé à root.
+# Un retour à l’ancienne version, ou un passage interrompu, laisse ici des volumes à ne plus servir.
+for marque in .retour .copie-en-cours; do
+  [ ! -e "/cles/service/$marque" ] || { echo 'Ces volumes viennent d’un passage défait ou interrompu : les effacer soi-même, puis lancer scripts/passage-ancien-nom.sh docker passer.' >&2; exit 1; }
+done
 if [ ! -s /cles/service/ca.crt ]; then
+  # La base a déjà ses clés, pas Canevif : ses petits volumes portent encore l’ancien nom. En fabriquer d’autres le couperait de sa base.
+  [ ! -e /cles/schema/ca.crt ] || { echo 'Une installation à l’ancien nom est là : lancer scripts/passage-ancien-nom.sh docker passer.' >&2; exit 1; }
   work=$(mktemp -d)
   cd "$work"
   openssl rand -hex 32 > owner-password

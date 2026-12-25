@@ -1,3 +1,4 @@
+import { eitherName } from './former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { boardObjectInput, coordinate, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 
@@ -7,7 +8,7 @@ const maxNotesPerGrant = 200;
 const maxChangesPerGrant = 400;
 const managedScope = 'manage-created';
 const tagPattern = /^"[a-f0-9]{64}"$/u;
-const tokenPattern = /^Bearer ((?:monapp|canevif)_note_(?:manage_)?[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = new RegExp(`^Bearer (${eitherName}_note_(?:manage_)?[a-zA-Z0-9_-]{43})$`, 'iu');
 const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const unavailable = () => new RequestError(401, 'note_grant_invalid', 'Jeton de création de notes indisponible.');
@@ -209,7 +210,7 @@ export function createBoardNoteGrants(db, {
           throw new RequestError(409, 'note_grant_limit', 'Révoquez un jeton actif avant d’en créer un autre.');
         }
         const id = randomUUID();
-        const prefix = manages ? 'monapp_note_manage_' : 'monapp_note_';
+        const prefix = manages ? 'canevif_note_manage_' : 'canevif_note_';
         const token = prefix + randomBytes(32).toString('base64url');
         const expiresAt = time + hour;
         insert.run(id, boardId, ownerId, label, digest(token), time, expiresAt);
