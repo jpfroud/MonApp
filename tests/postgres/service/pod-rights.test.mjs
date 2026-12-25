@@ -5,7 +5,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { describe, test } from 'node:test';
 import pg from 'pg';
@@ -20,12 +23,16 @@ const origin = 'https://boards.example.test:8443';
 const { host } = new URL(origin);
 const scimToken = randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest('hex');
+const keys = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
+writeFileSync(join(keys, 'current'), randomBytes(32).toString('hex'), { mode: 0o600 });
+process.once('exit', () => rmSync(keys, { recursive: true, force: true }));
+process.env.MONAPP_KEYS = keys; // Pour le serveur joué dans ce processus.
 let doors = 5200 + process.pid % 1000;
 
 async function serve(t, address, name, env) {
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_BOARD_DESKS: '1',
-      MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1',
+      MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1', MONAPP_KEYS: keys,
       MONAPP_PUBLIC_ORIGIN: origin, MONAPP_SECURE_COOKIES: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';
