@@ -41,6 +41,8 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
+    metadata:
+      labels: { app.kubernetes.io/name: monapp-postgres-sauvegarde }
     spec:
       backoffLimit: 2
       activeDeadlineSeconds: 7200

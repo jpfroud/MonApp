@@ -177,7 +177,7 @@ oc -n "$PROJET_ESSAI" rollout status deployment/monapp --timeout=10m
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 ```
 
-Une installation faite avec la huitième préversion se met à jour sur place, sans perdre ses données : [la marche à suivre](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus).
+Une huitième préversion installée d’après son guide garde ses données dans SQLite : elles ne se reprennent pas. Si PostgreSQL y avait été ajouté, elle se met à jour sur place : [la marche à suivre](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus).
 
 **Un seul Canevif sert la base.** Une mise à jour de Canevif ou de PostgreSQL coupe donc le service quelques instants : il répond « 503 », puis reprend seul.
 

@@ -32,4 +32,4 @@ if [ -n "${CANEVIF_HTTPS_NOM:-}" ]; then
     -keyout /cles/https.key -out /cles/https.crt 2> /dev/null
   poser canevif-https kubernetes.io/tls tls.crt=/cles/https.crt tls.key=/cles/https.key
 fi
-poser canevif-cles Opaque current=/cles/current # Clés communes à plusieurs pods : docs/operations/postgresql.md.
+poser canevif-cles Opaque current=/cles/current # Clés communes à plusieurs pods : docs/operations/plusieurs-pods.md.

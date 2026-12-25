@@ -295,17 +295,32 @@ jobs:
       - run: node --test tests/kubernetes/*.test.mjs
       - run: kind create cluster --name canevif --wait 120s
       - run: tests/kubernetes/api.sh
+  kubernetes-windows:
+    # Le script pour Docker Desktop, sous Windows PowerShell 5.1 puis PowerShell 7. kubectl et docker sont imités : le runner n’a pas Docker Desktop.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: node --test tests/kubernetes/windows/script.mjs
+        env:
+          POWERSHELL: powershell
+      - run: node --test tests/kubernetes/windows/script.mjs
+        env:
+          POWERSHELL: pwsh
   gate:
     name: CI Success
     if: ${{ always() }}
-    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container, kubernetes]
+    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container, kubernetes, kubernetes-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container kubernetes
+      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container kubernetes kubernetes-windows
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

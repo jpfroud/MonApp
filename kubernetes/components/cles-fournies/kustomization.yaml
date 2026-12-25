@@ -1,0 +1,11 @@
+# Les Secrets existent déjà, créés à la main : ni Job, ni compte, ni Role. Pour un projet qui n’autorise pas à créer un Role.
+# Les faire : docs/operations/postgresql.md, partie OpenShift.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: '{ apiVersion: v1, kind: ServiceAccount, metadata: { name: canevif-cles }, $patch: delete }'
+  - patch: '{ apiVersion: rbac.authorization.k8s.io/v1, kind: Role, metadata: { name: canevif-cles }, $patch: delete }'
+  - patch: '{ apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: { name: canevif-cles }, $patch: delete }'
+  - patch: '{ apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, metadata: { name: canevif-cles }, $patch: delete }'
+  - patch: '{ apiVersion: batch/v1, kind: Job, metadata: { name: canevif-cles }, $patch: delete }'
+  - patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-cles-script }, $patch: delete }'

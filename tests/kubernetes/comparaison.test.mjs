@@ -7,6 +7,7 @@ const pod = 'Deployment/monapp.spec.template.spec';
 const wanted = [
   ['Les mots de passe et le certificat se fabriquent dans le cluster', /^(?:Job|Role|RoleBinding|ServiceAccount|NetworkPolicy|ConfigMap)\/canevif-cles(?:-script)?[.]/u],
   ['Les textes montés sont rangés à part et étiquetés autrement', /^ConfigMap\/monapp-postgres(?:-sauvegarde)?[.](?:metadata[.]labels|apiVersion|kind|metadata[.]name|data[.](?:sauvegarder[.]sh|canevif[.]conf))/u],
+  ['Une sauvegarde demandée à la main porte l’étiquette du service', /^CronJob\/monapp-postgres-sauvegarde[.]spec[.]jobTemplate[.]metadata[.]labels/u],
   ['Un nom par contenu remplace l’empreinte écrite sur le pod', /^StatefulSet\/monapp-postgres.*annotations[.]canevif\/reglages$/u],
   ['Un volume déjà au bon groupe n’est pas relu à chaque démarrage', new RegExp(`^${pod}[.]securityContext[.]fsGroupChangePolicy$`, 'u')],
   ['Les noms du cluster se demandent là où Kubernetes ou OpenShift les tient', /^NetworkPolicy\/(?:monapp-postgres-sauvegarde|monapp-egress|monapp-schema)[.]spec[.]egress\[0\]/u],

@@ -32,6 +32,8 @@ Le script n’agit que sur le contexte `docker-desktop` dont l’adresse est ce 
 - **Mémoire** : donner au moins 4 Go à Docker Desktop.
 - **« Reset Kubernetes Cluster »**, ou passer de kubeadm à kind, peut effacer les données. Aucune commande d’ici ne les efface.
 - **kubeadm ou kind** : en kubeadm, le cluster voit les images de Docker. En kind, chaque nœud a les siennes ; si l’image manque, le script l’y copie. En cas de refus, il conseille kubeadm.
+- **Autres postes du réseau** : le script essaie le port sur l’adresse du PC et avertit s’il y répond. Sur un réseau partagé, le fermer alors dans le pare-feu Windows : n’importe qui pourrait s’y créer un compte.
+- **Restaurer une archive** : pas encore de commande Windows. Les archives sont dans le volume `monapp-postgres-sauvegarde` ; les [commandes OpenShift](../docs/operations/postgresql.md#sauvegarder-et-restaurer) valent avec `kubectl`, depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
 - **Port fermé** : si Docker Desktop n’ouvre pas le port, le script donne la commande `kubectl port-forward` à lancer.
 
 ## OpenShift
@@ -46,7 +48,7 @@ oc apply -k kubernetes/chez-nous
 oc -n canevif rollout status deployment/monapp --timeout=10m
 ```
 
-- **Mots de passe.** Le Job `canevif-cles` les tire au sort dans le cluster et crée le Secret `canevif-base`. Il ne remplace jamais un Secret présent. Son compte peut créer un Secret, pas en lire un. Si le projet n’autorise pas à créer un Role, [les créer soi-même](../docs/operations/postgresql.md#openshift) et retirer ce Job.
+- **Mots de passe.** Le Job `canevif-cles` les tire au sort dans le cluster et crée le Secret `canevif-base`. Il ne remplace jamais un Secret présent. Son compte peut créer un Secret, pas en lire un. Si le projet n’autorise pas à créer un Role, [les créer soi-même](../docs/operations/postgresql.md#openshift) et ajouter la pièce `cles-fournies`.
 - **Adresse.** Elle s’écrit une fois, dans `MONAPP_PUBLIC_ORIGIN`, sans port. La Route, l’Ingress et les sondes la suivent grâce à `components/adresse`, à garder en dernier.
 - **Réglages.** Tous vont dans `configMapGenerator`. En changer un redémarre Canevif, et lui seul. Leur liste : [runbook](../docs/operations/runbook.md).
 - **Adresse des clients.** Mettre dans `MONAPP_TRUSTED_PROXY_IPS` les adresses exactes des routeurs vues par le pod. Vide, toute l’organisation compte pour une seule adresse dans les limites d’essais. Vérifier depuis deux postes avant la production.
@@ -58,11 +60,17 @@ Les pods passent sans identité écrite, pour l’accès `restricted-v2`. Contr�
 
 Les noms, les étiquettes et les volumes n’ont pas changé : la nouvelle version se pose par-dessus.
 
-**Depuis la septième préversion**, qui garde ses données dans SQLite : rien ne se reprend. Installer dans un projet neuf, à une autre adresse.
+Regarder d’abord où sont les données :
 
-**Depuis la huitième**, qui a déjà PostgreSQL :
+```bash
+oc -n canevif get statefulset/monapp-postgres --ignore-not-found
+```
 
-1. Sauvegarder : [commandes](../docs/operations/postgresql.md#sauvegarder).
+**Aucune réponse** : elles sont dans SQLite. C’est le cas de la septième préversion, et de la huitième installée d’après son guide. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `monapp-data`, et l’ancien manifeste le rouvrirait.
+
+**Une réponse** : la huitième a été installée avec PostgreSQL, son option. Elle se met à jour sur place :
+
+1. Sauvegarder : [commandes](../docs/operations/postgresql.md#sauvegarder-et-restaurer).
 2. Ajouter le mot de passe du compte de sauvegarde, que la huitième n’avait pas. Sans lui, PostgreSQL ne démarre pas.
    ```bash
    (set -o pipefail; openssl rand -hex 32 | tr -d '\n' | base64 -w0 | sed 's/.*/{"data":{"backup-password":"&"}}/' \
@@ -91,6 +99,7 @@ Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne
 | `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `MONAPP_OIDC_ISSUER`, `MONAPP_OIDC_CLIENT_ID` |
 | `sortie-fermee` | Canevif ne sort plus que vers sa base et les noms du cluster | Une règle de plus pour l’IA et le fournisseur d’identité |
 | `base-fournie` | PostgreSQL de l’organisation, aucun ici | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
+| `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift) |
 | `sans-sauvegarde` | Pas de sauvegarde de nuit | Une autre sauvegarde |
 | `ingress` | Adresse publique sans Route | Secret `canevif-tls`, et la classe du contrôleur si ce n’est pas `nginx` |
 | `adresse` | Recopie l’adresse publique partout | `MONAPP_PUBLIC_ORIGIN` |

@@ -172,6 +172,7 @@ Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le
 ```bash
 oc get cronjob/monapp-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
 oc create job --from=cronjob/monapp-postgres-sauvegarde sauvegarde-avant-mise-a-jour
+oc wait --for=condition=complete job/sauvegarde-avant-mise-a-jour --timeout=10m
 oc logs job/sauvegarde-avant-mise-a-jour   # « Sauvegarde vérifiée : canevif-….dump »
 ```
 
@@ -184,6 +185,7 @@ ALTER DATABASE canevif RENAME TO canevif_avant;
 CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
 REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
+SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles WHERE rolname = 'canevif_sauvegarde' \gexec
 SQL
 oc exec -i monapp-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump

@@ -190,5 +190,14 @@ test('à plusieurs pods sur Docker Desktop, tous servent le même certificat', (
 test('chaque pièce est écrite dans le guide, et chacun de ses liens existe', () => {
   const guide = readFileSync(join(kubernetes, 'README.md'), 'utf8');
   for (const name of [...overlays, ...readdirSync(join(kubernetes, 'components'))]) assert.ok(guide.includes(`\`${name}\``), name);
-  for (const [, link] of guide.matchAll(/\]\((?!https?:|#)([^)#]+)/gu)) assert.ok(existsSync(join(kubernetes, link)), link);
+  const anchor = title => title.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').trim().replaceAll(' ', '-');
+  for (const [, link, , target] of guide.matchAll(/\]\((?!https?:)([^)#]*)(#([^)]+))?\)/gu)) {
+    const file = join(kubernetes, link || 'README.md');
+    assert.ok(existsSync(file), link);
+    if (target) assert.ok([...readFileSync(file, 'utf8').matchAll(/^#+ (.+)$/gmu)].some(([, title]) => anchor(title) === target), `${link}#${target}`);
+  }
+});
+
+test('Windows PowerShell 5.1 lit le script en UTF-8 : sa marque de début est là', () => {
+  assert.deepEqual([...readFileSync(join(kubernetes, '../scripts/windows/canevif-kubernetes.ps1')).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 });

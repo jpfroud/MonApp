@@ -32,8 +32,9 @@ $image = "canevif:recette-$version"
 $archive = 'canevif-linux-amd64.tar'
 $espace = 'canevif'
 # Le dossier du ZIP peut partir : ce qui sert au retour est gardé ici.
+# Un dossier par cluster : celui d'un autre, ou d'avant « Reset Kubernetes Cluster », ne dit rien de celui-ci. Verifier-Cluster le choisit.
 $racine = Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'Create')) 'Canevif-Kubernetes'
-$fichierEtat = Join-Path $racine 'etat.json'
+$fichierEtat = ''
 $portDonne = $PSBoundParameters.ContainsKey('Port')
 
 function Dire([string]$texte) { Write-Host $texte }
@@ -72,15 +73,23 @@ function Verifier-Cluster {
   }
   Kube @('get', 'nodes', '-o', 'name') -Tolerer | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Kubernetes ne répond pas. Attendre que Docker Desktop l''annonce prêt, puis recommencer.' }
+  # L'image se charge par docker : lui aussi doit être celui de ce PC.
+  $moteur = Lancer 'docker' @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+  if ($moteur -notmatch '^(npipe|unix)://') { throw "Docker mène à un autre ordinateur : $moteur. Rien n'a été fait. Revenir à celui de ce PC, par exemple « docker context use desktop-linux », puis recommencer." }
+  $systeme = Kube-Objet @('get', 'namespace', 'kube-system')
+  if (-not $systeme -or "$($systeme.metadata.uid)" -notmatch '^[0-9a-f-]{36}$') { throw 'Ce cluster ne dit pas qui il est. Rien n''a été fait.' }
+  $script:racine = Join-Path $racine $systeme.metadata.uid
+  $script:fichierEtat = Join-Path $script:racine 'etat.json'
 }
 
 function Ecrire-Fichier([string]$chemin, [string]$texte) { [IO.File]::WriteAllText($chemin, $texte, (New-Object System.Text.UTF8Encoding $false)) }
 function Lire-Etat {
-  $etat = @{ actuelle = ''; avant = '' }
+  # servi : une version a déjà servi, il y a donc des données à sauvegarder.
+  $etat = @{ actuelle = ''; avant = ''; servi = '' }
   if (Test-Path -LiteralPath $fichierEtat) {
     $lu = Get-Content -LiteralPath $fichierEtat -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($nom in @('actuelle', 'avant')) {
-      $valeur = "$($lu.$nom)"
+    foreach ($nom in @('actuelle', 'avant', 'servi')) {
+      $valeur = if ($lu.PSObject.Properties[$nom]) { "$($lu.$nom)" } else { '' }
       if ($valeur -and $valeur -notmatch '^[0-9A-Za-z._-]+$') { throw "Le fichier $fichierEtat est abîmé." }
       $etat[$nom] = $valeur
     }
@@ -128,15 +137,17 @@ patches:
 "@
 }
 
+# Les adresses de ce PC sur le réseau.
+function Adresses-Reseau { try { return @([System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and -not [System.Net.IPAddress]::IsLoopback($_) } | ForEach-Object { "$_" }) } catch { return @() } }
 function Port-Pris([int]$port) {
   $client = New-Object System.Net.Sockets.TcpClient
   try { return $client.ConnectAsync('127.0.0.1', $port).Wait(2000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
 }
 # Canevif, et pas un autre programme, répond-il sur ce port ? Son certificat vient du cluster : le PC ne le connaît pas, et rien de secret n'est envoyé.
-function Canevif-Repond([int]$port) {
+function Canevif-Repond([int]$port, [string]$adresse = '127.0.0.1') {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
-    if (-not $client.ConnectAsync('127.0.0.1', $port).Wait(3000)) { return $false }
+    if (-not $client.ConnectAsync($adresse, $port).Wait(3000)) { return $false }
     $client.ReceiveTimeout = 5000
     $flux = New-Object System.Net.Security.SslStream $client.GetStream(), $false, ([System.Net.Security.RemoteCertificateValidationCallback] { $true })
     $flux.AuthenticateAsClient('localhost', $null, [System.Security.Authentication.SslProtocols]::Tls12, $false)
@@ -179,13 +190,15 @@ function Servir([string]$nom) {
   $dit = ''
   while ($true) {
     $service = Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')
-    $statut = $service.status
-    $vu = { param($champ) if ($statut.PSObject.Properties[$champ]) { $statut.$champ } else { 0 } }
+    $statut = if ($service.PSObject.Properties['status']) { $service.status } else { $null }
+    $vu = { param($champ) if ($statut -and $statut.PSObject.Properties[$champ]) { $statut.$champ } else { 0 } }
     if ((& $vu 'observedGeneration') -eq $service.metadata.generation -and (& $vu 'updatedReplicas') -eq 1 -and (& $vu 'replicas') -eq 1 -and (& $vu 'availableReplicas') -eq 1) { return }
     $attente = ''
-    foreach ($pod in @((Kube-Objet @('-n', $espace, 'get', 'pods')).items)) {
+    # Aucun pod encore : kubectl ne répond rien.
+    $pods = Kube-Objet @('-n', $espace, 'get', 'pods')
+    foreach ($pod in @(if ($pods) { $pods.items })) {
       foreach ($liste in @('initContainerStatuses', 'containerStatuses')) {
-        if (-not $pod.status.PSObject.Properties[$liste]) { continue }
+        if (-not $pod.PSObject.Properties['status'] -or -not $pod.status.PSObject.Properties[$liste]) { continue }
         foreach ($conteneur in @($pod.status.$liste)) {
           if (-not $conteneur.state.PSObject.Properties['waiting']) { continue }
           $raison = "$($conteneur.state.waiting.reason)"
@@ -217,6 +230,8 @@ function Montrer([string]$nom) {
     if (Canevif-Repond $port) {
       Dire "Canevif est prêt : https://localhost:$port"
       Dire 'Le navigateur avertit que le certificat est inconnu : il a été fabriqué sur ce PC. Choisir « Avancé », puis continuer.'
+      $ouvertes = @(Adresses-Reseau | Where-Object { Canevif-Repond $port $_ })
+      if ($ouvertes.Count) { Dire "ATTENTION : ce port répond aussi sur $($ouvertes -join ', '). D'autres postes du réseau peuvent donc ouvrir Canevif et s'y créer un compte, sauf si le pare-feu Windows les arrête. Sur un réseau partagé, y fermer le port $port." }
       return
     }
     Start-Sleep -Seconds 2
@@ -230,24 +245,42 @@ function Sauvegarder {
   $nom = 'sauvegarde-' + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
   Dire 'Sauvegarde de la base…'
   Kube @('-n', $espace, 'create', 'job', $nom, '--from=cronjob/monapp-postgres-sauvegarde') | Out-Null
-  Kube @('-n', $espace, 'wait', '--for=condition=complete', "job/$nom", '--timeout=600s') -Tolerer | Out-Null
-  $reussie = $LASTEXITCODE -eq 0
+  $fin = (Get-Date).AddMinutes(10)
+  $issue = ''
+  while (-not $issue -and (Get-Date) -lt $fin) {
+    $job = Kube-Objet @('-n', $espace, 'get', 'job', $nom)
+    if ($job -and $job.PSObject.Properties['status'] -and $job.status.PSObject.Properties['conditions']) {
+      $issue = "$(@($job.status.conditions | Where-Object { $_.status -eq 'True' -and @('Complete', 'Failed') -contains $_.type } | ForEach-Object { $_.type }) | Select-Object -First 1)"
+    }
+    if (-not $issue) { Start-Sleep -Seconds 2 }
+  }
+  $reussie = $issue -eq 'Complete'
   $journal = Kube @('-n', $espace, 'logs', "job/$nom", '--tail=5') -Tolerer
   Kube @('-n', $espace, 'delete', 'job', $nom, '--ignore-not-found') | Out-Null
   if (-not $reussie) { throw "La sauvegarde a échoué, rien n'a changé. $journal" }
   Dire "  $journal"
 }
-function En-Place { return [bool](Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')) }
+# Un Canevif posé autrement, par exemple avec oc, n'est jamais modifié ni retiré d'ici.
+function En-Place {
+  $pose = Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')
+  if (-not $pose) { return $false }
+  $marques = if ($pose.metadata.PSObject.Properties['annotations']) { $pose.metadata.annotations } else { $null }
+  if (-not $marques -or -not $marques.PSObject.Properties['canevif/pose-par'] -or $marques.'canevif/pose-par' -ne 'canevif-kubernetes.ps1') {
+    throw "Un Canevif que ce script n'a pas installé est dans l'espace « $espace » de ce cluster. Rien n'a été fait."
+  }
+  return $true
+}
 
 function Installer {
   if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Le port doit être compris entre 1024 et 65535.' }
   $fichiers = Verifier-Fichiers
   $etat = Lire-Etat
   $enPlace = En-Place
-  if ($enPlace -and -not $etat.actuelle) { throw "Un Canevif tourne déjà dans l'espace « $espace », sans avoir été installé par ce script sur ce compte Windows. Rien n'a été fait." }
   $choisi = $Port
   if (-not $portDonne -and $etat.actuelle) { $choisi = Port-De $etat.actuelle }
   $service = Kube-Objet @('-n', $espace, 'get', 'service', 'monapp')
+  # Le dossier de ce PC a pu disparaître : le cluster dit encore le port.
+  if (-not $portDonne -and -not $etat.actuelle -and $enPlace -and $service) { $choisi = [int]$service.spec.ports[0].port }
   if (-not ($service -and $service.spec.ports[0].port -eq $choisi) -and (Port-Pris $choisi)) {
     throw "Le port $choisi est déjà pris, sans doute par l'installation de canevif.ps1. Rien n'a été fait. Choisir un autre port : ajouter -Port $($choisi + 1)."
   }
@@ -257,7 +290,8 @@ function Installer {
   # Le nom porte la version et le port : relancer la même commande ne change rien.
   $nom = "$version-$choisi"
   Preparer-Dossier $nom $fichiers $choisi
-  if ($enPlace) { Sauvegarder }
+  # Une première installation coupée n'a encore ni base ni données : la reprendre, sans attendre une sauvegarde impossible.
+  if ($enPlace -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
   elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Celui de canevif.ps1, s''il existe, garde les siennes.' }
   Dire 'Installation. La première fois, l''image de PostgreSQL se télécharge : cela peut prendre quelques minutes…'
   # Avant de poser : si le script est coupé ici, la même commande reprend, et -Retour connaît déjà la version d'avant.
@@ -266,9 +300,9 @@ function Installer {
   if ($quittee -and $quittee -ne $nom) { $etat.avant = $quittee }
   $etat.actuelle = $nom
   Ecrire-Etat $etat
-  try { Servir $nom }
+  try { Servir $nom; if (-not $etat.servi) { $etat.servi = 'oui'; Ecrire-Etat $etat } }
   catch {
-    if (-not $enPlace -or -not $quittee -or $quittee -eq $nom) { throw }
+    if (-not $enPlace -or -not $etat.servi -or -not $quittee -or $quittee -eq $nom) { throw }
     $raison = "$_"
     Dire 'Cette version ne démarre pas : retour à celle d''avant…'
     Servir $quittee
@@ -288,14 +322,22 @@ function Revenir {
   if (-not $etat.actuelle -or -not $etat.avant -or -not (En-Place)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
   Port-De $etat.avant | Out-Null
   Sauvegarder
+  # L'état ne change qu'une fois la version d'avant en service : coupé avant, -Retour reprend le même chemin.
+  try { Servir $etat.avant }
+  catch {
+    $raison = "$_"
+    Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'
+    Servir $etat.actuelle
+    throw "Rien n'a changé. $raison"
+  }
   $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle
   Ecrire-Etat $etat
-  Servir $etat.actuelle
   Dire 'Version d''avant relancée, avec les données d''aujourd''hui.'
   Montrer $etat.actuelle
 }
 
 function Desinstaller {
+  En-Place | Out-Null
   $etiquettes = 'app.kubernetes.io/name in (monapp,monapp-postgres,monapp-postgres-sauvegarde,canevif-cles,canevif)'
   Kube @('-n', $espace, 'delete', 'deployment,statefulset,cronjob,job,service,networkpolicy,configmap,rolebinding,role,serviceaccount', '-l', $etiquettes, '--wait=true') | Out-Null
   Dire 'Canevif est retiré du cluster. Ses données et ses mots de passe y restent : relancer le script sans option les reprend.'

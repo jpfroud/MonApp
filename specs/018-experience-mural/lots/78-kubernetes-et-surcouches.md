@@ -57,9 +57,30 @@ Le 25 décembre 2026, sous Linux, sur un Kubernetes jetable à un nœud (k3s 1.3
 
 - **Base seule** : installation, changement de réglage, sauvegarde.
 - **Docker Desktop**, par le vrai script dans PowerShell 7 : refus d’un autre contexte et d’une autre adresse ; installation avec image absente du nœud ; reprise d’une installation ratée ; administration générale ; mise à jour ; retour ; version qui ne démarre pas, l’ancienne remise seule ; port pris ; désinstallation puis réinstallation ; script tué en pleine installation. Le compte créé au début entre encore à la fin.
-- **Reprise** : une installation au rendu d’avant, sans compte de sauvegarde, mise à jour en suivant le guide, puis ramenée à l’ancien manifeste. Même compte, mêmes mots de passe, sauvegarde faite. Sans la classe de stockage d’origine, l’API refuse. Essayé avec l’Ingress, pas avec la Route.
-- **ZIP de préversion** fabriqué, et les blocs OpenShift du guide joués dessus avec un `oc` imité.
-- **Validation par l’API**, champs stricts : base, exemple, quatre surcouches, cinq assemblages d’options.
+- **Reprise** : une installation au rendu d’avant, avec PostgreSQL et sans compte de sauvegarde, mise à jour en suivant le guide, puis ramenée à l’ancien manifeste. Même compte, mêmes mots de passe, sauvegarde faite. Essayé avec l’Ingress, pas avec la Route.
+- **ZIP de préversion** : fabriqué, et les blocs OpenShift du guide joués dessus avec un `oc` imité. Le paquet de la huitième (`52b40a9d`), refait avec le nouveau script de fabrication, est identique octet pour octet. L’essai de `canevif.ps1`, partie « neuf », passe sur le nouveau ZIP : 19 contrôles sur 19.
 - Image du relais d’appels reconstruite.
 
-**Pas essayé** : Windows, Windows PowerShell 5.1, Docker Desktop dans aucun de ses deux modes, un vrai OpenShift. Le port et la copie dans les nœuds ont été imités. Appels de groupe et plusieurs pods : validés, jamais lancés sous cette forme.
+**En CI**, deux jobs de plus, tous deux bloquants :
+
+- `kubernetes` : comparaison avec les anciens rendus ; validation par l’API de kind, champs stricts, des six installations et de six assemblages d’options ; vraie huitième avec PostgreSQL posée, puis mise à jour acceptée et autre classe de stockage refusée ; Job des mots de passe joué deux fois ;
+- `kubernetes-windows` : le script sous Windows PowerShell 5.1 et PowerShell 7, avec `kubectl` et `docker` imités.
+
+**Pas essayé** : Docker Desktop dans aucun de ses deux modes, un vrai OpenShift. Le port et la copie dans les nœuds ont été imités. Appels de groupe et plusieurs pods : validés, jamais lancés sous cette forme.
+
+## Relecture indépendante
+
+Un agent en lecture seule, sécurité comprise. Aucun point bloquant ; huit importants, tous traités :
+
+| Point | Suite |
+|---|---|
+| Une première installation ratée ne se reprenait plus | Corrigé : pas de sauvegarde tant qu’aucune version n’a servi. Essai |
+| L’état du PC ne disait pas de quel cluster il parlait | Corrigé : un dossier par cluster, et une marque sur ce que le script a posé. Essai |
+| `-Retour` coupé puis relancé repartait dans l’autre sens | Corrigé : l’état ne change qu’après réussite. Essai |
+| Port peut-être ouvert au réseau local | Le script essaie et avertit. **À vérifier sur un vrai Docker Desktop** |
+| Après une restauration sur OpenShift, la sauvegarde de nuit échouait | Corrigé dans la marche à suivre, rejouée sur le Kubernetes jetable |
+| La huitième n’était pas dans les essais | Ajoutée en CI. Au passage : son guide installe **SQLite**, qui ne se reprend pas ; le nôtre disait le contraire |
+| Ni le script ni le Job n’avaient d’essai automatique | Ajoutés |
+| Une réponse vide de `kubectl` arrêtait le script | Corrigé. Essai |
+
+Restent ouverts : aucune commande Windows ne restaure une archive ; le compte du Job, qui peut seulement créer des Secrets, reste dans le projet après lui ; `kubectl` et `kind` sont ceux du runner, sans version fixée. Une relecture humaine reste à faire.
