@@ -7,8 +7,6 @@ spec:
   minReadySeconds: 31 # Deux attentes dépassent le délai de grâce : jamais trois anciens pods qui finissent ensemble.
   progressDeadlineSeconds: 900
   template:
-    metadata:
-      annotations: { canevif/plusieurs-pods: pas-encore }
     spec:
       # 10 s pour que la Route et le Service cessent d’envoyer ici, puis 28 s d’arrêt propre (server/index.mjs), et de la marge.
       terminationGracePeriodSeconds: 60

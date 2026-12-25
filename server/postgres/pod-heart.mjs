@@ -8,7 +8,7 @@ import { workerData } from 'node:worker_threads';
 import { clientOf } from './session.mjs';
 import { createNewsReader, newsLife, newsRelay } from '../pod-news.mjs';
 
-const { port, location, name, address, door, life, beat, silence, state } = workerData;
+const { port, location, name, address, door, most, life, beat, silence, state } = workerData;
 const clock = () => Number(process.hrtime.bigint() / 1_000_000n);
 /** Une réponse plus lente que cela ne laisserait plus le temps d’un second essai avant la fin du bail. */
 const patience = Math.floor(life / 4);
@@ -91,9 +91,9 @@ function lose() {
 async function enroll() {
   if (former !== undefined) { await pulse.query('DELETE FROM cv_pods WHERE number = $1', [former]); former = undefined; }
   const asked = clock();
-  const [found] = await pulse.query('SELECT given::text, place FROM cv_enroll($1, $2, $3, $4)', [name, address, door, life]);
+  const [found] = await pulse.query('SELECT given::text, place FROM cv_enter($1, $2, $3, $4, $5)', [name, address, door, life, most]);
   if (!found) return false;
-  if (found.given === null) throw Object.assign(new Error('Seize pods servent déjà cette base : c’est le plus possible.'), { code: 'pods_full' });
+  if (found.given === null) throw Object.assign(new Error(`${most} pods servent déjà cette base : c’est la limite réglée (MONAPP_PODS_MAX). Avant de la relever, vérifier les connexions de PostgreSQL.`), { code: 'pods_full' });
   // La première lecture vient avant tout le reste : ce pod ne relit ses droits qu’ensuite, donc aucun changement ne passe entre les deux.
   try { await reader.read((...values) => mail.query(...values), found.given); }
   catch (error) { former = found.given; reader.restart(); throw error; }

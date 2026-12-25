@@ -141,14 +141,13 @@ test('Docker Desktop : HTTPS par Canevif lui-même, sur ce PC, sans contrôleur 
   assert.ok(objects.every(({ kind, metadata }) => ['Namespace'].includes(kind) || metadata.namespace === 'canevif'));
 });
 
-test('plusieurs pods : marqué « pas encore », jamais un pod de moins, un arrêt qui tient dans son délai', () => {
+test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son délai', () => {
   for (const name of several) {
     const objects = every[name];
     const { spec } = one(objects, 'Deployment', 'monapp');
     const pod = podOf(objects), app = appOf(objects);
     assert.deepEqual(spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
     assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
-    assert.equal(spec.template.metadata.annotations['canevif/plusieurs-pods'], 'pas-encore');
     const pause = Number(/(\d+)\)$/u.exec(app.lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
     assert.ok(pause >= 5 && pod.terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);
     assert.ok(spec.minReadySeconds * 2 > pod.terminationGracePeriodSeconds, 'pas plus de deux pods qui finissent à la fois');
@@ -179,6 +178,12 @@ test('les connexions de tous les pods tiennent dans celles de PostgreSQL, et cha
     assert.ok(minReplicas >= 2 && maxReplicas + passing <= together, 'le bail des tableaux admet 16 pods à la fois');
     assert.ok((maxReplicas + passing) * perPod + kept <= connections);
   }
+});
+
+test('sur Docker Desktop, l’étape de schéma prépare l’administration générale, à un pod comme à plusieurs', () => {
+  const alone = podOf(every['docker-desktop']).initContainers.find(({ name }) => name === 'schema');
+  const [many] = one(every['docker-desktop-plusieurs-pods'], 'Job', 'monapp-schema').spec.template.spec.containers;
+  for (const { command } of [alone, many]) assert.deepEqual(command.slice(-3), ['migrate', '--contract', 'application-administration']);
 });
 
 test('à plusieurs pods sur Docker Desktop, tous servent le même certificat', () => {

@@ -1799,6 +1799,7 @@
   "Un téléchargement est en cours. Réessayez dans un instant.": "A download is in progress. Try again in a moment.",
   "Un visiteur vote sans pouvoir lancer ni terminer un vote.": "Visitors can vote, but they can’t start or end a voting session.",
   "Un vote est en cours sur ce tableau. Terminez-le avant de lancer une activité.": "A voting session is in progress on this board. End it before starting an activity.",
+  "Ce que l’IA devait lire vient d’être supprimé.": "What the AI was about to read has just been deleted.",
   "Un vote que l’IA a lu vient d’être effacé. Refaites la demande.": "A voting session that the AI read has just been deleted. Try your request again.",
   "Une action de couleurs accepte de 1 à 200 objets.": "A color action can include 1 to 200 objects.",
   "Une action de couleurs ne change que des fonds.": "A color action can only change backgrounds.",

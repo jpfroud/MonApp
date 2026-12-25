@@ -3,6 +3,7 @@ import { dropLive } from './live-drop';
 import type { VisitorPresenceMessage } from './visitor/presence-messages';
 import { withReadNames } from './visitor/visitor-names.ts';
 import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
+import { watchSilence } from './live-silence';
 
 /** Rend de quoi cesser d’écouter. L’état de la séance déjà reçu est redonné aussitôt. */
 export type ObserveVisitorRoom = (listener: (message: VisitorPresenceMessage) => void) => () => void;
@@ -84,6 +85,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       const url = new URL('/api/visitors/live', window.location.href);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const peer = new WebSocket(url);
+      watchSilence(peer, () => false); // L’ouverture seule : une visite relit ce qui lui manque par ses propres demandes.
       const epoch = Symbol();
       socket = peer;
       let channel: string | undefined;

@@ -177,6 +177,7 @@ import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions
 import StickyReactionNames, { type StickyReactionNamesHandle } from './StickyReactionNames';
 import { growText } from './text-resize';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
+import { watchSilence } from './live-silence';
 import { dropLive } from './live-drop';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
@@ -6596,6 +6597,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       livePresentationCanComment.current = false;
       livePresentationCommentScope.current = undefined;
       socket.current = connection;
+      watchSilence(connection, () => state.ready && state.sent.size > 0);
       let seenScope: string | null | undefined;
       let seenProtectedOutbox: boolean | undefined;
       let seenRole: Role | undefined;

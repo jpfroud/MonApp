@@ -1,4 +1,4 @@
-# PAS ENCORE : voir ../../components/plusieurs-pods. Pour essayer plus tard, sur un PC, l’ajout de pods et une mise à jour sans coupure.
+# Deux ou trois pods sur un PC, pour voir Canevif continuer quand un pod tombe ou change. Sous Windows, canevif-kubernetes.ps1 -PlusieursPods l’installe.
 # L’autoscaler demande metrics-server, que Docker Desktop ne donne pas toujours : ../../README.md#plusieurs-pods-sur-docker-desktop.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -16,6 +16,11 @@ patches:
       kind: HorizontalPodAutoscaler
       metadata: { name: monapp }
       spec: { maxReplicas: 3 }
+  - patch: | # Comme à un pod : prépare aussi l’administration générale ; personne n’est désigné par cette étape.
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: monapp-schema }
+      spec: { template: { spec: { containers: [{ name: schema, command: [node, server/postgres/manage.mjs, migrate, --contract, application-administration] }] } } }
   - patch: | # Tous les pods servent le même certificat : sans volume partagé, chacun fabriquerait le sien.
       apiVersion: batch/v1
       kind: Job

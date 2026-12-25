@@ -8,7 +8,7 @@ import { deskWork } from '../../../server/desk-work.mjs';
 import { createStore } from '../../../server/store.mjs';
 
 const { POD_DATABASE: database, POD_NAME: name } = process.env;
-const pods = openPods(database, { name, address: '127.0.0.1', port: 4174 }, { ...process.env.POD_SILENCE && { silence: Number(process.env.POD_SILENCE) }, onFailed: error => process.send({ event: 'failed', value: error.code }) });
+const pods = openPods(database, { name, address: '127.0.0.1', port: 4174, ...process.env.POD_MOST && { most: Number(process.env.POD_MOST) } }, { ...process.env.POD_SILENCE && { silence: Number(process.env.POD_SILENCE) }, onFailed: error => process.send({ event: 'failed', value: error.code }) });
 const store = createStore(database, undefined, undefined, undefined, { fence: pods.fence });
 store.onPodNews(pods.wake);
 const leaves = new Map();

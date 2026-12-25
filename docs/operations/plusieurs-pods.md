@@ -1,8 +1,10 @@
 # Plusieurs pods et mises à jour sans coupure
 
-> **Pas encore utilisable.** Les descripteurs sont prêts, Canevif ne l’est pas : à plusieurs sur une base, les pods refusent de démarrer. Il manque les étapes D3 à D6 du [lot 44](../../specs/018-experience-mural/lots/44-d-plusieurs-pods.md). Aujourd’hui, **un seul pod**, et une mise à jour coupe le service le temps d’un redémarrage. Rien ici n’a été essayé sur un vrai OpenShift : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d7-openshift.md).
+> **Un seul pod reste la règle.** Plusieurs, c’est un choix de l’exploitation : une autre surcouche, des clés communes, une base plus grande. Les épreuves sont passées sur un Kubernetes jetable, **jamais sur un vrai OpenShift ni avec de vraies personnes** : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Commencer par une recette.
 
-| | Un pod, aujourd’hui | Plusieurs pods, après D6 |
+Choisir plusieurs pods pour mettre à jour sans arrêter le service, pour continuer quand un pod tombe, ou au-delà de 750 personnes en même temps. Ne pas les choisir avec les **appels de groupe** : Canevif refuse alors de démarrer.
+
+| | Un pod | Plusieurs pods |
 |---|---|---|
 | Surcouche | `openshift`, `docker-desktop` ou la base | La même, suivie de `-plusieurs-pods` |
 | Mise à jour | `Recreate` : l’ancien s’arrête, puis le nouveau démarre | Un pod de plus, puis un de moins, jamais moins que prévu |
@@ -29,7 +31,7 @@ Les adresses du contrôleur se déclarent dans `MONAPP_TRUSTED_PROXY_IPS`, une p
 
 La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il est en place **avant** de passer à plusieurs pods : rien ne le contrôle à votre place. Un navigateur qui bloque les cookies tiers n’a pas cette garantie pour un tableau intégré dans une autre page.
 
-## Plusieurs pods, quand D6 sera livrée
+## Passer à plusieurs pods
 
 ### Préparer une fois
 
@@ -67,12 +69,43 @@ oc rollout status deployment/monapp
 | Mesure | Processeur, moyenne de 400 millièmes de cœur par pod | Un pod débordé plafonne vers 0,6 cœur, car il attend sa base : un seuil en pourcentage d’un cœur ne se déclencherait jamais |
 | Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en moins d’une minute |
 | Retirer | 1 pod toutes les 5 min, après 15 min calmes | Un retrait déplace ses tableaux |
-| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : le bail en admet 16 ensemble, et une mise à jour en fait passer jusqu’à 5 de plus |
+| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : 16 tiennent ensemble (`MONAPP_PODS_MAX`), et une mise à jour en fait passer jusqu’à 5 de plus |
 | `POSTGRESQL_MAX_CONNECTIONS` | 250 | 16 connexions par pod au pire, 5 pods de passage, 10 gardées pour l’exploitation, dont 3 réservées par PostgreSQL. Chacune prend de la mémoire à la base : la mesurer. Avec une base fournie, vérifier son vrai `max_connections` |
 
 La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa monapp` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
 
 Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau vit dans un seul pod.
+
+### Servir plus de 11 pods
+
+Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais éprouvé avec de vrais pods au-delà de 8** ; le faire d’abord en recette.
+
+1. Vérifier que PostgreSQL suit : processeur, disque, mémoire. Il est seul à écrire.
+2. Porter `POSTGRESQL_MAX_CONNECTIONS` à 16 par pod, pods de passage compris, plus 10. Changer ce réglage redémarre PostgreSQL.
+3. Mettre `MONAPP_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
+4. Relever `maxReplicas`.
+
+**Revenir à une version sans `MONAPP_PODS_MAX`** (étape de schéma `0005-places` inconnue d’elle) : ramener d’abord `maxReplicas` à 10 et attendre le départ des pods en trop. Elle n’entre que dans les seize premières places.
+
+Au-delà de la limite, un pod refuse de démarrer et le dit : « 16 pods servent déjà cette base ». Les autres continuent.
+
+### Durées relevées
+
+Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que 120 personnes écrivent sur un tableau et qu’un atelier se déroule. Aucune modification confirmée perdue ni doublée.
+
+| Événement | Plus longue attente d’une confirmation |
+|---|---|
+| Pod ajouté | 0,5 s |
+| Pod retiré proprement | 3,2 s |
+| Pod tué | 8 s |
+| Pod figé | 22 s |
+| Pod isolé du réseau | 23 s |
+| PostgreSQL redémarré | 11 s |
+| Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
+
+**Les 22 à 23 s d’un pod figé ou isolé viennent de la page**, qui attend 20 s de silence avant d’ouvrir une autre liaison ; l’autre pod, lui, reprend le tableau en 5 s environ. Il n’est pas raccourci : PostgreSQL met jusqu’à 11 s à redémarrer, et toutes les pages se reconnecteraient d’un coup au pire moment.
+
+Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’à 16 s demandé à un pod isolé. Le détail : [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md).
 
 ### Ce qui peut encore couper
 
@@ -81,7 +114,6 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 - Deux pods se placent sur des nœuds et des zones différents si possible. Sur un seul nœud, ils tombent ensemble.
 - Un pod dont le fil principal se bloque perd ses tableaux après 45 s. Si seule sa liaison à la base ne revient pas, il les garde jusqu’à ce que la sonde de vie l’arrête, deux minutes.
 - Une demande de plus de 12 s, comme un gros téléchargement ou une réponse d’IA, peut être coupée quand son pod s’arrête.
-- Les appels de groupe : refusés à plusieurs pods jusqu’à D6.
 
 ## Surveiller
 

@@ -1,5 +1,5 @@
-# PAS ENCORE. Tout est prêt sauf Canevif, qui refuse de démarrer à plusieurs sur une base : étapes D3 à D6 du lot 44. À ne pas mettre en service.
-# Après elles, l’ordre d’une mise à jour compte : ../../README.md#plusieurs-pods. Pas avec les appels de groupe, qui vivent dans un seul pod.
+# Plusieurs pods sur une même base : un choix de l’exploitation, un seul pod reste la règle. À lire avant : ../../../docs/operations/plusieurs-pods.md.
+# L’ordre d’une mise à jour compte. Pas avec les appels de groupe, qui vivent dans un seul pod : Canevif refuse alors de démarrer.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources: [schema.yaml, reseau.yaml, dimensionnement.yaml]

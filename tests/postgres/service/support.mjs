@@ -72,8 +72,8 @@ export async function until(ready, limit = 15_000) {
 }
 
 /** Un pod d’essai dans son propre processus (pod-process.mjs), prêt à servir. */
-export async function pod(t, database, name, env = {}) {
-  const child = fork(new URL('./pod-process.mjs', import.meta.url), { env: { ...process.env, POD_DATABASE: database, POD_NAME: name, NODE_NO_WARNINGS: '1', ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+export async function pod(t, database, name, { code, ...env } = {}) {
+  const child = fork(code ? join(code, 'tests/postgres/service/pod-process.mjs') : new URL('./pod-process.mjs', import.meta.url), { env: { ...process.env, POD_DATABASE: database, POD_NAME: name, NODE_NO_WARNINGS: '1', ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   const events = [];
   const waiting = new Map();

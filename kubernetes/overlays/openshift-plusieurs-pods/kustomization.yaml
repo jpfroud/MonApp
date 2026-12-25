@@ -1,4 +1,4 @@
-# PAS ENCORE : voir ../../components/plusieurs-pods.
+# À la place de ../openshift, pour servir à plusieurs pods : ../../../docs/operations/plusieurs-pods.md. Jamais essayé sur un vrai OpenShift.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../openshift]

@@ -28,9 +28,9 @@ export const percentile = (values, point) => {
   return sorted.length ? Math.round(sorted[Math.max(0, Math.ceil(sorted.length * point) - 1)] * 10) / 10 : null;
 };
 
-export async function startOrganizationServer(database, { authRateLimit = false, env = {} } = {}) {
+export async function startOrganizationServer(database, { authRateLimit = false, env = {}, podEnv } = {}) {
   const child = fork(fileURLToPath(new URL('./load-organization-server.mjs', import.meta.url)), { env: { ...process.env, NODE_NO_WARNINGS: '1' } });
-  child.send({ database, authRateLimit, env: {
+  child.send({ database, authRateLimit, podEnv, env: {
     MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
     MONAPP_OIDC_CLIENT_ID: 'charge', MONAPP_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', MONAPP_OIDC_AUTO_LOGIN: '1',
     MONAPP_SCIM_DIRECTORY_ID: fixtureDirectory.id, MONAPP_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), MONAPP_SCIM_TOKEN_SHA256: sha256(scimToken),

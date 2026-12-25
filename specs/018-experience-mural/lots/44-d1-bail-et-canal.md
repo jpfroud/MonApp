@@ -29,7 +29,7 @@ Tables ajoutées par l’étape `0002-pods` : `cv_pods`, `cv_leases`, `cv_news`,
 |---|---|
 | `MONAPP_POD_PORT` | Port interne, 4174. Absente : un seul pod, rien de tout ceci n’est chargé |
 | `MONAPP_POD_NAME`, `MONAPP_POD_IP` | Nom et adresse du pod |
-| `MONAPP_PODS_TRIAL=1` avec `NODE_ENV=test` | Réservé aux essais. Sans les deux, `MONAPP_POD_PORT` fait refuser le démarrage |
+| `MONAPP_KEYS` | Clés communes, obligatoires. Le réglage d’essai `MONAPP_PODS_TRIAL` a disparu avec l’[étape D8](44-d8-epreuves.md) |
 
 Un Canevif seul et des pods se refusent l’un l’autre sur une même base. Seize pods au plus.
 
