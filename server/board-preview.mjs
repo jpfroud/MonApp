@@ -17,7 +17,7 @@ const visible = { object: 0.35, point: 0.6, stroke: 0.6, letters: 1.2, crowdedLe
 // Par cellule : un fond, une encre et un texte ; plus les fusions et les tailles.
 const tableStyles = 4 * tableRowLimit * tableColumnLimit;
 /** Temps de préparation accordé à un compte, en millisecondes : relire des aperçus ne doit pas ralentir les autres. */
-const share = { time: 10_000, window: 60_000 };
+export const previewShare = { time: 10_000, window: 60_000 };
 const limits = { objects: 12_000, points: 40_000, labels: 500, letters: 60_000, lines: 4_000, images: 3_000_000, kept: 24 * 1024 ** 2 };
 
 const lineTypes = new Set(['line', 'arrow', 'connector']);
@@ -285,20 +285,22 @@ export function createBoardPreviews(db, { clock = () => performance.now(), readT
   const accounts = new Map();
   let bytes = 0;
 
-  function prepare(boardId, revision, covers, accountId) {
+  function prepare(boardId, revision, covers, accountId, onSpent) {
     const start = clock();
     for (const [id, { until }] of accounts) {
       if (until > start) break;
       accounts.delete(id);
     }
-    const spent = accounts.get(accountId) ?? { until: start + share.window, time: 0 };
-    if (spent.time >= share.time) throw new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.');
+    const spent = accounts.get(accountId) ?? { until: start + previewShare.window, time: 0 };
+    if (spent.time >= previewShare.time) throw new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.');
     accounts.set(accountId, spent);
     const scene = payloads.all(boardId).map(({ payload }) => JSON.parse(payload));
     const objects = boardPreviewObjects(concealCovered(scene, covers).objects);
     const tagColors = carriedTagColors(readTags(boardId), objects);
     const body = Buffer.from(JSON.stringify({ revision, ...packPreview(objects), ...(tagColors.length && { tagColors }) }));
-    spent.time += clock() - start;
+    const time = clock() - start;
+    spent.time += time;
+    onSpent?.(time);
     return body;
   }
 
@@ -309,12 +311,12 @@ export function createBoardPreviews(db, { clock = () => performance.now(), readT
 
   return {
     forget,
-    read(boardId, revision, accountId) {
+    read(boardId, revision, accountId, onSpent) {
       const covers = readCovers(boardId);
       const state = `${revision} ${covers.length ? createHash('sha256').update(JSON.stringify(covers)).digest('hex') : ''}`;
       const known = kept.get(boardId);
       forget(boardId);
-      const body = known?.state === state ? known.body : prepare(boardId, revision, covers, accountId);
+      const body = known?.state === state ? known.body : prepare(boardId, revision, covers, accountId, onSpent);
       kept.set(boardId, { state, body });
       bytes += body.length;
       for (const oldest of kept.keys()) {

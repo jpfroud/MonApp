@@ -32,8 +32,21 @@ const folder = new URL('../server/postgres/schema/', import.meta.url);
 /**
  * Étapes après le socle, dans l’ordre de frozen.mjs : '0002-nom' → le SQL qui mène de l’étape d’avant au schéma que déclare le serveur. Tables,
  * index, vues et déclencheurs nouveaux, déclencheurs remplacés (DROP puis CREATE), colonnes ajoutées (ALTER TABLE … ADD COLUMN).
+ * Ou { sql, service } : `service` est du SQL PostgreSQL, joint tel quel. Il porte les tables cv_… du service, que le stockage ne lit jamais.
  */
-const evolutions = {};
+const sharedState = `
+-- Ce que tous les pods comptent ou gardent ensemble quelques minutes (postgres/shared.mjs). Hors du journal de PostgreSQL : rien ne s’écrit sur disque avant
+-- de répondre, et un arrêt brutal de la base vide ces deux tables. Leurs clés sont des empreintes : ni adresse, ni compte, ni secret lisible.
+CREATE TABLE cv_limits (key bytea PRIMARY KEY, used bigint NOT NULL, granted bigint NOT NULL, until timestamptz NOT NULL);
+ALTER TABLE cv_limits SET UNLOGGED;
+CREATE INDEX cv_limits_until ON cv_limits (until);
+CREATE TABLE cv_oidc_flows (key text PRIMARY KEY, turn text NOT NULL, session_hash text, claimed boolean NOT NULL DEFAULT false, attempts integer NOT NULL DEFAULT 0, sealed bytea NOT NULL, expires_at bigint NOT NULL);
+ALTER TABLE cv_oidc_flows SET UNLOGGED;
+CREATE INDEX cv_oidc_flows_session ON cv_oidc_flows (session_hash);
+`;
+const evolutions = {
+  '0003-secrets-et-limites': { sql: '', service: sharedState },
+};
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,
   'visitor-history-v13': visitorNoteHistoryV13Schema,
@@ -66,7 +79,8 @@ const read = name => { try { return readFileSync(new URL(name, folder), 'utf8');
 export const frozen = JSON.parse(read('empreintes.json') ?? '{}');
 
 /** Joue `sql` sur `db` et rend les deux fichiers de cette étape. */
-export function stepFiles(db, name, sql) {
+export function stepFiles(db, name, given) {
+  const { sql, service = '' } = typeof given === 'string' ? { sql: given } : given;
   const before = new Map(catalogOf(db).map(row => [row.name, row]));
   const former = schemaOf(db);
   db.exec(sql);
@@ -82,7 +96,7 @@ export function stepFiles(db, name, sql) {
   const schema = schemaOf(db);
   const drops = replaced.map(row => `DROP TRIGGER ${row.name}`);
   return new Map([
-    [`${name}.sql`, `${mark}${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...added.flatMap(sql => translate(sql, { schema: former }).statements), ...scriptOf(db, schema, [], skipped)])}`],
+    [`${name}.sql`, `${mark}${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...added.flatMap(sql => translate(sql, { schema: former }).statements), ...scriptOf(db, schema, [], skipped)])}${service}`],
     [`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...added, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`],
   ]);
 }

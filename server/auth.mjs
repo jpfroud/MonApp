@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt as derivePassword, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { databaseLinkLost } from './database.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
 const scrypt = promisify(derivePassword);
@@ -7,7 +8,7 @@ const cookieName = 'monapp_session';
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const attemptWindow = 5 * 60 * 1000;
 // A whole organization can share one address. A sign-in waits as long as this window, so two windows can overlap:
-// twice this ceiling stays under the 1024 pending sign-ins of oidc.mjs, and one address cannot fill them.
+// twice this ceiling stays under the 4096 pending sign-ins of oidc.mjs, and one address cannot fill them.
 const oidcStartsPerAddress = 510;
 // Flows tied to a local password keep the former ceiling.
 const localOidcStartsPerAddress = 60;
@@ -54,34 +55,26 @@ function sessionHash(request) {
   return token && /^[a-z0-9_\-]{43}$/i.test(token) ? tokenDigest(token) : null;
 }
 
-export function createAuth(store, { secureCookies, authRateLimit, clientAddress, passwordRegistration = true }) {
-  const attempts = new Map();
+/** `limits` : celles de tous les pods (shared-limits.mjs). */
+export function createAuth(store, { secureCookies, authRateLimit, limits, clientAddress, passwordRegistration = true }) {
 
-  function increment(key, limit) {
-    const time = Date.now();
-    let bucket = attempts.get(key);
-    if (!bucket || bucket.until <= time) {
-      bucket = { count: 0, until: time + attemptWindow };
-      attempts.set(key, bucket);
-    }
-    if (bucket.count >= limit) {
-      throw new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessaie dans quelques minutes.');
-    }
-    bucket.count++;
-  }
+  const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessaie dans quelques minutes.');
+  const attempts = !authRateLimit ? null : Object.fromEntries(Object.entries({
+    ip: 500, email: 12, join: 60, 'join-ip': 1000, oidc: oidcStartsPerAddress, 'oidc-local': localOidcStartsPerAddress,
+  }).map(([name, most]) => [name, limits.budget(`auth:${name}`, { most, window: attemptWindow, refuse })]));
 
-  function attempt(request, email) {
-    if (!authRateLimit) return;
-    increment(`ip:${clientAddress(request)}`, 500);
-    increment(`email:${email}`, 12);
+  async function attempt(request, email) {
+    if (!attempts) return;
+    await attempts.ip.take(clientAddress(request));
+    await attempts.email.take(email);
   }
 
   /** Entrées par l’adresse d’un tableau : bornées par compte et par adresse réseau, comme les connexions. */
-  function limitBoardJoin(request, userId) {
-    if (!authRateLimit) return;
+  async function limitBoardJoin(request, userId) {
+    if (!attempts) return false;
     // Le compte d’abord : ses essais déjà refusés n’entament pas la part de ses voisins de réseau.
-    increment(`join:${userId}`, 60);
-    increment(`join-ip:${clientAddress(request)}`, 1000);
+    const waited = await attempts.join.take(userId);
+    return await attempts['join-ip'].take(clientAddress(request)) || waited;
   }
 
   function cookie(request, token, maxAge) {
@@ -115,7 +108,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
 
   async function verifyPassword(request, email, input) {
     const password = passwordInput(input, false);
-    attempt(request, email);
+    await attempt(request, email);
     const candidate = store.userByEmail(email);
     const row = candidate && !candidate.password_hash.startsWith('!')
       && !store.scimDirectory.managed(candidate.id) ? candidate : null;
@@ -140,15 +133,16 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
           const email = emailAddress(confirmation.email);
           if (!identity.email || email !== identity.email) throw unavailable();
           const { user, passwordHash } = await verifyPassword(request, email, confirmation.password);
-          if (user.id !== confirmation.accountId) throw unavailable();
-          local = { accountId: user.id, passwordHash, current: confirmation.current };
+          if (user.id !== confirmation.accountId || !await confirmation.current()) throw unavailable();
+          local = { accountId: user.id, passwordHash };
         }
         const result = issueSession(request, response, (previous, hash, createdAt, expiresAt) =>
           store.completeOidcLogin(previous, hash, createdAt, expiresAt, identity, local));
         if (!result) throw unavailable();
         return result;
       } catch (error) {
-        if (error instanceof RequestError && error.status === 429) throw error;
+        // Une base coupée n’est pas un mauvais mot de passe : l’essai n’est pas perdu.
+        if (error.code === databaseLinkLost || error instanceof RequestError && error.status === 429) throw error;
         throw unavailable();
       }
     },
@@ -156,10 +150,8 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
       return issueSession(request, response, (previous, hash, createdAt, expiresAt) => previous === session.hash
         ? store.replaceVerifiedOidcSession(previous, hash, session.user.id, createdAt, expiresAt, proof) : null);
     },
-    throttleOidc(request, { local = false } = {}) {
-      if (!authRateLimit) return;
-      if (local) increment(`oidc-local:${clientAddress(request)}`, localOidcStartsPerAddress);
-      else increment(`oidc:${clientAddress(request)}`, oidcStartsPerAddress);
+    async throttleOidc(request, { local = false } = {}) {
+      await attempts?.[local ? 'oidc-local' : 'oidc'].take(clientAddress(request));
     },
     requireSession(request) {
       const session = readSession(request);
@@ -174,7 +166,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
       const name = personName(input.name);
       const email = nameText(emailAddress(input.email), 'L’adresse e-mail', 254);
       const password = passwordInput(input.password, true);
-      attempt(request, email);
+      await attempt(request, email);
       return startSession(request, response, store.createUser(name, email, await passwordDigest(password)), 'password');
     },
     async login(request, response, input) {
@@ -212,10 +204,6 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
       return hash;
     },
     cleanup() {
-      const time = Date.now();
-      for (const [key, bucket] of attempts) {
-        if (bucket.until <= time) attempts.delete(key);
-      }
       store.deleteExpiredSessions();
     },
   };

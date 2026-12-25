@@ -22,7 +22,6 @@ try {
     onPassages: passages => news.push(['passages', passages]),
     onRestoredCovers: boardId => news.push(['covers', boardId]),
     onObjectsForgotten: boardId => news.push(['objects', boardId]),
-    onLinkUsage: (...usage) => news.push(['usage', usage]),
     publishComments: (boardId, comments) => news.push(['comments', boardId, comments]),
     // Une salle vit dans le fil principal : aucun travail d’un poste ne doit en dépendre.
     visitorBreakoutActive() { throw new Error('Un poste ne connaît pas les sous-groupes en cours.'); },

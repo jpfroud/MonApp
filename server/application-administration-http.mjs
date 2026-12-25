@@ -11,7 +11,7 @@ export async function answerApplicationAdministration({ request, response, url, 
   const session = identify();
   if (!administration.isAdministrator(session.accountId)) return failNotFound();
   response.setHeader('Cache-Control', 'no-store');
-  limit(method === 'GET' ? 'read' : 'issue');
+  await limit(method === 'GET' ? 'read' : 'issue');
   const id = encodedId && segment(encodedId);
   const input = async (parse, size = 1024) => {
     const value = parse(await readJson(request, false, size));
