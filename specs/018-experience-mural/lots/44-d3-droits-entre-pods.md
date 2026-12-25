@@ -60,6 +60,13 @@
 
 @@CHARGE@@
 
+## Avec le relais (D4)
+
+- Une demande de tableau se joue sur le pod qui le tient : c’est lui qui relit les droits et retient la réponse. Le pod d’entrée ne fait que porter.
+- Tableau tenu par un pod isolé : le retrait reçoit 503, la page redemande, et l’autre pod le fait à la fin du bail (4,1 s mesurées).
+- Une page dont le droit est retiré se coupe net si des données l’attendent encore, au lieu de les recevoir d’abord.
+- **Pour D6** : les visites sont refusées à plusieurs pods. Mes deux essais de visiteurs vérifient ce refus ; ils rejouent seuls le parcours complet dès que `visits_unavailable` disparaît.
+
 ## Relectures
 
 Relecture de sécurité indépendante en lecture seule, puis deux passages sur les corrections. Les constats bloquants et importants sont corrigés, avec les essais ci-dessus.

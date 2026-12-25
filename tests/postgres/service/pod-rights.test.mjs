@@ -233,8 +233,16 @@ describe('droits entre pods', { concurrency: 2 }, () => {
       }],
     ]) await t.test(name, async child => {
       const s = await f.board();
-      const issued = await done(b, `/api/boards/${s.board}/visitor-link`, { method: 'POST', person: s.owner, body: { durationHours: 1, role: 'contribute' } });
+      const issued = await done(a, `/api/boards/${s.board}/visitor-link`, { method: 'POST', person: s.owner, body: { durationHours: 1, role: 'contribute' } });
       const entered = await done(a, '/api/visitors/redeem', { method: 'POST', body: { token: issued.data.token } });
+      const look = server => call(server, '/api/visitors/board', { cookie: entered.cookie, headers: { 'X-MonApp-Visit': entered.data.linkId } });
+      if ((await look(a)).data.code === 'visits_unavailable') { // Aucune visite à plusieurs pods avant D6 ; ce qui suit se rejoue dès qu’elles rouvrent.
+        const refused = page(child, a, '/api/visitors/live', entered.cookie);
+        assert.equal(await until(() => refused.refused), 503);
+        assert.ok((await act(s, entered.data.linkId)).status < 300);
+        for (const server of [a, b]) assert.equal((await look(server)).status, 503);
+        return child.diagnostic('visites refusées à plusieurs pods : parcours complet non joué');
+      }
       const visitor = page(child, a, '/api/visitors/live', entered.cookie);
       await until(() => visitor.socket.readyState === WebSocket.OPEN);
       visitor.send({ type: 'join', linkId: entered.data.linkId });
@@ -243,7 +251,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
       assert.ok((await act(s, entered.data.linkId)).status < 300);
       const seen = visitor.inbox.length;
       host.send({ type: 'op', draftScope: host.scope, op: sticky('secret') });
-      for (const server of [a, b]) assert.ok((await call(server, '/api/visitors/board', { cookie: entered.cookie, headers: { 'X-MonApp-Visit': entered.data.linkId } })).status >= 400);
+      for (const server of [a, b]) assert.ok((await look(server)).status >= 400);
       await until(() => visitor.closed);
       assert.deepEqual(visitor.inbox.slice(seen).filter(({ type }) => type !== 'ended'), []);
     });
@@ -264,16 +272,20 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     assert.ok(stopped.took > 2500 && stopped.took < 15_000, `${stopped.took} ms`);
   });
 
-  for (const [what, fail] of [
-    ['isolé de la base', async f => { await f.link.cut(); return () => f.link.restore(); }],
-    ['figé', async f => { f.a.child.kill('SIGSTOP'); return () => f.a.child.kill('SIGCONT'); }],
+  for (const [what, fail, act] of [
+    // Porté au pod du tableau (D4), qui ne peut plus répondre : la page redemande, et l’autre pod prend le tableau à la fin du bail.
+    ['isolé de la base', async f => { await f.link.cut(); return () => f.link.restore(); }, (f, s) => until(async () => {
+      const answer = await call(f.b, `/api/boards/${s.board}/share?member=${s.guest.id}`, { method: 'DELETE', person: s.owner });
+      return answer.status !== 503 && answer;
+    }, 30_000)],
+    ['figé', async f => { f.a.child.kill('SIGSTOP'); return () => f.a.child.kill('SIGCONT'); }, (f, s) => call(f.b, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} })],
   ]) test(`pod ${what} : la réponse attend la fin de son bail, et il ne livre plus rien ensuite`, options, async t => {
     const f = await scene(t, { through: what.startsWith('isolé') });
     const s = await f.board();
     const [host, target] = [await boardPage(t, f.a, s.board, s.owner), await boardPage(t, f.a, s.board, s.guest)];
     const undo = await fail(f);
     const since = performance.now();
-    const answer = await call(f.b, `/api/boards/${s.board}/share?member=${s.guest.id}`, { method: 'DELETE', person: s.owner });
+    const answer = await act(f, s);
     const took = performance.now() - since;
     assert.equal(answer.status, 200);
     assert.ok(took > 1000 && took < 15_000, `${took} ms`);
@@ -286,7 +298,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     await pause(500);
     assert.equal(await f.count(s.board, 'apres'), 0);
     const again = page(t, f.a, `/api/boards/${s.board}/live`, s.guest.cookie);
-    assert.ok([404, 500, 503].includes(await until(() => again.refused)));
+    assert.ok([401, 404, 500, 503].includes(await until(() => again.refused)));
   });
 
   test('sans bail, un pod n’envoie plus rien, avant même de savoir qu’il l’a perdu', options, async t => {
@@ -318,12 +330,11 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     t.after(held.release);
     const late = page(t, f.a, `/api/boards/${s.board}/live?accountId=${s.guest.id}`, s.guest.cookie);
     await until(() => held.waiting());
-    const answer = await call(f.b, `/api/boards/${s.board}/share?member=${s.guest.id}`, { method: 'DELETE', person: s.owner });
-    assert.equal(answer.status, 200);
+    await done(f.b, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} }); // Joué sur l’autre pod : rien ne le porte à celui du tableau.
     assert.ok(await held.waiting(), 'l’ouverture devait durer plus que le retrait');
     await held.release();
     await until(() => late.closed);
-    assert.deepEqual([late.refused, late.inbox], [404, []]);
+    assert.deepEqual([late.refused, late.inbox], [401, []]);
     assert.equal(host.closed, false);
     // Un retrait sur un autre tableau ne retarde ni ne refuse une ouverture.
     const other = await f.board();
@@ -331,7 +342,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     t.after(again.release);
     const kept = page(t, f.a, `/api/boards/${other.board}/live?accountId=${other.guest.id}`, other.guest.cookie);
     await until(() => again.waiting());
-    await done(f.b, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} });
+    await done(f.b, '/api/auth/logout', { method: 'POST', person: s.owner, body: {} });
     await again.release();
     assert.equal((await kept.first('snapshot')).board.role, 'editor');
   });

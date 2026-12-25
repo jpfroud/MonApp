@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt as derivePassword, timingSafeEqual } fr
 import { promisify } from 'node:util';
 import { asks } from './asker.mjs';
 import { databaseLinkLost } from './database.mjs';
+import { encryptedOf } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
 const scrypt = promisify(derivePassword);
@@ -79,7 +80,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
   }
 
   function cookie(request, token, maxAge) {
-    const secure = secureCookies || request.socket.encrypted;
+    const secure = secureCookies || encryptedOf(request);
     return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
   }
 

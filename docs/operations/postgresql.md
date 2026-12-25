@@ -150,7 +150,7 @@ rm -r "$cles"
 2. échanger les deux : la nouvelle signe, l’ancienne se relit encore ;
 3. retirer `accepted`. Les liens visiteurs émis sous l’ancienne clé s’ouvrent toujours ; leur adresse ne se réaffiche plus.
 
-Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : passer directement à une nouvelle clé, sans `accepted`, puis révoquer les liens visiteurs. Une clé changée ne ferme aucun lien.
+Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : arrêter tous les pods, mettre une nouvelle clé sans `accepted`, redémarrer, puis révoquer les liens visiteurs. Pod par pod, c’est refusé : un pod dont la clé diffère de celle des pods en service ne démarre pas et le dit (`MONAPP_KEYS : ce pod n’a pas la même clé…`). S’il ne peut joindre un pod en service par le port interne, il refuse aussi, après une minute. Une clé changée ne ferme aucun lien.
 
 ### Ce que les pods comptent ensemble
 
