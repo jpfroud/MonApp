@@ -49,7 +49,7 @@ import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { coveredByGrid } from './grid-cover';
 import { fitToView } from './view-fit';
-import { isCompactBoard } from './use-compact-board';
+import { isCompactBoard, isTouchScreen } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { gridAbove, othersOf, overGrid, wideForGridNotice } from './grid-others';
@@ -4557,8 +4557,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function fit(toScale?: number, animate = false) {
-    // Une barre arrivée après le tableau, comme celle d’un visiteur, n’a pas encore été mesurée.
-    measureControls.current?.();
+    // Une barre arrivée après le tableau, comme celle d’un visiteur, n’a pas encore été mesurée. Un tableau vide garde son origine au milieu.
+    if (orderedObjects.current.length) measureControls.current?.();
     const { width, height } = dimensions.current;
     const frame = current.current.navigationFrame ?? activeBoardBounds();
     if (frame) {
@@ -4609,10 +4609,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /**
    * Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge.
-   * `whole` : ce que l’on va écrire se montre en entier.
+   * `whole` : ce que l’on va écrire se montre en entier ; au doigt ou sur un petit écran, il revient au milieu, au-dessus du clavier.
    */
   function revealBox(box: FrameBounds, whole = false) {
     if (current.current.viewLocked) return false;
+    if (whole && (isCompactBoard() || isTouchScreen())) {
+      const { width, height } = dimensions.current;
+      const [start, end] = [toScreen(box, viewport.current), toScreen({ x: box.x + box.w, y: box.y + box.h }, viewport.current)];
+      if (start.x >= 16 && start.y >= 16 && end.x <= width - 16 && end.y <= height - 16) return false;
+      centerObject(box);
+      return true;
+    }
     // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
     const view = cameraTarget('command');
     const shown = shownArea(view);
