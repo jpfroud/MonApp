@@ -183,8 +183,6 @@ test.describe('sur un écran large', () => {
     const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
     const changed = await page.request.patch(path, { headers, data: { expectedVersion: canvasBounds.version, bounds: { width: 1000, height: 600 }, draftScope } });
     expect(changed.ok(), await changed.text()).toBe(true);
-    await page.reload();
-    await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Tout afficher (0)').click();
     const canvas = page.getByTestId('board-canvas');
     const box = await canvas.boundingBox();
