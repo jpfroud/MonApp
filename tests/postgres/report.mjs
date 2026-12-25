@@ -14,6 +14,12 @@ const failures = [];
 const expected = [];
 const outdated = [];
 const cut = [];
+/** Les essais d’un groupe viennent avant la ligne du groupe : sans eux, le rapport ne dirait ni lequel échoue, ni pourquoi. */
+function within(text, name) {
+  const [, group = ''] = text.split(`\n# Subtest: ${name}\n`);
+  return group.split(/^(?=(?:not )?ok )/mu)[0].split(/^(?= {4}(?:not ok |ok |# Subtest))/mu).filter(part => part.startsWith('    not ok '))
+    .map(part => part.replace(/^    not ok \d+ - (.*)\n([^]*?^ *error: )(\|-\n +|['"]?)/mu, (_, inner, head, open) => `${head}${open}${inner} : `)).join('');
+}
 const ending = (file, text) => cut.push(`${file.slice(0, -4)} :\n${text.split('\n').slice(-40).join('\n').slice(-4000)}`);
 for (const file of readdirSync(folder).filter(item => item.endsWith('.tap') && wanted.has(item.slice(0, -4)))) {
   const text = readFileSync(join(folder, file), 'utf8');
@@ -22,7 +28,7 @@ for (const file of readdirSync(folder).filter(item => item.endsWith('.tap') && w
   for (const key of Object.keys(totals)) totals[key] += found[key] ?? 0;
   for (const block of text.split(/^(?=not ok )/mu).slice(1)) {
     const name = /^not ok \d+ - (.*)/u.exec(block)?.[1];
-    const errors = [...block.split(/^ok /mu)[0].matchAll(/^ *error: (?:'(.*)'|"(.*)"|\|-\n((?: +.*\n){1,12}))/gmu)].map(match => (match[1] ?? match[2] ?? match[3]).trim().replace(/\s+/gu, ' ')).filter(item => !/subtests? failed/u.test(item));
+    const errors = [...(within(text, name) + block.split(/^ok /mu)[0]).matchAll(/^ *error: (?:'(.*)'|"(.*)"|\|-\n((?: +.*\n){1,12}))/gmu)].map(match => (match[1] ?? match[2] ?? match[3]).trim().replace(/\s+/gu, ' ')).filter(item => !/subtests? failed/u.test(item));
     // Un essai de la liste qui échoue pour une autre raison que la sienne compte comme un échec.
     const { reason: known, sign } = gaps[file.slice(0, -4)]?.[name] ?? {};
     if (known && sign.test(block)) expected.push([file, name, known]);
