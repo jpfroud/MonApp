@@ -27,7 +27,7 @@
 - **Annonce perdue** : D1 relit en 2 s. Si elle manque encore, le pod qui répond la renvoie après 3 s.
 - **Sans certitude après 60 s**, la réponse ne part pas : la connexion se ferme, et la page redemande.
 - **Une lecture en route pendant un retrait** se revérifie avant de partir.
-- **Une réponse partie vers un client lent** s’arrête si le droit n’est plus certain. La route déclare les tableaux qu’elle montre (`reads`, `asker.mjs`) ; ce qu’on ne sait pas rattacher à une personne, une visite par exemple, se coupe à tout retrait.
+- **Une réponse partie vers un client lent** s’arrête si le droit n’est plus certain. La route déclare les tableaux qu’elle montre (`reads`, `asker.mjs`) ; ce qu’on ne sait pas rattacher à une personne, un jeton par exemple, se coupe à tout retrait.
 - **Effacer ce qui est déjà échu n’est pas un retrait** : l’entrée d’un visiteur ou une connexion ne fait relire personne.
 - **Une ouverture en cours pendant un retrait** se relit avant d’entrer dans la salle.
 - Les annonces portent des identifiants seulement.
@@ -58,7 +58,16 @@
 
 **Ces essais échouent bien quand la garantie manque.** J’ai retiré tour à tour la vérification de la personne, l’attente de la réponse, la revue des pages, le silence sans bail, la relecture d’une ouverture, le renvoi de l’annonce et l’annonce des avis : au moins un essai a échoué chaque fois. Deux de ces retraits passaient d’abord inaperçus ; ils ont maintenant un essai qui ne dépend plus du hasard.
 
-**Pas encore concluante** : à refaire sans rien lancer à côté. Accusé, médiane 108 à 111 ms avant, 108 à 120 ms après ; 95e centile 146 à 226 ms avant, 177 à 302 ms après.
+**Charge : pas de régression.** 120 éditeurs, 5 000 objets, 35 s, avant et après D3, ordre alterné, rien d’autre sur la machine. Un passage « avant », gêné par une vérification de types, est écarté.
+
+| | Accusé, médiane | Accusé, 95e centile | Ouverture, 95e centile | Processeur |
+|---|---|---|---|---|
+| Un seul pod, avant (3) | 116 à 118 ms | 259 à 513 ms | 1,30 à 1,55 s | 26 à 27 % |
+| Un seul pod, après (4) | 115 à 117 ms | 319 à 466 ms | 1,35 à 1,44 s | 25 à 28 % |
+| Bail tenu, avant (3) | 119 à 123 ms | 438 à 566 ms | 1,34 à 1,58 s | 28 à 29 % |
+| Bail tenu, après (3) | 117 à 122 ms | 395 à 636 ms | 1,44 à 1,47 s | 27 à 29 % |
+
+Le banc demande 250 ms au 95e centile. **Aucun passage ne le tient ici, avant D3 compris** : l’écart vient de cette machine ou d’un changement antérieur, à départager par la CI.
 
 ## Avec le relais (D4)
 
@@ -75,7 +84,7 @@ La huitième préversion laissait finir un envoi commencé avant le retrait : 30
 
 - **Page en direct** : le motif part, puis la liaison se coupe 1 s après au plus. Une page trop lente pour lire le motif demande au serveur ce qu’elle peut encore ouvrir, et l’affiche.
 - **Réponse en route** (`server/lasting-answers.mjs`) : elle relit son droit chaque seconde et s’arrête s’il n’est plus là. Une réponse déjà partie ne coûte rien.
-- **Visites** : chacune relit le droit qui montre sa réponse. Fermer les commentaires n’arrête que les commentaires.
+- **Visites** : chacune relit le droit qui montre sa réponse. Un lien ramené à la lecture arrête présentation, votes et commentaires, pas le tableau.
 
 ## Relectures
 
@@ -106,10 +115,10 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - Avec la connexion d’organisation, la revue relit chaque page une à une.
 - La réponse à une écriture, déjà partie du pod du tableau quand le retrait arrive, peut encore passer par le pod d’entrée : quelques millisecondes, le temps du trajet. La couper ferait perdre sa réponse à une personne qui quitte elle-même un tableau.
 - Un pod isolé de la base coupe toutes les pages, y compris celles qu’il ne fait que porter.
-- À un seul pod, une liste de tableaux ou la réponse à une écriture ne relit que la session. Un jeton `/api/v1` ou un contenu intégré n’y est pas relu en route.
+- À un seul pod, une liste (tableaux, recherche, bibliothèque, modèles, archives) ou la réponse à une écriture ne relit que la session. Un jeton `/api/v1`, un contenu intégré ou la réponse à un participant n’y est pas relu en route.
 - À un seul pod, une base muette ne coupe personne tant qu’elle se tait.
 - Une session remplacée pendant un export (nouvelle connexion, preuve d’identité) arrête cet export : il se relance.
 - Un lien visiteur ramené à la lecture ne coupe pas une lecture du tableau déjà en route. Présentation, votes et commentaires s’arrêtent.
-- Une réponse lente sans compte connu (contenu intégré, jeton `/api/v1`, participant) ou sans tableau déclaré se coupe à tout retrait : la page redemande.
+- À plusieurs pods, une réponse lente sans compte connu (contenu intégré, jeton `/api/v1`, participant) ou sans tableau déclaré se coupe à tout retrait : la page redemande.
 - Un rôle abaissé, de l’édition à la lecture, ne coupe pas un envoi déjà en route : la personne garde le droit de lire.
 - Demandes d’un tableau relayées à son pod : D4. Appels et visites : D6. Aucun essai sur un vrai cluster.

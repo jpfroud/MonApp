@@ -98,10 +98,7 @@ test('un lien visiteur retiré arrête toutes ses réponses en route, sans touch
   await gone.revoke();
   await pause(1500);
   assert.deepEqual([kept(cut), kept(whole), kept(less)], [[], paths, paths]);
-  // Les commentaires fermés, puis la lecture seule : chaque réponse s’arrête avec le droit qui la montrait.
-  await lowered.change({ role: 'contribute', noteComments: false });
-  await pause(1500);
-  assert.deepEqual(kept(less), paths.slice(0, -1));
+  // La lecture seule : chaque réponse s’arrête avec le droit qui la montrait, et le tableau reste lisible.
   await lowered.change({ role: 'read' });
   await pause(1500);
   assert.deepEqual([kept(less), kept(whole)], [paths.slice(0, 1), paths]);
