@@ -46,6 +46,8 @@ Relecture par `enterprise-security-reviewer` : aucun bloquant. Corrigés : annul
 
 Seconde relecture, par `enterprise-reviewer`, sur ces ajouts : aucun bloquant, deux importants, six mineurs, tous corrigés. Une flèche collée deux fois se cachait sous elle-même ; plusieurs images collées, souris dans la marge d’un canevas borné, se perdaient sans message. Mineurs : zone collée dans une grande zone, fichier collé sous la souris, souris sur sa propre note privée, vue des visiteurs, original plus grand que la vue, note privée en bas du canevas.
 
+Troisième relecture, des corrections de la seconde : aucun bloquant. Corrigés : deux flèches copiées ensemble se cachaient encore ; un objet de la taille d’une flèche s’en écartait ; un arrondi pouvait refuser des images au bord du canevas. Laissé, mineur : pendant le mode privé, coller sur sa propre grande forme privée pose à côté d’elle.
+
 ## Essais
 
 - Après la fusion : `free-place`, `voting`, `new-area-table-typing` et `visitor-without-facilitation` sous trois moteurs, 129 réussis, aucun échec.

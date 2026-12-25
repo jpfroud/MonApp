@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { places } from './canvas-bounds.ts';
+import { isConnectionLine } from './connection-line.ts';
 import { selectionBounds } from './selection-scale.ts';
 import { inside, unaimedPlace } from './unaimed-place.ts';
 import type { Place } from './free-place.ts';
@@ -30,11 +31,12 @@ export function createUnaimedLanding(around: () => Surroundings) {
     const objects = unaimed.has(point) ? boxes(made) : [];
     if (!objects.length) return { made, show: still };
     const { objects: scene, covers, view, limit, spacing, show } = around();
-    const box = selectionBounds(places(objects));
+    const laid = places(objects);
+    const box = selectionBounds(laid);
     const shown = view();
     // La personne a déplacé sa vue pendant la lecture d’un fichier : il arrive là où elle l’a demandé, sans la ramener.
     const seen = shown && inside(shown, { ...point, w: 0, h: 0 }) ? shown : undefined;
-    const corner = unaimedPlace(scene(), box, { view: seen, limit: within ?? limit(), spacing: spacing(), covers: covers(), apart: unaimed.get(point) === 'apart', aimed: unaimed.get(point) === 'under', zones: objects.some(({ type }) => type === 'frame') });
+    const corner = unaimedPlace(scene(), box, { view: seen, limit: within ?? limit(), spacing: spacing(), covers: covers(), apart: unaimed.get(point) === 'apart', aimed: unaimed.get(point) === 'under', lines: laid.filter((_, index) => isConnectionLine(objects[index])), zones: objects.some(({ type }) => type === 'frame') });
     const [dx, dy] = [corner.x - box.x, corner.y - box.y];
     let landed = made;
     if (dx || dy) {

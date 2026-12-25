@@ -274,7 +274,7 @@ import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { useUnaimedLanding } from './use-unaimed-landing';
 import { usePastingPoint } from './use-pasting-point';
-import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget, settleInCanvas } from './canvas-bounds';
 import { drawingChoiceFields, withoutHandRoute } from './drawing-choices';
 import { turnedAngle, type TurnedPlace } from './turn-selection';
 import { TurnDialog, turnableObjects, turnLabel } from './TurnDialog';
@@ -15991,8 +15991,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         });
         if (cursorChatPrivate.current) { void holdLocalImages(files, point); return; }
         if (!images.length || !stillCurrent()) return;
-        const { made: placements, show } = landing.land(point, at => placeImageDropBatch(images, at), made => made);
+        const { made, show } = landing.land(point, at => placeImageDropBatch(images, at), all => all);
         const latestBounds = declaredCanvasBoundsRef.current;
+        const placements = latestBounds ? settleInCanvas(made, latestBounds) : made;
         if (latestBounds && placements.some(image => !canvasBoundsContainTarget(latestBounds, image))) {
           setNotice(t('Toutes les images doivent tenir dans le canevas. Déposez-les plus près du centre.'));
           return;
