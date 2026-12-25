@@ -1,5 +1,4 @@
 -- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.
-
 -- Ce que tous les pods comptent ou gardent ensemble quelques minutes (postgres/shared.mjs). Hors du journal de PostgreSQL : rien ne s’écrit sur disque avant
 -- de répondre, et un arrêt brutal de la base vide ces deux tables. Leurs clés sont des empreintes : ni adresse, ni compte, ni secret lisible.
 CREATE TABLE cv_limits (key bytea PRIMARY KEY, used bigint NOT NULL, granted bigint NOT NULL, until timestamptz NOT NULL);

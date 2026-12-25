@@ -32,20 +32,11 @@ const folder = new URL('../server/postgres/schema/', import.meta.url);
 /**
  * Étapes après le socle, dans l’ordre de frozen.mjs : '0002-nom' → le SQL qui mène de l’étape d’avant au schéma que déclare le serveur. Tables,
  * index, vues et déclencheurs nouveaux, déclencheurs remplacés (DROP puis CREATE), colonnes ajoutées (ALTER TABLE … ADD COLUMN).
- * Ou { sql, service } : `service` est du SQL PostgreSQL, joint tel quel. Il porte les tables cv_… du service, que le stockage ne lit jamais.
+ * `service` : du SQL de PostgreSQL envoyé tel quel, pour ce que le serveur ne déclare pas à SQLite (tables et fonctions cv_…).
  */
-const sharedState = `
--- Ce que tous les pods comptent ou gardent ensemble quelques minutes (postgres/shared.mjs). Hors du journal de PostgreSQL : rien ne s’écrit sur disque avant
--- de répondre, et un arrêt brutal de la base vide ces deux tables. Leurs clés sont des empreintes : ni adresse, ni compte, ni secret lisible.
-CREATE TABLE cv_limits (key bytea PRIMARY KEY, used bigint NOT NULL, granted bigint NOT NULL, until timestamptz NOT NULL);
-ALTER TABLE cv_limits SET UNLOGGED;
-CREATE INDEX cv_limits_until ON cv_limits (until);
-CREATE TABLE cv_oidc_flows (key text PRIMARY KEY, turn text NOT NULL, session_hash text, claimed boolean NOT NULL DEFAULT false, attempts integer NOT NULL DEFAULT 0, sealed bytea NOT NULL, expires_at bigint NOT NULL);
-ALTER TABLE cv_oidc_flows SET UNLOGGED;
-CREATE INDEX cv_oidc_flows_session ON cv_oidc_flows (session_hash);
-`;
 const evolutions = {
-  '0003-secrets-et-limites': { sql: '', service: sharedState },
+  '0002-pods': { service: readFileSync(new URL('../server/postgres/pods.sql', import.meta.url), 'utf8') },
+  '0003-secrets-et-limites': { service: readFileSync(new URL('../server/postgres/shared.sql', import.meta.url), 'utf8') },
 };
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,
@@ -79,8 +70,7 @@ const read = name => { try { return readFileSync(new URL(name, folder), 'utf8');
 export const frozen = JSON.parse(read('empreintes.json') ?? '{}');
 
 /** Joue `sql` sur `db` et rend les deux fichiers de cette étape. */
-export function stepFiles(db, name, given) {
-  const { sql, service = '' } = typeof given === 'string' ? { sql: given } : given;
+export function stepFiles(db, name, sql, service = '') {
   const before = new Map(catalogOf(db).map(row => [row.name, row]));
   const former = schemaOf(db);
   db.exec(sql);
@@ -96,7 +86,7 @@ export function stepFiles(db, name, given) {
   const schema = schemaOf(db);
   const drops = replaced.map(row => `DROP TRIGGER ${row.name}`);
   return new Map([
-    [`${name}.sql`, `${mark}${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...added.flatMap(sql => translate(sql, { schema: former }).statements), ...scriptOf(db, schema, [], skipped)])}${service}`],
+    [`${name}.sql`, `${mark}${service}${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...added.flatMap(sql => translate(sql, { schema: former }).statements), ...scriptOf(db, schema, [], skipped)])}`],
     [`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...added, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`],
   ]);
 }
@@ -118,7 +108,7 @@ export function frozenFiles() {
     if (!files.get('0001-socle.sql').startsWith(compatibility)) throw new Error('compatibility.sql a changé après le gel du socle : porter la fonction dans une étape de plus.');
     db.exec('PRAGMA foreign_keys = OFF');
     for (const sql of socle) db.exec(sql);
-    for (const [name, sql] of Object.entries(evolutions)) keep(stepFiles(db, name, sql));
+    for (const [name, { sql = '', service }] of Object.entries(evolutions)) keep(stepFiles(db, name, sql, service));
     const wanted = new Map(catalogOf(declared).map(row => [row.name, row.sql]));
     const given = new Map(catalogOf(db).map(row => [row.name, row.sql]));
     const apart = [...new Set([...wanted.keys(), ...given.keys()])].filter(name => wanted.get(name) !== given.get(name));

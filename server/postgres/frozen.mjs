@@ -3,7 +3,8 @@
  * — `<nom>.sql`, ce que PostgreSQL reçoit ;
  * — `<nom>.sqlite.json`, la même étape dite à SQLite. Une base SQLite vide, en mémoire, répond ainsi aux questions du serveur sur le
  *   schéma, juge la syntaxe et nomme les colonnes. Aucune ligne n’y entre jamais.
- * Une étape publiée ne change plus : une évolution s’ajoute dans une étape de plus. La table cv_schema dit lesquelles sont installées.
+ * Une étape publiée ne change plus : une évolution s’ajoute dans une étape de plus. La table cv_schema dit si le socle et les contrats sont
+ * installés, cv_steps les étapes suivantes (pods.sql).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { Schema, translate } from './dialect.mjs';
 import { Footprints } from './footprint.mjs';
 
 /** À installer partout, dans cet ordre. */
-export const migrations = ['0001-socle', '0003-secrets-et-limites'];
+export const migrations = ['0001-socle', '0002-pods', '0003-secrets-et-limites'];
 /** Contrats facultatifs : chacun ouvre une fonction, et ne s’installe que sur décision ou parce que la base l’a déjà. */
 export const contracts = ['organization-sso', 'visitor-history-v13', 'facilitator-lock-v3', 'sticky-reaction-counters', 'sticky-reaction-compensation',
   'workspace-administration', 'visitor-options', 'space-openings', 'application-administration'];
@@ -40,14 +41,24 @@ export function plan(wanted = []) {
 }
 
 const refusal = message => Object.assign(new Error(message), { code: 'postgres_schema_incompatible' });
-/** `installed` : lignes de cv_schema. Servir une base d’une autre version écrirait des données que l’une des deux comprend mal. */
+/** Étapes installées, dans l’ordre de ce fichier : le socle et les contrats, puis ce que cv_steps ajoute, s’il existe. */
+export const installedSql = { kept: 'SELECT name, digest, NULL AS needs FROM cv_schema ORDER BY rank', later: 'SELECT name, digest, needs FROM cv_steps ORDER BY rank',
+  hasLater: "SELECT to_regclass('public.cv_steps') IS NOT NULL AS present" };
+const order = [...migrations, ...contracts];
+export const inOrder = steps => steps.toSorted((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+/**
+ * `installed` : lignes de cv_schema et de cv_steps. Une étape venue d’une version plus récente ne gêne pas si elle n’a fait qu’ajouter, ce que
+ * dit son `needs` ; tout autre écart est refusé : les deux versions écriraient des données que l’une des deux comprend mal. Rend les étapes connues.
+ */
 export function requireInstalled(installed) {
-  for (const { name, digest } of installed) {
-    if (![...migrations, ...contracts].includes(name)) throw refusal(`La base PostgreSQL porte l’étape « ${name} », inconnue de cette version de Canevif. Utiliser une version au moins aussi récente.`);
+  const known = installed.filter(({ name, needs }) => order.includes(name) || !needs || !migrations.includes(needs));
+  for (const { name, digest } of known) {
+    if (!order.includes(name)) throw refusal(`La base PostgreSQL porte l’étape « ${name} », inconnue de cette version de Canevif. Utiliser une version au moins aussi récente.`);
     if (digest !== step(name).digest) throw refusal(`L’étape « ${name} » de la base PostgreSQL diffère de celle de cette version de Canevif.`);
   }
   const missing = migrations.filter(name => !installed.some(item => item.name === name));
   if (missing.length) throw refusal(`Le schéma PostgreSQL n’est pas à jour (${missing.join(', ')}). Lancer d’abord : node server/postgres/manage.mjs migrate.`);
+  return known;
 }
 
 export const catalogSql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'sqlite_sequence' AND name NOT LIKE '%\\_fts\\_%' ESCAPE '\\'";

@@ -203,8 +203,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       response.setHeader('Set-Cookie', cookie(request, '', 0));
       return hash;
     },
-    cleanup() {
-      store.deleteExpiredSessions();
-    },
+    /** Efface, dans la base, les sessions échues ; un seul pod le fait. */
+    cleanup() { store.deleteExpiredSessions(); },
   };
 }

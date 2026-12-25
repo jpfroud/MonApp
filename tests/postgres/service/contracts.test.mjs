@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createStore } from '../../../server/store.mjs';
-import { contracts, plan } from '../../../server/postgres/frozen.mjs';
+import { contracts, migrations, plan } from '../../../server/postgres/frozen.mjs';
 import { query, serviceBase } from './support.mjs';
 
-const installed = async base => (await query(base.name, 'SELECT name FROM cv_schema ORDER BY rank')).map(({ name }) => name);
+const installed = async base => (await query(base.name, 'SELECT name FROM cv_schema UNION ALL SELECT name FROM cv_steps')).map(({ name }) => name).toSorted((a, b) => order.indexOf(a) - order.indexOf(b));
+const order = [...migrations, ...contracts];
 
 for (const ranking of [false, true]) test(`le service démarre avec chaque contrat, seul ou accumulé, classement du quiz ${ranking ? 'allumé' : 'éteint'}`, { timeout: 120_000 }, async t => {
   const served = base => {

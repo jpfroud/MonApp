@@ -15,6 +15,8 @@
  *
  * Sans poste (fichier SQLite, options d’un essai, postes pas encore ouverts), chaque travail se joue sur place et `done` est appelé avant
  * le retour de `run`.
+ *
+ * `pods` (pods.mjs) : chaque travail part avec le numéro de ce pod et celui du bail de son tableau, que PostgreSQL vérifie s’il écrit.
  */
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
@@ -44,7 +46,7 @@ export function deskOptions(options) {
   try { return structuredClone(options.map(item => item ?? {})); } catch { return undefined; }
 }
 
-export function createBoardDesks({ store, dbPath, options, count, publishComments = () => {}, forgetScene = () => {}, onLost = () => {}, report = error => console.error('MonApp desks:', error.code ?? error.name) }) {
+export function createBoardDesks({ store, dbPath, options, count, publishComments = () => {}, forgetScene = () => {}, onLost = () => {}, pods, report = error => console.error('MonApp desks:', error.code ?? error.name) }) {
   const desks = new Set();
   const lines = new Map(); // Clé de file → { boardId, jobs, running, writing, held, urgent }.
   const bell = new Int32Array(new SharedArrayBuffer(4));
@@ -60,7 +62,9 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     line.held++;
     const outer = line.urgent;
     line.urgent = [];
-    try { job.done(error, value, job.stale); }
+    // Une réponse peut arriver pendant qu’un autre tableau écrit : elle ne se juge pas sur le bail de celui-là.
+    const answer = () => job.done(error, value, job.stale);
+    try { if (pods) pods.guard(undefined, answer); else answer(); }
     catch (thrown) { report(thrown); }
     line.held--;
     line.jobs.unshift(...line.urgent);
@@ -69,7 +73,8 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   }
 
   function spread(events, from) {
-    const shared = events.filter(([kind]) => kind !== 'comments');
+    const shared = events.filter(([kind]) => kind !== 'comments' && kind !== 'wake');
+    if (pods && events.some(([kind]) => kind === 'wake')) pods.wake();
     if (from) {
       hearNews(store, events);
       for (const [kind, value, more] of events) {
@@ -111,7 +116,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   function open(slot, pause = 1000) {
     const { port1: port, port2 } = new MessageChannel();
     const worker = new Worker(new URL('./desk-worker.mjs', import.meta.url), {
-      workerData: { port: port2, bell, dbPath, options, epoch: store.serviceEpoch(), slot }, transferList: [port2], execArgv: ['--disable-warning=ExperimentalWarning'],
+      workerData: { port: port2, bell, dbPath, options, epoch: store.serviceEpoch(), slot, ...(pods && { passport: pods.passport() }) }, transferList: [port2], execArgv: ['--disable-warning=ExperimentalWarning'],
     });
     const desk = { slot, port, worker, pause, over: false, job: undefined, since: 0 };
     // Tant que le poste s’ouvre, le processus l’attend ; ensuite, il peut se terminer sans lui.
@@ -173,7 +178,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
       job.rank = ++rank;
       desk.job = job;
       desk.since = performance.now();
-      desk.port.postMessage({ rank: job.rank, name: job.name, boardId: job.boardId, args });
+      desk.port.postMessage({ rank: job.rank, name: job.name, boardId: job.boardId, args, ...(pods && { passport: pods.passport(job.boardId) }) });
     }
   }
 

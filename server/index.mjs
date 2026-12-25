@@ -108,10 +108,11 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
+import { openPods, podSettings } from './pods.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
-import { configuredDatabase, databaseLinkLost, databaseTaken, openShared } from './database.mjs';
+import { configuredDatabase, databaseLinkLost, databaseTaken, isLeaseLost, openShared } from './database.mjs';
 import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
@@ -368,7 +369,7 @@ export function createMonAppServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.MONAPP_PREVIOUS_STATIC,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -477,7 +478,7 @@ export function createMonAppServer({
   /** Les mêmes règles pour le stockage de ce fil et pour celui des postes. */
   const storeRules = {
     // Un port interne annonce plusieurs pods : chacun doit relire ce que signe un autre.
-    processSecret: processSecret(env, { required: env.MONAPP_POD_PORT !== undefined }),
+    processSecret: processSecret(env, { required: Boolean(env.MONAPP_POD_PORT) }),
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
@@ -488,8 +489,13 @@ export function createMonAppServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
   let desks, live;
+  // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
+  const podSetting = podSettings(podEnv ?? env);
+  const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
+  /** Les tâches de fond communes ne tournent que sur un pod. */
+  const tends = () => !pods || pods.tends();
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    ...storeRules, publishComments,
+    ...storeRules, publishComments, fence: pods?.fence,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
@@ -498,8 +504,9 @@ export function createMonAppServer({
   desks = createBoardDesks({
     store, dbPath, options: deskOptions([versionOptions, archiveOptions, deletedObjectOptions, storeRules]), count: deskCount(env), publishComments,
     forgetScene: boardId => live.forgetScene(boardId),
-    onLost: error => databaseLost(error),
+    onLost: error => databaseLost(error), pods,
   });
+  if (pods) store.onPodNews(pods.wake);
   for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const sharedState = openShared(dbPath);
@@ -509,7 +516,7 @@ export function createMonAppServer({
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
-    report: phase => console.error('MonApp quiz publication cleanup:', phase),
+    report: phase => console.error('MonApp quiz publication cleanup:', phase), enter: pods?.enter,
   });
   const oidc = createOidc(oidcConfig, auth, store, sharedState);
   const visitorComments = createVisitorCommentLive();
@@ -530,9 +537,9 @@ export function createMonAppServer({
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
-  live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks);
-  const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters });
+  live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods);
+  const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const readBoard = createBoardReads({ store, desks });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
@@ -546,16 +553,16 @@ export function createMonAppServer({
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
     const failed = error => console.error('MonApp session cleanup:', error.code ?? error.name, error.errcode ?? '');
-    try { auth.cleanup(); } catch (error) { failed(error); }
+    try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
     Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.attachments.pruneExpired(); } catch (error) { console.error('MonApp attachment cleanup:', error.code ?? error.name); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
@@ -573,7 +580,7 @@ export function createMonAppServer({
     presence: visitorPresence,
     audience: visitorAudience,
   }) : null;
-  const startDiscovery = () => runOrganizationDiscoverySchedule(store.discoverySchedule, {
+  const startDiscovery = () => runOrganizationDiscoverySchedule({ ...store.discoverySchedule, claim: () => tends() ? store.discoverySchedule.claim() : undefined }, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => {
       live.broadcast(boardId, { type: 'board-classification-changed', label });
@@ -605,26 +612,26 @@ export function createMonAppServer({
   const limitActivity = createAudienceRateLimits(sharedLimits);
   const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
   const visitorCleanup = visitorOrigin ? setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.visitorLinks.prune(); } catch (error) {
       console.error('MonApp visitor link cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
       console.error('MonApp activity audience cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
   const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.versionEmbeds.pruneExpired(); } catch (error) {
       console.error('MonApp version embed cleanup:', error.code ?? error.name);
     }
   }, 60_000).unref() : undefined;
 
   const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
-    if (!maintenance) return;
+    if (!maintenance || !tends()) return;
     try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
       console.error('MonApp live board embed cleanup:', error.code ?? error.name);
     }
@@ -3745,7 +3752,7 @@ export function createMonAppServer({
   }
   const responses = new Set();
   const handlers = new Set();
-  const ready = () => !leaving && !draining && !closing && store.isDatabaseReady();
+  const ready = () => !leaving && !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
   const server = (https ? https.createServer : createServer)((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
@@ -3766,7 +3773,9 @@ export function createMonAppServer({
     const handler = withPageLanguage(request.headers['x-monapp-language'], () => route(request, response)).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
-      const lost = error.code === databaseLinkLost; // Rien n’est certain : la page redemande avec le même identifiant.
+      // Rien n’est certain, ou le tableau est passé à un autre pod : la page redemande avec le même identifiant.
+      const lost = error.code === databaseLinkLost || isLeaseLost(error);
+      if (isLeaseLost(error)) pods?.doubt();
       if (lost) response.setHeader('Retry-After', '1');
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
@@ -3878,6 +3887,7 @@ export function createMonAppServer({
             activityWrites.close();
             store.close();
             await sharedState.close();
+            await pods?.close();
             if (await groupShutdown === false) reject(new Error('Group relay shutdown could not be confirmed'));
             else if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
             else complete();
@@ -3905,7 +3915,7 @@ export function createMonAppServer({
     })();
     return stopping;
   }
-  return { server, close, ready, stop, drain, desksReady: desks.ready };
+  return { server, close, ready, stop, drain, desksReady: desks.ready, pods };
 }
 
 /** Arrêt forcé, en millisecondes après le signal, si rien ne retient le fil principal : un appel bloqué à la base le retarde, et le délai de grâce du pod tranche. */

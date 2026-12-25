@@ -2,16 +2,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { ServedDatabase } from './postgres/connection.mjs';
 import { stateOf } from './transaction-state.mjs';
 import { SharedState } from './postgres/shared.mjs';
-export { databaseLinkLost, databaseTaken } from './postgres/codes.mjs';
+export { databaseLinkLost, databaseTaken, isLeaseLost } from './postgres/codes.mjs';
 export { fileBeside as besideDatabase } from './postgres/location.mjs';
 
 /**
  * La seule porte vers la base (ADR-0007) : le reste de server/ et scripts/ n’importe ni node:sqlite ni pg et n’écrit
  * aucun BEGIN, COMMIT ou ROLLBACK, ce que vérifie tests/product/database-gate.test.mjs.
- * `address` est celle de MONAPP_DB (server/postgres/location.mjs) ; `serves` prend la place du service, qu’un seul processus occupe.
+ * `address` est celle de MONAPP_DB (server/postgres/location.mjs) ; `serves` prend la place du service, qu’un seul processus occupe,
+ * ou que les pods partagent (`fence`, pods.mjs).
  */
-export function openDatabase(address, { readOnly = false, serves = false } = {}) {
-  return new ServedDatabase(address, { readOnly, serves });
+export function openDatabase(address, { readOnly = false, serves = false, fence } = {}) {
+  return new ServedDatabase(address, { readOnly, serves, fence });
 }
 
 /** Ce que plusieurs pods comptent ensemble, sur une connexion à part ; elle ne s’ouvre qu’au premier besoin. */

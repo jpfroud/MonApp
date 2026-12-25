@@ -9,6 +9,8 @@ import { linkLost } from './refusals.mjs';
 const { port, flag } = workerData;
 /** Une instruction ou une transaction oubliée ne tient pas la base ; line.mjs attend un peu plus longtemps. */
 const limits = { statement_timeout: '30s', idle_in_transaction_session_timeout: '60s' };
+/** Entre pods, une session figée ou isolée ne doit pas retenir les écritures des autres : PostgreSQL la coupe avant la fin de son bail (cv_fenced borne en plus la transaction qui écrit). */
+const podLimits = { ...limits, tcp_keepalives_idle: '2', tcp_keepalives_interval: '1', tcp_user_timeout: '5000', client_connection_check_interval: '1s' };
 /** Une session coupée d’un seul côté garde le verrou 25 s au plus (session.mjs) : attendre davantage avant de croire à un autre Canevif. */
 const succession = 32_000;
 const connections = new Map();
@@ -16,7 +18,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 const lost = reason => failure(linkLost, reason);
 
 async function connect(connection) {
-  const client = clientOf(connection.location, limits);
+  const client = clientOf(connection.location, connection.pods ? podLimits : limits);
   client.on('error', error => fallen(connection, client, error));
   client.on('end', () => fallen(connection, client, lost('connexion fermée')));
   await client.connect();
@@ -46,6 +48,34 @@ async function outlast(client, limit) {
     await pause(250);
   }
 }
+/**
+ * Plusieurs pods tiennent ensemble le verrou 2 : un Canevif seul, d’une version ou d’une autre, et une maintenance le veulent entier et refusent
+ * donc de servir en même temps. Le premier pod attend que l’ancien soit parti, ses postes compris, puis fait avancer le numéro de service ;
+ * les suivants le rejoignent sous le même numéro. Un nom de machine n’a jamais de deux-points.
+ */
+const together = 'canevif:pods';
+async function join(connection, client) {
+  const limit = performance.now() + succession;
+  for (;;) {
+    const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock_shared(2) AS held');
+    if (held) break;
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un Canevif seul, ou une maintenance, tient cette base : ce pod refuse de servir.');
+    await pause(250);
+  }
+  for (;;) {
+    const { rows: [{ holder, epoch }] } = await client.query('SELECT holder, epoch FROM cv_service');
+    if (connection.epoch !== undefined && (epoch !== connection.epoch || holder !== together)) throw failure('postgres_in_use', 'Un autre Canevif a servi cette base pendant la coupure : ce pod s’arrête.');
+    if (holder === together) { connection.epoch = epoch; return; }
+    const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_lock(3) AS alone');
+    if (alone) {
+      await client.query('UPDATE cv_service SET epoch = epoch + 1, holder = $1, since = now() WHERE holder IS DISTINCT FROM $1', [together]);
+      await client.query('SELECT pg_advisory_unlock(3)');
+      continue;
+    }
+    if (performance.now() >= limit) throw failure('postgres_in_use', 'Un autre Canevif écrit encore dans cette base. Ce pod refuse de servir.');
+    await pause(250);
+  }
+}
 async function assist(connection, client) {
   const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock_shared(3) AS held');
   // Lu une fois le verrou tenu : un processus suivant fait avancer le numéro avant d’attendre ce verrou.
@@ -56,6 +86,7 @@ async function assist(connection, client) {
 /** Le numéro de service avance à chaque prise : le retrouver inchangé prouve que personne n’a servi entre-temps. */
 async function serve(connection, client) {
   if (connection.assists) return assist(connection, client);
+  if (connection.pods) return join(connection, client);
   // Une seule échéance pour les deux attentes : line.mjs n’attend pas la réponse au-delà de 45 s.
   const limit = performance.now() + succession;
   await claim(client, connection.epoch, limit);
@@ -114,14 +145,15 @@ function send(connection, work) {
     work(connection.client).then(resolve, error => {
       // « pg » nomme mal une connexion fermée en pleine requête ; seule une réponse de PostgreSQL porte sa gravité.
       // Un arrêt du serveur (57P…) ou une erreur de liaison (08…) en porte une aussi, mais la connexion est finie.
-      reject(error.severity && !/^(?:08|57P)/u.test(error.code) ? error : lost(error.code ?? error.message));
+      // 25P03 : PostgreSQL a coupé une transaction restée ouverte trop longtemps.
+      reject(error.severity && !/^(?:08|57P|25P03)/u.test(error.code) ? error : lost(error.code ?? error.message));
     });
   }).finally(() => connection.waiting.delete(waiting));
 }
 
 const operations = {
-  async open({ id, location }) {
-    const connection = { location, serves: false, named: new Set(), waiting: new Set(), link: 1 };
+  async open({ id, location, pods }) {
+    const connection = { location, pods, serves: false, named: new Set(), waiting: new Set(), link: 1 };
     const client = await connect(connection).catch(error => { throw failure('postgres_unreachable', `PostgreSQL refuse la connexion ou ne répond pas : ${error.code ?? ''} ${error.message}`); });
     connection.client = client;
     connections.set(id, connection);
