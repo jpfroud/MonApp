@@ -222,7 +222,9 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     expect(originalColor).toBe(color);
     expect(tags).toEqual(source === 'sticky' ? [] : undefined);
     const expected = source === 'sticky'
-      ? { ...kept, type: 'ellipse', shape: 'ellipse', fill: color, stroke: '#25244614', strokeWidth: 1, textAlign: 'center' }
+      ? { ...kept, type: 'ellipse', shape: 'ellipse', fill: color, stroke: '#25244614', strokeWidth: 1, textAlign: 'center',
+        // Le texte garde en nombre la taille que le post-it « Auto » montrait.
+        fontSize: 23 }
       : { ...kept, type: 'rect', shape: 'rectangle', textColor: color };
 
     await page.goto(`/?board=${board.id}`);

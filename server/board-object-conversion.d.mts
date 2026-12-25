@@ -8,6 +8,7 @@ export type BoardObjectConversionInput = {
   currentFormat: BoardLabelTextFormat | null; target: ConversionObject['type']; previousId?: string;
   /** Ce que le post-it peut perdre : ses étiquettes, rendues par l’annulation, et ses réactions, perdues. */
   releases?: ('tags' | 'reactions')[];
+  textSize?: number;
   /** Forme d’arrivée, ou `null` ; présent, il ouvre la conversion à toutes les formes. */
   look?: ConversionLook | null;
 };

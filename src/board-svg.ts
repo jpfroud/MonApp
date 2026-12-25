@@ -454,16 +454,16 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? t('Image non intégrée') : object.text ?? '', bpmn?.label, rich, textBackground);
     const chips = tag && stickyTagChips(object, scene.tagColors);
     if (chips) for (const chip of chips) {
-      content += `<rect ${rect(chip, 5)} fill="${chip.fill}"/>`
-        + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 4.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
-        + `<text x="${n(chip.x + 7)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${stickyTagBadgeStyle.size}" font-weight="650" fill="${chip.ink}"`
-        + ` clip-path="${scene.clip({ x: chip.x + 6, y: chip.y, w: chip.w - 12, h: chip.h })}">${xml(chip.label)}</text>`;
+      content += `<rect ${rect(chip, 5 * chip.scale)} fill="${chip.fill}"/>`
+        + `<rect ${rect({ x: chip.x + 0.5, y: chip.y + 0.5, w: chip.w - 1, h: chip.h - 1 }, 5 * chip.scale - 0.5)} fill="none" stroke="${chip.ink}" stroke-opacity="${tagChipOutline}"/>`
+        + `<text x="${n(chip.x + 7 * chip.scale)}" y="${n(chip.y + chip.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(stickyTagBadgeStyle.size * chip.scale)}" font-weight="650" fill="${chip.ink}"`
+        + ` clip-path="${scene.clip({ x: chip.x + 6 * chip.scale, y: chip.y, w: chip.w - 12 * chip.scale, h: chip.h })}">${xml(chip.label)}</text>`;
     } else if (tag) {
       const style = stickyTagBadgeStyle;
-      const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${style.size}" font-weight="650" fill="${style.ink}"`;
-      content += `<rect ${rect(tag, 5)} fill="${style.fill}"/>`;
-      content += `<text x="${n(tag.x + 7)}" ${styleAttrs} clip-path="${scene.clip({ x: tag.x + 6, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
-      if (tag.count) content += `<text x="${n(tag.x + tag.w - 7)}" text-anchor="end" ${styleAttrs}>${tag.count}</text>`;
+      const styleAttrs = `y="${n(tag.y + tag.h / 2)}" dominant-baseline="central" font-family="${fontFamily}" font-size="${n(style.size * tag.scale)}" font-weight="650" fill="${style.ink}"`;
+      content += `<rect ${rect(tag, 5 * tag.scale)} fill="${style.fill}"/>`;
+      content += `<text x="${n(tag.x + 7 * tag.scale)}" ${styleAttrs} clip-path="${scene.clip({ x: tag.x + 6 * tag.scale, y: tag.y, w: tag.labelWidth + 1, h: tag.h })}">${xml(tag.label)}</text>`;
+      if (tag.count) content += `<text x="${n(tag.x + tag.w - 7 * tag.scale)}" text-anchor="end" ${styleAttrs}>${tag.count}</text>`;
     }
   }
   const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));

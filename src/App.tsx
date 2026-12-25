@@ -2927,6 +2927,7 @@ interface SyncState {
   noteConversionReleases: boolean;
   /** Changer de type vers toutes les formes, et pour plusieurs objets. */
   objectConversionLooks: boolean;
+  conversionTextSize: boolean;
   /** Textes jusqu’à 256 : un serveur plus ancien refuse au-delà de 128 sur un nœud et sur un texte à taille d’origine. */
   largeText: boolean;
   frameAppearance: boolean;
@@ -5178,7 +5179,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, largeText: false,
+    objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, conversionTextSize: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
@@ -7311,6 +7312,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.noteConversionReleases = data.noteConversionReleases === true;
             state.objectConversionLooks = data.objectConversionLooks === true;
+            state.conversionTextSize = data.conversionTextSize === true;
             if (!state.objectConversionLooks) {
               // Un serveur revenu en arrière les refuserait : elles retiendraient les étapes précédentes.
               setUndoHistory(entries => entries.filter(entry => !entry.objectConversion?.looks));
@@ -11435,6 +11437,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const [reactionLoss, setReactionLoss] = useState<{ targets: ConversionTarget[]; destination: ConversionDestination; tags: number }>();
   /** Un objet, ou plusieurs qui changent de type ensemble et reviennent en une seule annulation. */
+  /** Un post-it « Auto » garde, en changeant de type, la taille que son texte montre. */
+  function keptTextSize(note: BoardObject, target: BoardObject['type'], look?: ConversionLook) {
+    const textSize = canvasModule.convertedTextSize(note, { type: target, ...look }, sync.richTextFormats.get(note.id));
+    return textSize !== undefined && { textSize };
+  }
+
   const convertObjects = useCallback(async (targets: readonly ConversionTarget[], options: ConversionOptions) => {
     const { direction, history, destination } = options;
     const saved = history?.objectConversion;
@@ -11495,6 +11503,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
         inputs.push({ requestId: crypto.randomUUID(), draftScope: scope, observedRevision: sync.revision, currentObject: currentObject as ConversionObject,
           currentFormat: sync.richTextFormats.get(id) ?? null, target, ...(previousId && { previousId }),
+          ...(sync.conversionTextSize && !previousId && target !== 'sticky' && keptTextSize(currentObject, target, destination?.look)),
           ...(sync.objectConversionLooks && { look: !previousId && isConversionShapeType(target) ? destination?.look ?? null : null }),
           ...(sync.noteConversionReleases && type === 'sticky' && direction !== 'undo'
             && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) });
@@ -20221,8 +20230,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function labelControls(object: BoardObject, size: string) {
     const label = wholeLabel(object);
     return <TextControls objectId={object.id} whole={label}
-      size={<FontSizeControl label={size} maximum={textSizeLimit} auto={takesAutomaticSize(object)} value={takesAutomaticSize(object) ? object.fontSize : textStyle(object).fontSize} shown={textStyle(object).fontSize} busy={labelSizePending}
-        change={fontSize => { if (fontSize !== null || takesAutomaticSize(object)) updateObject({ fontSize }); }}/>}
+      size={<><FontSizeControl label={size} maximum={textSizeLimit} auto={takesAutomaticSize(object)} value={takesAutomaticSize(object) ? object.fontSize : textStyle(object).fontSize} shown={textStyle(object).fontSize} busy={labelSizePending}
+        change={fontSize => { if (fontSize !== null || takesAutomaticSize(object)) updateObject({ fontSize }); }}/>
+        {object.fontSize !== undefined && takesAutomaticSize(object) && canvasModule.shapeLabelOverflows(object, scene.richTextFormats?.get(object.id))
+          && <BarAction label={t('Taille automatique')} text={t('Taille automatique')} icon={<Shrink size={17} aria-hidden="true"/>} hint={t('Le texte dépasse de la forme')} run={() => updateObject({ fontSize: null })}/>}</>}
       ink={canonicalFillColor(object.type === 'text' && selectedParagraphInk || label.ink?.foreground || canvasInk)}
       align={<AlignControl value={textStyle(object, isBpmnShape(object.shape)).textAlign} change={textAlign => updateObject({ textAlign })}/>}/>;
   }
@@ -23290,7 +23301,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
       </PropertyDisclosure>
       <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning} title={t('Disposition et position')}>
         {(isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning) && arrangement}
-        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update({ [field]: value }); }}/></label>)}</div></fieldset>
+        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update(isSticky && field === 'w' ? { w: value, h: object.h * value / object.w } : isSticky && field === 'h' ? { w: object.w * value / object.h, h: value } : { [field]: value }); }}/></label>)}</div></fieldset>
         {(compactFrame || foldStickyParent) && frameParent}
       </PropertyDisclosure>
     </form>}

@@ -1,5 +1,6 @@
 import { normalizeEditableLabelFormat } from './board-rich-text.mjs';
 import { figureShapes, shownFigure } from './drawing-looks.mjs';
+import { isChosenTextSize } from './text-size.mjs';
 import { boardObjectInput, identifier, invalid, isShapeKind, requireRecord } from './validation.mjs';
 
 export function isConversionShapeType(type) {
@@ -114,8 +115,8 @@ export function objectConversionBatchInput(value) {
 }
 
 export function objectConversionInput(value) {
-  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look } = requireRecord(value);
-  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined) + (look !== undefined)
+  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize } = requireRecord(value);
+  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined) + (look !== undefined) + (textSize !== undefined)
     || releases !== undefined && (!Array.isArray(releases) || !releases.length || new Set(releases).size !== releases.length
       || !releases.every(release => noteReleases.includes(release)))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || previousId === requestId) {
@@ -127,8 +128,12 @@ export function objectConversionInput(value) {
       : isConversionShapeType(object.type) && (target === 'sticky' || target === 'text'
         || target === object.type && look !== undefined && (look !== null || previousId !== undefined));
   if (!permitted) throw invalid('Ce changement de type est invalide.');
+  // Taille « Auto » d’un post-it telle qu’elle se voit : l’objet d’arrivée la garde en nombre.
+  if (textSize !== undefined && (object.type !== 'sticky' || object.fontSize !== undefined || previousId !== undefined || !isChosenTextSize(textSize))) {
+    throw invalid('La taille du texte est invalide.');
+  }
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true, highlights: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,
     ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }),
-    ...(look !== undefined && { look: conversionLook(look, target) }) };
+    ...(look !== undefined && { look: conversionLook(look, target) }), ...(textSize !== undefined && { textSize }) };
 }

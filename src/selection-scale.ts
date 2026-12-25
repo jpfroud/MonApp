@@ -1,5 +1,6 @@
 import { textStyle } from './canvas-object-style.ts';
 import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
+import { tableFontSize } from './table-cell-format.ts';
 import type { BoardObject, Point } from './model';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -71,6 +72,9 @@ function scaledPlace(object: BoardObject, anchor: Point, scale: number, together
   // Après ses deux bouts, une liaison garde la direction de ses côtés d’attache : ce ne sont pas des positions.
   const drawn = type === 'pen' ? Infinity : 2;
   return { x: anchor.x + (x - anchor.x) * scale, y: anchor.y + (y - anchor.y) * scale, w: w * scale, h: h * scale,
+    // Cartes et tableaux n’ont pas de taille « Auto » : sans leur lettre, une sélection réduite couperait leurs mots.
+    ...((type === 'card' || type === 'table') && { fontSize: Math.max(minimumTextSize, Math.min(maximumTextSize,
+      (type === 'table' ? object.fontSize ?? tableFontSize : textStyle(object).fontSize) * scale)) }),
     ...(type === 'text' && { fontSize: textStyle(object).fontSize * scale }),
     ...(points && isStroke(object) && { points: points.map((point, index) => index < drawn ? { x: point.x * scale, y: point.y * scale } : point) }),
     ...(handRoute && { handRoute }) };

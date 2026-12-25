@@ -9,6 +9,8 @@ export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape
 export const stickySizeOptions = [['small', t('Petit')], ['medium', t('Moyen')], ['large', t('Grand')], ['original', t('Taille par défaut')]] satisfies [StickySize, string][];
 
 /** Un post-it naît carré et jaune ; le rectangle garde la même hauteur et s’élargit nettement. */
+/** Petit côté sur lequel le texte automatique et les étiquettes se composent avant de prendre l’échelle de la note. */
+export const stickyUnitSide = newStickySide;
 export const defaultStickyDimensions = { w: newStickySide, h: newStickySide };
 export const defaultStickyColor = '#fff1a5';
 

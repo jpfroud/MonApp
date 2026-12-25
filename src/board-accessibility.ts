@@ -154,7 +154,7 @@ function opaqueLabelBox(object: BoardObject, padding: number): Box | undefined {
     if (x * x + y * y >= 1) return;
   } else if (!area && shape !== 'rectangle' && distance <= 10 + edge) return;
   const tag = stickyTagBadge(object);
-  if (tag) box.h = tag.y - box.y - 3;
+  if (tag) box.h = tag.y - box.y - 3 * tag.scale;
   return box;
 }
 

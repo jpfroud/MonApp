@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import type { TagColors } from './board-tags.ts';
 import { colorContrast } from './canvas-object-style.ts';
-import { roundedSticky } from './sticky-appearance.ts';
+import { roundedSticky, stickyUnitSide } from './sticky-appearance.ts';
 import { stickyTagKey } from './sticky-tags.ts';
 
 export const stickyTagBadgeStyle = { height: 18, size: 11, fill: '#e7f2ef', ink: '#245649' };
@@ -9,18 +9,29 @@ export const stickyTagBadgeStyle = { height: 18, size: 11, fill: '#e7f2ef', ink:
 export const readsTagNames = (zoom: number) => stickyTagBadgeStyle.size * zoom >= 7;
 export const showsTagColors = (zoom: number) => stickyTagBadgeStyle.height * zoom >= 2;
 
+/** L’étiquette et ses marges suivent l’échelle de la note, comme son texte. */
+const badgeScale = (object: BoardObject) => Math.min(object.w, object.h) / stickyUnitSide;
+const badgeBottom = (object: BoardObject, scale: number) => roundedSticky(object) ? object.h * 0.19 : 8 * scale;
+
 export function stickyTagBadge(object: BoardObject) {
   if (object.type !== 'sticky' || !object.tags?.length || object.w < 72 || object.h < 64) return null;
   const { height, size } = stickyTagBadgeStyle;
   const count = object.tags.length > 1 ? `+${object.tags.length - 1}` : '';
-  const round = roundedSticky(object);
-  const width = round ? Math.min(object.w - 24, object.w * 0.64) : object.w - 24;
+  const scale = badgeScale(object), side = object.w / scale;
+  const width = roundedSticky(object) ? Math.min(side - 24, side * 0.64) : side - 24;
   const chars = [...object.tags[0]];
   const labelWidth = width - 14 - (count ? 20 : 0);
   const limit = Math.max(2, Math.floor(labelWidth / (size * 0.62)));
   const label = chars.length > limit ? `${chars.slice(0, limit - 1).join('')}…` : object.tags[0];
-  return { x: object.x + (object.w - width) / 2, y: object.y + object.h - height - (round ? object.h * 0.19 : 8),
-    w: width, h: height, label, labelWidth, count };
+  return { x: object.x + (object.w - width * scale) / 2, y: object.y + object.h - height * scale - badgeBottom(object, scale),
+    w: width * scale, h: height * scale, label, labelWidth: labelWidth * scale, count, scale };
+}
+
+/** Bas de la place laissée au texte. Elle reste la même quand la note devient trop petite pour montrer ses étiquettes : le texte ne saute pas. */
+export function stickyTagTop(object: BoardObject) {
+  if (object.type !== 'sticky' || !object.tags?.length) return object.h;
+  const scale = badgeScale(object);
+  return object.h - (stickyTagBadgeStyle.height + 3) * scale - badgeBottom(object, scale);
 }
 
 /** Encre noire ou blanche : l’une des deux atteint toujours 4,5 sur une couleur pleine. */
@@ -59,30 +70,28 @@ function fitted(label: string, room: number) {
 
 type Box = { x: number; y: number; w: number; h: number };
 /** `names` : l’étiquette de la puce en entier, ou celles que compte « +N ». */
-export type StickyTagChip = Box & { label: string; labelWidth: number; names: readonly string[]; fill: string; ink: string };
+export type StickyTagChip = Box & { label: string; labelWidth: number; names: readonly string[]; fill: string; ink: string; scale: number };
 
 function layoutChips(object: BoardObject, tags: readonly string[], colors: TagColors): StickyTagChip[] | undefined {
   const badge = tags.some(tag => colors.has(stickyTagKey(tag))) ? stickyTagBadge(object) : null;
   if (!badge) return;
+  const { scale } = badge, room = badge.w / scale;
   const chips: StickyTagChip[] = [];
   let right = 0;
   const add = (label: string, labelWidth: number, names: readonly string[], color?: string) => {
-    chips.push({ x: badge.x + right, y: badge.y, w: labelWidth + inset * 2, h: badge.h, label, labelWidth, names, ...tagChipStyle(color) });
+    chips.push({ x: badge.x + right * scale, y: badge.y, w: (labelWidth + inset * 2) * scale, h: badge.h, label, labelWidth: labelWidth * scale, names, scale, ...tagChipStyle(color) });
     right += labelWidth + inset * 2 + gap;
   };
   const counterRoom = (hidden: number) => hidden ? fitted(`+${hidden}`, Infinity).width + inset * 2 + gap : 0;
-  // Sur un post-it trop étroit pour les deux, la première étiquette passe avant le compte des autres.
-  const counts = badge.w - counterRoom(tags.length - 1) - inset * 2 >= stickyTagBadgeStyle.size * 2;
   for (const [index, tag] of tags.entries()) {
-    const { label, width, cut } = fitted(tag, badge.w - right - inset * 2 - (counts ? counterRoom(tags.length - index - 1) : 0));
+    const { label, width, cut } = fitted(tag, room - right - inset * 2 - counterRoom(tags.length - index - 1));
     if (cut && index) break;
-    add(label, width, counts ? [tag] : tags, colors.get(stickyTagKey(tag)));
-    if (!counts) break;
+    add(label, width, [tag], colors.get(stickyTagKey(tag)));
   }
   const hidden = tags.length - chips.length;
-  if (hidden && counts) add(`+${hidden}`, fitted(`+${hidden}`, Infinity).width, tags.slice(chips.length));
+  if (hidden) add(`+${hidden}`, fitted(`+${hidden}`, Infinity).width, tags.slice(chips.length));
   // Un post-it rond garde ses puces au milieu, là où sa forme leur laisse la place.
-  const shift = roundedSticky(object) ? (badge.w - right + gap) / 2 : 0;
+  const shift = roundedSticky(object) ? (room - right + gap) * scale / 2 : 0;
   return shift ? chips.map(chip => ({ ...chip, x: chip.x + shift })) : chips;
 }
 
@@ -102,10 +111,11 @@ export function stickyTagChips(object: BoardObject, colors?: TagColors) {
 /** Ce que peint cet endroit d’un post-it : une puce, ou le bandeau ordinaire avec toutes ses étiquettes. */
 export function stickyTagsAt(object: BoardObject, colors: TagColors | undefined, zoom: number, { x, y }: { x: number; y: number }): (Box & { names: readonly string[] }) | undefined {
   const inside = (box: Box, around = 0) => x >= box.x - around && x <= box.x + box.w + around && y >= box.y && y <= box.y + box.h;
-  const named = readsTagNames(zoom);
-  const chips = showsTagColors(zoom) ? stickyTagChips(object, colors) : undefined;
+  const shown = zoom * badgeScale(object);
+  const named = readsTagNames(shown);
+  const chips = showsTagColors(shown) ? stickyTagChips(object, colors) : undefined;
   // L’espace entre deux puces appartient à ses voisines : la souris passe de l’une à l’autre sans trou.
-  if (chips) return chips.find(chip => inside(chip, gap / 2) && (named || chip.fill !== stickyTagBadgeStyle.fill));
+  if (chips) return chips.find(chip => inside(chip, gap * chip.scale / 2) && (named || chip.fill !== stickyTagBadgeStyle.fill));
   const band = named ? stickyTagBadge(object) : null;
   return band && inside(band) ? { ...band, names: object.tags ?? [] } : undefined;
 }

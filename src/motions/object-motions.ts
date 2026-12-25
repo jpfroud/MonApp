@@ -65,10 +65,18 @@ function between(kind: MotionShape['kind'], from: MotionShape['values'], to: Mot
   return start.map((value, index) => mix(value, end[index], kind === 'turn' && index === 2));
 }
 
+/** Le relais arrondit les longueurs : un post-it retrouve ses proportions exactes, sinon ses lignes changeraient pendant le geste. */
+function exactSize({ type, ...source }: BoardObject, w: number, h: number) {
+  if (type !== 'sticky' || !(source.w > 0) || !(source.h > 0)) return { w, h };
+  const scale = source.w > source.h ? w / source.w : h / source.h;
+  const exact = { w: source.w * scale, h: source.h * scale };
+  return Math.abs(exact.w - w) + Math.abs(exact.h - h) < 0.2 ? exact : { w, h };
+}
+
 /** Un trait redimensionné seul garde son dessin, à l’échelle de son cadre. */
 function placed(object: BoardObject, [x, y, w, h, angle, fontSize]: MotionPlace): BoardObject {
   const [across, down] = [object.w ? w / object.w : 1, object.h ? h / object.h : 1];
-  return { ...object, x, y, w, h, ...(fontSize !== null && { fontSize }),
+  return { ...object, x, y, ...exactSize(object, w, h), ...(fontSize !== null && { fontSize }),
     ...(object.type === 'pen' && object.points && (across !== 1 || down !== 1) && { points: object.points.map(point => ({ ...point, x: point.x * across, y: point.y * down })) }),
     ...(Math.abs(shapeRotationDegrees(object) - angle) > close && turnedAngle(object, angle)) };
 }

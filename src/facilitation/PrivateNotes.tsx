@@ -27,17 +27,12 @@ type Box = Pick<PrivateNote, 'x' | 'y' | 'w' | 'h'>;
 export const privateObjects = (notes: readonly PrivateNote[] = [], outlines: readonly PrivateOutline[] = []): BoardObject[] => [
   ...outlines.map((outline, index): BoardObject => ({ ...outline, id: `private-outline:${index}`, type: 'rect', fill: '#dfe6ec', stroke: '#7a8b99' })),
   ...notes.map(asObject)];
-function resized(note: Box, [sx, sy]: readonly [number, number], dx: number, dy: number, free: boolean): Box {
+function resized(note: Box, [sx, sy]: readonly [number, number], dx: number, dy: number): Box {
   const clamp = (value: number) => Math.round(Math.min(privateNoteLimits.maxSide, Math.max(40, value)));
-  let w = note.w + dx * sx;
-  let h = note.h + dy * sy;
-  if (!free) {
-    const scale = Math.max(w / note.w, h / note.h, 40 / Math.min(note.w, note.h));
-    w = note.w * scale;
-    h = note.h * scale;
-  }
-  w = clamp(w);
-  h = clamp(h);
+  // Comme sur le tableau, un post-it garde ses proportions.
+  const scale = Math.min(privateNoteLimits.maxSide / Math.max(note.w, note.h),
+    Math.max((note.w + dx * sx) / note.w, (note.h + dy * sy) / note.h, 40 / Math.min(note.w, note.h)));
+  const w = clamp(note.w * scale), h = clamp(note.h * scale);
   return { w, h, x: sx < 0 ? note.x + note.w - w : note.x, y: sy < 0 ? note.y + note.h - h : note.y };
 }
 
@@ -128,7 +123,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     const scale = Number(getComputedStyle(event.currentTarget).getPropertyValue('--canvas-zoom')) || 1;
     if (current.end !== undefined) return movedEnd(current.box, current.end, dx / scale, dy / scale);
     if (current.corner && note.object) return resizedObject(current.box, current.corner, dx / scale, dy / scale);
-    return current.corner ? resized(current.box, current.corner, dx / scale, dy / scale, !note.round && current.box.w !== current.box.h)
+    return current.corner ? resized(current.box, current.corner, dx / scale, dy / scale)
       : { x: current.box.x + dx / scale, y: current.box.y + dy / scale };
   }
   function up(event: ReactPointerEvent<HTMLElement>) {

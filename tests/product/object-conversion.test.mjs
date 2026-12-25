@@ -687,6 +687,30 @@ test('a note or a paragraph takes any shape, leaves it again and history restore
   assert.deepEqual(byId(await f.scene(), ellipse.id), { ...ellipse, shape: 'star' });
 });
 
+test('an automatic note keeps in numbers the text size it showed, and history gives « Auto » back', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, true, true, true, true, looksCapability);
+  assert.equal(owner.snapshot.conversionTextSize, true);
+  const { object: note } = await f.add(owner, { type: 'sticky', color: '#fce27d' });
+  for (const [target, look] of [['rect', { shape: 'rectangle' }], ['text', null]]) {
+    const seen = await f.scene();
+    const kept = await appliedConversion(f, f.owner, intent(seen, note, null, { target, look, textSize: 41 }));
+    const changed = byId(await f.scene(), note.id);
+    assert.deepEqual([changed.type, changed.fontSize], [target, 41]);
+    const undone = await appliedConversion(f, f.owner, intent(await f.scene(), changed, null, { target: 'sticky', look: null, previousId: kept.requestId }));
+    assert.deepEqual(byId(await f.scene(), note.id), note);
+    const redone = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target, look: null, previousId: undone.requestId }));
+    assert.deepEqual(byId(await f.scene(), note.id), changed);
+    await appliedConversion(f, f.owner, intent(await f.scene(), changed, null, { target: 'sticky', look: null, previousId: redone.requestId }));
+  }
+  const seen = await f.scene();
+  for (const changes of [{ textSize: 2 }, { textSize: '41' }, { textSize: 41, previousId: randomUUID() }]) {
+    assert.equal((await f.convert(f.owner, intent(seen, note, null, { target: 'text', look: null, ...changes }))).status, 400, JSON.stringify(changes));
+  }
+  const { object: chosen } = await f.add(owner, { type: 'sticky', fontSize: 20, x: 300 });
+  assert.equal((await f.convert(f.owner, intent(await f.scene(), chosen, null, { target: 'text', look: null, textSize: 41 }))).status, 400);
+});
+
 test('a connected object keeps its connector when it changes type', async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);

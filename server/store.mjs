@@ -1936,7 +1936,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
         }
         const resetsFontSize = operation.patch.fontSize === null;
-        const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
+        const restoresShapeSize = objectTypeConversion && object.type === 'text' && (operation.patch.type === 'sticky' || isConversionShapeType(operation.patch.type));
         const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
         if (resetsFontSize && !['sticky', 'rect', 'ellipse'].includes(object.type) && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux notes autocollantes et aux formes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
@@ -4318,7 +4318,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function convertObject(boardId, userId, objectId, input, principal) {
-    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look } = input;
+    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize } = input;
     const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
     if (privateWorkshop.isActive(boardId)) {
       throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
@@ -4384,6 +4384,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else if (original.type === 'sticky') style = noteParagraphStyle(original);
     else if (shapeConversion) style = shapeNoteStyle(original);
     else style = paragraphNoteStyle(original);
+    if (textSize !== undefined) style = { ...style, fontSize: textSize };
     const patch = { type: target, ...style };
     const next = { ...original, ...patch };
     const inverseStyle = {};

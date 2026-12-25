@@ -158,11 +158,13 @@ test('each place of the strip names in full what it shortens or counts', () => {
   assert.equal(names(coloured, { x: counter.x + counter.w + 6, y: counter.y + 4 }), undefined, 'beside the last chip');
   assert.equal(names(coloured, { x: chips[0].x + 4, y: chips[0].y - 4 }), undefined, 'above the strip');
 
-  // Un post-it étroit ne montre que la première étiquette : elle répond pour toutes.
-  const narrow = sticky(tags, { w: 72 });
-  const [only, ...others] = stickyTagChips(narrow, colors);
-  assert.deepEqual(others, []);
-  assert.deepEqual(names(narrow, middle(only)), tags);
+  // Les étiquettes suivent l’échelle du post-it : étroit ou immense, il montre et nomme les mêmes.
+  for (const scale of [0.5, 3]) {
+    const pulled = sticky(tags, { w: coloured.w * scale, h: coloured.h * scale });
+    const same = stickyTagChips(pulled, colors);
+    assert.deepEqual(same.map(chip => chip.label), chips.map(chip => chip.label));
+    for (const chip of same) assert.deepEqual(names(pulled, middle(chip), 1 / scale), chip.names);
+  }
 
   // Sans couleur, le bandeau est d’un seul tenant. De loin, seules les couleurs se voient encore.
   const plain = sticky(['Atelier', 'Mardi']);

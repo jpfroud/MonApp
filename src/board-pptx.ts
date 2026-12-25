@@ -24,6 +24,8 @@ export interface EditableBoardPresentationShape {
   strokeWidth?: number;
   textColor?: string;
   fontSize?: number;
+  /** Taille calculée d’un post-it « Auto » : trop petite pour PowerPoint, elle s’y arrête à la plus petite permise. */
+  automaticSize?: boolean;
   textAlign?: 'left' | 'center' | 'right';
   textInset?: number;
   textAnchor?: 'center';
@@ -302,7 +304,8 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
   }
   if (shape.kind === 'text' && !text.trim()) throw new Error(t('Une zone de texte vide ne peut pas être reprise à l’import.'));
   if (!text) return '';
-  const fontSize = Math.round((shape.fontSize ?? (shape.kind === 'text' ? 23 : 17)) * scale / 127);
+  const wanted = Math.round((shape.fontSize ?? (shape.kind === 'text' ? 23 : 17)) * scale / 127);
+  const fontSize = shape.automaticSize ? Math.max(100, wanted) : wanted;
   if (!Number.isSafeInteger(fontSize) || fontSize < 100 || fontSize > 400_000) {
     throw new Error(t('Une taille de texte sort de la plage PowerPoint.'));
   }

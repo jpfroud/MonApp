@@ -72,6 +72,18 @@ test('a resized or rotated object takes its place, and what this person holds ke
   assert.equal(gestureMotion(many, moved, { kind: 'places' }), undefined);
 });
 
+test('a note pulled by someone else keeps its exact proportions, whatever the relay rounds', () => {
+  for (const [w, h] of [[160, 160], [800 / 3, 160], [83, 700]]) {
+    const before = byId([note('a', 0, { w, h })]);
+    for (let scale = 0.2; scale < 4; scale *= 1.07) {
+      const after = new Map(before).set('a', { ...before.get('a'), w: w * scale, h: h * scale });
+      const seen = painted(before, gestureMotion(before, after, { kind: 'places', main: 'a' })).positions.get('a');
+      assert.ok(Math.abs(seen.w / seen.h - w / h) < 1e-9, `${w} × ${h} × ${scale}`);
+      assert.ok(Math.abs(seen.w - w * scale) < 0.2);
+    }
+  }
+});
+
 test('the received place is approached smoothly, and a gesture that ends or a lost connection gives the object back', async () => {
   const overlay = createMotionOverlay(key => key === 9);
   const scene = byId([note('a')]);

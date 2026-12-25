@@ -140,6 +140,20 @@ test('automatic sticky SVG preserves word boundaries at comfortable size', async
   assert.match(svg, /<tspan [^>]+>Nouvelle<\/tspan><tspan [^>]+>idée<\/tspan>/u);
 });
 
+test('a sticky pulled in its proportions keeps its lines in SVG, with letters and labels at the same scale', async () => {
+  const write = async scale => {
+    const svg = await renderBoardSvg([object('sticky', 'note', { w: 160 * scale, h: 160 * scale, text: 'Relire les étapes avec le groupe', tags: ['À revoir'] })]).text();
+    return { lines: [...svg.matchAll(/<tspan [^>]+>([^<]+)<\/tspan>/gu)].map(([, line]) => line), sizes: [...svg.matchAll(/font-size="([\d.]+)"/gu)].map(([, size]) => Number(size)) };
+  };
+  const first = await write(1);
+  assert.ok(first.lines.length > 1 && first.sizes.length > 1);
+  for (const scale of [0.5, 1.37, 2.2, 6]) {
+    const pulled = await write(scale);
+    assert.deepEqual(pulled.lines, first.lines);
+    for (const [index, size] of pulled.sizes.entries()) assert.ok(Math.abs(size - first.sizes[index] * scale) < 0.02 * Math.max(1, scale), `${size}`);
+  }
+});
+
 test('a round sticky stays an editable text and ellipse with its explicit border in SVG', async () => {
   const svg = await renderBoardSvg([object('sticky', 'note', { w: 160, h: 160, shape: 'ellipse',
     text: 'Idée', fill: '#fff1a5', strokeWidth: 2 })]).text();

@@ -52,33 +52,35 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
     [{ x: x + w + 5, y: y - 5 }, 'nesw-resize'],
     [{ x: x - 5, y: y + h + 5 }, 'nesw-resize'],
     [southEast, 'nwse-resize'],
-    [{ x: x + w / 2, y: y - 5 }, 'ns-resize'],
-    [{ x: x + w / 2, y: y + h + 5 }, 'ns-resize'],
-    [{ x: x - 5, y: y + h / 2 }, 'ew-resize'],
-    [east, 'ew-resize'],
     [{ x: x + w / 2, y: y + h / 2 }, 'default'],
   ]) {
     await canvas.hover({ position });
     await expect(canvas).toHaveCSS('cursor', cursor);
   }
-  await canvas.hover({ position: east });
+  // Seuls les coins redimensionnent : aucun côté n’étire un post-it.
+  for (const position of [{ x: x + w / 2, y: y - 5 }, { x: x + w / 2, y: y + h + 5 }, { x: x - 5, y: y + h / 2 }, east]) {
+    await canvas.hover({ position });
+    await expect(canvas).not.toHaveCSS('cursor', /-resize/u);
+  }
+  await canvas.hover({ position: southEast });
   // Maj garde les proportions : la poignée reste une poignée.
   await page.keyboard.down('Shift');
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.keyboard.up('Shift');
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.keyboard.down('Space');
   await expect(canvas).toHaveCSS('cursor', 'grab');
   await page.keyboard.up('Space');
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
 
-  const remembered = { w: w + 52, h };
-  await beginDrag(page, canvas, east, { x: 52, y: 21 });
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  // Le pointeur s’écarte de la diagonale : le post-it reste carré.
+  const remembered = { w: w + 40, h: h + 40 };
+  await beginDrag(page, canvas, southEast, { x: 52, y: 28 });
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.up();
   await expect.poll(() => findObject(page, board, 'Post-it repère')).toMatchObject({ x: original.x, y: original.y, ...remembered });
 
-  await beginDrag(page, canvas, { x: southEast.x + 52, y: southEast.y }, { x: 55, y: 38 });
+  await beginDrag(page, canvas, { x: southEast.x + 40, y: southEast.y + 40 }, { x: 55, y: 38 });
   await page.keyboard.press('Escape');
   await page.mouse.up();
   expect(await findObject(page, board, 'Post-it repère')).toMatchObject(remembered);
@@ -135,13 +137,13 @@ test('a pending resize does not set the size and the confirmed size is local to 
   });
   const canvas = await openBoard(page, board);
   const note = await addSticky(page, canvas, board, firstPoint, 'Premier post-it', defaultSize);
-  const dx = 36, dy = 27;
+  const dx = 40, dy = 26;
   await beginDrag(page, canvas, { x: firstPoint.x + note.w / 2, y: firstPoint.y + note.h / 2 }, { x: dx, y: dy });
   await page.mouse.up();
   await expect.poll(() => typeof releaseResize).toBe('function');
   await addSticky(page, canvas, board, secondPoint, 'Avant confirmation', defaultSize);
   releaseResize();
-  const remembered = { w: defaultSize.w + dx, h: defaultSize.h + dy };
+  const remembered = { w: defaultSize.w + 33, h: defaultSize.h + 33 };
   await expect.poll(() => findObject(page, board, 'Premier post-it')).toMatchObject(remembered);
   // La taille se retient à la confirmation reçue par la page.
   await undoReady(page);

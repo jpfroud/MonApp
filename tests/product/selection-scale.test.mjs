@@ -118,3 +118,15 @@ test('a hand-shaped connector keeps its drawing: shares stay, distances follow t
   assert.deepEqual(scaled([from, { ...line, fromId: undefined, toId: undefined }]).turns[2], [1, 120]);
   assert.equal(scaled([from, to, { ...line, handRoute: { from: .2 } }]), undefined);
 });
+
+test('cards and tables, which have no automatic size, keep their letter in proportion', () => {
+  const card = { id: 'card', type: 'card', x: 0, y: 0, w: 240, h: 120 }, table = { id: 'table', type: 'table', x: 300, y: 0, w: 300, h: 160, fontSize: 24 };
+  const third = scaledFromMiddle([card, table], 1 / 3), first = scaledFromMiddle([card, table], 1);
+  assert.equal(third.get('card').fontSize, first.get('card').fontSize / 3 > 8 ? first.get('card').fontSize / 3 : 8);
+  assert.equal(third.get('table').fontSize, 8);
+  assert.equal(scaledFromMiddle([card, table], 2).get('table').fontSize, 48);
+  assert.equal(scaledFromMiddle([card, table], 100).get('table').fontSize, 256, 'the largest letter allowed');
+  // Un post-it « Auto » n’enregistre jamais de taille ; une forme garde la sienne.
+  assert.equal(scaledFromMiddle([note('a', 0, 0), card], 2).get('a').fontSize, undefined);
+  assert.equal(scaledFromMiddle([{ ...note('r', 0, 0), type: 'rect', fontSize: 20 }, card], 2).get('r').fontSize, undefined);
+});

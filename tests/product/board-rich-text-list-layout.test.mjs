@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drawRichCanvasText } from '../../src/board-rich-text-canvas.ts';
+import { stickyTextBox } from '../../src/sticky-text-layout.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextList } from '../../src/board-rich-text-layout.ts';
 
 const ordered = (depth, continuation = false) => ({ kind: 'ordered', depth, ...(continuation && { continuation }) });
@@ -45,12 +46,14 @@ test('the projection uses normalized paragraph offsets and an invalid structure 
 
 function paint(text, format, { width = 112, height = 220, zoom = 1, ...options } = {}) {
   const draws = [];
-  const box = { x: 8, y: 12, width, height };
+  // Comme l’application : le texte d’un post-it se peint à l’intérieur de ses marges.
+  const inner = options.type === 'sticky' && stickyTextBox({ type: 'sticky', x: 8, y: 12, w: width, h: height, ...options });
+  const box = inner ? { x: 8 + inner.padding, y: 12 + inner.paddingTop, width: inner.width, height: inner.height } : { x: 8, y: 12, width, height };
   const context = {
     save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {},
     fillText(value, x, y) { draws.push({ value, x, y, font: this.font }); },
   };
-  assert.equal(drawRichCanvasText(context, { id: 'list-recipe', type: 'text', x: box.x, y: box.y, w: width, h: height,
+  assert.equal(drawRichCanvasText(context, { id: 'list-recipe', type: 'text', x: 8, y: 12, w: width, h: height,
     fontSize: 14, ...options }, text, format, box, '#29263d', zoom), true);
   return draws;
 }
@@ -82,12 +85,12 @@ test('the number gutter does not move when the counter reaches two digits', () =
 test('an automatic sticky size accounts for nested gutters and paints an empty item marker', () => {
   const text = 'Parent\nEnfant\nAucun chevauchement\n';
   const size = ({ font }) => Number(/(\d+(?:\.\d+)?)px/u.exec(font)[1]);
-  const plain = paint(text, formatted(text, [], { family: 'sans' }), { width: 110, height: 130, fontSize: undefined, type: 'sticky' });
+  const plain = paint(text, formatted(text, [], { family: 'sans' }), { width: 130, height: 130, fontSize: undefined, type: 'sticky' });
   const format = formatted(text, [ordered(1), ordered(2), ordered(3), ordered(1)]);
-  const nested = paint(text, format, { width: 110, height: 130, fontSize: undefined, type: 'sticky' });
+  const nested = paint(text, format, { width: 130, height: 130, fontSize: undefined, type: 'sticky' });
   assert.ok(size(nested[0]) < size(plain[0]));
   assert.deepEqual(nested.filter(({ value }) => /^\d+\.$/u.test(value)).map(({ value }) => value), ['1.', '1.', '1.', '2.']);
-  assert.ok(nested.every(({ x, y, value, font }) => x >= 8 && y < 142 && x + [...value].length * size({ font }) * .55 <= 118.00001));
+  assert.ok(nested.every(({ x, y, value, font }) => x >= 8 && y < 142 && x + [...value].length * size({ font }) * .55 <= 138.00001));
 });
 
 test('automatic formatted stickies keep a whole word on one line even across style runs', () => {
@@ -107,12 +110,12 @@ test('an automatic sticky keeps a single word together across styles on a standa
   const draws = paint(text, format, { width: 129, height: 105, fontSize: undefined, type: 'sticky' });
   assert.deepEqual(draws.map(({ value }) => value), ['Res', 'ponsabilités']);
   assert.equal(draws[0].y, draws[1].y);
-  assert.ok(draws.every(({ font }) => font.includes('15.5px')));
+  assert.ok(draws.every(({ font }) => font.includes('13.2890625px')));
 });
 
 test('automatic formatted stickies keep line breaks between Han characters', () => {
   const text = '你好世界'.repeat(4);
   const draws = paint(text, formatted(text, [], { family: 'sans' }), { width: 82, height: 182, fontSize: undefined, type: 'sticky' });
-  assert.deepEqual(draws.map(({ value }) => value), ['你好世界你好世界你好世', '界你好世界']);
-  assert.ok(draws.every(({ font }) => font.includes('13px')), 'one line takes at most a fifth of the shorter side');
+  assert.deepEqual(draws.map(({ value }) => value), ['你好世界你好世', '界你好世界你好', '世界']);
+  assert.ok(draws.every(({ font }) => font.includes('16.528125px')), 'a tall note gives its lines a little more than a fifth of its width');
 });

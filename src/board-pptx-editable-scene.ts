@@ -155,7 +155,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : shapeLabelFontSize(object, format ?? undefined);
   return {
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
-    ...(sticky && { textInset: stickyTextBox(object).padding }),
+    ...(sticky && { textInset: stickyTextBox(object).padding, ...(object.fontSize === undefined && { automaticSize: true }) }),
     ...((sticky || centersShapeLabel(object)) && { textAnchor: 'center' }),
     paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor),
       automatic: hasAutomaticInk(object) }, refuse),

@@ -13,9 +13,10 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
 import { keepSigns } from './french-signs.ts';
 import { drawLineMark, remember, writesText } from './distant-text.ts';
 import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
+import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import { fitsShapeText, smallestShapeTextSize } from './shape-text-size.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
-  wrapsBetweenCharacters } from './sticky-text-layout.ts';
+  stickyUnitNote, wrapsBetweenCharacters } from './sticky-text-layout.ts';
 
 export { plainCanvasLines };
 
@@ -132,7 +133,30 @@ export function plainCanvasBaseline(size: number, leading: number, bounds?: Pick
   return ascent + (leading - ascent - descent) / 2;
 }
 
+const scaledLayouts = new WeakMap<Layout, { scale: number; layout: Layout }>();
+
+function scaledLayout(layout: Layout, scale: number): Layout {
+  const last = scaledLayouts.get(layout);
+  if (last?.scale === scale) return last.layout;
+  const next: Layout = { ...layout, size: layout.size * scale, leading: layout.leading * scale, baseline: layout.baseline * scale,
+    ascent: layout.ascent * scale, descent: layout.descent * scale, offset: layout.offset * scale,
+    markerStyle: { ...layout.markerStyle, fontSize: layout.markerStyle.fontSize * scale },
+    listWidths: new Map([...layout.listWidths].map(([group, width]) => [group, width * scale])),
+    lines: layout.lines.map(({ list, ...line }) => ({ ...line, width: line.width * scale,
+      segments: line.segments.map(segment => ({ ...segment, x: segment.x * scale, width: segment.width * scale,
+        style: { ...segment.style, fontSize: segment.style.fontSize * scale } })),
+      ...(list && { list: { ...list, indent: list.indent * scale, ...(list.marker && { marker: { ...list.marker, x: list.marker.x * scale } }) } }) })) };
+  scaledLayouts.set(layout, { scale, layout: next });
+  return next;
+}
+
 function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper): Layout {
+  // Même règle que le texte simple : une note « Auto » se compose à une seule échelle.
+  const { note, scale } = object.type === 'sticky' ? stickyUnitNote(object) : { note: object, scale: 1 };
+  if (scale !== 1) {
+    const { width, height } = stickyTextBox(note);
+    return scaledLayout(richCanvasLayout(note, source, format, { x: 0, y: 0, width, height }, ink, paper), scale);
+  }
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
   const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper),
@@ -280,6 +304,30 @@ export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelText
 /** Une partie du texte ne se voit pas : la note est trop petite pour la taille choisie. */
 export function stickyLabelOverflows(object: BoardObject, format?: BoardLabelTextFormat) {
   return Boolean(object.text?.trim()) && stickyLabel(object, format).overflows;
+}
+
+/** Une partie du texte d’une forme ne se voit pas : la forme est trop petite pour la taille choisie. */
+export function shapeLabelOverflows(object: BoardObject, format?: BoardLabelTextFormat) {
+  if (!object.text?.trim()) return false;
+  const { padding, textColor } = textStyle(object);
+  const source = normalizeBoardRichTextLines(object.text);
+  const area = shapeLabelArea(object), inset = shapeLabelInset(area, padding);
+  return richCanvasLayout(object, source, format?.label.basis === source ? format : plainLabelFormat(source),
+    { x: 0, y: 0, width: area.box.w - inset * 2, height: area.box.h - inset * 2 }, textColor).overflows;
+}
+
+/**
+ * Taille en nombre que garde le texte d’un post-it « Auto » devenu forme ou paragraphe : celle qui se voit, réduite si l’objet d’arrivée
+ * lui laisse un peu moins de place. Indéfinie quand rien de proche ne tient : il prend alors sa propre taille.
+ */
+export function convertedTextSize(note: BoardObject, change: Pick<BoardObject, 'type' | 'shape' | 'figure'>, format?: BoardLabelTextFormat) {
+  if (note.type !== 'sticky' || note.fontSize !== undefined || !note.text?.trim()) return;
+  const shown = stickyLabelFontSize(note, format);
+  const smallest = Math.max(minimumTextSize, shown * 0.6);
+  for (let fontSize = Math.min(maximumTextSize, Math.round(shown)); fontSize >= smallest; fontSize -= 1) {
+    const next = { ...note, shape: undefined, ...change, id: `${note.id}:converti`, fontSize, textAlign: 'center' as const };
+    if (change.type === 'text' ? fittedTextHeight(next, format) <= next.h : !shapeLabelOverflows(next, format)) return fontSize;
+  }
 }
 
 /** Hauteur d’un bloc de texte autonome pour ce nombre de lignes. */

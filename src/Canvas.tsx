@@ -1494,42 +1494,43 @@ function drawObject(
     const tag = !editing && isSticky ? stickyTagBadge(object) : null;
     if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, paper, background: explicitBackground, format: richTextFormat });
     const chips = !editing && isSticky ? stickyTagChips(object, tagColors) : undefined;
+    const tagSize = stickyTagBadgeStyle.size * (tag?.scale ?? 1);
     const writeTag = (label: string, x: number, middle: number, limit: number) => {
-      const { size } = stickyTagBadgeStyle;
+      const size = tagSize;
       if (writesText(size, zoom)) context.fillText(label, x, middle, limit);
       else drawLineMark(context, x, middle + size * 0.26, Math.min(limit, lineWidth(context, `650 ${size}px ${BOARD_FONT}`, label)), size);
     };
     if (chips) {
       const opacity = context.globalAlpha;
-      context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
+      context.font = `650 ${tagSize}px ${BOARD_FONT}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       context.lineWidth = 1;
       for (const chip of chips) {
-        roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
+        roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5 * chip.scale);
         context.fillStyle = chip.fill;
         context.fill();
-        roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 4.5);
+        roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 5 * chip.scale - 0.5);
         context.strokeStyle = chip.ink;
         context.globalAlpha = opacity * tagChipOutline;
         context.stroke();
         context.globalAlpha = opacity;
         context.fillStyle = chip.ink;
-        writeTag(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
+        writeTag(chip.label, chip.x + 7 * chip.scale, chip.y + chip.h / 2, chip.labelWidth);
       }
     } else if (tag) {
       const style = stickyTagBadgeStyle;
-      roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5);
+      roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5 * tag.scale);
       context.fillStyle = style.fill;
       context.fill();
-      context.font = `650 ${style.size}px ${BOARD_FONT}`;
+      context.font = `650 ${tagSize}px ${BOARD_FONT}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       context.fillStyle = style.ink;
-      writeTag(tag.label, tag.x + 7, tag.y + tag.h / 2, tag.labelWidth);
-      if (tag.count && writesText(style.size, zoom)) {
+      writeTag(tag.label, tag.x + 7 * tag.scale, tag.y + tag.h / 2, tag.labelWidth);
+      if (tag.count && writesText(tagSize, zoom)) {
         context.textAlign = 'right';
-        context.fillText(tag.count, tag.x + tag.w - 7, tag.y + tag.h / 2);
+        context.fillText(tag.count, tag.x + tag.w - 7 * tag.scale, tag.y + tag.h / 2);
       }
     }
     if (!editing && isSticky && noteEditor) {
@@ -1827,7 +1828,7 @@ export const privateDrawing: PrivateDrawing = {
   textHeight: object => fittedTextHeight(object),
 };
 
-export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
+export { convertedTextSize, fittedMindMapNode, fittedTextHeight, shapeLabelOverflows, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -2083,9 +2084,9 @@ function basicShape(type: string): type is VisitorBasicShapeType {
   return type === 'rect' || type === 'ellipse';
 }
 
-// Une image garde ses proportions ; Maj les fixe pour tous les autres objets.
+// Un post-it garde toujours ses proportions, une image aussi sauf avec Maj ; Maj les fixe pour tous les autres objets.
 function keepsProportions(object: BoardObject, shift: boolean) {
-  return object.type === 'image' ? !shift : shift;
+  return object.type === 'sticky' || (object.type === 'image' ? !shift : shift);
 }
 
 function canResizeSelection(object: BoardObject, permissions?: CanvasNotePermissions) {
@@ -2131,9 +2132,7 @@ function resized({ anchor, end, grip, handle, object, keepProportions, textRevis
     const dy = changesHeight ? (local.y - fixed.y) * vertical : previousHeight;
     let w = dx;
     let h = dy;
-    if (roundedSticky(object)) {
-      w = h = changesWidth && changesHeight ? (dx + dy) / 2 : changesWidth ? dx : dy;
-    } else if (keepProportions && handle.length === 2) {
+    if (keepProportions && handle.length === 2) {
       const scale = clamp((dx * previousWidth + dy * previousHeight) / (previousWidth ** 2 + previousHeight ** 2),
         Math.max(16 / previousWidth, 16 / previousHeight), Math.min(1e6 / previousWidth, 1e6 / previousHeight));
       w = previousWidth * scale;
@@ -2161,14 +2160,6 @@ function resized({ anchor, end, grip, handle, object, keepProportions, textRevis
     const width = clamp(w * scale, minimumWidth, maximumWidth);
     const height = clamp(h * scale, minimumHeight, maximumHeight);
     return { x: west ? anchor.x - width : anchor.x, y: north ? anchor.y - height : anchor.y, w: width, h: height };
-  }
-  if (roundedSticky(object)) {
-    const horizontal = handle.includes('e') ? end.x - anchor.x : handle.includes('w') ? anchor.x - end.x : undefined;
-    const vertical = handle.includes('s') ? end.y - anchor.y : handle.includes('n') ? anchor.y - end.y : undefined;
-    const side = clamp(horizontal === undefined ? vertical ?? object.h : vertical === undefined ? horizontal : (horizontal + vertical) / 2, 16, 1e6);
-    return { x: horizontal === undefined ? object.x + (object.w - side) / 2 : handle.includes('w') ? anchor.x - side : anchor.x,
-      y: vertical === undefined ? object.y + (object.h - side) / 2 : handle.includes('n') ? anchor.y - side : anchor.y,
-      w: side, h: side };
   }
   const box = dragBox(anchor, end);
   if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
@@ -3506,6 +3497,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (action?.kind === 'rotate-shape' && action.moved) {
             drawRotationAngle(context, !touched.current && hoverResize.current?.screen || grip, Number(action.angle.toFixed(1)));
           }
+        }
+        if (action?.kind === 'resize' && action.end !== action.grip && action.object.id === id && (object.type === 'sticky' || basicShape(object.type))) {
+          const { x, y } = !touched.current && hoverResize.current?.screen || toScreen(action.end, camera);
+          drawPointerValue(context, { x, y }, `${Math.round(object.w)} × ${Math.round(object.h)}`);
         }
         if (!sketch && !action && selected.size === 1 && canStartConnector(object)) drawConnectionPoints(context, shownFrame(object), camera);
         if (object.locked && !sketch) drawLockBadge(context, object, camera, lineObject(object) ? lineScreenEnds(object, objects, camera)[1] : undefined);
@@ -8414,7 +8409,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
     if (corner) return { object, handle: corner, anchor: handles[oppositeCorner[corner]], grip: handles[corner] };
-    if (object.type !== 'sticky' && object.type !== 'frame' && !basicShape(object.type)) return;
+    if (object.type !== 'frame' && !basicShape(object.type)) return;
 
     if (shapeRotationDegrees(object)) {
       const local = rotateShapePoint(object, point, true);
@@ -8464,7 +8459,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       || !canResizeSelection(object, notePermissions)) return;
     if (canResizeText(object)) return textResizeTargetAt(point, object);
     // Une zone en grille ne règle que sa largeur, et une copie liée suit la taille de son original.
-    const proportionalResize = !isGridArea(object) && !linkedCopyIds?.has(object.id) && object.w >= 16 && object.h >= 16;
+    const proportionalResize = object.type === 'sticky' || !isGridArea(object) && !linkedCopyIds?.has(object.id) && object.w >= 16 && object.h >= 16;
     const target = resizeTargetAt(point, object);
     return target && (proportionalResize ? { ...target, keepProportions: keepsProportions(object, shift) } : target);
   }
@@ -10284,7 +10279,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if ((action.keepProportions || shapeRotationDegrees(action.object) || shapeRotationDegrees(object))
         && (!stillPlaced(action.object, object, released.since) || object.w !== action.object.w || object.h !== action.object.h
         || object.groupId !== action.object.groupId || shapeRotationDegrees(object) !== shapeRotationDegrees(action.object)
-        || current.current.linkedCopyIds?.has(object.id))) {
+        || object.type !== 'sticky' && current.current.linkedCopyIds?.has(object.id))) {
         return current.current.onInteractionError?.(t('L’objet a changé. Reprenez le redimensionnement.'));
       }
       if (isGridArea(object)) {

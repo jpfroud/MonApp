@@ -513,6 +513,7 @@
   "Le tableau vient de changer. Relancez la présentation.": "The board has just changed. Start the presentation again.",
   "Le tableau vient de changer. Réessayez.": "The table has just changed. Try again.",
   "Le texte a changé. La dernière version confirmée reste en place.": "The text has changed. The last confirmed version is still in place.",
+  "Le texte dépasse de la forme": "The text overflows the shape",
   "Le texte dépasse de la note": "The text overflows the note",
   "Le texte dépasse les 8 192 caractères disponibles par objet.": "The text is over the limit of 8,192 characters per object.",
   "Le texte est collé sans sa mise en forme, trop riche pour cette forme.": "The text was pasted without its formatting, which is too complex for this shape.",

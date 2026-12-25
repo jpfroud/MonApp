@@ -107,8 +107,9 @@ test('pulling a corner of two selected sticky notes scales them together in one 
     await clickObject(page, canvas, first);
     const individualGrip = await hoverGrip(page, canvas, [first]);
     await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
-    await drag(page, individualGrip, { x: 30, y: 20 });
-    const remembered = withDelta(first, 30, 20);
+    // Le long de sa diagonale : un post-it garde ses proportions.
+    await drag(page, individualGrip, { x: 35, y: 25 });
+    const remembered = withDelta(first, 35, 25);
     await expectGeometry(page, board, remembered, second);
 
     // Les poignées sont aux coins de l’ensemble, pas sur chaque note ni au milieu des côtés.

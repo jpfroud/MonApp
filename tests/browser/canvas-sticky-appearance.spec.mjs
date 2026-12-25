@@ -123,11 +123,11 @@ test('square and round keep the same note, update the silhouette, and round resi
 
   const view = await canvas.boundingBox();
   expect(view).toBeTruthy();
-  const east = { x: view.x + corner.x + 160, y: view.y + corner.y + 80 };
-  await page.mouse.move(east.x, east.y);
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  const southEast = { x: view.x + corner.x + 165, y: view.y + corner.y + 165 };
+  await page.mouse.move(southEast.x, southEast.y);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
-  await page.mouse.move(east.x + 24, east.y, { steps: 4 });
+  await page.mouse.move(southEast.x + 40, southEast.y + 8, { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 184, h: 184 });
   await choose(page, 'Redimensionner', 'Taille par défaut');
