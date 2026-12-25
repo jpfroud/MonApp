@@ -1,10 +1,10 @@
 # Lot 44, étape B2 · Retirer SQLite
 
-[Fiche du lot 44](44-plusieurs-pods.md). Feu vert du pilotage donné le 24 décembre 2026. **Tant que la huitième préversion n’est pas figée, rien ne change la base par défaut, ne retire SQLite ni un outil.** Point 1 fait et poussé ; le retrait se prépare à part.
+[Fiche du lot 44](44-plusieurs-pods.md). Feu vert du pilotage donné le 24 décembre 2026. **La huitième est figée (`52b40a9d`) ; le retrait est poussé (`c44e148f`), le schéma gelé, le script Windows récrit pour PostgreSQL.**
 
 ## Ce qui change pour le propriétaire, sous Windows
 
-| Aujourd’hui | Après B2 |
+| Avant B2 | Après B2 |
 |---|---|
 | Un conteneur, lancé par `docker run` | Deux conteneurs qui restent, Canevif et PostgreSQL, et deux qui préparent puis s’arrêtent ; lancés par `docker compose up -d` |
 | Une image à charger | Deux : celle de PostgreSQL vient de `quay.io`, donc d’Internet, sauf si l’archive de la préversion la contient |
@@ -14,7 +14,7 @@
 
 **Ses données ne sont pas reprises** ([A-023](../../../docs/project/decisions.md), 24 décembre : « Pas besoin de reprendre les données. »). La nouvelle installation s’ouvre vide : il recrée son compte et ses tableaux. Un tableau à garder s’exporte avant depuis l’ancienne version, puis s’importe.
 
-**Son ancien volume reste intact.** Le guide ne l’efface jamais. Pour revenir en arrière, arrêter la nouvelle installation, puis relancer l’ancienne image sur `canevif-donnees` : elle retrouve ses données d’avant, pas ce qui a été fait depuis.
+**Son ancien volume reste intact.** Rien ne l’efface jamais. `canevif.ps1 -Retour` relance l’ancienne version sur `canevif-donnees` : elle retrouve ses données d’avant, pas ce qui a été fait depuis.
 
 **À prévoir pour Windows**, non essayé sur un vrai PC :
 
@@ -117,7 +117,7 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 
 **Défaut trouvé, présent dans le code poussé.** Avec PostgreSQL, un contrat V13, V3 ou de réactions et le classement du quiz éteint, le service refuse de démarrer. Le témoin contient toujours les tables du classement : `store.mjs` doit les attendre dès qu’elles existent. L’essai `tests/postgres/service/contracts.test.mjs` démarre chaque contrat, classement allumé et éteint. Rien à craindre avec SQLite.
 
-**Après la huitième seulement :** `canevif.ps1`, `script-windows.mjs`, `guide-windows.mjs`, `guide.sh`, `image.sh`, `banc.mjs` et les retours de `preversion-essais/`, car ils servent encore à la huitième. Le lot 72 relit `canevif.ps1` ; `-Retour` vers une version SQLite ne rend pas les données d’aujourd’hui et doit le dire avant d’agir.
+**Après la huitième :** le script Windows et les outils d’essai, [ci-dessous](#windows-et-outils-25-décembre).
 
 **Preuves de la branche locale, 25 décembre, huitième préversion en préparation comprise.**
 
@@ -125,3 +125,35 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 - Parcours navigateur : 547 fichiers joués sur PostgreSQL. La mémoire s’est épuisée en fin de passe ; les 63 fichiers restants ou en échec, rejoués sur la version suivante, passent tous une fois l’index corrigé. La passe entière n’a pas été rejouée d’un trait après cette correction : la CI le fera.
 - Image neuve : `check-container.mjs`, `check-compose-postgres.sh` (22 contrôles) et `https-postgres.sh` verts. `test:load` vert : aucune erreur, aucune déconnexion, données retrouvées après redémarrage.
 - Non essayé : un vrai cluster OpenShift, Windows, et le retour entre deux images PostgreSQL.
+
+## Windows et outils, 25 décembre
+
+**`scripts/windows/canevif.ps1` s’appuie sur Docker Compose**, projet `canevif-app`, avec les mêmes commandes qu’avant, plus `-Sauvegarder` et `-Oui`.
+
+- **Première installation après SQLite** : le script annonce la base vide, dit où restent les anciennes données et attend `OUI`. L’ancien conteneur est arrêté, ni renommé ni modifié.
+- **`-Retour` vers SQLite** : il prévient que le travail d’aujourd’hui n’y sera pas, et attend `OUI`. La même commande ramène à PostgreSQL. Il ne rouvre ni réseau ni inscription sans `-Rouvrir`.
+- **Entre deux versions PostgreSQL** : une copie vérifiée sort sur le PC, puis la nouvelle version démarre. Si elle échoue, celle d’avant repart ; si le schéma a déjà avancé, la copie remplace la base, et l’autre reste à côté sous un nom affiché. Une fois la nouvelle version en service, plus rien ne se défait.
+- **Après une coupure**, la même commande reprend. L’état tient dans `%LOCALAPPDATA%\Canevif`, avec les fichiers Compose et les réglages : Docker n’a plus besoin du dossier du ZIP pour redémarrer, mais les commandes, si.
+- **Réglages gardés** : adresse, port, réseau, inscription, IA, autres variables `MONAPP_…` posées à la main.
+
+**Deux défauts trouvés dans le ZIP**, déjà présents dans la huitième : `render-ai.mjs` et `render-postgres.mjs` n’y démarraient pas, faute de `server/phrase.mjs` et `server/postgres/location.mjs`. `preversion.sh` les ajoute, et s’arrête maintenant si un rendu ne se charge pas.
+
+**Le guide a deux versions** : `guide-preversion.md` reste celui de la huitième, que le bouton publie ; `guide-preversion-suivante.md` décrit l’installation sur PostgreSQL et accompagne le dernier état du développement.
+
+**Outils retirés** : les treize `retour-*.mjs` et `bascule-mesuree.mjs`. Ils faisaient servir un même fichier SQLite par deux versions, ou éprouvaient le mode roulant. **Outils portés** : `banc.mjs`, `visiteur-sso.mjs`, `postgres.mjs`, `image.sh`, `guide.sh`, `guide-windows.mjs`, `script-windows.mjs`.
+
+**Décisions prises en autonomie**
+
+- **Un nouveau nom de projet, `canevif-app`** : `canevif-postgres` était l’essai à part de la huitième, avec ses propres données.
+- **Sur OpenShift, le guide demande un projet neuf** : l’ancienne installation n’est alors pas touchée.
+- **Les copies vont dans `%LOCALAPPDATA%\Canevif\copies`**, plus dans le dossier courant, souvent synchronisé.
+- **Une base neuve ne s’ouvre qu’à ce PC**, même si l’ancienne version était ouverte au réseau : quelqu’un pourrait y créer, avant elle, le compte de la personne qui administre.
+
+**Deux relectures indépendantes, 25 décembre**, sécurité du script Windows et code. Aucun volume effacé, aucun droit perdu. Corrigés, avec leur essai :
+
+- *Script Windows.* Une copie d’avant la mise à jour pouvait remplacer une base où la nouvelle version servait déjà ; après une coupure, la bonne copie était oubliée ; un retour rouvrait l’inscription sans `-Rouvrir` ; reprendre PostgreSQL pouvait rouvrir le réseau. Aussi : base inconnue copiée avant d’être touchée, état écrit pour de bon sur le disque, une seule commande à la fois.
+- *Limite d’une personne.* Son horloge s’arrête maintenant pendant ses propres écritures. Avant, un pointeur en mouvement pendant une écriture lente la bloquait ensuite plusieurs secondes de trop.
+- *Gel du schéma.* La suite relit l’historique Git : une empreinte enregistrée ne peut plus changer. Le paquet d’une préversion se refuse si une étape n’est pas gelée.
+- *Bouton.* Il refuse de publier une version PostgreSQL avec le guide de la huitième.
+
+**Reste connu.** La limite vaut par connexion, pas par compte, comme avant ce lot. Une liste JSON comparée à un texte ne répond pas comme SQLite ; aucune requête ne le fait. Rien n’a été joué sous un vrai Windows.

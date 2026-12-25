@@ -67,7 +67,11 @@ before(() => {
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Essai', '-c', 'user.email=essai@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim();
   execFileSync('git', ['clone', '--quiet', '--shared', root, repo], { stdio: 'ignore' });
   git('remote', 'set-url', 'origin', 'https://github.com/jpfroud/MonApp');
+  // La préversion contrôlée date d’avant PostgreSQL seul ; le développement, d’après.
+  writeFileSync(join(repo, 'compose.postgres.yaml'), 'services: {}\n');
+  git('add', '--all'); git('commit', '--quiet', '--message', 'Avant');
   commit = git('rev-parse', 'HEAD');
+  rmSync(join(repo, 'compose.postgres.yaml'));
   for (const path of ['scripts/agent', '.github/workflows', 'docs/operations']) cpSync(join(root, path), join(repo, path), { recursive: true });
   const write = (path, text) => writeFileSync(join(repo, path), text);
   write('.github/workflows/preversion.yml', workflow('preversion.yml').replace(/(PREVERSION_COMMIT: )\w+/u, `$1${commit}`));
@@ -218,6 +222,15 @@ test('l’état non contrôlé dit d’abord ce qui manque, avec la CI de son pr
   assert.doesNotMatch(ready.guide, /rejoué|été essayé avec|été vérifié avec/u);
   assert.match(body, /absente du registre/u);
   assert.match(ready.guide, /^# .+\n\n\*\*Version non contrôlée\*\*/u);
+  // La base part vide : c’est dit sur la page et en tête du guide, avant toute commande. La préversion contrôlée garde son propre guide.
+  assert.match(body, /base PostgreSQL vide/u);
+  assert.match(ready.guide.split('```')[0], /base PostgreSQL vide[\s\S]+part d’une base vide/u);
+  assert.match(ready.guide, /^# Essayer Canevif sur PostgreSQL$/mu);
+  state.revision = commit;
+  const former = prepare();
+  assert.match(former.guide, /^# Essayer la nouvelle interface de Canevif$/mu);
+  assert.match(execFileSync('unzip', ['-l', join(former.out, `canevif-essai-${commit.slice(0, 7)}.zip`)], { encoding: 'utf8' }), /compose\.postgres\.yaml/u);
+  state.revision = head;
   state.passes = [];
   assert.match(prepare(latest).publication.body, /Aucune passe/u);
   stopped(prepare('autre'), /Choix inconnu/u);

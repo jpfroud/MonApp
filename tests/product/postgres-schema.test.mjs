@@ -1,5 +1,6 @@
 /** Le schéma PostgreSQL figé, sans PostgreSQL : il suit celui du serveur, et l’accès refuse ce qu’il doit refuser avant toute connexion. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { altered, frozen, frozenFiles, stepFiles } from '../../scripts/postgres-schema.mjs';
@@ -30,6 +31,18 @@ test('published steps are frozen, and the schema grows by one step more', () => 
     assert.equal(JSON.parse(files.get('0002-essai.sqlite.json')).statements.length, 3);
     assert.throws(() => stepFiles(shadow, '0003-essai', 'DROP TABLE essais'), /une étape ajoute/u);
   } finally { shadow.close(); }
+});
+
+test('a fingerprint never changes once it was committed', t => {
+  const git = (...args) => execFileSync('git', args, { cwd: new URL('../../', import.meta.url), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const path = 'server/postgres/schema/empreintes.json';
+  try { git('rev-parse', 'HEAD'); } catch { return t.skip('hors d’un dépôt Git'); }
+  assert.equal(git('rev-parse', '--is-shallow-repository').trim(), 'false', 'l’historique complet est nécessaire : fetch-depth: 0');
+  const commits = git('log', '--format=%H', '--diff-filter=AM', 'HEAD', '--', path).trim().split('\n').filter(Boolean);
+  assert.ok(commits.length, 'aucune empreinte dans l’historique');
+  for (const commit of commits) {
+    for (const [name, was] of Object.entries(JSON.parse(git('show', `${commit}:${path}`)))) assert.equal(frozen[name], was, `${name}, gelé dans ${commit.slice(0, 8)}, ne change plus : ajouter une étape`);
+  }
 });
 
 test('a database of another version is refused, and a contract brings those it needs', () => {

@@ -2105,6 +2105,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (input.type === 'sticky-reaction-counts-watch' && client.stickyReactionCountsPrincipal) {
         if (raw.length > stickyReactionCountsMessageLimit) throw invalid('Vue des réactions trop grande.');
         const view = stickyReactionCountsInput(input);
+        if (time - (client.stickyReactionCountWindow ?? 0) >= 1000) {
+          client.stickyReactionCountWindow = time;
+          client.stickyReactionCountReads = 0;
+        }
         if (view.objectIds.size && (client.stickyReactionCountReads ?? 0) >= reactionCountReadsPerSecond) {
           return send(client, JSON.stringify({ type: 'sticky-reaction-counts-retry', watchId: view.watchId }));
         }
@@ -2239,12 +2243,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
     }
   }
+  /**
+   * Le temps que prennent ses propres écritures ne renouvelle pas le crédit d’une personne : sinon, plus la base est lente, moins la limite
+   * protège les autres. Son horloge s’arrête donc pendant qu’elle écrit, même si d’autres messages arrivent d’elle.
+   */
   function renewCredit(client, time) {
-    if (time - client.creditWindow < 1000) return;
-    client.creditWindow = time;
+    const own = time - client.writingTime - (client.writingSince === undefined ? 0 : Math.max(0, time - client.writingSince));
+    if (own - client.creditWindow < 1000) return;
+    client.creditWindow = own;
     client.atomicOperations = 0;
     client.checkedOperations = 0;
-    client.stickyReactionCountReads = 0;
   }
 
   function applyAlone(client, operation, scope) {
@@ -2275,12 +2283,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     saving(client);
     room.alone++;
     let departed;
-    let charged; // À la même horloge que creditWindow.
     const depart = () => {
       departed = performance.now();
       if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
       const given = args();
-      charged = Date.now();
+      client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];
     };
     desks.run(client.boardId, 'command', depart, (failure, result) => {
@@ -2294,8 +2301,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (failure) throw failure;
         publish(result);
       } catch (error) { sendOperationError(client, error, opId, batchId); }
-      // Le temps passé sur ses propres écritures ne renouvelle pas son crédit : sinon, plus la base est lente, moins la limite protège les autres.
-      if (charged !== undefined) client.creditWindow += Math.max(0, Date.now() - charged);
+      if (client.writingSince !== undefined) client.writingTime += Math.max(0, Date.now() - client.writingSince);
+      client.writingSince = undefined;
       saved(client, performance.now() - departed);
     }, 'write', front);
   }
@@ -2541,7 +2548,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
         closed: false,
-        saving: 0, apart: 0, writeTime: supposedWriteTime, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
+        saving: 0, apart: 0, writeTime: supposedWriteTime, writingTime: 0, writingSince: undefined, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
       };
     })();

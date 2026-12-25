@@ -1,4 +1,4 @@
-// Banc des retours d'une préversion : la nouvelle image, l'ancienne, puis la nouvelle servent le même volume Docker.
+// Banc d'une préversion : une ou plusieurs images servent tour à tour la même base PostgreSQL, celle de compose.yaml.
 // Comptes et données inventés. Le code de sortie est 1 si une base n'est pas relue à l'identique ou si une page a planté.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,7 @@ import { createServer as createTlsServer, request as secureRequest } from 'node:
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const installed = '/opt/pw-browsers/chromium';
@@ -19,6 +20,22 @@ export const freePort = () => new Promise((resolve, reject) => {
     server.close(() => resolve(port));
   });
 });
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+/** PostgreSQL et ses clés, tels que compose.yaml les décrit, pour un Canevif lancé à part sur le réseau de la machine. `tag` nomme aussi le projet. */
+export function database(tag, image) {
+  const compose = (...args) => execFileSync('docker', ['compose', '--project-name', tag, '--project-directory', root, '-f', join(root, 'compose.yaml'), ...args], { env: { ...process.env, CANEVIF_IMAGE: image }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  compose('up', '--detach', '--wait', '--wait-timeout', '180', 'postgres');
+  const { MONAPP_DB } = JSON.parse(compose('config', '--format', 'json')).services.monapp.environment;
+  const address = docker('inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', compose('ps', '-q', 'postgres'));
+  return {
+    /** L'étape de schéma, serveur arrêté, avec le compte propriétaire : à jouer avant chaque image. */
+    migrate: (by = image, ...more) => execFileSync('docker', ['compose', '--project-name', tag, '--project-directory', root, '-f', join(root, 'compose.yaml'), 'run', '--rm', '--no-deps', '-T', 'schema', 'node', 'server/postgres/manage.mjs', 'migrate', ...more],
+      { env: { ...process.env, CANEVIF_IMAGE: by }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
+    options: ['--add-host', `postgres:${address}`, '--mount', `type=volume,source=${tag}_monapp-cles,target=/run/canevif,readonly`, '--env', `MONAPP_DB=${MONAPP_DB}`],
+    drop: () => { try { compose('down', '--volumes', '--timeout', '10'); } catch { /* Déjà retiré. */ } },
+  };
+}
 
 // Le serveur ne répond qu'à son adresse publique, que « fetch » ne laisse pas choisir.
 export const healthy = (port, host) => new Promise(resolve => {
@@ -73,7 +90,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
   const front = secure && !running ? await secureFront(port) : null;
   const base = running ?? (front ? `https://127.0.0.1:${front.address().port}` : `http://127.0.0.1:${port}`);
   const people = [];
-  let serving = false;
+  let serving = false, store;
   mkdirSync(out, { recursive: true });
   docker('volume', 'create', tag);
   const browser = await chromium.launch(existsSync(installed) ? { executablePath: installed } : {});
@@ -92,13 +109,15 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
   const maintain = async (image, ...command) => {
     await stop();
     return docker('run', '--rm', '--network', 'none', '--read-only', '--cap-drop=ALL', '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777',
-      '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, image, ...command);
+      '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, ...store.options, image, ...command);
   };
   const serve = async (image, changed = {}) => {
     if (running) return;
     await stop();
+    store ??= database(tag, image);
+    store.migrate(image);
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
-      '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
+      '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, ...store.options,
       ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
     serving = true;
     for (let tries = 0; tries < 120; tries += 1) {
@@ -179,6 +198,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
     front?.close();
     front?.closeAllConnections();
     remove('rm', '--force', tag);
+    store?.drop();
     remove('volume', 'rm', tag);
   }
 }

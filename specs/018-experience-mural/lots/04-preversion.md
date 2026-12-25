@@ -311,7 +311,9 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris une heure.
+
+**La neuvième est la première sur PostgreSQL.** Son guide d’installation est prêt : [guide-preversion-suivante.md](../../../docs/operations/guide-preversion-suivante.md). Le bouton le joint déjà au dernier état du développement, et garde à la huitième le sien. Le jour où `PREVERSION_COMMIT` change, il remplace `guide-preversion.md`, avec les nouveautés et les défauts connus, puis disparaît. Les essais de retour vers les versions sur SQLite ont été retirés : aucune donnée ne passe d’une base à l’autre. Un retour entre deux versions PostgreSQL s’éprouve avec `script-windows.mjs … suite` ; `banc.mjs` sait faire servir une même base PostgreSQL par plusieurs images.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : la préversion que le bouton propose ne change pas. À l’étape 7, donner la même valeur à `PREVERSION_COMMIT` ; rien ne se reconstruit. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -320,34 +322,18 @@ Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris un
 
    ```bash
    TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/preversion-essais/image.sh <dossier de preversion.sh>
-   for cas in vote vote-clos prive termine; do
-     node scripts/agent/preversion-essais/retour-atelier.mjs <ancienne image> <nouvelle image> <captures> $cas
-   done
-   node scripts/agent/preversion-essais/retour-nouveautes.mjs <ancienne image> <nouvelle image> <captures>
    eval "$(scripts/agent/tls-certs.sh)"
-   node scripts/agent/preversion-essais/retour-contenus.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-recents.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-consignes.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-manche-pleine.mjs <ancienne image> <nouvelle image> <captures>
-   for cas in terminee ouverte; do
-     node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
-   done
-   node scripts/agent/preversion-essais/retour-grille.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-recadrage.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
    node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 1440 390
    node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 390 1440
-   scripts/check-compose-postgres.sh <nouvelle image>
    node scripts/agent/preversion-essais/postgres.mjs <nouvelle image> <dossier de preversion.sh>/paquet <captures>
    node scripts/agent/preversion-essais/visiteur-modele.mjs <nouvelle image> openshift/monapp-template.json <captures>
-   node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> <ancienne image>
-   node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> neuf <ancienne image>
-   node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> retours avec-caddy:<ancienne image>
    node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
-   scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
+   scripts/agent/preversion-essais/https-postgres.sh <nouvelle image>
+   scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh>
+   node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> canevif:recette-52b40a9
+   for cas in neuf suite pannes coupures; do
+     node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> $cas <dossier des fichiers de 52b40a9d>
+   done
    ```
 
    Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien`, `script-windows` et les bascules échouent. Ne rien lancer d’autre pendant `script-windows.mjs` : il compte les conteneurs `canevif`. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.

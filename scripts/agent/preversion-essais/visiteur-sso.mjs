@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import { createOidcTestProvider } from '../../../tests/support/oidc-provider.mjs';
-import { docker, freePort, healthy, note, remove, secureFront } from './banc.mjs';
+import { database, docker, freePort, healthy, note, remove, secureFront } from './banc.mjs';
 
 const [image, out] = process.argv.slice(2);
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -43,8 +43,9 @@ copyFileSync(join(certificates, 'ca.pem'), join(mounted, 'ca.pem'));
 chmodSync(join(mounted, 'ca.pem'), 0o644);
 const settings = { HOST: '127.0.0.1', PORT: port, MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId,
   MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/essai/client', MONAPP_OIDC_AUTO_LOGIN: '1', NODE_EXTRA_CA_CERTS: '/run/essai/ca.pem', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1' };
+const store = database(tag, image);
 const common = extra => ['--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true', '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777',
-  '--mount', `type=volume,source=${tag},target=${data}`, '--mount', `type=bind,source=${mounted},target=/run/essai,readonly`,
+  '--mount', `type=volume,source=${tag},target=${data}`, '--mount', `type=bind,source=${mounted},target=/run/essai,readonly`, ...store.options,
   ...Object.entries({ ...settings, ...extra }).flatMap(([name, value]) => ['--env', `${name}=${value}`])];
 const serve = async extra => {
   docker('run', '--detach', '--name', tag, ...common(extra), image);
@@ -56,7 +57,6 @@ const serve = async extra => {
   throw new Error(`Serveur muet : ${spawnSync('docker', ['logs', '--tail', '20', tag], { encoding: 'utf8' }).stderr}`);
 };
 const stop = () => { docker('stop', '--time', '40', tag); docker('rm', tag); };
-const command = (...args) => docker('run', '--rm', ...common({}), image, 'node', ...args);
 
 docker('volume', 'create', tag);
 const installed = '/opt/pw-browsers/chromium';
@@ -78,6 +78,7 @@ const verify = async page => {
 const blank = who => Promise.all(who.map(({ page }) => page.goto('about:blank')));
 
 try {
+  store.migrate();
   await serve();
   const signIn = async name => {
     subject = name;
@@ -102,10 +103,10 @@ try {
   await blank([owner]);
   stop();
 
-  // 1. L'exploitation rend la connexion obligatoire, sur une copie qu'elle met ensuite en place.
-  note('connexion obligatoire', command('scripts/prepare-organization-sso.mjs', '--source', `${data}/monapp.sqlite`, '--out', `${data}/candidat.sqlite`,
-    '--organization', organization.id, '--owner', owner.user.id, '--max-auth-age-seconds', '3600', '--expected-version', '0'));
-  command('-e', `const fs = require('node:fs'); for (const end of ['-wal', '-shm']) fs.rmSync('${data}/monapp.sqlite' + end, { force: true }); fs.renameSync('${data}/candidat.sqlite', '${data}/monapp.sqlite'); fs.chmodSync('${data}/monapp.sqlite', 0o660)`);
+  // 1. L'exploitation rend la connexion obligatoire, serveur arrêté.
+  store.migrate(image, '--contract', 'organization-sso');
+  note('connexion obligatoire', docker('run', '--rm', ...common({}), image, 'node', 'scripts/prepare-organization-sso.mjs',
+    '--organization', organization.id, '--owner', owner.user.id, '--max-auth-age-seconds', '3600', '--expected-version', '0', '--apply'));
   const required = { MONAPP_ORGANIZATION_SSO_RUNTIME: '1' };
   await serve(required);
   await verify(owner.page);
@@ -123,7 +124,7 @@ try {
   stop();
 
   // 3. La commande du guide, serveur arrêté.
-  note('commande', command('scripts/migrate-workspace-administration.mjs', '--db', `${data}/monapp.sqlite`, '--backup', `${data}/avant.sqlite`, '--legacy-drained', '--rollback-ready'));
+  note('commande', store.migrate(image, '--contract', 'visitor-options') || 'jouée');
   await serve(required);
   await verify(owner.page);
   const outside = await share();
@@ -170,6 +171,7 @@ try {
   await browser.close();
   for (const server of [front, authority]) { server.close(); server.closeAllConnections(); }
   remove('rm', '--force', tag);
+  store.drop();
   remove('volume', 'rm', tag);
   rmSync(mounted, { recursive: true, force: true });
 }

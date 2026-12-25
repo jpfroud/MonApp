@@ -301,7 +301,7 @@ class Translator {
     if (nocase) sides = sides.map(side => `lower(${side})`);
     // Les index rangent le texte d’une valeur JSON. La même égalité, écrite ainsi en plus, leur permet de chercher ; la première garde "12" distinct de 12.
     const [read, asked] = left.parameter ? [right, left] : [left, right];
-    if (operator === '=' && kind === 'json' && read.kind === 'json' && asked.parameter && asked.kind === 'text') {
+    if (operator === '=' && !nocase && kind === 'json' && read.kind === 'json' && asked.parameter && asked.kind === 'text') {
       return { sql: `((${sides[0]} = ${sides[1]}) AND (${this.as(read, 'text')} = ${asked.sql}))`, kind: 'bool' };
     }
     return { sql: `(${sides[0]} ${operator} ${sides[1]})`, kind: 'bool' };

@@ -7,7 +7,7 @@ import { newPlanner } from '../../../server/planner.mjs';
 import { account, connectBoard, request, startServer } from '../../product/support.mjs';
 import { query, serviceBase } from './support.mjs';
 
-test('writes that outlast their second do not renew the credit of the person who sent them', { timeout: 60_000 }, async t => {
+for (const [title, seconds, busy] of [['writes that outlast their second', 0.6, false], ['a moving pointer, during writes longer than a second,', 2.2, true]]) test(`${title} do not renew the credit of the person who sent them`, { timeout: 60_000 }, async t => {
   const base = await serviceBase(t);
   const app = await startServer(base.address());
   t.after(() => app.close());
@@ -25,13 +25,18 @@ test('writes that outlast their second do not renew the credit of the person who
   await live.open;
   const { draftScope } = await live.next(({ type }) => type === 'snapshot');
   // Chaque geste dure plus d’une demi-seconde : trois gestes débordent largement la leur.
-  await query(base.name, `CREATE FUNCTION public.lenteur() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.6); RETURN NULL; END'`);
+  await query(base.name, `CREATE FUNCTION public.lenteur() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(${seconds}); RETURN NULL; END'`);
   await query(base.name, 'CREATE TRIGGER lenteur AFTER UPDATE ON boards FOR EACH STATEMENT EXECUTE FUNCTION public.lenteur()');
   const move = x => { const op = { id: randomUUID(), kind: 'update', objectId: zone.id, patch: { x } }; live.send({ type: 'op', draftScope, op }); return op.id; };
   const answer = id => live.next(message => message.opId === id || message.op?.id === id || message.operations?.some(({ op }) => op.id === id));
+  const pointer = busy && setInterval(() => live.send({ type: 'presence', x: 1, y: 1 }), 100);
+  t.after(() => clearInterval(pointer));
   const codes = [];
-  for (const sent of Array.from({ length: 8 }, (_, index) => move(10 + index))) codes.push((await answer(sent)).code);
+  // Envoyés ensemble, les gestes retiennent derrière eux les autres messages : le pointeur n’arrive qu’entre des gestes un par un.
+  if (busy) for (let index = 0; index < 8; index += 1) codes.push((await answer(move(10 + index))).code);
+  else for (const sent of Array.from({ length: 8 }, (_, index) => move(10 + index))) codes.push((await answer(sent)).code);
   assert.deepEqual(codes, [undefined, undefined, undefined, ...Array(5).fill('rate_limited')]);
+  clearInterval(pointer);
   await pause(1100);
   assert.equal((await answer(move(500))).code, undefined, 'une seconde de repos rend le crédit');
 });

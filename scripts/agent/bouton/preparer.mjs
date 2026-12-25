@@ -42,9 +42,13 @@ if (api(`git/matching-refs/tags/${tag}`).some(({ ref }) => ref === `refs/tags/${
 
 const work = `${out}-travail`;
 mkdirSync(work);
-let guide = read('docs/operations/guide-preversion.md'), page, checks, archive, rebuilt = false;
+// Le guide de la préversion contrôlée ne convient plus au développement quand l’installation a changé : il a alors le sien.
+const next = 'docs/operations/guide-preversion-suivante.md', ownGuide = !controlled && existsSync(join(root, next));
+let guide = read(ownGuide ? next : 'docs/operations/guide-preversion.md'), page, checks, archive, rebuilt = false;
 
 if (controlled) {
+  // Le guide de l’ancienne installation ne doit pas partir avec une version sur PostgreSQL.
+  if (existsSync(join(root, next)) && !run('git', ['ls-tree', '--name-only', commit, 'compose.postgres.yaml']).trim()) stop(`${next} doit d’abord remplacer guide-preversion.md : ${short} est sur PostgreSQL.`);
   page = read('docs/operations/page-preversion.md').trimEnd();
   checks = read('docs/operations/controles-preversion.md');
   if (page.split(/\r?\n/u).at(-1) !== `Commit ${commit}` || !page.includes(`/${tag}/`)) stop(`docs/operations/page-preversion.md ne décrit pas ${short}.`);
@@ -93,13 +97,13 @@ if (controlled) {
     result = `[Passe ${pass.id}](${site}/actions/runs/${pass.id}) : **${state}**${merged}. Tâches : ${count('success')} en réussite, ${count('failure')} en échec, ${others} non terminées ou non jouées.`
       + (failed.length ? ` En échec : ${failed.join(', ')}. Les causes n’ont pas été cherchées.` : '');
   }
-  const warning = `**Version non contrôlée**, prise dans le développement en cours le ${day}. Personne ne l’a essayée avant cette mise en ligne. À n’installer que sur une base neuve ou une copie, avec des données d’essai.`;
+  const warning = `**Version non contrôlée**, prise dans le développement en cours le ${day}. Personne ne l’a essayée avant cette mise en ligne. À n’installer que sur une base neuve ou une copie, avec des données d’essai.${ownGuide ? ' **Elle part d’une base PostgreSQL vide : les comptes et les tableaux d’une version d’avant n’y seront pas. Ils restent entiers dans l’ancienne installation.**' : ''}`;
   const unchecked = `**Non vérifié sur cette version :**
 
 - **le retour à une version plus ancienne** : il n’a pas été essayé, et peut perdre des contenus ;
 - la mise à jour depuis une version plus ancienne, et la sauvegarde ;
 - le démarrage sans privilège de cette image ;
-- le guide : il a été écrit pour la préversion \`${reference.slice(0, 7)}\`. Ses nouveautés, ses défauts connus et ses résultats de retour peuvent être faux ici ;
+${ownGuide ? '- le guide : il décrit l’installation de cette version, pas ses nouveautés ni ses défauts' : `- le guide : il a été écrit pour la préversion \`${reference.slice(0, 7)}\`. Ses nouveautés, ses défauts connus et ses résultats de retour peuvent être faux ici`} ;
 - un vrai cluster OpenShift, un vrai Safari, un vrai téléphone.`;
   page = `${warning}
 

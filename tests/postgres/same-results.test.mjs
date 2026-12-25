@@ -36,6 +36,11 @@ test('expressions give the same value and the same type', t => {
       `json_extract(payload, '$.${field}') = '12'`, `json_extract(payload, '$.${field}') IS 1`, `json_extract(payload, '$.${field}') > 5`,
       `json_array(json_extract(payload, '$.${field}'))`, `json_object('v', json_extract(payload, '$.${field}'))`]) same(`SELECT ${form} AS v FROM notes WHERE id = 'a'`);
   }
+  // Un paramètre texte passe aussi par la forme que rangent les index : la réponse ne change pas, négation et valeur absente comprises.
+  // Limite connue : une liste ou un objet n’est jamais égal à son écriture en texte, alors que SQLite le dit. Aucune requête ne le demande.
+  for (const field of ['n', 's', 't', 'f', 'z', 'r', 'o', 'e', 'absent']) for (const value of ['12', '1', '0', 'true', 'null', '', '1.5', '[3,1,2]', 'é "q" \\ 😀']) {
+    for (const form of ['= ?', '= ? COLLATE NOCASE']) same(`SELECT json_extract(payload, '$.${field}') ${form} AS v, NOT (json_extract(payload, '$.${field}') ${form}) AS w FROM notes WHERE id = 'a'`, value, value);
+  }
   for (const form of ["'é' || 1", '7 / 2', '7 / 2.0', '-7 / 2', '7 % 3', '1 = 1', 'NULL IS NULL', "substr('abcdef', -3)", "substr('abcdef', 2, 3)", "instr('abc', 'c')", "'A' LIKE 'a'", "'É' LIKE 'é'",
     "'a_c' LIKE 'a\\_c' ESCAPE '\\'", "'abc' GLOB 'a*'", 'max(1, NULL)', 'max(1, 2.5)', 'min(3, 2)', "typeof('a')", 'typeof(1)', 'typeof(1.5)', 'typeof(NULL)', "length('é😀')", "hex('é')", "upper('é a')",
     "trim('  a ')", 'round(2.5)', 'round(1.25, 1)', 'abs(-3)', "nullif('a', 'a')", "iif(1, 'a', 2)", "CASE WHEN 0 THEN 1 ELSE 'x' END", "json_valid('{')", "json_array(1, 'a', NULL, json('[1]'))",

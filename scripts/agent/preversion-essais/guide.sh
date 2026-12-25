@@ -1,26 +1,24 @@
 #!/usr/bin/env bash
-# Joue les commandes du guide d'une préversion, dans l'ordre, puis celles du retour, sur un vrai conteneur de l'ancienne version.
-#   scripts/agent/preversion-essais/guide.sh <dossier des quatre fichiers> <ancien commit> <ancienne image>
+# Joue les commandes OpenShift du guide d'une préversion, dans l'ordre, sur les fichiers de son ZIP.
+#   scripts/agent/preversion-essais/guide.sh <dossier des quatre fichiers>
 # Seuls les blocs « bash » sont joués : écrire en « sh » une boucle sans fin ou une commande qui attend une valeur.
-# oc, skopeo et curl sont imités : ni cluster ni registre. Seul « oc exec » agit pour de vrai, dans le conteneur.
+# oc, skopeo et curl sont imités : ni cluster ni registre. Le manifeste final est rendu pour de vrai, puis relu ici.
 set -euo pipefail
-repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-files=$(realpath "$1") old=$2 image=$3
-export WORK=$(mktemp -d) CONTAINER=canevif-guide-$$
-trap 'docker rm --force "$CONTAINER" > /dev/null 2>&1 || true; docker volume rm "$CONTAINER" > /dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+files=$(realpath "$1")
+export WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
 
-mkdir "$WORK/bin" "$WORK/ancien" "$WORK/essai"
+mkdir "$WORK/bin" "$WORK/essai"
 cat > "$WORK/bin/oc" <<'OC'
 #!/usr/bin/env bash
 [ "$1" != -n ] || { [ "$2" = "$PROJET_ESSAI" ] || { echo "Mauvais projet : $2" >&2; exit 9; }; shift 2; }
 case "$1 $2" in
   'whoami --show-server') echo https://api.recette.example.test:6443;;
   'project -q') echo "$PROJET_ESSAI";;
-  'get deployment') cat "$WORK/en-place.json";;
   'process --local') shift 2; python3 -I "$WORK/bin/modele.py" "$@";;
-  'exec deployment/monapp') shift 3; docker exec "$CONTAINER" "$@";;
-  'apply --dry-run=server') jq -e '.kind == "List" and (.items | length) == 4' "$4" > /dev/null;;
-  'apply -f') jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image' "$3" >> "$WORK/images-appliquees";;
+  'create secret') for part in "$@"; do case "$part" in --from-file=*) [ "$(wc -c < "${part#*=}")" -ge 24 ] && [ "$(stat -c %a "${part#*=}")" = 600 ] && basename "${part#*=}" >> "$WORK/secrets"; esac; done;;
+  'apply --dry-run=server') jq -e '.kind == "List"' "$4" > /dev/null;;
+  'apply -f') cp "$3" "$WORK/applique.json";;
   'rollout status') ;;
   *) echo "Commande oc inconnue : $*" >&2; exit 9;;
 esac
@@ -74,30 +72,24 @@ printf '#!/usr/bin/env bash\necho ready\n' > "$WORK/bin/curl"
 chmod +x "$WORK"/bin/{oc,skopeo,curl}
 
 cp "$files"/{canevif-essai-*.zip,GUIDE-ESSAI-BASCULE.md,SBOM-CANEVIF.cdx.json,SHA256-TELECHARGEMENTS.txt} "$WORK/essai"
-git -C "$repo" archive "$old" openshift server/organization-sso-proof.mjs | tar -x -C "$WORK/ancien"
-cp "$WORK/ancien/openshift/monapp-template.json" "$WORK/ancien"
-previous=registre.example.test/recette/monapp@sha256:$(printf 'b%.0s' {1..64})
-jq -n --arg image "$previous" '{spec: {template: {spec: {containers: [{image: $image, env: [{name: "MONAPP_TRUSTED_PROXY_IPS", value: "10.0.0.4,10.0.0.5"}]}]}}}}' > "$WORK/en-place.json"
-
-# Le guide renvoie au retour à ses étapes 3 et 5 : elles sont rejouées dans le dossier de l'ancienne version.
 python3 -I - "$WORK/essai/GUIDE-ESSAI-BASCULE.md" > "$WORK/commandes.sh" <<'PY'
 import re, sys, textwrap
-guide = open(sys.argv[1], encoding='utf8').read()
-blocks = lambda part: [textwrap.dedent(b) for b in re.findall(r'^ *```bash\n(.*?)^ *```', part, re.S | re.M)]
-update = blocks(guide[guide.index('## Mettre à jour'):guide.index('## Quoi essayer')])
-again = [next(b for b in update if key in b) for key in ('oc process', 'render-oidc', 'render-rolling')]
-print('\n'.join(update + blocks(guide[guide.index('## Revenir à la version d’avant'):]) + again))
+print('\n'.join(textwrap.dedent(block) for block in re.findall(r'^ *```bash\n(.*?)^ *```', open(sys.argv[1], encoding='utf8').read(), re.S | re.M)))
 PY
-docker volume create "$CONTAINER" > /dev/null
-docker run --detach --name "$CONTAINER" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  --volume "$CONTAINER:/var/lib/monapp" --env MONAPP_SECURE_COOKIES=0 "$image" > /dev/null
-for _ in $(seq 60); do docker exec "$CONTAINER" node scripts/container-healthcheck.mjs > /dev/null 2>&1 && break; sleep 0.5; done
 
 cd "$WORK/essai"
 export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/monapp ROUTE_HOST=canevif.example.test STORAGE_CLASS=local DATA_SIZE=10Gi \
-  NODE=noeud-1 OIDC_ISSUER=https://sso.example.test/realms/recette OIDC_CLIENT_ID=canevif PAQUET_ANCIEN=$WORK/ancien
+  OIDC_ISSUER=https://sso.example.test/realms/recette OIDC_CLIENT_ID=canevif
 PATH="$WORK/bin:$PATH" bash "$WORK/commandes.sh" 2>&1 | tee "$WORK/sortie.txt"
 expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Vérifié'|^verifier ")
 verified=$(grep -cx 'Vérifié' "$WORK/sortie.txt" || true)
-echo "Contrôles du guide : $verified sur $expected. Dernière image appliquée : $(tail -1 "$WORK/images-appliquees")"
-[ "$verified" = "$expected" ] && ! grep -q ARRÊTER "$WORK/sortie.txt" && [ "$(tail -1 "$WORK/images-appliquees")" = "$previous" ]
+echo "Contrôles du guide : $verified sur $expected."
+[ "$expected" -gt 0 ] && [ "$verified" = "$expected" ] && ! grep -q ARRÊTER "$WORK/sortie.txt"
+[ "$(sort "$WORK/secrets" | tr '\n' ' ')" = 'owner-password service-password ' ]
+# Canevif et sa base, chacun dans son pod ; l'image envoyée ; l'étape de schéma avant le service.
+jq -e --arg digest "$(cat "$WORK"/essai/canevif-*/digest-registre.txt)" '
+  [.items[] | select(.kind == "StatefulSet")] as $base | [.items[] | select(.kind == "Deployment")] as $service
+  | ($base | length) == 1 and ($service | length) == 1
+  and ($service[0].spec.template.spec | (.containers[0].image | endswith("@" + $digest)) and .initContainers[0].name == "schema"
+    and any(.containers[0].env[]; .name == "MONAPP_DB" and (.value | startswith("postgres://"))))' "$WORK/applique.json" > /dev/null
+echo 'Manifeste appliqué : Canevif, sa base et son étape de schéma.'
