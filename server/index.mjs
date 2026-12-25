@@ -475,10 +475,12 @@ export function createMonAppServer({
   const directoryScope = scimConfig && { id: scimConfig.id, organizationId: scimConfig.organizationId, oidcIssuer: scimConfig.oidcIssuer };
   const keywordExecutor = createNoteKeywordExecutor();
   const publishComments = (boardId, comments) => { for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment }); };
+  // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
+  const podSetting = podSettings(podEnv ?? env);
   /** Les mêmes règles pour le stockage de ce fil et pour celui des postes. */
   const storeRules = {
-    // Un port interne annonce plusieurs pods : chacun doit relire ce que signe un autre.
-    processSecret: processSecret(env, { required: Boolean(env.MONAPP_POD_PORT) }),
+    // À plusieurs pods, chacun doit relire ce que signe un autre.
+    processSecret: processSecret(env, { required: Boolean(podSetting) }),
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
@@ -489,8 +491,6 @@ export function createMonAppServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
   let desks, live;
-  // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
-  const podSetting = podSettings(podEnv ?? env);
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */
   const tends = () => !pods || pods.tends();

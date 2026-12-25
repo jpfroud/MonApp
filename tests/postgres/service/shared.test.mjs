@@ -175,6 +175,10 @@ test('une base coupée refuse les essais sans en offrir, puis tout reprend', { t
   assert.deepEqual(await attempt(), { database_link_lost: 1 });
   await link.restore();
   assert.deepEqual(await one.ask('spend', { name: 'essai', id: 'reprise', most: 12, window: 60_000, count: 13 }), { ok: 12, 429: 1 });
+  // Un service coupé de sa base redémarre : le pod neuf n’a pas d’essais neufs.
+  const again = await open();
+  const after = await again.ask('login', { count: 20, email, password: randomUUID() });
+  assert.deepEqual(after, { 401: 11, 429: 9 });
 });
 
 test('associer une identité passe d’un pod à l’autre ; annulée ou session fermée ailleurs, plus rien ne se fait', { timeout: 120_000 }, async t => {

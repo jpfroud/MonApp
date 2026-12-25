@@ -52,6 +52,8 @@ Au rythme livré, 3 000 personnes entrent en une demi-minute par un seul pod. La
 - **Restent comptés par pod** : rythme des gestes en direct, commentaires, minuteurs, modèles, salles et activité d’un objet, dans `live.mjs` et `index.mjs`. Un tableau n’étant tenu que par un pod, D4 à D6 les rendent uniques ou les reprennent.
 - Une part prise et non dépensée manque aux autres pods jusqu’à la fin de la fenêtre : la limite peut refuser un peu plus tôt, jamais plus tard.
 - Pendant une rotation, une limite peut compter double, le temps du redémarrage.
+- **Une clé est exigée, mais rien ne vérifie que les pods ont la même.** Deux Secrets valides et différents compteraient à part. À vérifier au démarrage avant d’ouvrir à plusieurs pods.
+- Si PostgreSQL enregistre un compte et que sa réponse se perd, il se compte deux fois : refus plus tôt, jamais un essai de plus.
 - Une adresse IPv6 compte entière, comme avant : qui possède un bloc d’adresses en change à volonté. Les plafonds par compte tiennent.
 - Changer de clé ne ferme aucun lien visiteur : une clé divulguée demande de les révoquer.
 - Essayé avec des processus sur une machine, pas sur un cluster.

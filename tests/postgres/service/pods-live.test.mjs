@@ -79,7 +79,7 @@ const stored = async (base, board) => new Set((await query(base.name, 'SELECT id
 const holder = async (base, board) => (await query(base.name, 'SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE l.subject = $1', [board]))[0]?.name;
 
 describe('pods, serveur complet', { concurrency: 2 }, () => {
-  test('deux pods sans clé commune ne démarrent pas, et le disent', options, async t => {
+  test('un pod sans clé commune ne démarre pas, et le dit', options, async t => {
     const base = await serviceBase(t);
     await assert.rejects(serve(t, base.address(), 'pod-a', { MONAPP_KEYS: undefined }), /MONAPP_KEYS : plusieurs pods partagent des clés/u);
   });

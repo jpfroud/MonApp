@@ -134,30 +134,50 @@ test('invented addresses fill neither the memory nor, once the common limit is r
   assert.ok(ledger.trips - trips <= 2 && ledger.keys().length - rows <= 1, `${ledger.trips - trips} allers-retours`);
 });
 
+/** Retient `ledger[name]` jusqu’à l’appel rendu : la demande, ou seulement sa réponse avec `answered`. */
+function hold(ledger, name, { answered = false } = {}) {
+  const given = ledger[name];
+  const gate = Promise.withResolvers();
+  ledger[name] = async (...args) => {
+    const early = answered && given(...args);
+    await gate.promise;
+    return early || given(...args);
+  };
+  return () => { ledger[name] = given; gate.resolve(); };
+}
+
 test('a debt born during an exchange reaches the other pods without a new request', async () => {
   const { budgets: [first, second], ledger } = pods(2, { most: 100 });
-  const { take } = ledger;
-  const gate = Promise.withResolvers();
-  ledger.take = async (...args) => { await gate.promise; return take(...args); };
-  const waiting = first.take('compte');
-  first.charge('compte', 150);
-  ledger.take = take;
-  gate.resolve();
-  await waiting.catch(error => assert.equal(error.status, 429));
-  for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
+  const release = hold(ledger, 'charge');
+  first.charge('compte', 50);
+  first.charge('compte', 100);
+  release();
+  for (let turn = 0; turn < 5; turn++) await new Promise(setImmediate);
   await assert.rejects(second.ready('compte'), { status: 429 });
 });
 
-test('a count answered after its window neither keeps the old refusal nor an old share', async () => {
+test('a share received before a held count dies with its window', async () => {
+  const { clock, budgets: [budget], ledger } = pods(1, { most: 100 });
+  const [share, count] = [hold(ledger, 'take', { answered: true }), hold(ledger, 'charge')];
+  const waiting = budget.take('compte');
+  budget.charge('compte', 1);
+  clock.time = 59_000;
+  share();
+  await new Promise(setImmediate);
+  clock.time = 60_001;
+  count();
+  await waiting;
+  assert.equal(await passes(Array.from({ length: 200 }, () => budget.take('compte'))), 98, 'avec le premier passage et l’unité comptée : 100');
+});
+
+test('a count answered after its window forgets the old refusal', async () => {
   const { clock, budgets: [budget], ledger } = pods(1, { most: 100 });
   await budget.take('compte', 100);
   await assert.rejects(budget.take('compte'), { status: 429 });
-  const { charge } = ledger;
-  const gate = Promise.withResolvers();
-  ledger.charge = async (...args) => { await gate.promise; return charge(...args); };
+  const release = hold(ledger, 'charge');
   clock.time = 59_999;
   budget.charge('compte', 1);
   clock.time = 60_001;
-  gate.resolve();
+  release();
   assert.equal(await passes(Array.from({ length: 200 }, () => budget.take('compte'))), 99);
 });
