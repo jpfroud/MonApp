@@ -85,6 +85,8 @@ Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais épr
 3. Mettre `MONAPP_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
 4. Relever `maxReplicas`.
 
+**Revenir à une version sans `MONAPP_PODS_MAX`** (étape de schéma `0005-places` inconnue d’elle) : ramener d’abord `maxReplicas` à 10 et attendre le départ des pods en trop. Elle n’entre que dans les seize premières places.
+
 Au-delà de la limite, un pod refuse de démarrer et le dit : « 16 pods servent déjà cette base ». Les autres continuent.
 
 ### Durées relevées

@@ -80,7 +80,7 @@ tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
 
 ## Revue
 
-Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bloquant. Les constats importants sont corrigés ci-dessus. Restent notés : les places du port interne avant authentification, la base fournie à plusieurs pods, et l’accord humain sur les risques, que personne n’a encore donné.
+Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bloquant. Les constats importants sont corrigés ci-dessus. Restent notés : les places du port interne avant authentification, la base fournie à plusieurs pods, et l’accord humain sur les risques, que personne n’a encore donné. L’étape `0005` a eu sa propre revue : rien de bloquant ; le retour arrière au-delà de 16 pods est écrit dans le guide.
 
 ## Limites
 
