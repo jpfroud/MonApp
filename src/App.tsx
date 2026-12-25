@@ -183,6 +183,7 @@ import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopy
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
 import type { CoverDraft } from './BoardCoverDialog';
 import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
+import BreakoutNotice from './BreakoutNotice';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
@@ -21849,6 +21850,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             stop={() => { resumeNavigation(); focusBoardSurface(); }} leave={() => { leaveHeldView(); focusBoardSurface(); }}
             followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
             hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
+          {!presenting && !navigationFrame && editorRole && breakoutSession && <BreakoutNotice session={breakoutSession} open={openBreakoutFrames}/>}
               ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
             release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
