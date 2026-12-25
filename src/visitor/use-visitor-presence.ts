@@ -149,7 +149,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
           if (followed?.id !== message.id) return;
           followedView.current = message.view;
           if (followedOverlay.current.show?.(message.view, message.at)) return;
-          return showView(message.view, () => followedView.current !== null);
+          return showView(message.view, () => followedView.current === message.view);
         case 'visitor-follow-ended':
           if (followed?.id !== message.id) return;
           // La demande repart : une reprise du suivi, partie pendant que ce message arrivait, ne reste pas en cours côté serveur.
