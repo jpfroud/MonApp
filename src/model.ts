@@ -820,8 +820,12 @@ export type CanvasPlacementSurface = {
   shownArea: () => NonNullable<CameraCommand['bounds']>;
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
-  /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas. Rend vrai si elle bouge. */
-  reveal: (box: NonNullable<CameraCommand['bounds']>) => boolean;
+  /** Fait glisser la vue, à la même échelle, si ce cadre n’y paraît presque pas, ou pas en entier avec `whole`. Rend vrai si elle bouge. */
+  reveal: (box: NonNullable<CameraCommand['bounds']>, whole?: boolean) => boolean;
+  /** Point du tableau à cet endroit de la page. */
+  pointAt: (clientX: number, clientY: number) => Point;
+  /** « Tout sélectionner », demandé quand un bouton garde le clavier. */
+  selectAll: (withLocked: boolean) => void;
   /** Tableaux dynamiques que la personne regarde en vue « Colonnes ». */
   shownLanes: () => ReadonlySet<string>;
   /** Choix de la colonne de la vue « Colonnes » de ce tableau où tombe ce point. */

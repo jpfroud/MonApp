@@ -7,6 +7,8 @@ import './paste-options.css';
 import { t } from '../i18n/text.ts';
 
 const kinds: readonly ExternalPasteKind[] = ['link-cards', 'table', 'cell-notes', 'row-notes', 'paragraphs', 'block'];
+/** Des lignes sans colonnes sont d’abord des idées : un post-it chacune. */
+const lineKinds: readonly ExternalPasteKind[] = ['link-cards', 'row-notes', 'paragraphs', 'block', 'table'];
 
 const cards: Record<ExternalPasteKind, { action: string; detail: string }> = {
   'link-cards': { action: t('Coller en cartes'), detail: t('Chaque adresse devient une carte à ouvrir.') },
@@ -70,8 +72,10 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
   const refused = new Map(plan.refused.map(({ kind, reason }) => [kind, reason]));
   const table = offered.get('table');
   const unheaded = table?.kind === 'table' ? table.unheaded : undefined;
-  const shown = kinds.filter(kind => offered.has(kind) || refused.has(kind));
-  const cells = shown.includes('cell-notes');
+  const listed = (kind: ExternalPasteKind) => offered.has(kind) || refused.has(kind);
+  const cells = listed('cell-notes');
+  const shown = (cells ? kinds : lineKinds).filter(listed);
+  const preferred = shown.find(kind => offered.has(kind));
 
   function pick(mode: ExternalPasteMode) {
     choose(mode.kind === 'table' && !headers && mode.unheaded ? { ...mode, ...mode.unheaded } : mode);
@@ -97,7 +101,7 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
             <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
               aria-describedby={unheaded ? undefined : `${id}-${kind}`} onChange={event => setHeaders(event.target.checked)}/>
           </label>}
-          <button type="button" className="button button-secondary" ref={kind === plan.modes[0]?.kind ? first : undefined} disabled={!mode}
+          <button type="button" className="button button-secondary" ref={kind === preferred ? first : undefined} disabled={!mode}
             aria-describedby={`${id}-${kind}`} onClick={() => { if (mode) pick(mode); }}>
             {kind === 'row-notes' && cells ? t('Un post-it par ligne') : action}</button>
         </li>;

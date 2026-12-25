@@ -42,6 +42,15 @@ export function blocksCanvasShortcuts(target: EventTarget | null, modified = fal
   return Boolean(area) && !(modified && area && area.dataset.blockCanvasShortcuts === 'plain');
 }
 
+/**
+ * « Tout sélectionner » demandé depuis un bouton, un titre ou un volet : il vise le tableau, au lieu de surligner les textes de l’interface.
+ * Les champs et les fenêtres sont écartés avant.
+ */
+export function selectsWholeBoard(event: globalThis.KeyboardEvent) {
+  return event.ctrlKey !== event.metaKey && !event.altKey && event.key.toLowerCase() === 'a'
+    && (!blocksCanvasShortcuts(event.target) || event.target instanceof Element && Boolean(event.target.closest('.side-panel, .board-presence')));
+}
+
 /** Boutons du menu lui-même, sans ceux du sous-menu ouvert. */
 function menuButtons(menu: HTMLElement) {
   return Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled')).filter(button => button.closest('[role=menu]') === menu);

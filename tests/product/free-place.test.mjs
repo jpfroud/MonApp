@@ -3,6 +3,7 @@ import test from 'node:test';
 import { freePlace } from '../../src/free-place.ts';
 import { placeInGrid } from '../../src/actions/create-many.ts';
 import { createUnaimedLanding } from '../../src/use-unaimed-landing.ts';
+import { places } from '../../src/canvas-bounds.ts';
 import { unaimedPlace } from '../../src/unaimed-place.ts';
 
 const box = (x, y, w = 100, h = 100) => ({ x, y, w, h });
@@ -83,6 +84,28 @@ test('un import évite zones et tableaux, même plus grands que la vue ; un autr
   // Dans la zone d’atelier imposée, l’import reste dedans, à côté du tableau.
   const held = { ...wanted, ...unaimedPlace([area, table], wanted, { view, limit: box(-1000, -1000, 2000, 2000), apart: true }) };
   assert.ok(!overlaps(held, table) && held.x >= -1000 && held.y >= -1000 && held.x <= 900 && held.y <= 900);
+});
+
+test('sous la souris, un contenu ne cache jamais son original ni la copie d’avant', () => {
+  const view = box(-400, -400, 800, 800);
+  const wanted = box(-50, -50);
+  const aimed = (objects, at = wanted, more = {}) => unaimedPlace(objects, at, { view, aimed: true, ...more });
+  // Une copie de flèche, même toute droite, s’écarte de la première ; les autres traits ne gênent pas.
+  for (const line of [box(-50, -50, 200, 120), box(-50, -50, 200, 0), box(-50, -50, 0, 200)]) for (const type of ['arrow', 'line']) {
+    const first = { id: 'f', type, text: '', ...line };
+    const [shown] = places([first]);
+    const place = aimed([first], shown);
+    assert.ok(Math.hypot(place.x - shown.x, place.y - shown.y) > 1, type);
+    assert.deepEqual(aimed([{ ...first, w: line.w + 90 }], shown), { x: shown.x, y: shown.y });
+  }
+  // Un objet ou une zone bien plus grands reçoivent la copie, zone comprise ; de même taille, ils l’écartent.
+  const area = { id: 'z', type: 'frame', text: '', ...box(-300, -300, 600, 600) };
+  assert.deepEqual(aimed([area], wanted, { zones: true }), { x: -50, y: -50 });
+  assert.deepEqual(aimed([{ ...area, type: 'rect' }]), { x: -50, y: -50 });
+  assert.notDeepEqual(aimed([{ ...area, ...wanted }], wanted, { zones: true }), { x: -50, y: -50 });
+  // Vue tout entière dans l’original.
+  const huge = box(-900, -900, 1800, 1800);
+  assert.ok(!overlaps({ ...huge, ...aimed([{ id: 'r', type: 'rect', text: '', ...huge }], huge) }, huge));
 });
 
 test('un contenu plus grand qu’une zone se pose à côté d’elle au lieu de la cacher', () => {

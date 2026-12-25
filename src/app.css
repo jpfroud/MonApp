@@ -354,6 +354,8 @@ a { color: inherit; }
 .kanban-columns, .kanban-column-content { position: relative; }
 .kanban-columns { display: grid; grid-template-columns: repeat(3, minmax(190px, 1fr)); gap: 10px; overflow-x: auto; }
 .kanban-column { display: grid; grid-template-rows: auto minmax(70px, 1fr) auto; gap: 8px; min-width: 0; max-height: 58dvh; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: #f5f7f9; }
+/* Le volet défile déjà : ses colonnes montrent toutes leurs cartes. */
+.panel-body .kanban-column { max-height: none; }
 .kanban-column header { display: flex; justify-content: space-between; align-items: center; padding: 5px; color: #385361; font-size: .84rem; }
 .kanban-column header span { padding: 2px 6px; border-radius: 10px; background: #e5edf0; font-size: .72rem; }
 .kanban-column-doing { background: #eef5fa; }

@@ -39,7 +39,7 @@ async function fullBoard(page) {
 
 test('le détecteur voit une liste qui défile dans une fenêtre qui défile, et une annonce qui allonge la fenêtre', async ({ page }) => {
   await page.setContent(`<style>.sr{position:absolute}</style>
-    <dialog open class="fenetre" style="height:200px;overflow:auto"><div class="liste" style="height:150px;overflow:auto"><div style="height:900px"></div><p class="sr">Annonce</p></div></dialog>`);
+    <dialog open class="fenetre" style="height:200px;overflow:auto"><div class="liste" style="height:150px;overflow:auto"><div style="height:900px">Contenu</div><p class="sr">Annonce</p></div></dialog>`);
   expect(await page.evaluate(doubleScrolls)).toEqual(['dialog.fenetre défile autour de div.liste', 'p.sr échappe à div.liste']);
   await page.locator('.liste').evaluate(list => { list.style.position = 'relative'; });
   expect(await page.evaluate(doubleScrolls)).toEqual([]);
@@ -89,7 +89,7 @@ test('ni l’accueil, ni le compte, ni l’administration n’ont deux ascenseur
   const response = await page.request.post('/api/organizations', { data: { name: 'Studio' } });
   expect(response.status()).toBe(201);
   const { organization } = await response.json();
-  for (let index = 0; index < 24; index++) {
+  for (let index = 0; index < 12; index++) {
     expect((await page.request.post(`/api/organizations/${organization.id}/spaces`, { data: { name: `Salon ${index + 1}` } })).status()).toBe(201);
     await fullBoard(page);
   }

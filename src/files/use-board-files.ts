@@ -5,9 +5,11 @@ import type { BoardObject, Point } from '../model';
 import { attachmentRefusal, byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
 import { serverText, t } from '../i18n/text.ts';
 
+type Aimed = boolean | 'mouse';
+
 /** Un fichier en route vers le tableau, montré à la place où sa tuile viendra. */
 export type FileUpload = {
-  id: string; file: File; name: string; aimed: boolean; x: number; y: number; w: number; h: number;
+  id: string; file: File; name: string; aimed: Aimed; x: number; y: number; w: number; h: number;
   state: 'waiting' | 'sending' | 'failed' | 'refused'; progress: number; message?: string;
 };
 type Quota = { maxFiles: number; maxBytes: number; maxFileBytes: number };
@@ -71,8 +73,8 @@ export function useBoardFiles(options: {
   /** Portée d’écriture, ou rien quand ce tableau ne peut pas recevoir de fichier pour l’instant. */
   scope: () => string | null;
   /** Pose une tuile ; « false » si le tableau refuse d’être modifié. */
-  /** `aimed` : la personne a choisi cette place. */
-  create: (tile: BoardObject, aimed: boolean) => boolean;
+  /** `aimed` : la personne a choisi cette place ; `mouse`, sous sa souris, sans cacher ce qui s’y trouve. */
+  create: (tile: BoardObject, aimed: Aimed) => boolean;
 }) {
   const { boardId, accountId, objects, revision, connected, canRead } = options;
   const host = useRef(options);
@@ -211,7 +213,7 @@ export function useBoardFiles(options: {
   advanceNext.current = advance;
 
   /** Reçoit des fichiers à cet endroit ; chaque refus se lit sur place, avec le nom et la raison. */
-  const add = useCallback((files: readonly File[], point: Point, aimed = true) => {
+  const add = useCallback((files: readonly File[], point: Point, aimed: Aimed = true) => {
     const batch = files.slice(0, filesAtOnce);
     const named = batch.map(file => ({ file, name: tidyAttachmentName(file.name) }));
     const places = sideBySide(named.map(({ name }) => tileSize(attachmentFormat(name)?.kind ?? 'text')), point);

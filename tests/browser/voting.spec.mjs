@@ -26,7 +26,7 @@ const sizes = {
   '390': { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
 };
 
-async function openVote(browser, size, cleanup, extra = []) {
+async function openVote(browser, size, cleanup, extra = [], memberRole = 'viewer') {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -77,7 +77,7 @@ async function openVote(browser, size, cleanup, extra = []) {
   const { board } = await imported.json();
   const path = `/api/boards/${board.id}`;
   await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } });
-  const invited = await (await owner.request.post(`${path}/invite`, { headers: account, data: { role: 'viewer' } })).json();
+  const invited = await (await owner.request.post(`${path}/invite`, { headers: account, data: { role: memberRole } })).json();
   const joined = await member.request.post('/api/invites/redeem', { headers: { Origin: origin }, data: { token: invited.token } });
   expect(joined.status()).toBe(200);
   const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
@@ -1009,4 +1009,52 @@ test('la page des résultats rend la vue et la sélection d’avant, et ne coupe
     await expect(page(owner)).toBeVisible();
     await expect.poll(async () => (await saved()).x).toBeLessThan(home.x - 50);
   } finally { for (const close of cleanup.reverse()) await close(); }
+});
+
+// Vu à la main : une note qu’on vient d’écrire reste sélectionnée, et l’invitation ne s’ouvrait jamais.
+test('the invitation opens for someone whose note is still selected, but waits for the end of a text', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, objects, press, openSetup } = await openVote(browser, '1440', cleanup, [], 'editor');
+    for (const view of [member, visitor]) {
+      await press(view, objects[0]);
+      await expect(view.getByTestId('canvas-typing-field')).toBeFocused();
+    }
+    // La personne membre écrit encore : rien ne lui coupe la parole.
+    await member.keyboard.type('!');
+    await expect(member.getByTestId('canvas-text-editor')).toBeFocused();
+    await button(await openSetup(), 'Lancer le vote').click();
+    await expect(invitation(visitor)).toBeVisible();
+    await expect(bar(member)).toBeVisible();
+    await expect(invitation(member)).toHaveCount(0);
+    await member.keyboard.press('Escape');
+    await expect(invitation(member)).toBeVisible();
+    await button(invitation(visitor), 'Commencer à voter').click();
+    await press(visitor, objects[1]);
+    await expect(mark(visitor, objects[1])).toBeVisible();
+    await expect(bar(owner)).toBeVisible();
+  } finally { for (const clean of cleanup.reverse()) await clean(); }
+});
+
+// Vu à la main à 125 % : le bouton qui lance était sous le bas de la fenêtre, sans rien pour le dire.
+test('on a low window, the button that launches a vote stays in sight and hides no setting', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  const cleanup = [];
+  try {
+    const { owner, openSetup } = await openVote(browser, '1440', cleanup);
+    await owner.setViewportSize({ width: 1093, height: 530 });
+    const setup = await openSetup();
+    const launch = button(setup, 'Lancer le vote');
+    await expect(launch).toBeInViewport({ ratio: 1 });
+    // Le dernier choix, atteint au clavier, n’est pas caché sous le bouton.
+    const last = setup.getByRole('radio', { name: 'Toute personne qui modifie le tableau' });
+    await last.focus();
+    await last.press('Space');
+    const [choice, action] = await Promise.all([last, launch].map(control => control.boundingBox()));
+    expect(choice.y + choice.height <= action.y || choice.y >= action.y + action.height).toBe(true);
+    await launch.click();
+    await expect(bar(owner)).toBeVisible();
+  } finally { for (const clean of cleanup.reverse()) await clean(); }
 });

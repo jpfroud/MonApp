@@ -140,7 +140,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
     </div>
     {error && !confirming && !list ? <p className="voting-bar__hint" role="alert">{error}</p>
       : mode.offline ? <p className="voting-bar__hint" role="status">{t('Connexion interrompue. Gardez cette page ouverte : vos derniers changements partiront dès son retour.')}</p>
-      : <p className="voting-bar__hint">{t('Posez vos post-it, textes, formes, traits, images et tableaux. Personne d’autre ne les voit avant la fin. Ce qui était déjà là reste commun.')}
+      : <p className="voting-bar__hint">{t('Personne d’autre ne voit vos objets avant la fin.')}
         {!round.anonymous && ` ${t('Les auteurs seront affichés.')}`}</p>}
     {!permissions.canConfigure && !notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
     {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? t('Tout révéler ?') : t('Révéler vos objets ?')} align="center" close={close}>

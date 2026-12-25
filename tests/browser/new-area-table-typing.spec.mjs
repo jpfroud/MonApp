@@ -278,6 +278,8 @@ test('Annuler, sans avoir rien écrit, retire la zone ou la note à peine posée
   await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(texts).toEqual([]);
+  // Le serveur le sait parfois avant la page : l’éditeur encore ouvert prendrait le « n » qui suit.
+  await expect(title(page)).toHaveCount(0);
 
   await page.keyboard.press('n');
   await page.mouse.click(700, 420);

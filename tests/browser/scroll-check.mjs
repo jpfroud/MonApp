@@ -14,10 +14,11 @@ export function doubleScrolls() {
     if (!(element instanceof HTMLElement) || !shown(element)) continue;
     // Un champ de texte et la grille de l’éditeur de tableau gardent leur propre barre : leur contenu n’a pas de hauteur prévisible.
     if (!element.matches('textarea, [contenteditable], .table-editor-scroll') && moves(element)) {
-      for (let outer = element.parentElement; outer; outer = outer.parentElement) {
+      const floats = node => node.matches('dialog, [popover]') || getComputedStyle(node).position === 'fixed';
+      for (let outer = floats(element) ? null : element.parentElement; outer; outer = outer.parentElement) {
         if (outer !== document.body && outer !== root && moves(outer)) found.add(`${name(outer)} défile autour de ${name(element)}`);
         // Une fenêtre, un panneau ou un menu fixe ne fait pas défiler ce qui est derrière lui.
-        if (outer.matches('dialog, [popover]') || getComputedStyle(outer).position === 'fixed') break;
+        if (floats(outer)) break;
       }
     }
     if (getComputedStyle(element).position !== 'absolute' || !element.offsetParent) continue;
