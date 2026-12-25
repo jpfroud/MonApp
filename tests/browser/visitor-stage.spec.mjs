@@ -197,6 +197,7 @@ test('a private round ends the presentation, and a vote opened meanwhile welcome
 test('a view still waiting to leave is dropped when the guest starts voting', async ({ browser }) => {
   await session(browser, async ({ guest, board }) => {
     // La vue bouge sans arrêt : au début du vote, un envoi attend toujours son tour.
+    // Vingt coups dans un sens, puis dans l’autre : à chaque coup, deux coups dans la même image s’annuleraient.
     await guest.evaluate(() => {
       globalThis.sentViews = [];
       const { send } = WebSocket.prototype;
@@ -207,7 +208,7 @@ test('a view still waiting to leave is dropped when the guest starts voting', as
       const canvas = document.querySelector('[data-testid="board-canvas"]');
       const { x, y, width, height } = canvas.getBoundingClientRect();
       let turn = 0;
-      globalThis.moving = setInterval(() => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: turn++ % 2 ? 30 : -30,
+      globalThis.moving = setInterval(() => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: turn++ % 40 < 20 ? 30 : -30,
         clientX: x + width / 2, clientY: y + height / 2, bubbles: true, cancelable: true })), 15);
     });
     await expect.poll(() => guest.evaluate(() => globalThis.sentViews.length)).toBeGreaterThan(2);
