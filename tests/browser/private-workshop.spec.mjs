@@ -999,3 +999,69 @@ test('during a round, typing on the outline of another person writes nothing and
     expect(await read(owner)).toMatchObject({ revision: common.revision, objects: common.objects });
   });
 });
+
+// Vu à la main : Tab menait au minuteur, et l’idée suivante, prise pour des raccourcis, se perdait.
+test('Tab chains private notes as on the board, and leaves an empty one without adding another', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    const { page } = member;
+    const saved = async () => (await read(member, '/private-workshop')).notes;
+    await startRound(owner.page);
+    await expect(bar(page)).toBeVisible();
+    await page.getByTestId('board-canvas').dblclick({ position: { x: 1000, y: 500 } });
+    await expect(field(page)).toBeFocused();
+    for (const text of ['Première idée', 'Deuxième idée', 'Troisième idée']) {
+      await page.keyboard.type(text);
+      await expect(field(page)).toHaveValue(text);
+      await page.keyboard.press('Tab');
+      await expect(field(page)).toHaveValue('');
+      await expect(field(page)).toBeFocused();
+    }
+    await expect(mine(page)).toHaveCount(4);
+    // La série avance vers la droite, sur la même ligne, et la dernière note reste entière à l’écran.
+    const boxes = await mine(page).evaluateAll(notes => notes.map(note => { const { x, y, right } = note.getBoundingClientRect(); return { x, y, right }; }).sort((a, b) => a.x - b.x));
+    for (const [index, box] of boxes.entries()) if (index) {
+      expect(box.x).toBeGreaterThan(boxes[index - 1].right);
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThanOrEqual(1);
+    }
+    expect(boxes.at(-1).right).toBeLessThanOrEqual(1440);
+    // Vide, la dernière note rend la touche au navigateur : aucune note de plus.
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveCount(0);
+    await expect(mine(page)).toHaveCount(4);
+    await expect.poll(async () => (await saved()).map(note => note.text).filter(Boolean).sort()).toEqual(['Deuxième idée', 'Première idée', 'Troisième idée']);
+    await expect(outlines(owner.page)).toHaveCount(4);
+    // Annuler retire d’abord la note vide, sans toucher au texte d’avant.
+    await mine(page).filter({ hasText: 'Troisième idée' }).dblclick();
+    await expect(field(page)).toHaveValue('Troisième idée');
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveValue('');
+    await expect(mine(page)).toHaveCount(5);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(mine(page)).toHaveCount(4);
+    await mine(page).filter({ hasText: 'Troisième idée' }).dblclick();
+    await page.keyboard.type(' bis');
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(mine(page)).toHaveCount(4);
+    const edited = mine(page).filter({ hasText: 'Troisième idée bis' });
+    await expect(edited).toHaveCount(1);
+    // Souris restée sur sa note : le texte collé se range à côté, sans la couvrir.
+    await edited.click();
+    await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'Texte collé');
+      const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      document.activeElement.dispatchEvent(event);
+    });
+    const pair = page.getByRole('group', { name: /(?:Troisième idée bis|Texte collé)$/u });
+    await expect(pair).toHaveCount(2);
+    const [first, second] = await pair.evaluateAll(notes => notes.map(note => note.getBoundingClientRect().toJSON()));
+    expect(first.right <= second.left || second.right <= first.left || first.bottom <= second.top || second.bottom <= first.top).toBe(true);
+    expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeLessThan(400);
+  });
+});

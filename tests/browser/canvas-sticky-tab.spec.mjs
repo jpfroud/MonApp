@@ -273,3 +273,25 @@ test('retrying after a late neighbor receipt reopens the existing sticky note wi
   expect([savedSource.id, savedNeighbor.id]).toEqual([source.id, neighbor.id]);
   expect(creationIds()).toEqual([neighbor.id]);
 });
+
+// Mesuré à la main : au bord droit, la vue se recentrait, environ 500 px de côté et 150 de haut.
+test('at the edge of the view, Tab slides the board by what the next note needs, without moving it up or down', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const board = await fixture(page, { text: 'Départ' });
+  const canvas = await openBoard(page, board.boardId);
+  const field = await writeNote(page, canvas, board.note);
+  const place = () => field.evaluate(element => { const { x, y } = element.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y) }; });
+  const start = await place();
+  let before = start;
+  for (let index = 0; index < 7; index += 1) {
+    await field.fill(`Idée ${index}`);
+    await field.press('Tab');
+    await expect(field).toHaveValue('');
+    await expect(field).toBeFocused();
+    // Aucun recul vers le centre : la note suivante est toujours à droite de la précédente, ou collée au bord.
+    await expect.poll(async () => { const next = await place(); return next.x >= before.x - 2 && next.x + board.note.w <= 1440 && Math.abs(next.y - start.y) <= 1; }).toBe(true);
+    before = await place();
+  }
+  // La série a bien dépassé le bord : sept notes de 190 px partent du tiers gauche.
+  expect(before.x).toBeGreaterThan(1100);
+});

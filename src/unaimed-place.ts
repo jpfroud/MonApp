@@ -2,6 +2,7 @@ import { isGridArea } from './grid-area.ts';
 import { shownPlace } from '../server/outline-covered-view.mjs';
 import { isConnectionLine } from './connection-line.ts';
 import { freePlace, type Place } from './free-place.ts';
+import { places } from './canvas-bounds.ts';
 import type { BoardObject, Point } from './model';
 
 const holds = (outer: Place, inner: Place) => outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h;
@@ -13,17 +14,23 @@ const backdropScale = 4;
 /**
  * Coin où poser un contenu ajouté sans viser : à côté de ce qui est déjà là. Une zone libre se remplit, une grande image de fond aussi ;
  * une zone trop petite pour ce que l’on pose serait cachée dessous, on l’évite ;
- * une liaison ne retient pas la place que son cadre entoure. `zones` : ce que l’on pose est une zone, qui n’en recouvre pas une autre.
+ * une liaison ne retient pas la place que son cadre entoure, sauf pour une copie d’elle-même, qui la cacherait. `zones` : ce que l’on pose est une zone, qui n’en recouvre pas une autre.
  * `gathers` : une zone ou une grille prend les post-it qu’elle recouvre, elle ne les évite pas. La zone d’atelier imposée contient forcément l’ajout.
+ * `aimed` : la souris désigne la place ; un objet bien plus grand, dessous, reçoit le contenu au lieu de l’écarter.
  * `apart` : un fichier importé n’entre dans aucune zone ni aucun tableau, même plus grands que la vue.
  */
-export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, gathers = false, apart = false, covers = [] }:
-  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; gathers?: boolean; apart?: boolean; covers?: readonly BoardObject[] } = {}): Point {
+export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, gathers = false, apart = false, aimed = false, covers = [] }:
+  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; gathers?: boolean; apart?: boolean; aimed?: boolean; covers?: readonly BoardObject[] } = {}): Point {
   const taken: Place[] = covers.map(shownPlace);
   let zone: Place | undefined;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2, w: 0, h: 0 };
-  for (const object of objects) {
-    if (object.opacity === 0 || isConnectionLine(object)) continue;
+  const seen = objects.filter(({ opacity }) => opacity !== 0);
+  // Un trait droit n’a pas d’épaisseur : la marge d’une unité le fait compter.
+  if (seen.some(isConnectionLine)) places(objects).forEach((place, index) => {
+    if (objects[index].opacity !== 0 && isConnectionLine(objects[index]) && Math.abs(place.w - box.w) < 1 && Math.abs(place.h - box.h) < 1) taken.push({ x: place.x - 1, y: place.y - 1, w: place.w + 2, h: place.h + 2 });
+  });
+  for (const object of seen) {
+    if (isConnectionLine(object)) continue;
     const raw = shownPlace(object);
     const place = { x: Math.min(raw.x, raw.x + raw.w), y: Math.min(raw.y, raw.y + raw.h), w: Math.abs(raw.w), h: Math.abs(raw.h) };
     const open = object.type === 'frame' && !isGridArea(object);
@@ -37,7 +44,8 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
       taken.push(place);
       continue;
     }
-    if (view && holds(place, view) || object.locked && !open && place.w * place.h >= backdropScale * box.w * box.h) continue;
+    const backdrop = place.w * place.h >= backdropScale * box.w * box.h;
+    if (aimed && holds(place, middle) ? backdrop : view && holds(place, view) || object.locked && !open && backdrop) continue;
     taken.push(place);
   }
   return freePlace(box, taken, { view, zone, limit, spacing, ...(spacing && { gap: spacing }) });

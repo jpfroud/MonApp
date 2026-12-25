@@ -4,7 +4,10 @@ import { armTool, grantByApi, openBoardSearch, openFacilitation, openWorkshopEnt
 
 const groupsLabel = 'Groupes d’atelier';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+/** Annonce posée sur le tableau, avec le bouton qui ouvre la fenêtre des groupes. */
+const notice = (view, action) => view.locator('.board-attention', { has: view.getByRole('button', { name: action, exact: true }) });
 async function expectNoGroups(view) {
+  for (const action of ['Choisir un groupe', 'Changer de groupe']) await expect(notice(view, action)).toHaveCount(0);
   await expect(button(view, 'Animer')).toHaveCount(0);
   const menu = await showBoardOptionsGroup(view, 'Atelier');
   await expect(button(menu, 'Activités')).toBeVisible();
@@ -158,7 +161,10 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(() => zoom(otherTab)).toBeGreaterThan(70);
     expect(tabWire.latest().rooms.map(room => room.count)).toEqual([1, 1]);
 
-    await openWorkshopEntry(firstEditor, groupsLabel);
+    // Chacun apprend sur le tableau dans quel groupe il est, et un clic suffit pour en changer.
+    await expect(notice(secondEditor, 'Changer de groupe').getByRole('status')).toHaveText('Vous êtes dans « Décisions ».');
+    await expect(notice(firstEditor, 'Changer de groupe').getByRole('status')).toHaveText('Vous êtes dans « Idées ».');
+    await button(firstEditor, 'Changer de groupe').click();
     const firstDialog = groupsDialog(firstEditor);
     await expect(firstDialog.getByRole('status')).toHaveText('Vous êtes dans « Idées ».');
     await expect(button(firstDialog, 'Terminer les groupes')).toHaveCount(0);
@@ -171,6 +177,10 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await drawRectangleAtViewportCenter(firstEditor, readBoard, frames[1]);
     await expect.poll(() => hostWire.latest()?.rooms.map(room => room.count)).toEqual([0, 2]);
 
+    // Fermée, l’annonce ne revient qu’au prochain changement de groupe.
+    await expect(notice(firstEditor, 'Changer de groupe').getByRole('status')).toHaveText('Vous êtes dans « Décisions ».');
+    await button(notice(firstEditor, 'Changer de groupe'), 'Fermer').click();
+    await expect(notice(firstEditor, 'Changer de groupe')).toHaveCount(0);
     await button(firstEditor, 'Tout afficher (0)').click();
     await expect.poll(() => zoom(firstEditor)).toBeLessThan(20);
     await openBoardSearch(firstEditor);
@@ -188,6 +198,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await button(firstDialog, 'Quitter mon groupe').click();
     await expect(firstDialog.getByRole('status')).toHaveText('Nora Animation a ouvert les groupes.');
     await expect.poll(() => tabWire.latest()?.frameId).toBeNull();
+    await expect(notice(otherTab, 'Choisir un groupe').getByRole('status')).toHaveText('Nora Animation a ouvert les groupes.');
     await host.getByRole('combobox', { name: 'Éditeur connecté', exact: true }).selectOption(firstUser.id);
     await host.getByRole('combobox', { name: 'Groupe', exact: true }).selectOption(frames[0].id);
     await button(host, 'Appliquer').click();
@@ -199,7 +210,13 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
       expect(wire.states.length).toBeGreaterThan(0);
       expect(wire.states.filter(Boolean).every(state => !Object.hasOwn(state, 'assignments') && !Object.hasOwn(state, 'canControl'))).toBe(true);
     }
+    // La personne qui anime garde sous les yeux que des groupes sont ouverts, et comment les terminer.
+    await page.keyboard.press('Escape');
+    await expect(host).toHaveCount(0);
+    await expect(notice(page, 'Gérer les groupes').getByRole('status')).toHaveText('Les groupes d’atelier sont ouverts.');
+    await button(page, 'Gérer les groupes').click();
     await button(host, 'Terminer les groupes').click();
+    await expect(notice(page, 'Gérer les groupes')).toHaveCount(0);
     for (const [view, wire] of [[firstEditor, firstWire], [secondEditor, secondWire], [otherTab, tabWire]]) {
       await expect.poll(wire.latest).toBeNull();
       await expectNoGroups(view);
