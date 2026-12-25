@@ -427,6 +427,7 @@ import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, h
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
 import { followPlacement } from './content-library/placement-history';
+import { prefixOf } from '../server/former-name.mjs';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
 import { addTextRows, columnChoices, dynamicStyleOf, dynamicTableSize, groupColumn, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
@@ -4248,7 +4249,7 @@ function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: reado
     }
     // Un objet supprimé depuis ne dit plus son type : son contenu codé le dit encore.
     const type = operation.kind === 'create' ? operation.object.type : objects.get(id)?.type
-      ?? (['table', 'chart', 'document'] as const).find(name => text.startsWith(`monapp-${name}/`));
+      ?? (['table', 'chart', 'document'] as const).find(name => prefixOf(name, text));
     const before = texts.get(id)?.before ?? (operation.kind === 'update' && operation.expectedText || '');
     texts.set(id, { type, before, text });
   }

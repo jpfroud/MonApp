@@ -206,7 +206,7 @@ export function syncedTableEditInput(raw) {
 export function validateSyncedTableEditText(expectedText, text) {
   const rows = parseTableText(text);
   try {
-    if (serializeTableText(rows) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif.');
+    if (serializeTableText(rows, text) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif.');
   } catch (error) {
     throw invalid(error.spoken ?? error.message);
   }

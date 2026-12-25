@@ -7,7 +7,7 @@ const maxNotesPerGrant = 200;
 const maxChangesPerGrant = 400;
 const managedScope = 'manage-created';
 const tagPattern = /^"[a-f0-9]{64}"$/u;
-const tokenPattern = /^Bearer (monapp_note_(?:manage_)?[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = /^Bearer ((?:monapp|canevif)_note_(?:manage_)?[a-zA-Z0-9_-]{43})$/iu;
 const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const unavailable = () => new RequestError(401, 'note_grant_invalid', 'Jeton de création de notes indisponible.');

@@ -1,6 +1,7 @@
 import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { boardChartText, decodeBoardChart } from './board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from './board-document.mjs';
+import { prefixOf } from './former-name.mjs';
 import { invalid, requiredText, RequestError } from './validation.mjs';
 
 const schemaVersion = 7;
@@ -8,7 +9,6 @@ const resultLimit = 30;
 const termLimit = 8;
 const termPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const visibleTextObjects = new Set(['sticky', 'rect', 'ellipse', 'text', 'code', 'document', 'chart', 'frame', 'card', 'table', 'line', 'arrow', 'connector']);
-const tablePrefix = 'monapp-table/1\n';
 const objectIndexBatchBytes = 256 * 1024;
 const objectIndexBatchRows = 512;
 
@@ -59,9 +59,10 @@ function objectText(object) {
   // L’étiquette d’une liaison de carte mentale se range avec le nœud où elle mène.
   if (object.type === 'rect' && object.mindMapBranchLabel) return text ? `${text}\n${object.mindMapBranchLabel.text}` : object.mindMapBranchLabel.text;
   if (!text) return null;
-  if (object.type !== 'table' || !text.startsWith(tablePrefix)) return text;
+  const prefix = object.type === 'table' && prefixOf('table', text);
+  if (!prefix) return text;
   try {
-    const rows = JSON.parse(text.slice(tablePrefix.length));
+    const rows = JSON.parse(text.slice(prefix.length));
     if (Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === 'string'))) {
       return rows.flat().join(' ');
     }

@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { beginTransaction, commitTransaction, configuredDatabase, databaseLinkLost, openDatabase, rollbackTransaction } from '../server/database.mjs';
+import { stopOnNextSettings } from '../server/former-name.mjs';
 import { oidcOptions } from '../server/oidc.mjs';
 import { maximumAuthAge, openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../server/organization-sso-proof.mjs';
@@ -148,6 +149,7 @@ function commandArguments(args, env) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  stopOnNextSettings();
   try {
     console.log(JSON.stringify(prepareOrganizationSsoDatabase(commandArguments(process.argv.slice(2), process.env))));
   } catch (error) {

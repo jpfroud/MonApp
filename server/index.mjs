@@ -10,6 +10,7 @@ import { inviteeQuery, invitationId, invitationLifetime, isInvitationId } from '
 import { votingAction, votingSessionId } from './voting.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
+import { isNextPage, stopOnNextSettings } from './former-name.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
@@ -3893,7 +3894,10 @@ export function createMonAppServer({
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
-    const handler = withPageLanguage(request.headers['x-monapp-language'], async () => serveRequest(request, response)).catch((error) => {
+    const handler = withPageLanguage(request.headers['x-monapp-language'], async () => {
+      if (isNextPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
+      return serveRequest(request, response);
+    }).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       // Rien n’est certain, ou le tableau est passé à un autre pod : la page redemande avec le même identifiant.
@@ -4057,6 +4061,7 @@ export function createMonAppServer({
 export const forcedExit = 28_000;
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  stopOnNextSettings();
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
   const dbPath = configuredDatabase();

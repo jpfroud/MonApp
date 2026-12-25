@@ -5,7 +5,7 @@ const lifetimes = new Map([['1h', 60 * 60_000], ['24h', 24 * 60 * 60_000]]);
 const maximumActiveGrants = 8;
 const pageSize = 50;
 const maximumPageBytes = 512 * 1024;
-const tokenPattern = /^Bearer (monapp_read_[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = /^Bearer ((?:monapp|canevif)_read_[a-zA-Z0-9_-]{43})$/iu;
 const cursorPattern = /^[a-zA-Z0-9_-]{1,250}\.[a-zA-Z0-9_-]{43}$/u;
 
 export const boardReadGrantSchema = `
