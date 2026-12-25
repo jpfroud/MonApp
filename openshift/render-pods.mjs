@@ -8,12 +8,15 @@ import { clusterNames, command, deploymentOf, dnsName, InvalidRender, named, pin
 
 /** Port des pods entre eux : ni dans le Service, ni dans la Route. */
 export const podPort = 4174;
-/** Connexions d’un pod à PostgreSQL, au plus : quatre postes, le service, le canal des pods, et quatre pour les limites communes. */
-const connectionsPerPod = 10;
+/** Postes d’un pod : écrits dans le rendu, pour que le compte des connexions tienne. */
+const desks = 4;
+/** Connexions d’un pod à PostgreSQL, au plus. Un essai relève les modules qui en ouvrent. */
+export const podConnections = { service: 1, postes: desks, versions: 1, classification: 3, quiz: 2, canal: 1, limites: 4 };
+const connectionsPerPod = Object.values(podConnections).reduce((sum, each) => sum + each);
 /** Gardées pour la sauvegarde, l’étape de schéma et l’exploitation. */
 const connectionsKept = 10;
-/** Pendant une mise à jour : un pod neuf, et deux anciens qui finissent. Un arrêt dure 33 s au plus, et deux arrêts se suivent d’au moins 20 s. */
-const podsPassing = 3;
+/** Pods en plus pendant une mise à jour : un neuf, deux anciens qui finissent, un neuf abandonné par un retour arrière, un retiré par un nœud qu’on vide. */
+const podsPassing = 5;
 /** Bail des tableaux (server/pods.mjs) : pods en même temps, ceux qui passent compris. */
 const podsTogether = 16;
 const keysPath = '/run/canevif-cles';
@@ -33,7 +36,7 @@ const count = (value, name) => {
   return Number(value);
 };
 
-export function renderPods(resources, { notYet, keysSecret, previousImage, min = 2, max = 10, connections = 200 } = {}) {
+export function renderPods(resources, { notYet, keysSecret, previousImage, min = 2, max = 10, connections = 250 } = {}) {
   requireShape(notYet === true, 'Canevif ne sert pas encore une base à plusieurs pods : les pods refusent de démarrer. Pour préparer ou éprouver ces descripteurs, ajoutez --pas-encore.');
   const rendered = requireList(resources);
   const { deployment, pod, app } = deploymentOf(rendered);
@@ -66,6 +69,8 @@ export function renderPods(resources, { notYet, keysSecret, previousImage, min =
     { name: 'MONAPP_POD_NAME', valueFrom: { fieldRef: { fieldPath: 'metadata.name' } } },
     { name: 'MONAPP_POD_IP', valueFrom: { fieldRef: { fieldPath: 'status.podIP' } } },
     { name: 'MONAPP_POD_PORT', value: String(podPort) });
+  requireShape(!app.env.some(({ name }) => name === 'MONAPP_BOARD_DESKS'), 'MONAPP_BOARD_DESKS est fixé par ce rendu : le compte des connexions en dépend.');
+  app.env.push({ name: 'MONAPP_BOARD_DESKS', value: String(desks) });
   app.ports.push({ name: 'pods', containerPort: podPort, protocol: 'TCP' });
 
   pod.initContainers = pod.initContainers.filter(container => container !== schema);
@@ -84,12 +89,12 @@ export function renderPods(resources, { notYet, keysSecret, previousImage, min =
 
   delete spec.replicas; // Le nombre de pods appartient à l’autoscaler : l’écrire ici le remettrait à cette valeur à chaque application.
   spec.strategy = { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } };
-  spec.minReadySeconds = 20;
+  spec.minReadySeconds = 31; // Deux attentes dépassent le délai de grâce de 60 s : jamais trois anciens pods qui finissent ensemble.
   spec.progressDeadlineSeconds = 900;
   spec.template.metadata.annotations = { ...spec.template.metadata.annotations, 'canevif/plusieurs-pods': 'pas-encore' };
-  // 5 s pour que la Route et le Service cessent d’envoyer ici, puis au plus 28 s d’arrêt propre (server/index.mjs), et de la marge.
+  // 10 s pour que la Route et le Service cessent d’envoyer ici, puis 28 s d’arrêt propre (server/index.mjs), et de la marge.
   pod.terminationGracePeriodSeconds = 60;
-  app.lifecycle = { preStop: { exec: { command: ['node', '-e', 'setTimeout(() => {}, 5000)'] } } };
+  app.lifecycle = { preStop: { exec: { command: ['node', '-e', 'setTimeout(() => {}, 10000)'] } } };
   app.resources.requests = { cpu: '500m', memory: '1Gi' }; // 0,53 cœur et 384 Mio mesurés à 750 personnes, 900 Mio en relisant de grands tableaux.
   // Préférés, pas exigés : sur un petit cluster, deux pods sur un nœud valent mieux qu’une mise à jour bloquée. Chaque version se répartit à part.
   pod.topologySpreadConstraints = ['kubernetes.io/hostname', 'topology.kubernetes.io/zone'].map(topologyKey => ({

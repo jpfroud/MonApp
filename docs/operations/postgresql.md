@@ -30,11 +30,13 @@ Prévoir 2 Gio libres pour Docker. `MONAPP_BOARD_DESKS=1` réduit la mémoire de
 Le rendu est **obligatoire** et s’applique **en dernier**, après ceux du SSO et de l’IA. Sans lui, Canevif refuse de démarrer et le dit.
 
 ```bash
-# Une fois : deux mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
+# Une fois : trois mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
 umask 077; dossier=$(mktemp -d)
 openssl rand -hex 32 | tr -d '\n' > "$dossier/owner-password"
 openssl rand -hex 32 | tr -d '\n' > "$dossier/service-password"
-oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$dossier/owner-password" --from-file="$dossier/service-password"
+openssl rand -hex 32 | tr -d '\n' > "$dossier/backup-password"
+oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$dossier/owner-password" --from-file="$dossier/service-password" \
+  --from-file="$dossier/backup-password"
 rm "$dossier"/*-password
 
 node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 50Gi --memory 4Gi \
@@ -50,7 +52,7 @@ Ce que le rendu ajoute :
 | Volume `monapp-postgres` | Les données. Distinct de `monapp-data`, qui garde la clé des liens visiteurs |
 | Service interne et certificat | Le certificat et son autorité viennent du cluster (« service serving certificates ») |
 | Règles réseau | Canevif et la sauvegarde joignent la base, personne d’autre ; la base ne joint personne |
-| Tâche `monapp-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. `--backup-size`, `--backup-schedule`, `--backup-days`, ou `--without-backup` |
+| Tâche `monapp-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. `--backup-size`, `--backup-schedule`, `--backup-days`, ou `--without-backup` |
 | Init `schema` du pod Canevif | Installe l’étape de schéma qui manque, avec le compte propriétaire. Le service ne voit pas ce mot de passe |
 
 **Avec une base que l’organisation fournit**, aucun PostgreSQL n’est déployé :
@@ -149,7 +151,7 @@ set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les dro
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Le rendu planifie aussi une archive par nuit, dans le volume `monapp-postgres-sauvegarde`. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Le rendu planifie aussi une archive par nuit, dans le volume `monapp-postgres-sauvegarde`. Dans un Secret d’avant ce compte, ajouter `backup-password` avant d’appliquer le rendu : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
 
 ```bash
 oc get cronjob/monapp-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'

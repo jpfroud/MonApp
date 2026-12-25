@@ -15,7 +15,7 @@
 
 | Objet | Contenu |
 |---|---|
-| Secret `canevif-base` | `owner-password`, `service-password` : [commandes](postgresql.md#openshift) |
+| Secret `canevif-base` | `owner-password`, `service-password`, `backup-password` : [commandes](postgresql.md#openshift) |
 | Secret TLS `monapp-postgres-tls` | Certificat de la base, pour le nom `monapp-postgres.<espace>.svc` |
 | ConfigMap `monapp-postgres-ca` | L’autorité qui l’a signé, clé `service-ca.crt` |
 | Secret TLS de l’adresse publique | Nommé par `--tls-secret` |
@@ -53,7 +53,7 @@ Les adresses du contrôleur se déclarent dans `MONAPP_TRUSTED_PROXY_IPS`, une p
 
 Les clés communes vont dans un Secret : [les clés communes](postgresql.md). `current` est obligatoire. **Une installation qui passe d’un à plusieurs pods doit aussi y mettre `visitor-link-key`**, la clé de son volume `monapp-data` : sans elle, les liens visiteurs déjà envoyés cessent de s’ouvrir. Garder ce volume jusqu’à ce qu’un ancien lien ait été vérifié.
 
-Ce passage demande un arrêt : Canevif à zéro, puis le nouveau rendu. PostgreSQL redémarre aussi, avec 200 connexions au lieu de 100.
+Ce passage demande un arrêt : Canevif à zéro, puis le nouveau rendu. PostgreSQL redémarre aussi, avec 250 connexions au lieu de 100.
 
 ### Mettre à jour
 
@@ -71,7 +71,7 @@ oc rollout status deployment/monapp
 ```
 
 - **Le schéma se change pendant que l’ancienne version sert : pas encore possible.** `manage.mjs migrate` refuse tant qu’un Canevif sert la base. Une version sans étape de schéma n’est pas concernée : le Job constate et finit.
-- Le compte propriétaire du schéma n’est lu que par ce Job et par la sauvegarde. Les pods de Canevif ne l’ont plus.
+- Le compte propriétaire du schéma n’est lu que par ce Job. Les pods de Canevif ne l’ont plus, et la sauvegarde a le sien, en lecture seule.
 - `--previous-image` : chaque pod neuf copie les fichiers d’interface de l’image d’avant. Les pages ouvertes avant la mise à jour finissent de se charger. Une page ouverte depuis deux versions doit se recharger.
 - Une page ouverte apprend en 10 à 24 minutes qu’une version est sortie : une ligne discrète, « Recharger » ou « Plus tard ». Elle ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.
 
@@ -84,10 +84,10 @@ oc rollout status deployment/monapp
 | Réglage | Valeur | Pourquoi |
 |---|---|---|
 | Mesure | Processeur, moyenne de 400 millièmes de cœur par pod | Un pod débordé plafonne vers 0,6 cœur, car il attend sa base : un seuil en pourcentage d’un cœur ne se déclencherait jamais |
-| Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en 20 à 40 s |
+| Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en moins d’une minute |
 | Retirer | 1 pod toutes les 5 min, après 15 min calmes | Un retrait déplace ses tableaux |
-| `--min`, `--max` | 2 et 10 | 13 pods au plus : le bail en admet 16 ensemble, et une mise à jour en fait passer 3 de plus |
-| `--connections` | 200 | 10 connexions par pod au pire, 3 pods de passage, 10 gardées pour l’exploitation. 100 ne permettraient que 6 pods |
+| `--min`, `--max` | 2 et 10 | 11 pods au plus : le bail en admet 16 ensemble, et une mise à jour en fait passer jusqu’à 5 de plus |
+| `--connections` | 250 | 16 connexions par pod au pire, 5 pods de passage, 10 gardées pour l’exploitation, dont 3 réservées par PostgreSQL. Chacune prend de la mémoire à la base : la mesurer. Avec une base fournie, vérifier son vrai `max_connections` |
 
 La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa monapp` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
 
@@ -99,6 +99,7 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 - **Vider un nœud** : un pod Canevif à la fois. Celui de PostgreSQL n’est pas protégé.
 - Deux pods se placent sur des nœuds et des zones différents si possible. Sur un seul nœud, ils tombent ensemble.
 - Un pod dont le fil principal se bloque garde ses tableaux jusqu’à ce que la sonde de vie l’arrête, deux minutes.
+- Une demande de plus de 12 s, comme un gros téléchargement ou une réponse d’IA, peut être coupée quand son pod s’arrête.
 - Les appels de groupe : refusés à plusieurs pods jusqu’à D6.
 
 ## Surveiller
@@ -113,4 +114,32 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 
 Aucune de ces alertes n’est posée par le rendu : elles dépendent de la supervision du cluster.
 
-**Sortir les archives du cluster.** Elles sont en clair dans leur volume, à côté de la base. Un pod de passage les lit, puis la copie part chiffrée vers un autre lieu. Tant que ce n’est pas fait, la perte du stockage emporte tout.
+**Sortir les archives du cluster.** Elles sont en clair dans leur volume, à côté de la base. Tant qu’elles n’en sortent pas, la perte du stockage emporte tout. Le lieu, le rythme et la clé de chiffrement reviennent à l’exploitation. Un pod de passage les lit :
+
+```bash
+image=$(oc get statefulset/monapp-postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
+oc apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: { name: lecture-sauvegardes }
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 3600
+  securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: lecture
+      image: $image
+      command: [sleep, '3600']
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts: [{ name: sauvegardes, mountPath: /sauvegardes, readOnly: true }]
+  volumes: [{ name: sauvegardes, persistentVolumeClaim: { claimName: monapp-postgres-sauvegarde } }]
+YAML
+oc wait --for=condition=Ready pod/lecture-sauvegardes
+archive=$(oc exec lecture-sauvegardes -- bash -c 'ls -1 /sauvegardes | sort | tail -1')
+set -o pipefail
+oc exec lecture-sauvegardes -- cat "/sauvegardes/$archive" | gpg --encrypt --recipient "$CLE_EXPLOITATION" --output "$archive.gpg"
+oc delete pod lecture-sauvegardes
+```
+
+Rien n’est écrit en clair sur le poste. Sur un Kubernetes sans OpenShift, ajouter au `securityContext` du pod `runAsUser: 26`, `runAsGroup: 0` et `fsGroup: 26`. Essayer une restauration depuis cette copie avant de s’y fier.

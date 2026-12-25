@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { renderAi } from '../../openshift/render-ai.mjs';
 import { renderGroupCalls } from '../../openshift/render-group-calls.mjs';
 import { renderKubernetes } from '../../openshift/render-kubernetes.mjs';
 import { renderOidc } from '../../openshift/render-oidc.mjs';
-import { part, podPort, renderPods } from '../../openshift/render-pods.mjs';
+import { part, podConnections, podPort, renderPods } from '../../openshift/render-pods.mjs';
 import { renderPostgres } from '../../openshift/render-postgres.mjs';
 import { renderTemplate } from '../../openshift/render-template.mjs';
+import { forcedExit } from '../../server/index.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 
 const image = letter => `registry.invalid/recette/canevif@sha256:${letter.repeat(64)}`;
@@ -41,11 +43,11 @@ test('plusieurs pods ne se rendent que sur demande écrite, après la base, sans
   assert.throws(() => renderPods(renderTemplate(settings), several), /render-postgres/u);
   assert.throws(() => renderPods(renderPods(single(), several), several), /déjà/u);
   for (const [wrong, message] of [[{ keysSecret: undefined }, /keys-secret/u], [{ keysSecret: 'canevif-base' }, /distinct/u], [{ min: '1' }, /deux pods/u], [{ min: 4, max: 3 }, /--max/u],
-    [{ previousImage: 'registry.invalid/canevif:latest' }, /empreinte/u], [{ previousImage: image('a') }, /différer/u], [{ max: '10', connections: '100' }, /connexions : 6 pods/u], [{ max: '14', connections: '900' }, /13 pods/u], [{ max: 'x' }, /nombre/u]]) {
+    [{ previousImage: 'registry.invalid/canevif:latest' }, /empreinte/u], [{ previousImage: image('a') }, /différer/u], [{ max: '10', connections: '100' }, /connexions : 0 pods/u], [{ max: '11', connections: '265' }, /connexions : 10 pods/u], [{ max: '12', connections: '900' }, /11 pods/u], [{ max: 'x' }, /nombre/u]]) {
     assert.throws(() => renderPods(single(), { ...several, ...wrong }), message);
   }
-  const wide = renderPods(single(), { ...several, max: '13', connections: '300' });
-  assert.deepEqual(find(wide, 'StatefulSet', 'monapp-postgres').spec.template.spec.containers[0].env, [{ name: 'POSTGRESQL_MAX_CONNECTIONS', value: '300' }]);
+  const wide = renderPods(single(), { ...several, max: '11', connections: '266' });
+  assert.deepEqual(find(wide, 'StatefulSet', 'monapp-postgres').spec.template.spec.containers[0].env, [{ name: 'POSTGRESQL_MAX_CONNECTIONS', value: '266' }]);
   const calls = renderGroupCalls(renderTemplate(settings), groupCalls);
   assert.throws(() => renderPods(renderPostgres(calls, own), several), /D6/u);
 });
@@ -60,8 +62,8 @@ test('la mise à jour ne retire jamais un pod avant d’en avoir un de plus, et 
   assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
   assert.equal(spec.template.metadata.annotations['canevif/plusieurs-pods'], 'pas-encore');
   const pause = Number(/(\d+)\)$/u.exec(appOf(result).lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
-  assert.ok(pause >= 5 && podOf(result).terminationGracePeriodSeconds >= pause + 28 + 10, '28 s : sortie forcée de server/index.mjs');
-  assert.ok(spec.minReadySeconds * 2 > pause + 28, 'pas plus de deux pods qui finissent à la fois : le compte des connexions et des baux en dépend');
+  assert.ok(pause >= 5 && podOf(result).terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);
+  assert.ok(spec.minReadySeconds * 2 > podOf(result).terminationGracePeriodSeconds, 'pas plus de deux pods qui finissent à la fois : le compte des connexions et des baux en dépend');
   assert.deepEqual(podOf(result).topologySpreadConstraints.map(({ topologyKey, whenUnsatisfiable }) => [topologyKey, whenUnsatisfiable]),
     [['kubernetes.io/hostname', 'ScheduleAnyway'], ['topology.kubernetes.io/zone', 'ScheduleAnyway']]);
   assert.deepEqual(find(result, 'PodDisruptionBudget').spec, { maxUnavailable: 1, unhealthyPodEvictionPolicy: 'AlwaysAllow', selector: spec.selector });
@@ -179,4 +181,17 @@ test('les commandes s’enchaînent, et un refus n’écrit rien', () => {
     assert.deepEqual([refused.status, refused.stdout], [1, '']);
     assert.match(refused.stderr, message);
   }
+});
+
+test('chaque module qui ouvre une connexion à la base est compté dans celles d’un pod', async () => {
+  const folder = new URL('../../server/', import.meta.url);
+  const opening = [];
+  for (const file of await readdir(folder)) {
+    if (file.endsWith('.mjs') && /(?:openDatabase|createStore)\(/u.test((await readFile(new URL(file, folder), 'utf8')).replace(/function \w+\(/gu, ''))) opening.push(file);
+  }
+  // Un nouveau nom ici demande une part de plus dans podConnections. manage-accounts est un outil, hors du service ; store et index sont la même connexion.
+  assert.deepEqual(opening.sort(), ['board-version-capture-worker.mjs', 'desk-worker.mjs', 'index.mjs', 'manage-accounts.mjs', 'organization-discovery-worker.mjs',
+    'presentation-quiz-rank-worker.mjs', 'store.mjs']);
+  assert.equal(podConnections.classification, Number(/maximumWorkers = (\d)/u.exec(await readFile(new URL('organization-discovery-worker.mjs', folder), 'utf8'))[1]));
+  assert.equal(setting(appOf(renderPods(single(), several)), 'MONAPP_BOARD_DESKS').value, String(podConnections.postes));
 });

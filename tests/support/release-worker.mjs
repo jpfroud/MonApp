@@ -6,10 +6,6 @@ const app = createMonAppServer({ dbPath: ':memory:', staticDir, previousStaticDi
 await app.desksReady;
 app.server.listen(0, '127.0.0.1', () => process.send({ port: app.server.address().port }));
 process.once('SIGTERM', async () => {
-  await app.leave();
-  await app.drain();
-  const closed = app.close();
-  app.server.closeAllConnections();
-  await closed;
+  await app.stop({ severalPods: true });
   process.disconnect();
 });

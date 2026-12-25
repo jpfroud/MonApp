@@ -24,8 +24,9 @@ Demande du propriétaire : 45 000 personnes à l’État de Genève, un nombre d
 |---|---|
 | Kubernetes 1.31 jetable sur une machine, norme `restricted`, vraie image : rendus à un et à plusieurs pods relus par le serveur en validation stricte | Tous acceptés |
 | Même cluster : base en TLS, Job de schéma, sauvegarde | Faits |
+| Sauvegarde par le compte de lecture seule, puis restauration depuis son volume dans une base neuve | 214 tables, 158 déclencheurs, 409 index des deux côtés ; écrire et créer une table sont refusés à ce compte |
 | Mise à jour de deux pods sous trafic, avant la correction de l’arrêt | 1 refus 503 sur 19 800 demandes, hors fichiers neufs ; jamais moins de 2 pods |
-| La même, après correction, avec neuf connexions gardées | **0 échec sur 62 300 demandes**, 78 s |
+| La même, après correction, avec neuf connexions gardées | **0 échec sur 62 300 demandes**, 78 s. Réglages d’alors : 5 s d’attente et 20 s entre deux pods, au lieu de 10 et 31 |
 | Sans l’attente avant l’arrêt ni la copie des anciens fichiers | 2 connexions refusées, 873 fichiers en 404 |
 | Fichiers de la nouvelle version demandés sans cookie de pod | 1 648 fois 404 sur 4 121 : **le cookie est nécessaire** |
 | Port 4174 | Ouvert entre pods Canevif, fermé aux autres pods du même espace et d’un autre |
@@ -41,7 +42,7 @@ Dans ces mises à jour, **chaque pod avait sa propre base** : deux Canevif ne pa
 - Un contrôleur Ingress, quel qu’il soit ; le direct à travers un routeur.
 - Plusieurs pods sur une même base, la reprise d’un tableau, le direct pendant une mise à jour : D3 à D8.
 - L’autoscaler sous une vraie charge : il lit la mesure, rien de plus.
-- Plusieurs nœuds. La restauration depuis le volume de sauvegarde ; celle d’une archive l’est déjà.
+- Plusieurs nœuds. La copie chiffrée des archives hors du cluster.
 
 ## Ce qui manque pour une mise à jour sans coupure
 
@@ -58,16 +59,30 @@ Dans ces mises à jour, **chaque pod avait sa propre base** : deux Canevif ne pa
 | Un pod et `Recreate` par défaut | `RollingUpdate` dès maintenant | Le second pod refuse la base servie : la mise à jour resterait bloquée | `render-pods` |
 | `rolling-assets.mjs` non repris | Le reprendre de `7b269535` | Il exige un dossier commun à tous les pods | Commit cité |
 | Autoscaler sur une valeur, 400 millièmes | 60 % d’un cœur | Un pod débordé plafonne vers 0,6 cœur : le seuil ne serait pas atteint | Une ligne |
-| 200 connexions pour la base du rendu à plusieurs pods | Garder 100 | 100 limiteraient à 6 pods | `--connections` |
+| 250 connexions pour la base du rendu à plusieurs pods | Garder 100 | Un pod en ouvre jusqu’à 16 : 100 ne suffiraient pas | `--connections` |
 | Sauvegarde de nuit d’office | La laisser à demander | Aucune n’était planifiée. Elle ajoute un volume de 20 Gio | `--without-backup` |
-| Elle emploie le compte propriétaire | Un compte de lecture seule | Il faudrait un troisième mot de passe et un changement chez les bases fournies | À décider |
+| Elle a son compte, en lecture seule. **Modifiable**, choix du pilotage | Le compte propriétaire | PostgreSQL a un rôle prévu pour cela, `pg_read_all_data`. Demande un troisième mot de passe dans le Secret | `openshift/postgres/comptes.sh` |
+| Archives gardées 14 jours, et toujours les trois dernières. **Modifiable** | Plus, ou moins | Deux semaines pour s’apercevoir d’une erreur | `--backup-days` |
+| Copie hors du cluster écrite dans le guide, laissée à l’exploitant. **Modifiable** | L’automatiser | Le lieu et la clé de chiffrement dépendent de l’organisation | [Guide](../../../docs/operations/plusieurs-pods.md#surveiller) |
 | Répartition préférée, pas exigée | L’exiger | Un petit cluster bloquerait la mise à jour | `whenUnsatisfiable` |
 | L’avis n’apparaît qu’après deux relevés concordants, en 10 à 24 min | Un message par le direct | Pendant une mise à jour, les deux versions répondent tour à tour | `src/new-release.ts` |
 | `--affinite-reglee` à écrire sur Kubernetes | Un cookie `nginx` d’office | Chaque contrôleur a le sien ; un oubli donne des pages vides | L’option |
 
 ## Relecture
 
-Relecture de sécurité indépendante : rien de bloquant ; tous les points importants corrigés ou écrits dans le guide. La correction de l’arrêt (`leave`) et le nouveau compte des connexions sont postérieurs à cette relecture. Restent notés :
+Relecture de sécurité indépendante : rien de bloquant ; tous les points importants corrigés ou écrits dans le guide.
+
+Seconde relecture indépendante, sur l’arrêt et les connexions. Corrigé :
+
+- Le compte des connexions oubliait les lecteurs annexes (versions, classification, quiz) : 16 par pod, pas 10. Un essai relève les modules qui ouvrent la base.
+- Jusqu’à 5 pods de passage, pas 3 : `--max` s’arrête à 11.
+- **À un pod aussi** : une page qui se reconnectait puis coupait net pendant l’arrêt pouvait faire tomber le processus et les demandes en cours.
+- L’attente avant l’arrêt passe de 5 à 10 s, et une demande tardive est servie au lieu d’être refusée.
+
+Ces dernières corrections ont leurs essais, mais n’ont pas été relues. Restent notés :
+
+- Une connexion muette que le routeur réemploie à l’instant où le pod la ferme peut encore donner un 502 : propre à HTTP/1.1, à mesurer sur la Route.
+- La sortie forcée à 28 s dépend du fil principal. S’il attend la base, le délai de grâce de 60 s tranche.
 
 - Un visiteur qui recharge pendant la saisie du mot de passe d’un lien doit rouvrir le lien.
 - Aucune alerte n’est posée : le guide dit lesquelles prévoir.

@@ -65,7 +65,9 @@ test('une sauvegarde chaque nuit, dans son propre volume, par un pod où personn
   const [container] = spec.containers;
   assert.deepEqual(metadata.labels, { 'app.kubernetes.io/name': name });
   assert.equal(container.image, find(result, 'StatefulSet', 'monapp-postgres').spec.template.spec.containers[0].image);
-  assert.deepEqual(mounted(container, spec), ['owner-password']);
+  // Un compte qui lit tout et n’écrit rien, pas celui du propriétaire du schéma.
+  assert.deepEqual(mounted(container, spec), ['backup-password']);
+  assert.equal(container.env.find(({ name }) => name === 'PGUSER').value, 'canevif_sauvegarde');
   assert.ok(!JSON.stringify(container.env).includes('PASSWORD'), 'le mot de passe se lit dans son fichier');
   assert.equal(container.env.find(entry => entry.name === 'PGSSLMODE').value, 'verify-full');
   assert.equal(container.env.find(entry => entry.name === 'CANEVIF_SAUVEGARDES_JOURS').value, '30');

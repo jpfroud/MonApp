@@ -3733,7 +3733,8 @@ export function createMonAppServer({
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
     // A partial header may have arrived before admission was paused.
-    if (draining) {
+    // Après `leave`, seules restent des connexions déjà ouvertes : la leur se ferme, sans refus.
+    if (draining && (!leaving || closing)) {
       response.setHeader('Connection', 'close');
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('Retry-After', '1');
@@ -3775,7 +3776,9 @@ export function createMonAppServer({
   // so it stays at 60 s against slow headers.
   server.keepAliveTimeout = 310_000;
   server.on('upgrade', (request, socket, head) => {
-    if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
+    // Node n’écoute plus cette connexion : une coupure du client, sans personne pour l’entendre, arrêterait tout le processus.
+    socket.on('error', () => socket.destroy());
+    if (leaving || draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
     if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
       void groupSignals.upgrade(request, socket, head).catch(() => socket.destroy());
       return;
@@ -3865,8 +3868,29 @@ export function createMonAppServer({
     }
     return closing;
   }
-  return { server, close, ready, leave, drain, desksReady: desks.ready };
+  /** L’arrêt entier. Seul, Canevif refuse aussitôt ; à plusieurs pods, il finit d’abord ce que ses connexions portent encore. */
+  let stopping;
+  function stop({ severalPods = false } = {}) {
+    stopping ??= (async () => {
+      let drained = false;
+      try {
+        if (severalPods) await leave();
+        await drain();
+        drained = true;
+      } finally {
+        const closed = close();
+        // Once drained, only connections without a complete request are left. Node does not count them as idle.
+        if (drained) (https ?? server).closeAllConnections();
+        await closed;
+      }
+    })();
+    return stopping;
+  }
+  return { server, close, ready, stop, drain, desksReady: desks.ready };
 }
+
+/** Arrêt forcé, en millisecondes après le signal, si rien ne retient le fil principal : un appel bloqué à la base le retarde, et le délai de grâce du pod tranche. */
+export const forcedExit = 28_000;
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const groupCallRuntime = await startBoardCallGroup();
@@ -3878,29 +3902,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
-  const { server, close } = app;
+  const { server } = app;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
   server.listen(port, host, () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
-  let stopping;
+  let forced;
   async function stop() {
-    const forced = setTimeout(() => process.exit(1), 28000).unref();
-    let drained = false;
-    try {
-      if (process.env.MONAPP_POD_PORT) await app.leave();
-      await app.drain();
-      drained = true;
-    } finally {
-      const closed = close();
-      // Once drained, only connections without a complete request are left. Node does not count them as idle.
-      if (drained) (https ?? server).closeAllConnections();
-      await closed;
-      clearTimeout(forced);
-    }
+    forced ??= setTimeout(() => process.exit(1), forcedExit).unref();
+    await app.stop({ severalPods: Boolean(process.env.MONAPP_POD_PORT) });
+    clearTimeout(forced);
   }
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, () => { stopping ??= stop().catch(() => { process.exitCode = 1; }); });
+    process.on(signal, () => { stop().catch(() => { process.exitCode = 1; }); });
   }
 }
