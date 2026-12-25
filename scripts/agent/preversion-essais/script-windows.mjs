@@ -1,10 +1,11 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
-//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises> [<dossier d’une version sur SQLite>]
+//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises|versions> [<dossier d’une version plus ancienne>]
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
 // puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
-// une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place.
+// une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
+// pour les autres modes, la version plus ancienne est sur SQLite.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { call, docker, note, remove, sticky } from './banc.mjs';
 
 const [files, mode, oldFiles] = process.argv.slice(2);
-if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
+if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises', 'versions'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
 const project = 'label=com.docker.compose.project=canevif-app';
 const mine = () => [...docker('ps', '-aq', '--filter', project).split('\n'), ...docker('ps', '-aq', '--filter', 'name=^/?canevif(-(avant|https|remplace|preparation|copie))?$').split('\n')].filter(Boolean);
 const volumes = () => [...docker('volume', 'ls', '-q', '--filter', project).split('\n'), docker('volume', 'ls', '-q', '--filter', 'name=^canevif-donnees$')].filter(Boolean);
@@ -272,6 +273,23 @@ try {
     play(current, ['-Oui', '-Inscription', 'fermee']);
     const local = play(current, ['-Retour', '-Oui']);
     check('retour qui rouvrirait l’inscription, sur ce PC : refusé aussi', local.status === 1 && local.text.includes('-Rouvrir') && served() === image(current), local.text);
+  } else if (mode === 'versions') {
+    const list = table => docker('exec', 'canevif-app-postgres-1', 'psql', '-qAt', 'canevif', '-c', `SELECT string_agg(name, ' ' ORDER BY name) FROM ${table}`);
+    const stages = () => list('cv_schema');
+    // Les étapes qui n’ont fait qu’ajouter sont à part : une version plus ancienne sert encore la base.
+    const added = () => docker('exec', 'canevif-app-postgres-1', 'psql', '-qAt', 'canevif', '-c', "SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? list('cv_steps') : 'aucune';
+    play(older, []);
+    const before = await works('De la version d’avant');
+    const from = stages(), few = added();
+    const updated = play(current, []);
+    const to = stages();
+    check(`mise à jour : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
+    const after = await works('De la nouvelle version');
+    const back = play(current, ['-Retour']);
+    if (from === to) check('retour, étapes ajoutées comprises : l’ancienne sert, données d’aujourd’hui', back.status === 0 && served() === image(older) && await finds(after), back.text);
+    else check('retour, schéma plus récent : refusé clairement, la nouvelle sert, rien de perdu', back.status === 1 && back.text.includes('inconnue de cette version') && served() === image(current) && await finds(before) && await finds(after) && stages() === to && tidy(), back.text);
+    const again = play(current, []);
+    check('  … et se met encore à jour', again.status === 0 && await finds(after) && tidy(), again.text);
   } else if (mode === 'remises') {
     const bad = another('2222222', true);
     play(current, []);

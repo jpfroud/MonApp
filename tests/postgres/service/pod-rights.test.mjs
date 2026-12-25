@@ -254,13 +254,6 @@ describe('droits entre pods', { concurrency: 2 }, () => {
       const issued = await done(a, `/api/boards/${s.board}/visitor-link`, { method: 'POST', person: s.owner, body: { durationHours: 1, role: 'contribute' } });
       const entered = await done(a, '/api/visitors/redeem', { method: 'POST', body: { token: issued.data.token } });
       const look = server => call(server, '/api/visitors/board', { cookie: entered.cookie, headers: { 'X-MonApp-Visit': entered.data.linkId } });
-      if ((await look(a)).data.code === 'visits_unavailable') { // Aucune visite à plusieurs pods avant D6 ; ce qui suit se rejoue dès qu’elles rouvrent.
-        const refused = page(child, a, '/api/visitors/live', entered.cookie);
-        assert.equal(await until(() => refused.refused), 503);
-        assert.ok((await act(s, entered.data.linkId)).status < 300);
-        for (const server of [a, b]) assert.equal((await look(server)).status, 503);
-        return child.diagnostic('visites refusées à plusieurs pods : parcours complet non joué');
-      }
       const visitor = page(child, a, '/api/visitors/live', entered.cookie);
       await until(() => visitor.socket.readyState === WebSocket.OPEN);
       visitor.send({ type: 'join', linkId: entered.data.linkId });

@@ -88,7 +88,8 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   }
 
   function handle(desk, { rank: at, value, error, events, ready, failed, lost }) {
-    if (ready) { if (!closed) { desks.add(desk); desk.pause = 1000; desk.opened(true); pump(); } return; }
+    if (ready && closed) return desk.port.postMessage({ close: true }); // Ouvert trop tard : `close` ne l’a pas connu.
+    if (ready) { desks.add(desk); desk.pause = 1000; desk.opened(true); pump(); return; }
     if (failed) { report(receivedError(failed)); void desk.worker.terminate(); return; }
     if (events?.length) try { spread(events, desk); } catch (thrown) { report(thrown); }
     if (lost) return onLost(receivedError(lost));

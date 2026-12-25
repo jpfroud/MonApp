@@ -11,6 +11,7 @@ Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b
 **Elle n’est pas prête pour la production.** L’essayer avec des données d’essai, dans Chrome, Edge ou Firefox.
 
 - [Sur un PC Windows, avec Docker](#essayer-sur-un-pc-windows-avec-docker)
+- [Sur un PC Windows, avec Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes)
 - [Sur OpenShift](#installer-sur-openshift)
 - [Revenir à la version d’avant](#revenir-à-la-version-davant)
 - [Ce qui n’est pas encore là](#limites)
@@ -115,6 +116,33 @@ docker exec canevif-app-monapp-1 node server/ai/check.mjs
 
 Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. **Laisser `cle-ia.txt` à sa place** : Canevif le relit à chaque demande, et ne redémarre pas sans lui. Pour retirer l’IA, ajouter `-SansIa` à la commande d’installation. [Tous les réglages](ia-installation.md).
 
+## Essayer sur un PC Windows, avec Kubernetes
+
+Pour essayer l’installation Kubernetes sur ce PC. Pour essayer Canevif lui-même, la façon précédente est plus simple.
+
+**Une autre base, vide elle aussi.** Rien de l’installation Docker n’est lu ni modifié ; aucun compte ni tableau ne passe de l’une à l’autre.
+
+Dans Docker Desktop : **Settings**, **Kubernetes**, **Enable Kubernetes**, et au moins 4 Go de mémoire. Puis, depuis le dossier du ZIP ouvert plus haut :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
+```
+
+Canevif s’ouvre sur <https://localhost:8443>. **Si ce port est déjà pris**, par l’autre installation par exemple, le script s’arrête sans rien changer : ajouter `-Port 8444`.
+
+Créer votre compte, puis se confier l’administration générale :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr
+```
+
+- `-Retour` ramène à la version précédente, avec les données d’aujourd’hui.
+- `-Desinstaller` retire Canevif et garde ses données ; relancer sans option les reprend.
+- **« Reset Kubernetes Cluster », dans Docker Desktop, peut effacer ces données.** Aucune commande du script ne le fait.
+- Le script avertit si d’autres PC du réseau peuvent ouvrir Canevif. Dans ce cas, fermer le port dans le pare-feu de Windows.
+
+[Le reste, et ce qui n’est pas prévu](../../kubernetes/README.md#docker-desktop-sous-windows).
+
 ## Installer sur OpenShift
 
 **Prendre un projet OpenShift neuf et une autre adresse.** L’installation d’avant n’est alors pas touchée, et le retour consiste à la rouvrir.
@@ -192,7 +220,7 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 
 Un lien visiteur ou une invitation ne marche que dans la version où il a été créé. Dire à chacun laquelle utiliser.
 
-Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d’aujourd’hui. Si la version récente a ajouté quelque chose au schéma de la base, l’ancienne ne sait plus la lire : le script le dit et laisse la version récente en service.
+Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d’aujourd’hui. Si la version récente a changé la forme de la base au point que l’ancienne ne sait plus la lire, le script le dit et laisse la version récente en service.
 
 ## Limites
 
@@ -200,6 +228,6 @@ Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d�
 - **Un seul pod Canevif**, et un seul PostgreSQL, sans secours automatique.
 - **Une confirmation d’enregistrement prend plus de temps qu’avant** : environ 0,5 seconde quand 120 personnes écrivent sur un même tableau, contre 0,1. À quelques personnes, cela ne se voit pas.
 - **Restent désactivés jusqu’à votre décision** : l’entrée d’une personne extérieure à l’espace par l’accès général, l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale.
-- **Pas essayé** : Windows, Docker Desktop et son pare-feu, un vrai cluster OpenShift, un vrai Safari.
+- **Pas essayé** : Windows, Docker Desktop et son pare-feu, le Kubernetes de Docker Desktop, un vrai cluster OpenShift, un vrai Safari.
 
 @CONTROLES@

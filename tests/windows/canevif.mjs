@@ -1,0 +1,161 @@
+// Joue scripts/windows/canevif.ps1 pour de vrai, avec un docker imité : décisions, refus, copies, reprises, état gardé.
+//   node --test tests/windows/canevif.mjs        POWERSHELL=powershell pour Windows PowerShell 5.1, pwsh sinon
+// Avec un vrai Docker, sous Linux : scripts/agent/preversion-essais/script-windows.mjs.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { after, before, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const root = mkdtempSync(join(tmpdir(), 'canevif ps-')); // Une espace dans le chemin, comme chez beaucoup de monde.
+const bin = join(root, 'bin'), windows = process.platform === 'win32';
+const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40) };
+let profile, count = 0;
+
+const fake = () => JSON.parse(readFileSync(join(bin, 'docker.json'), 'utf8'));
+const change = values => writeFileSync(join(bin, 'docker.json'), JSON.stringify({ ...fake(), ...values }));
+const write = text => { const all = fake(); all.base.ecrits.push(text); change(all); };
+const calls = () => (existsSync(join(bin, 'journal.jsonl')) ? readFileSync(join(bin, 'journal.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).join(' ')) : []);
+const home = () => join(profile, 'Canevif');
+const state = () => JSON.parse(readFileSync(join(home(), 'etat.json'), 'utf8'));
+const serves = () => (fake().ancien?.sert ? 'ancien' : fake().monapp?.sert ? fake().monapp.image.split('-').at(-1) : '');
+
+async function play(version, options = [], input = '') {
+  rmSync(join(bin, 'journal.jsonl'), { force: true });
+  const child = spawn(process.env.POWERSHELL ?? 'pwsh', ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', join(root, version, 'canevif.ps1'), ...options],
+    { cwd: join(root, version), env: { ...process.env, PATH: bin + delimiter + process.env.PATH, XDG_DATA_HOME: profile } });
+  writeFileSync(join(bin, 'pid'), String(child.pid));
+  child.stdin.on('error', () => {}); // Tué avant d’avoir lu.
+  child.stdin.end(input);
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; });
+  const code = await new Promise(resolve => child.on('close', resolve));
+  return { code, output };
+}
+const succeeds = async (...given) => { const done = await play(...given); assert.equal(done.code, 0, done.output); return done.output; };
+const fails = async (...given) => { const done = await play(...given); assert.equal(done.code, 1, done.output); return done.output; };
+
+before(() => {
+  mkdirSync(bin);
+  cpSync(new URL('faux-docker.mjs', import.meta.url), join(bin, 'faux-docker.mjs'));
+  if (windows) writeFileSync(join(bin, 'docker.cmd'), `@"${process.execPath}" "%~dp0faux-docker.mjs" %*\r\n`);
+  else writeFileSync(join(bin, 'docker'), `#!/bin/sh\nexec "${process.execPath}" "${bin}/faux-docker.mjs" "$@"\n`, { mode: 0o755 });
+  const script = readFileSync(join(repository, 'scripts/windows/canevif.ps1'), 'utf8');
+  const files = [...script.slice(script.indexOf('$fichiers = @('), script.indexOf(')', script.indexOf('$fichiers = @('))).matchAll(/'([^']+)'/gu)].map(([, name]) => name);
+  assert.ok(files.includes('compose.yaml') && files.length > 5);
+  for (const [version, commit] of Object.entries(versions)) {
+    const folder = join(root, version);
+    for (const name of files) { mkdirSync(dirname(join(folder, name)), { recursive: true }); cpSync(join(repository, name), join(folder, name)); }
+    writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
+    writeFileSync(join(folder, 'canevif.ps1'), script.replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
+    writeFileSync(join(folder, 'SHA256SUMS'), ['canevif-linux-amd64.tar', ...files].map(name => `${createHash('sha256').update(readFileSync(join(folder, name))).digest('hex')}  ${name}\n`).join(''));
+  }
+});
+after(() => rmSync(root, { recursive: true, force: true }));
+beforeEach(() => {
+  // Windows ne laisse pas déplacer ce dossier : l’essai s’y joue, et seulement sur une machine de CI, qui n’a pas de vrai Canevif.
+  assert.ok(!windows || process.env.CI, 'sous Windows, cet essai efface le dossier Canevif : CI seulement');
+  profile = windows ? process.env.LOCALAPPDATA : join(root, `profil-${count += 1}`);
+  mkdirSync(profile, { recursive: true });
+  rmSync(home(), { recursive: true, force: true });
+  writeFileSync(join(bin, 'docker.json'), JSON.stringify({ commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])),
+    base: null, copies: {}, monapp: null, postgres: null, ancien: null }));
+});
+
+test('installation neuve, réglages gardés, fichier abîmé refusé, sauvegarde', async () => {
+  const output = await succeeds('aaaaaaa');
+  assert.match(output, /Canevif aaaaaaa est prêt : https:\/\/localhost:8443/u, 'accents lus');
+  assert.match(output, /Personne n'a été désigné/u);
+  assert.equal(fake().monapp.acces.ecoute, '127.0.0.1');
+  const key = join(root, 'aaaaaaa', 'clé $IA.txt');
+  writeFileSync(key, 'essai');
+  await succeeds('aaaaaaa', ['-IaAdresse', 'http://host.docker.internal:11434/v1', '-IaModele', 'modele $essai', '-IaCle', 'clé $IA.txt', '-Inscription', 'fermee', '-Reseau', 'pc-essai']);
+  await succeeds('bbbbbbb', [], '\n');
+  const { environnement, montages, acces } = fake().monapp;
+  assert.deepEqual([environnement.MONAPP_AI_MODEL, environnement.MONAPP_PASSWORD_REGISTRATION, acces.hote, acces.ecoute], ['modele $$essai', '0', 'pc-essai', '0.0.0.0']);
+  assert.equal(montages.length, 1);
+  assert.ok(montages[0].source.endsWith('clé $$IA.txt') && montages[0].read_only === true, JSON.stringify(montages));
+  rmSync(key);
+  assert.match(await fails('bbbbbbb'), /-SansIa/u);
+  assert.equal(serves(), 'bbbbbbb', 'signalé avant tout arrêt');
+  await succeeds('bbbbbbb', ['-SansIa']);
+  assert.deepEqual(fake().monapp.montages, []);
+  const compose = join(root, 'bbbbbbb', 'compose.yaml'), good = readFileSync(compose);
+  writeFileSync(compose, `${good}# changé\n`);
+  assert.match(await fails('bbbbbbb'), /a changé/u);
+  writeFileSync(compose, good);
+  const before = readdirSync(join(home(), 'copies')).length;
+  await succeeds('bbbbbbb', ['-Sauvegarder']);
+  assert.equal(readdirSync(join(home(), 'copies')).length, before + 1);
+  assert.deepEqual(fake().copies, {}, 'rien ne reste dans le volume');
+  await succeeds('bbbbbbb', ['-Administrer', '-Adresse', 'personne@example.test']);
+  assert.equal(fake().administre, 'personne@example.test');
+});
+
+test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé', async () => {
+  change({ ancien: { sert: true, environnement: ['MONAPP_VISITOR_LINKS=0', 'AUTRE=1'], montages: ['certificats:/certs'] } });
+  const refused = await fails('aaaaaaa', [], 'non\n');
+  assert.match(refused, /base VIDE/u);
+  assert.match(refused, /AUTRE, volume certificats/u);
+  assert.equal(serves(), 'ancien');
+  await succeeds('aaaaaaa', [], 'OUI\n\n');
+  assert.equal(serves(), 'aaaaaaa');
+  assert.equal(fake().monapp.environnement.MONAPP_VISITOR_LINKS, '0');
+  write('PostgreSQL');
+  await succeeds('bbbbbbb');
+  await succeeds('bbbbbbb', ['-Retour', '-AvantPostgreSQL'], 'OUI\n');
+  assert.equal(serves(), 'ancien');
+  await succeeds('bbbbbbb', ['-Retour']);
+  assert.equal(serves(), 'bbbbbbb');
+  await succeeds('bbbbbbb', ['-Retour', '-Oui']);
+  change({ ancien: null });
+  await succeeds('bbbbbbb');
+  assert.deepEqual(fake().base.ecrits, ['PostgreSQL']);
+  assert.ok(!calls().some(call => /\bvolume (rm|prune)|down\b/u.test(call)));
+});
+
+test('une version qui change la base puis ne démarre pas : la copie revient, sauf si on a pu écrire depuis', async () => {
+  await succeeds('aaaaaaa');
+  write('avant');
+  change({ etape: 'bbbbbbb', abimee: 'bbbbbbb' });
+  assert.match(await fails('bbbbbbb'), /canevif_avant_/u);
+  assert.equal(serves(), 'aaaaaaa');
+  assert.deepEqual(fake().base, { etapes: [], ecrits: ['avant'] });
+  assert.deepEqual([state().encours, state().archive], ['', '']);
+
+  // La nouvelle version démarre, PowerShell est tué avant de l’écrire : on s’en sert, puis une relance échoue.
+  change({ abimee: '', couper: '#canevif' });
+  const cut = await play('bbbbbbb');
+  assert.notEqual(cut.code, 0);
+  assert.equal(serves(), 'bbbbbbb');
+  assert.ok(state().encours && state().archive, JSON.stringify(state()));
+  write('après');
+  change({ sauvegardeRatee: true });
+  assert.match(await fails('bbbbbbb', [], 'non\n'), /prise au premier essai/u);
+  assert.deepEqual(fake().base.ecrits, ['avant', 'après'], 'rien ne se remplace sans accord');
+  change({ sauvegardeRatee: false });
+  await succeeds('bbbbbbb');
+  assert.deepEqual([serves(), fake().base.ecrits], ['bbbbbbb', ['avant', 'après']]);
+});
+
+test('coupure puis relance refusée, état perdu, état vidé', async () => {
+  await succeeds('aaaaaaa', ['-Inscription', 'fermee']);
+  change({ couper: 'sauvegarder.sh' });
+  assert.notEqual((await play('bbbbbbb')).code, 0);
+  assert.equal(serves(), '');
+  const compose = join(root, 'bbbbbbb', 'compose.yaml'), good = readFileSync(compose);
+  writeFileSync(compose, `${good}# changé\n`);
+  await fails('bbbbbbb');
+  writeFileSync(compose, good);
+  assert.equal(serves(), 'aaaaaaa', 'Canevif repart quand même');
+  rmSync(join(home(), 'etat.json'));
+  await succeeds('bbbbbbb');
+  assert.equal(fake().monapp.environnement.MONAPP_PASSWORD_REGISTRATION, '0', 'réglages retrouvés par Docker');
+  writeFileSync(join(home(), 'etat.json'), '');
+  assert.match(await fails('bbbbbbb'), /illisible/u);
+  assert.equal(serves(), 'bbbbbbb');
+});

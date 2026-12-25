@@ -107,10 +107,16 @@ function Verifier-Docker {
   if ($LASTEXITCODE -ne 0 -or $compose -notmatch '^v?(\d+\.\d+\.\d+)' -or [version]$Matches[1] -lt [version]'2.24.4') { throw 'Docker Compose 2.24.4 ou plus récent est nécessaire. Mettre Docker Desktop à jour, puis recommencer.' }
 }
 
+# Sans Get-FileHash : Windows PowerShell 5.1 ne le trouve pas quand il est lancé depuis PowerShell 7.
+function Empreinte([string]$chemin) {
+  $calcul = [System.Security.Cryptography.SHA256]::Create()
+  $flux = [IO.File]::OpenRead($chemin)
+  try { return [BitConverter]::ToString($calcul.ComputeHash($flux)).Replace('-', '').ToLowerInvariant() } finally { $flux.Dispose(); $calcul.Dispose() }
+}
 function Verifier-Fichier([string]$nom, [string]$lieu = $PSScriptRoot) {
   $ligne = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape($nom))`$" }
   if (-not $ligne) { throw "SHA256SUMS ne connaît pas $nom." }
-  if ((Get-FileHash -LiteralPath (Join-Path $lieu $nom) -Algorithm SHA256).Hash -ne "$ligne".Split(' ')[0]) { throw "Le fichier $nom a changé. Télécharger de nouveau le ZIP." }
+  if ((Empreinte (Join-Path $lieu $nom)) -ne "$ligne".Split(' ')[0]) { throw "Le fichier $nom a changé. Télécharger de nouveau le ZIP." }
 }
 function Preparer-Image {
   Dire 'Vérification et chargement de Canevif…'
@@ -325,7 +331,7 @@ function Copier-Donnees([string]$cote, [string]$quand) {
   $lieu = Join-Path $copies "canevif-$quand-$(Get-Date -Format yyyyMMdd-HHmmss)"
   New-Item -ItemType Directory -Force -Path $lieu | Out-Null
   Compose $cote @('cp', "postgres:/sauvegardes/$archive", (Join-Path $lieu $archive)) | Out-Null
-  if ((Get-FileHash -LiteralPath (Join-Path $lieu $archive) -Algorithm SHA256).Hash -ne $empreinte) { throw 'La copie des données ne correspond pas à l''original.' }
+  if ((Empreinte (Join-Path $lieu $archive)) -ne $empreinte) { throw 'La copie des données ne correspond pas à l''original.' }
   # Sans cette clé, les liens visiteurs déjà donnés ne se retrouvent pas après une restauration. Elle n'existe qu'après le premier lien.
   Compose $cote @('cp', 'monapp:/var/lib/monapp/visitor-link-key', (Join-Path $lieu 'visitor-link-key')) -Tolerer | Out-Null
   Dire "Copie de vos données : $lieu"

@@ -44,6 +44,11 @@ async function servedAssets() {
   } catch { return null; }
 }
 
+/** Un fichier peut manquer dès l’ouverture, avant que l’annonce soit affichée : écouté dès la lecture de ce script, et gardé jusque-là. */
+let missedEarly = false;
+const early = () => { missedEarly = true; };
+if (typeof window !== 'undefined') window.addEventListener('vite:preloadError', early);
+
 /** `announce` : une version plus récente est confirmée, ou un fichier de cette page n’est plus servi. */
 export function watchRelease(announce: () => void) {
   const observe = createReleaseWatch();
@@ -68,7 +73,9 @@ export function watchRelease(announce: () => void) {
   // Vite le signale aussi quand le réseau manque : seul un service qui répond rend le rechargement utile.
   const missing = () => { void servedAssets().then(served => { if (served) announce(); }); };
   const shown = () => { if (document.visibilityState === 'visible') { if (Date.now() - last >= interval) void check(); else plan(); } };
+  window.removeEventListener('vite:preloadError', early);
   window.addEventListener('vite:preloadError', missing);
+  if (missedEarly) { missedEarly = false; missing(); }
   document.addEventListener('visibilitychange', shown);
   plan();
   return () => {

@@ -31,7 +31,7 @@ const opens = url => { try { return open.test(new URL(url, 'http://monapp.local'
 /** Les lectures annoncées par la route (`reads`, asker.mjs), telles que `standing` les attend. */
 const asks = ({ reader, reads }) => reader && reads?.length ? reads.map(read => ({ ...reader, ...read })) : [];
 /** Deux demandes d’une session peuvent parler au nom de comptes différents : chacune a son verdict. */
-const nameOf = ({ boardId, sessionHash, principal }) => `${boardId} ${sessionHash} ${principal?.accountPins ?? ''}`;
+const nameOf = ({ boardId, sessionHash, principal }) => `${boardId} ${sessionHash} ${JSON.stringify(principal?.accountPins)}`;
 const unconfirmed = message => Object.assign(new Error(message), { code: 'rights_unconfirmed' });
 const inParts = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, rank) => items.slice(rank * size, (rank + 1) * size));
 
@@ -95,7 +95,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
     // Une réponse partie vers un client lent : la suite ne part que si l’on sait que la personne y a toujours droit.
     const leaving = cut ? [...answers].filter(answer => answer.leaving) : [];
     const loads = cut ? carried() : [];
-    const known = [...leaving.flatMap(answer => asks(answer.request)), ...loads.flatMap(({ right }) => right ?? [])];
+    const known = [...leaving.flatMap(answer => asks(answer.request)), ...loads.flatMap(({ right }) => right && !right.guest ? [right] : [])];
     const stale = new Set();
     if (pages.length || known.length) {
       const asked = [...new Map([...pages, ...known].map(page => [nameOf(page), page])).values()];
@@ -111,7 +111,7 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
         if (answer.request.still) continue;
         if (!reads.length || reads.some(lost)) answer.response.destroy();
       }
-      for (const { right, cut: stop } of loads) if (right && lost(right)) stop();
+      for (const { right, cut: stop } of loads) if (right && !right.guest && lost(right)) stop();
       for (const page of pages) {
         const { boardId, userId, role, draftScope } = page;
         const [now, scope] = access[boardId]?.[userId] ?? [];
@@ -120,6 +120,8 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
       }
     } else for (const { response, request } of leaving) if (!request.still) response.destroy();
     for (const load of loads) if (!load.right) load.cut();
+    const visits = loads.filter(({ right }) => right?.guest);
+    if (visits.length) store.visitorLinks.liveStates(visits.map(({ right }) => ({ sessionHash: right.guest, linkId: null }))).forEach((state, rank) => { if (!state) visits[rank].cut(); });
     for (const { response, request } of leaving) if (request.still && !valid(request)) response.destroy();
     // Relit chaque droit dans la base au moment de fermer ou de changer la page : ce qui précède dit seulement où regarder.
     for (const boardId of stale) {
