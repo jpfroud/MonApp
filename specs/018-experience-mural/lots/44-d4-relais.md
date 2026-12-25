@@ -111,7 +111,7 @@ Deux relectures indépendantes en lecture seule, code et sécurité, une seconde
 - **Refusé avec plusieurs pods** : routes des visiteurs et du public d’une activité, et leur liaison en direct (503 `visits_unavailable`) ; quitter une visite et échanger un lien restent permis. Les appels de groupe font refuser le démarrage.
 - **Un appel entre personnes** se termine à la cession.
 - **Copies liées, classification, et tout ce qui écrit dans un second tableau** : si celui-ci est tenu ailleurs, PostgreSQL refuse l’écriture ; rien n’est écrit à moitié, mais la demande échoue.
-- **Archivage en lot** : un tableau ouvert sur un autre pod compte comme occupé.
+- **Archivage en lot** : levé en D6 ; seuls des sous-groupes en cours empêchent de rendre un tableau ouvert sur un autre pod.
 - **Indications envoyées par une route hors d’un tableau** (notifications, salons) : elles ne touchent que les pages de ce pod, sauf ce que D3 annonce.
 
 ## Limites

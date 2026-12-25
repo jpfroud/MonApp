@@ -93,8 +93,8 @@ export const deskWork = {
   }))),
   typing: (store, boardId, streams) => store.typingVerdicts(boardId, streams),
   motions: (store, boardId, streams) => store.motionVerdicts(boardId, streams),
-  /** L’atelier en cours (live-workshops.mjs) : `kept` null l’efface ; sans `kind`, dit seulement qu’il vit encore. */
-  workshop: (store, boardId, kind, kept) => store.withinBoard(boardId, () => kind ? store.liveWorkshops.write(boardId, kind, kept) : store.liveWorkshops.touch(boardId)),
+  /** L’atelier en cours (live-workshops.mjs) : `kept` null l’efface. */
+  workshop: (store, boardId, kind, kept) => store.withinBoard(boardId, () => store.liveWorkshops.write(boardId, kind, kept)),
   openings: readOpenings,
   sessions: readSessions,
   standing: (store, _name, pages) => store.standing(pages),

@@ -199,6 +199,37 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
     assert.equal((await publish(b)).status, 201);
     // Lire ne prend pas le tableau.
     assert.equal(await holder(base, board), 'pod-a');
+
+    // Des groupes commencent pendant qu’un poste prépare l’archive : elle n’est pas rendue.
+    const row = `INSERT INTO live_workshops (board_id, kind, host_id, state, touched_at) VALUES ('${board}', 'breakout', '${owner.id}', '{"id":"x"}', (extract(epoch FROM clock_timestamp()) * 1000)::bigint)`;
+    const begun = query(base.name, `DO $$ BEGIN LOCK TABLE board_presentation_sequences IN ACCESS EXCLUSIVE MODE; PERFORM pg_sleep(1.5); ${row}; END $$`);
+    await pause(400);
+    const late = await archive(b);
+    await begun;
+    assert.deepEqual([late.status, late.data], [refused[0].status, refused[0].data]);
+    await query(base.name, 'DELETE FROM live_workshops');
+  });
+
+  test('des sous-groupes repris après une longue coupure restent connus de l’autre pod', options, async t => {
+    const { base, servers: [a, b], people: [owner] } = await pods(t);
+    const frames = [0, 1].map(at => ({ id: randomUUID(), type: 'frame', x: at * 500, y: 0, w: 400, h: 300, text: `Cadre ${at}` }));
+    const board = (await made(a, owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: frames })).board.id;
+    const other = (await made(b, owner, '/api/boards', 'POST', { name: 'Autre' })).board.id;
+    const archive = () => call(b, owner, '/api/boards/native-archive-batch', 'POST', { boardIds: [board, other] }, { 'X-MonApp-Account': owner.id });
+    const tab = randomUUID();
+    const page = await member(a, board, owner.cookie, tab);
+    page.send({ type: 'breakout-start', draftScope: page.scope, rooms: frames.map(({ id }, at) => ({ frameId: id, name: `Groupe ${at}` })), assignments: [], lockNavigation: false });
+    await page.next(({ type, session }) => type === 'breakout-state' && session);
+    page.socket.terminate();
+    await page.closed;
+    await pause(300);
+    // Quatre minutes cinquante ont passé quand la page revient ; vingt secondes plus tard, le ménage passe.
+    await query(base.name, 'UPDATE live_workshops SET touched_at = touched_at - 290000');
+    const back = await member(a, board, owner.cookie, tab);
+    await back.next(({ type, session }) => type === 'breakout-state' && session);
+    await query(base.name, 'UPDATE live_workshops SET touched_at = touched_at - 20000');
+    await query(base.name, 'DELETE FROM live_workshops WHERE touched_at <= (extract(epoch FROM clock_timestamp()) * 1000)::bigint - 300000');
+    assert.equal((await archive()).status, 403);
   });
 
   test('un appel entre deux personnes passe d’un pod à l’autre, s’arrête avec son pod et reprend sur l’autre', options, async t => {

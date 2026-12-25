@@ -210,12 +210,22 @@ test('un autre pod sait que des groupes travaillent, et ne le croit pas au-delà
   const { sql, id } = await fixture(t);
   sql(db => {
     const workshops = createLiveWorkshops(db);
-    const now = Date.now();
-    assert.equal(workshops.has(id, 'breakout', now), false);
-    workshops.write(id, 'breakout', { hostId: randomUUID(), id: 'x' }, now);
-    assert.deepEqual([workshops.has(id, 'breakout', now), workshops.has(id, 'presentation', now), workshops.has(id, 'breakout', now + 6 * 60_000)], [true, false, false]);
-    workshops.sweep(now + 6 * 60_000);
-    assert.equal(workshops.has(id, 'breakout', now), false);
+    const state = { hostId: randomUUID(), id: 'x' };
+    const age = minutes => db.prepare('UPDATE live_workshops SET touched_at = touched_at - ?').run(minutes * 60_000);
+    assert.equal(workshops.has(id, 'breakout'), false);
+    workshops.write(id, 'breakout', state);
+    // L’horloge de ce pod n’y change rien : celle de PostgreSQL compte seule.
+    const ahead = t.mock.method(Date, 'now', () => 4e12);
+    workshops.sweep();
+    assert.deepEqual([workshops.has(id, 'breakout'), workshops.has(id, 'presentation')], [true, false]);
+    workshops.write(id, 'breakout', state);
+    ahead.mock.restore();
+    age(4);
+    assert.equal(workshops.has(id, 'breakout'), true);
+    age(2);
+    assert.equal(workshops.has(id, 'breakout'), false);
+    workshops.sweep();
+    assert.equal(db.prepare('SELECT count(*) AS n FROM live_workshops').get().n, 0);
   });
 });
 
@@ -244,6 +254,24 @@ test('rien ne s’annonce avant d’être en base, la dernière version l’empo
   saves[3].done(new Error('bail'));
   await pause(20);
   assert.deepEqual([seen.includes(4), saves.length, keeper.busy('t')], [false, 4, false]);
+});
+
+test('un atelier en cours réécrit sa ligne en entier ; le même état redemandé pendant son écriture s’annonce', () => {
+  const saves = [];
+  const seen = [];
+  const keeper = createWorkshopKeeper({ save: (board, kind, kept, done) => saves.push({ kind, kept, done }) });
+  keeper.adopt('t', 'breakout', { id: 'x' });
+  keeper.refresh('t');
+  assert.deepEqual([saves.length, saves[0].kept, keeper.busy('t'), keeper.holds('t')], [1, { id: 'x' }, true, true]);
+  keeper.settled('t', 'breakout', () => seen.push('arrivée'));
+  keeper.keep('t', 'breakout', { id: 'x' }, () => seen.push('même'));
+  keeper.refresh('t');
+  saves[0].done();
+  assert.deepEqual([seen, saves.length, keeper.busy('t')], [['arrivée', 'même'], 1, false]);
+  keeper.keep('t', 'breakout', null);
+  saves[1].done();
+  keeper.refresh('t');
+  assert.equal(saves.length, 2, 'un atelier fini ne revient pas');
 });
 
 test('des changements sans fin ne retardent pas une annonce, et une annonce qui échoue ne prive pas les suivantes', () => {
@@ -340,7 +368,7 @@ test('une reprise qui échoue n’ouvre pas le tableau sans son voile', options,
     sharedPresentationPlan: () => ({ steps: [] }),
     liveAdmission: () => ({ snapshot: { board: { id: boardId, role: 'viewer' }, objects: [], revision: 0 } }),
     canFacilitate: () => false, readTogether: (_kind, _args, work) => work(), withinBoard: (_board, work) => work(), sessionInfo: () => session,
-    liveWorkshops: { read: () => ({ presentation: { hostId: randomUUID(), hostName: 'Nour', ...kept } }), write() {}, touch() {} },
+    liveWorkshops: { read: () => ({ presentation: { hostId: randomUUID(), hostName: 'Nour', ...kept } }), write() {} },
   }, { readSession: () => session }, { schedule: () => () => {} }, () => true);
   const app = createServer();
   app.on('upgrade', (message, socket, head) => live.upgrade(message, socket, head, new URL(message.url, 'http://localhost')));

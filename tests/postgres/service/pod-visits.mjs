@@ -67,8 +67,9 @@ export function line(server, path, cookie) {
       });
     } };
 }
-export async function member(server, board, cookie) {
-  const live = line(server, `/api/boards/${board}/live`, cookie);
+/** `tab` : le nom que se donne l’onglet, pour retrouver sa place après une coupure. */
+export async function member(server, board, cookie, tab) {
+  const live = line(server, `/api/boards/${board}/live${tab ? `?tab=${tab}` : ''}`, cookie);
   assert.equal(await live.opened, 101);
   live.scope = (await live.next(({ type }) => type === 'snapshot')).draftScope;
   return live;

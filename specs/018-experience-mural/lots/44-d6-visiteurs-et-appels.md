@@ -77,6 +77,8 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 
 Trois essais navigateur échouent par moments quand la machine est chargée : `visitor-outage:109`, `visitor-outage:215` et `languages-visitors:18`. Joué en même temps dans les mêmes conditions, le code d’avant D6 échoue aussi à ces trois endroits. `visitor-live` a échoué plus souvent avec le nouveau code quand les deux versions saturaient la machine (7 fois sur 10 contre 2) ; joué au calme, il passe 42 fois sur 42, contre 41 sur 42 avant.
 
+Le raccord des archives et des modèles a eu sa propre relecture de sécurité. Elle a trouvé un défaut important : après une longue coupure, la ligne des sous-groupes pouvait s’effacer alors qu’ils avaient repris, et un autre pod rendait l’archive. La ligne se réécrit maintenant en entier dès la reprise, puis chaque minute, à l’heure de PostgreSQL. Deux essais le prouvent, et échouent sans la correction : reprise après 4 min 50, groupes commencés pendant la préparation de l’archive.
+
 En CI, « visite retirée alors que la page se fermait » a échoué une fois (passe 51743859543). C’était une course de l’essai : le système avait déjà absorbé les octets que l’essai voulait laisser en file. Avec une file vide, l’essai donne le même résultat et aucun octet ne part après le retrait ; avec une file, la coupure est immédiate (34 fois sur 34). D3 a rendu l’essai stable (408a928f).
 
 Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. Une dernière relecture des corrections ne trouve rien de nouveau, critique ou important.
@@ -91,6 +93,11 @@ Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses d
 - Un visiteur qui ouvre un grand tableau tenu ailleurs, en même temps que toute une salle, peut lire « momentanément indisponible » après 3 s d’attente ; il doit alors réessayer lui-même.
 - Une page de visite peut recevoir quelques refus 503 pendant qu’un pod mort est remplacé ; elle réessaie.
 - **Nouvelle version automatique** : si un autre pod la crée, la liste ouverte chez le propriétaire se met à jour à la prochaine lecture. Aucun droit n’en dépend.
+
+- **Archive et sous-groupes, à la milliseconde** : des groupes qui commencent et finissent tous deux pendant la préparation ne l’empêchent pas. Ce tableau est alors de toute façon exportable.
+- **Refus prolongé** : si toutes les pages d’un atelier tombent sans revenir, l’archive et le modèle restent refusés cinq minutes au plus.
+- **Un seul pod redémarré pendant des sous-groupes** : jusqu’au retour de la première page, une archive ou un modèle passe. C’était déjà le cas avant ce lot.
+- **Archives en lot** : la limite (trois envois, un par compte) se compte par pod.
 
 ## Décisions prises en autonomie
 

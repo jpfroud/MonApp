@@ -429,10 +429,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
   });
   const workshopTimer = setInterval(() => {
-    for (const boardId of rooms.keys()) {
-      if (!workshops.holds(boardId)) continue;
-      desks.run(boardId, 'workshop', [], error => { if (error) console.error('MonApp live workshop:', error.code ?? error.name); }, 'write');
-    }
+    for (const boardId of [...rooms.keys()]) workshops.refresh(boardId);
   }, touchInterval).unref();
   const keeps = kind => ({
     keep: (room, kept, then) => workshops.keep(room.boardId, kind, kept, then),
@@ -466,6 +463,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (hidden) followControl.resume(room, hidden, Date.now());
       workshops.keep(boardId, kind, hidden);
     }
+    // Repris tard, l’atelier serait bientôt pris pour abandonné : il s’enregistre de nouveau avant de se montrer.
+    workshops.refresh(boardId);
   }
 
   const presentations = createSharedPresentations({

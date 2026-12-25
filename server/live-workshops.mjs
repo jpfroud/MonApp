@@ -9,7 +9,7 @@
 export const liveWorkshopKinds = ['presentation', 'breakout', 'follow'];
 /** Un onglet coupé sans l’avoir voulu garde sa place ce temps : plus long que la reprise d’un pod tué et les essais de la page. */
 export const returnDelay = 30_000;
-/** La salle signale ses lignes à ce rythme ; une ligne muette depuis `forgotten` n’est à personne. */
+/** La salle réécrit ses lignes à ce rythme ; une ligne muette depuis `forgotten` n’est à personne. */
 export const touchInterval = 60_000;
 export const forgotten = 5 * 60_000;
 
@@ -33,39 +33,40 @@ export const liveWorkshopsSchema = `
   CREATE INDEX IF NOT EXISTS live_workshops_touched ON live_workshops(touched_at);
 `;
 
+/** L’heure de PostgreSQL : l’horloge d’un pod n’efface ni n’ignore la ligne d’un autre. */
+const clock = "CAST(round(unixepoch('subsec') * 1000) AS INTEGER)";
+
 export function createLiveWorkshops(db) {
   const statement = Object.fromEntries(Object.entries({
     read: `SELECT l.kind, l.host_id AS "hostId", l.state, u.name AS "hostName" FROM live_workshops l LEFT JOIN users u ON u.id = l.host_id
-      WHERE l.board_id = ? AND l.touched_at > ?`,
-    write: `INSERT INTO live_workshops (board_id, kind, host_id, state, touched_at) VALUES (?, ?, ?, ?, ?)
+      WHERE l.board_id = ? AND l.touched_at > ${clock} - ${forgotten}`,
+    write: `INSERT INTO live_workshops (board_id, kind, host_id, state, touched_at) VALUES (?, ?, ?, ?, ${clock})
       ON CONFLICT (board_id, kind) DO UPDATE SET host_id = excluded.host_id, state = excluded.state, touched_at = excluded.touched_at`,
-    has: 'SELECT 1 AS found FROM live_workshops WHERE board_id = ? AND kind = ? AND touched_at > ?',
+    has: `SELECT 1 AS found FROM live_workshops WHERE board_id = ? AND kind = ? AND touched_at > ${clock} - ${forgotten}`,
     erase: 'DELETE FROM live_workshops WHERE board_id = ? AND kind = ?',
     name: 'SELECT name FROM users WHERE id = ?',
-    touch: 'UPDATE live_workshops SET touched_at = ? WHERE board_id = ?',
     discard: 'DELETE FROM live_workshops WHERE board_id = ?',
-    sweep: 'DELETE FROM live_workshops WHERE touched_at <= ?',
+    sweep: `DELETE FROM live_workshops WHERE touched_at <= ${clock} - ${forgotten}`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
   return {
     hostName: userId => userId ? statement.name.get(userId)?.name ?? null : null,
     /** { presentation?, breakout?, follow? } : chacun { hostId, hostName, …état }, ou null pour une ligne illisible. */
-    read(boardId, time = Date.now()) {
+    read(boardId) {
       const found = {};
-      for (const { kind, hostId, hostName, state } of statement.read.all(boardId, time - forgotten)) {
+      for (const { kind, hostId, hostName, state } of statement.read.all(boardId)) {
         try { found[kind] = { ...JSON.parse(state), hostId, hostName }; } catch { found[kind] = null; }
       }
       return found;
     },
-    has: (boardId, kind, time = Date.now()) => Boolean(statement.has.get(boardId, kind, time - forgotten)),
+    has: (boardId, kind) => Boolean(statement.has.get(boardId, kind)),
     /** `kept` : { hostId, …état }, ou null une fois l’activité finie. */
-    write(boardId, kind, kept, time = Date.now()) {
+    write(boardId, kind, kept) {
       if (!kept) return void statement.erase.run(boardId, kind);
       const { hostId = null, ...state } = kept;
-      statement.write.run(boardId, kind, hostId, JSON.stringify(state), time);
+      statement.write.run(boardId, kind, hostId, JSON.stringify(state));
     },
-    touch(boardId, time = Date.now()) { statement.touch.run(time, boardId); },
     discard(boardId) { statement.discard.run(boardId); },
-    sweep(time = Date.now()) { statement.sweep.run(time - forgotten); },
+    sweep() { statement.sweep.run(); },
   };
 }
 
@@ -101,14 +102,15 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
   }
   function advance(boardId, kind, lane) {
     if (lane.saving || lane.timer) return;
-    if (lane.wanted === lane.saved) {
+    if (lane.wanted === lane.saved && !lane.again) {
+      lane.savedVersion = lane.version; // Redemandé pendant son écriture, le même état n’en attend pas une autre.
       announce(lane, boardId);
       if (!alive(boardId)) forget(boardId);
       return;
     }
     const text = lane.wanted;
     const { version } = lane;
-    lane.saving = true;
+    Object.assign(lane, { saving: true, again: false });
     save(boardId, kind, JSON.parse(text), error => {
       lane.saving = false;
       if (boards.get(boardId)?.get(kind) !== lane) return;
@@ -153,13 +155,24 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
       const text = JSON.stringify(kept);
       lanes.set(kind, { wanted: text, saved: text, version: 0, savedVersion: 0, orphaned: 0, saving: false, timer: undefined, then: [] });
     },
+    /**
+     * Réécrit en entier ce que la base garde : l’atelier vit encore. Une ligne effacée pendant une longue coupure revient ainsi, et un autre pod
+     * ne croit pas fini un atelier en cours.
+     */
+    refresh(boardId) {
+      for (const [kind, lane] of boards.get(boardId) ?? []) {
+        if (!settled(lane) || lane.saved === undefined || lane.saved === 'null') continue;
+        lane.again = true;
+        advance(boardId, kind, lane);
+      }
+    },
     /** Ce qui n’est pas encore en base l’emporte sur ce qu’une nouvelle salle vient d’y lire. */
     pending(boardId, kind) {
       const lane = boards.get(boardId)?.get(kind);
       return lane && !settled(lane) ? { kept: JSON.parse(lane.wanted) } : undefined;
     },
     busy: (boardId, kind) => [...boards.get(boardId) ?? []].some(([name, lane]) => (kind === undefined || name === kind) && !settled(lane)),
-    /** Un atelier y est enregistré : sa ligne se signale de temps en temps. */
+    /** Un atelier y est enregistré : sa ligne se réécrit de temps en temps. */
     holds: boardId => [...boards.get(boardId)?.values() ?? []].some(({ saved }) => saved !== undefined && saved !== 'null'),
     forget,
     /** Un autre pod a tenu le tableau : la base seule fait foi. */
