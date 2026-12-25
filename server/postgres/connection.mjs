@@ -502,13 +502,14 @@ export class ServedDatabase extends PostgresDatabase {
     try {
       this._open = true;
       this.#requireModestAccount();
-      const steps = [{ text: installedSql.kept }];
-      if (this._run([{ text: installedSql.hasLater }])[0].rows[0][0]) steps.push({ text: installedSql.later });
-      const found = this._run(steps).flatMap(({ rows }) => rows.map(([name, digest, needs]) => ({ name, digest, needs })));
-      this.#installed = requireInstalled(inOrder(found)).map(({ name }) => name);
+      this.#installed = this.#knownSteps();
       this.#witness = witness(this.#installed);
       this._shadow = this.#witness.shadow;
-      if (serves) this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
+      if (serves) {
+        this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
+        // Une maintenance a pu passer avant que ce verrou soit accordé : le schéma lu plus haut ne serait plus celui de la base.
+        if (this.#knownSteps().join() !== this.#installed.join()) throw Object.assign(new Error('Le schéma de la base a changé pendant ce démarrage. Relancer Canevif.'), { code: 'postgres_schema_incompatible' });
+      }
       this._desk = Boolean(serves.slot);
       this._slot = serves.slot ?? 0;
       if (!readOnly) requireWhole(this.#installed, this._run([{ text: shapeSql }])[0].rows);
@@ -518,6 +519,12 @@ export class ServedDatabase extends PostgresDatabase {
       this._call('close', { id: this._id });
       throw error.postgres === '42P01' ? Object.assign(new Error('Cette base PostgreSQL ne porte pas encore le schéma de Canevif. Lancer d’abord : node server/postgres/manage.mjs migrate.', { cause: error }), { code: 'postgres_schema_incompatible' }) : error;
     }
+  }
+  #knownSteps() {
+    const steps = [{ text: installedSql.kept }];
+    if (this._run([{ text: installedSql.hasLater }])[0].rows[0][0]) steps.push({ text: installedSql.later });
+    const found = this._run(steps).flatMap(({ rows }) => rows.map(([name, digest, needs]) => ({ name, digest, needs })));
+    return requireInstalled(inOrder(found)).map(({ name }) => name);
   }
   /** Le compte de l’application lit et écrit des lignes, rien d’autre : une faille du serveur ne change ni le schéma, ni les comptes. */
   #requireModestAccount() {

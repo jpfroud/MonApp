@@ -1,23 +1,33 @@
-/** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté. */
+/** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté, sauf une étape additive. */
+import { setTimeout as pause } from 'node:timers/promises';
 import { operatorActor } from '../organization-ownership-recovery.mjs';
-import { inOrder, installedSql, migrations, plan, requireInstalled, step } from './frozen.mjs';
+import { additive, inOrder, installedSql, migrations, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
 
 const refusal = (code, message) => Object.assign(new Error(message), { code });
 const accountPattern = /^[a-z_][a-z0-9_-]{0,62}$/u;
 
-/** Ouvre une connexion de maintenance. `busy` : le service tourne, ou une autre maintenance. */
-export async function maintenance(location, work) {
+const patience = 60_000;
+/**
+ * Ouvre une connexion de maintenance. Le verrou 6 n’en laisse passer qu’une à la fois. `stopped` : rien ne doit servir la base, ni commencer à la servir.
+ */
+export async function maintenance(location, work, { stopped = true } = {}) {
   const client = clientOf(location, { lock_timeout: '10s' });
   client.on('error', () => {}); // L’opération en cours reçoit déjà l’erreur.
   await client.connect();
   try {
     await requireFitDatabase(client);
-    const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AND pg_try_advisory_lock(3) AS held');
-    if (!held) throw refusal('postgres_in_use', 'Canevif sert cette base, ou une autre maintenance est en cours. Arrêter le service d’abord.');
+    for (const limit = performance.now() + patience; !(await client.query('SELECT pg_try_advisory_lock(6) AS held')).rows[0].held; await pause(500)) {
+      if (performance.now() >= limit) throw refusal('postgres_in_use', 'Une autre maintenance de cette base est en cours. Attendre sa fin, puis relancer.');
+    }
+    if (stopped) await requireStopped(client);
     return await work(client);
   } finally { await client.end().catch(() => {}); }
+}
+async function requireStopped(client, reason = '') {
+  const { rows: [{ held }] } = await client.query('SELECT pg_try_advisory_lock(2) AND pg_try_advisory_lock(3) AS held');
+  if (!held) throw refusal('postgres_in_use', `Canevif sert cette base${reason}. Arrêter le service d’abord : rien n’a changé.`);
 }
 
 /** Les tris et les majuscules de SQLite sont ceux du classement « C » ; un autre changerait l’ordre des listes et la recherche. */
@@ -53,20 +63,27 @@ export async function installStep(client, name) {
   await client.query(`INSERT INTO ${later ? 'cv_steps' : 'cv_schema'} (name, digest) VALUES ($1, $2)`, [name, digest]);
 }
 
-/** Lire et écrire des lignes, rien d’autre : ni schéma, ni comptes, ni marques d’installation. */
+/** Ce que le compte de l’application peut faire de chaque objet : lire et écrire des lignes, sauf les marques d’installation. */
+const allowed = (name, kind) => kind === 'S' ? name === 'cv_numbers' ? 'USAGE' : ''
+  : { cv_schema: 'SELECT', cv_steps: 'SELECT', cv_service: 'SELECT, UPDATE', cv_meta: 'SELECT, UPDATE' }[name] ?? 'DELETE, INSERT, SELECT, UPDATE';
+const rightsSql = `SELECT c.relname AS name, c.relkind AS kind,
+    coalesce((SELECT string_agg(a.privilege_type || CASE WHEN a.is_grantable THEN '*' ELSE '' END, ', ' ORDER BY a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid), '') AS given,
+    EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+      OR EXISTS (SELECT 1 FROM pg_attribute t, aclexplode(t.attacl) a WHERE t.attrelid = c.oid AND a.grantee IN (0, r.oid)) AS loose
+  FROM pg_class c, pg_roles r WHERE r.rolname = $1 AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')`;
+/** Donne exactement ces droits : ni schéma, ni comptes. Ne touche que les écarts, donc rien d’un Canevif qui sert avec les bons droits. */
 export async function grant(client, account) {
   if (!accountPattern.test(account)) throw refusal('postgres_account_invalid', 'Nom de compte PostgreSQL invalide.');
   const { rows: [found] } = await client.query('SELECT rolname = current_user AS owner FROM pg_roles WHERE rolname = $1', [account]);
   if (!found) throw refusal('postgres_account_invalid', `Le compte ${account} n’existe pas dans PostgreSQL. Le créer d’abord, sans droit particulier.`);
   if (found.owner) throw refusal('postgres_account_invalid', 'Le compte de l’application doit différer du compte propriétaire du schéma.');
-  await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC;
-    GRANT USAGE ON SCHEMA public TO "${account}";
-    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, "${account}";
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${account}";
-    REVOKE INSERT, UPDATE, DELETE ON cv_schema, cv_steps FROM "${account}";
-    REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, "${account}";
-    GRANT USAGE ON SEQUENCE cv_numbers TO "${account}";
-    REVOKE INSERT, DELETE ON cv_service, cv_meta FROM "${account}"`);
+  await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "${account}"`);
+  for (const { name, kind, given, loose } of (await client.query(rightsSql, [account])).rows) {
+    const wanted = allowed(name, kind);
+    if (given === wanted && !loose) continue;
+    const object = `${kind === 'S' ? 'SEQUENCE' : 'TABLE'} public."${name.replaceAll('"', '""')}"`;
+    await client.query(`REVOKE ALL ON ${object} FROM PUBLIC, "${account}"${wanted && `; GRANT ${wanted} ON ${object} TO "${account}"`}`);
+  }
 }
 
 /** Le service refuse de servir ce contrat avec une réaction restée sur une note disparue ; un contrat posé ne s’enlève pas. */
@@ -76,27 +93,57 @@ async function requireCurrentReactions(client) {
   if (rowCount) throw refusal('postgres_data_inconsistent', 'Une réaction appartient à une note qui n’existe plus : le contrat des réactions n’est pas installé.');
 }
 
-/** Installe ce qui manque, chaque étape dans sa transaction. */
+/** Verrou refusé à temps, ou interblocage : rien n’est posé, il suffit de recommencer. */
+const contended = new Set(['55P03', '40P01']);
+/**
+ * Pose des étapes additives, toutes ou aucune, qu’un Canevif serve ou non. Une attente de verrou retient aussi les écritures qui arrivent derrière
+ * elle : elle est courte, puis laisse passer le service avant de recommencer. Les verrous du service restent libres et son numéro ne bouge pas :
+ * un pod qui revient d’une coupure ne trouve rien de changé.
+ */
+async function addBeside(client, work) {
+  for (const limit = performance.now() + patience; ; await pause(1000)) {
+    try {
+      return await inTransaction(client, async () => {
+        await client.query("SET LOCAL lock_timeout = '500ms'; SET LOCAL statement_timeout = '10s'; SET LOCAL idle_in_transaction_session_timeout = '10s'");
+        return await work();
+      });
+    } catch (error) {
+      if (!contended.has(error.code)) throw error;
+      if (performance.now() >= limit) throw refusal('postgres_in_use', 'La base est trop occupée pour poser l’étape pendant le service : rien n’a changé. Relancer plus tard.');
+    }
+  }
+}
+
+/** Installe ce qui manque. Des étapes additives, ou rien à poser : le service peut continuer. Toute autre étape demande son arrêt, et se pose dans sa transaction. */
 export async function migrate(location, { contracts = [], account }) {
   return maintenance(location, async client => {
     const before = await installedSteps(client);
     const known = before.length ? requireInstalled([...before, ...migrations.filter(name => !before.some(item => item.name === name)).map(name => step(name))]) : [];
     const added = plan([...known.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
-    for (const name of added) await inTransaction(client, async () => {
-      await installStep(client, name);
-      if (name === 'sticky-reaction-counters') await requireCurrentReactions(client);
-      // Un service coupé pendant cette étape ne doit pas reprendre avec l’ancien schéma en tête. Zéro : personne n’a encore servi.
-      await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
-    });
-    await inTransaction(client, () => grant(client, account));
+    const finish = async () => {
+      await grant(client, account);
+      const names = requireInstalled(await installedSteps(client)).map(({ name }) => name);
+      requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
+      return names;
+    };
+    const heavy = added.find(name => !additive.includes(name));
+    let installed;
+    if (heavy) {
+      await requireStopped(client, before.length ? `, et l’étape « ${heavy} » ne s’installe que service arrêté` : '');
+      for (const name of added) await inTransaction(client, async () => {
+        await installStep(client, name);
+        if (name === 'sticky-reaction-counters') await requireCurrentReactions(client);
+        // Un service coupé pendant cette étape ne doit pas reprendre avec l’ancien schéma en tête. Zéro : personne n’a encore servi.
+        if (!additive.includes(name)) await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
+      });
+      installed = await inTransaction(client, finish);
+    } else installed = await addBeside(client, async () => { for (const name of added) await installStep(client, name); return finish(); });
     // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
     const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
       WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);
     if (unknown) await client.query(`ANALYZE ${unknown}`);
-    const installed = requireInstalled(await installedSteps(client)).map(({ name }) => name);
-    requireWhole(installed, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
     return { added, installed };
-  });
+  }, { stopped: false });
 }
 
 const administration = 'application-administration';

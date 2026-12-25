@@ -70,7 +70,7 @@ rendre service | oc apply -f -                                                  
 oc rollout status deployment/monapp
 ```
 
-- **Le schéma se change pendant que l’ancienne version sert : pas encore possible.** `manage.mjs migrate` refuse tant qu’un Canevif sert la base. Une version sans étape de schéma n’est pas concernée : le Job constate et finit.
+- **Le schéma se change pendant que l’ancienne version sert, si l’étape ne fait qu’ajouter.** Sinon le Job échoue et rien ne change : il faut arrêter le service pour cette version. [Détail](postgresql.md#changer-le-schéma).
 - Le compte propriétaire du schéma n’est lu que par ce Job. Les pods de Canevif ne l’ont plus, et la sauvegarde a le sien, en lecture seule.
 - `--previous-image` : chaque pod neuf copie les fichiers d’interface de l’image d’avant. Les pages ouvertes avant la mise à jour finissent de se charger. Une page ouverte depuis deux versions doit se recharger.
 - Une page ouverte apprend en 10 à 24 minutes qu’une version est sortie : une ligne discrète, « Recharger » ou « Plus tard ». Elle ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.

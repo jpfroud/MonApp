@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { altered, frozen, frozenFiles, stepFiles } from '../../scripts/postgres-schema.mjs';
 import { openScratchDatabase } from '../../server/database.mjs';
-import { contracts, migrations, plan, requireInstalled, step } from '../../server/postgres/frozen.mjs';
+import { additive, contracts, migrations, plan, requireInstalled, step } from '../../server/postgres/frozen.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 import { certainRefusal } from '../../server/postgres/refusals.mjs';
 
@@ -20,9 +20,33 @@ test('the frozen PostgreSQL schema says exactly what the server gives a new data
   assert.deepEqual([...files.keys()].filter(name => name.endsWith('.sql')).map(name => name.slice(0, -4)).toSorted(), [...migrations, ...contracts].toSorted());
 });
 
+/** Ce qu’une étape additive a le droit de dire, fonctions et commentaires mis à part. Ajouter une colonne n’en est pas : un « SELECT * » déjà préparé par la version qui sert échouerait. */
+function beyondAdding(sql, earlier = migrations) {
+  const statements = sql.replace(/(\$\w*\$)[^]*?\1/gu, '').replace(/^\s*--.*$/gmu, '').replace(/'(?:[^']|'')*'/gu, "''").split(';').map(text => text.trim()).filter(Boolean);
+  const created = new Set(statements.flatMap(text => /^CREATE TABLE (\w+) \(/u.exec(text)?.[1] ?? []));
+  // Une surcharge ou une clé vers une table existante changerait ce que la version qui sert appelle ou peut supprimer.
+  const taken = new Set([...earlier, ...contracts].map(name => step(name).sql).flatMap(text => [...text.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (\w+)/gmu)].map(([, name]) => name)));
+  return statements.filter(text => {
+    if ([...text.matchAll(/\bREFERENCES\s+"?(\w+)/giu)].some(([, target]) => !created.has(target)) || /\bON CONFLICT\b/u.test(text)) return true;
+    const called = /^CREATE FUNCTION (\w+)\(/u.exec(text)?.[1];
+    if (called) return taken.has(called);
+    if (/^CREATE (?:TABLE \w+ \(|SEQUENCE \w+)/u.test(text)) return false;
+    const on = /^CREATE (?:UNIQUE )?INDEX \w+ ON (\w+)/u.exec(text) ?? /^CREATE TRIGGER \w+ [^]*? ON (\w+)/u.exec(text) ?? /^ALTER TABLE (\w+) ADD FOREIGN KEY/u.exec(text) ?? /^INSERT INTO (\w+)/u.exec(text);
+    return !on || !(created.has(on[1]) || on[1] === 'cv_meta' && text.startsWith('INSERT'));
+  });
+}
+test('a step declared additive only adds beside what the previous version uses', () => {
+  for (const name of additive) { assert.ok(migrations.indexOf(name) > 0, name); assert.deepEqual(beyondAdding(step(name).sql, migrations.slice(0, migrations.indexOf(name))), [], name); }
+  for (const sql of ['ALTER TABLE boards ADD COLUMN essai bigint', 'CREATE INDEX essai ON boards (id)', 'CREATE OR REPLACE FUNCTION cv_parsed(x text) RETURNS text', "SELECT cv_drop_trigger('essai')", 'DROP TABLE boards',
+    'CREATE TABLE essais (id text REFERENCES boards (id))', 'CREATE TABLE essais (id text references\n "boards" (id))', 'CREATE FUNCTION cv_parsed(x bigint) RETURNS text', 'INSERT INTO cv_meta (slot) VALUES (1) ON CONFLICT (slot) DO UPDATE SET value = 0',
+    'CREATE TRIGGER essai BEFORE INSERT ON boards FOR EACH ROW EXECUTE FUNCTION essai()', "UPDATE boards SET name = 'x'"]) assert.equal(beyondAdding(sql).length, 1, sql);
+  assert.equal(beyondAdding('CREATE TABLE essais (id text PRIMARY KEY); ALTER TABLE essais ADD FOREIGN KEY (id) REFERENCES boards (id)').length, 1);
+  assert.ok(beyondAdding(step('facilitator-lock-v3').sql).length > 0);
+});
+
 test('published steps are frozen, and the schema grows by one step more', () => {
   assert.deepEqual(altered(), [], 'une étape gelée ne se réécrit pas : ajouter une étape');
-  for (const name of ['0001-socle', ...contracts]) for (const end of ['.sql', '.sqlite.json']) assert.match(frozen[name + end], /^[0-9a-f]{64}$/u, name);
+  for (const name of ['0001-socle', ...additive, ...contracts]) for (const end of ['.sql', '.sqlite.json']) assert.match(frozen[name + end], /^[0-9a-f]{64}$/u, name);
   const shadow = openScratchDatabase();
   try {
     for (const sql of step('0001-socle').statements) shadow.exec(sql);

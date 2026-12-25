@@ -121,9 +121,21 @@ Deux relectures indépendantes en lecture seule, code et sécurité, puis une se
 - **L’étape `0002` est gelée dès ce commit** : les essais du paquet de préversion refusent une étape qui ne l’est pas. Tout changement passera par une étape de plus.
 - **Un tableau ouvert ailleurs répond 503** en attendant le relais de D4. Qui n’a pas le droit de le lire reçoit 404, comme avant.
 
+## Migration pendant le service
+
+Demandée par le pilotage après le premier envoi, pour la mise à jour sans coupure de D7. La même commande `migrate`, sans option de plus :
+
+- **Rien à poser, ou seulement des étapes de `additive`** (`server/postgres/frozen.mjs`) : toutes ou aucune, sans prendre les verrous du service ni avancer son numéro. Un pod qui revient d’une coupure pendant ce temps n’est pas écarté. Attente de verrou de 500 ms, reprise chaque seconde, une minute au plus. Les droits du compte de l’application sont remis en ordre, en ne touchant que les écarts.
+- **Autre étape demandée** : service arrêté comme avant ; sinon refus, code 1, base intacte.
+- **Une seule maintenance à la fois** : verrou consultatif 6. La seconde attend une minute, puis refuse.
+
+Preuves (`tests/postgres/service/schema-serving.test.mjs`) : la version `c44e148f` écrit sans une demande perdue pendant que `0002` se pose, deux migrations lancées ensemble ; mêmes droits qu’une installation à l’arrêt ; étape échouée, droits de trop repris, verrou occupé ; deux pods écrivent pendant qu’une étape suivante se pose.
+
+Relecture de sécurité indépendante : aucun bloquant ; trois constats importants et deux mineurs, corrigés puis relus ; la seconde passe a laissé trois mineurs, corrigés aussi.
+
 ## Contrôles
 
-- Suite complète sur PostgreSQL : 3 657 essais, 3 587 réussis, 58 ignorés, 5 écarts attendus. Les 7 autres échecs avaient une seule cause, l’étape `0002` pas encore gelée ; elle l’est depuis, et ces essais passent.
+- Suite complète sur PostgreSQL, état fusionné avec D7 et le lot 77 : 3 682 essais, 3 619 réussis, 58 ignorés, 5 écarts attendus, aucun autre échec. Rejoués après les dernières corrections de relecture : les essais du service, ceux du schéma et du paquet de préversion.
 - Parcours touchés (votes, commentaires, versions, reconnexion, quiz) sous Chromium, Firefox et WebKit : 79 réussis, aucun échec.
 - Types, construction, recherche de secrets : bons.
 
@@ -133,7 +145,7 @@ Deux relectures indépendantes en lecture seule, code et sécurité, puis une se
 - Un pod dont le fil principal se bloque garde ses tableaux jusqu’à 45 s : la sonde de vie de D7 peut l’arrêter plus tôt.
 - Si seule la liaison du fil principal à la base ne revient pas, ce pod garde ses tableaux jusqu’à la sonde de vie.
 - `guard` ne suit pas la file commune des écritures d’atelier (`activity-write-queue.mjs`) : elle réunit des gestes de plusieurs tableaux. D4 ou D5 doit les séparer par tableau.
-- `migrate` exige toujours que rien ne serve la base. Une mise à jour sans coupure (D7, D8) demande une forme « ajout seulement, service en marche ».
+- Pendant le service, seule une étape déclarée additive s’installe. Ajouter une colonne à une table existante demande encore un arrêt.
 - Pendant l’arrêt d’un pod, 28 s au plus, les tâches de fond qu’il tenait attendent.
 - Les réactions déjà signalées d’un commentaire (`comment-places.mjs`) et les couvertures rétablies restent en mémoire dans chaque pod.
 - Un ancien `migrate` lancé après coup rend au compte de l’application le droit d’écrire dans `cv_steps` ; la nouvelle version refuse alors de démarrer jusqu’à son propre `migrate`.
