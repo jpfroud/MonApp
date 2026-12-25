@@ -4610,16 +4610,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
    */
   function revealBox(box: FrameBounds, whole = false) {
     if (current.current.viewLocked) return false;
-    if (whole && (isCompactBoard() || isTouchScreen())) {
-      const { width, height } = dimensions.current;
-      const [start, end] = [toScreen(box, viewport.current), toScreen({ x: box.x + box.w, y: box.y + box.h }, viewport.current)];
-      if (start.x >= 16 && start.y >= 16 && end.x <= width - 16 && end.y <= height - 16) return false;
-      centerObject(box);
-      return true;
-    }
     // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
     const view = cameraTarget('command');
     const shown = shownArea(view);
+    if (whole && (isCompactBoard() || isTouchScreen())) {
+      const hidden = box.x < shown.x || box.y < shown.y || box.x + box.w > shown.x + shown.w || box.y + box.h > shown.y + shown.h;
+      const camera = hidden ? centeredView(box, Math.max(1, view.zoom)) : undefined;
+      if (!camera) return false;
+      setCamera(camera, 'command');
+      const centered = cameraTarget('command');
+      return centered.x !== view.x || centered.y !== view.y || centered.zoom !== view.zoom;
+    }
     const seen = (start: number, size: number, from: number, span: number) => whole ? start >= from && start + size <= from + span :
       Math.min(start + size, from + span) - Math.max(start, from) >= Math.min(size / 2, 96 / view.zoom);
     const slide = (start: number, size: number, from: number, span: number) => seen(start, size, from, span) ? 0
