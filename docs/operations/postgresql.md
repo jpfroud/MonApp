@@ -130,7 +130,7 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 | `accepted` | Seulement pendant une rotation : l’autre clé, relue mais jamais employée pour signer |
 | `visitor-link-key` | Facultatif : l’ancien fichier du même nom, tel quel, quand un pod seul passe aux clés communes. Sans lui, les anciens liens s’ouvrent toujours, mais leur adresse ne se réaffiche plus |
 
-Monter le Secret entier, sans `subPath`, lisible par le seul compte de Canevif. Une clé absente ou mal formée arrête le démarrage ; le message la nomme sans jamais montrer sa valeur. Créer le Secret :
+Monter le Secret entier, sans `subPath`, lisible par le seul compte de Canevif. Une clé absente ou mal formée arrête le démarrage ; le message la nomme sans jamais montrer sa valeur. Sur Kubernetes et OpenShift, le Job d’installation a déjà créé ce Secret avec `current`. Le créer soi-même, avant d’installer :
 
 ```bash
 umask 077

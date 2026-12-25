@@ -33,7 +33,7 @@ La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il e
 
 ### Préparer une fois
 
-Les clés communes vont dans le Secret `canevif-cles`. `current`, 64 chiffres hexadécimaux, est obligatoire ; le Job d’installation la crée. **Une installation qui passe d’un à plusieurs pods doit aussi y mettre `visitor-link-key`**, la clé de son volume `monapp-data` : sans elle, les liens visiteurs déjà envoyés cessent de s’ouvrir. Garder ce volume jusqu’à ce qu’un ancien lien ait été vérifié.
+Les clés communes vont dans le Secret `canevif-cles`. `current`, 64 chiffres hexadécimaux, est obligatoire ; le Job d’installation la crée. Une installation qui passe d’un à plusieurs pods y met aussi `visitor-link-key`, la clé de son volume `monapp-data` : sans elle, les liens visiteurs déjà envoyés s’ouvrent toujours, mais leur adresse ne se réaffiche plus. [Détail et changement de clé](postgresql.md#les-clés-communes).
 
 Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. PostgreSQL redémarre aussi, avec 250 connexions au lieu de 100.
 
