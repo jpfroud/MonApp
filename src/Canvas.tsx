@@ -10955,6 +10955,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function selectAll(withLocked: boolean) {
+    // Un vote, un dessin ou un déplacement en cours garde le tableau : la sélection n’y paraîtrait pas.
+    const { voting, notePlacement, stickySketchMode, prototypeLink } = current.current;
+    if (voting || notePlacement || stickySketchMode || prototypeLink) return;
     // Le tableau a déjà repris le curseur : un texte qui finit de s’enregistrer ne retient pas la sélection.
     if (activePointer.current === null && !touchGesture.current.navigating && (!editing.current || editing.current.rich?.saving)
       && (!withLocked || current.current.selectAllIncludesLocked)) {
@@ -10962,7 +10965,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, selectAll, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, selectAll, pointAt: (clientX, clientY) => {
+    const bounds = surface.current?.getBoundingClientRect();
+    return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
+  }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;

@@ -827,6 +827,7 @@
   "Participer au classement": "Join the ranking",
   "Partie colorée": "Colored part",
   "Pas du tout": "Not at all",
+  "Personne d’autre ne voit vos objets avant la fin.": "No one else sees your objects until the end.",
   "Personne ne correspond à cette recherche.": "Nobody matches this search.",
   "Personne n’a encore voté.": "Nobody has voted yet.",
   "Personne n’a voté pendant cette session.": "Nobody voted during this session.",
@@ -846,7 +847,6 @@
     "other": "Place my tables"
   },
   "Posez vos post-it, textes, formes, traits, images et tableaux : personne d’autre ne les voit avant la fin.": "Add your sticky notes, text, shapes, lines, images and tables: nobody else sees them before the end.",
-  "Posez vos post-it, textes, formes, traits, images et tableaux. Personne d’autre ne les voit avant la fin. Ce qui était déjà là reste commun.": "Add your sticky notes, text, shapes, lines, images and tables. Nobody else sees them before the end. What was already there is still shared.",
   "Position {number} sur {count}": "Position {number} of {count}",
   "Possible après le vote en cours": "Available after the current voting session",
   "Post-it carré": "Square sticky note",

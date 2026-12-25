@@ -15,10 +15,11 @@ const backdropScale = 4;
  * une zone trop petite pour ce que l’on pose serait cachée dessous, on l’évite ;
  * une liaison ne retient pas la place que son cadre entoure. `zones` : ce que l’on pose est une zone, qui n’en recouvre pas une autre.
  * `gathers` : une zone ou une grille prend les post-it qu’elle recouvre, elle ne les évite pas. La zone d’atelier imposée contient forcément l’ajout.
+ * `aimed` : la souris désigne la place ; un objet bien plus grand, dessous, reçoit le contenu au lieu de l’écarter.
  * `apart` : un fichier importé n’entre dans aucune zone ni aucun tableau, même plus grands que la vue.
  */
-export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, gathers = false, apart = false, covers = [] }:
-  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; gathers?: boolean; apart?: boolean; covers?: readonly BoardObject[] } = {}): Point {
+export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, gathers = false, apart = false, aimed = false, covers = [] }:
+  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; gathers?: boolean; apart?: boolean; aimed?: boolean; covers?: readonly BoardObject[] } = {}): Point {
   const taken: Place[] = covers.map(shownPlace);
   let zone: Place | undefined;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2, w: 0, h: 0 };
@@ -37,7 +38,7 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
       taken.push(place);
       continue;
     }
-    if (view && holds(place, view) || object.locked && !open && place.w * place.h >= backdropScale * box.w * box.h) continue;
+    if (view && holds(place, view) || (object.locked || aimed && holds(place, middle)) && !open && place.w * place.h >= backdropScale * box.w * box.h) continue;
     taken.push(place);
   }
   return freePlace(box, taken, { view, zone, limit, spacing, ...(spacing && { gap: spacing }) });

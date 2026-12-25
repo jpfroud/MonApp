@@ -61,10 +61,11 @@ export function duplicateIntoGrids(copies: readonly BoardObject[], sources: Read
 
 /**
  * Coller des post-it dans une grille. `at` est l’endroit désigné par « Coller ici » : la place est celle du pointeur. Sinon, ils
- * suivent le dernier post-it choisi, ou terminent la grille choisie, ou celle qui couvre le milieu de la vue.
+ * suivent le dernier post-it choisi, ou terminent la grille choisie, ou celle qui couvre `center`.
+ * `mouse` : `center` est sous la souris ; une grille choisie qu’elle a quittée ne reçoit plus rien.
  */
 export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly BoardObject[], selectedIds: readonly string[],
-  center: Point, at?: Point): GridCopies | undefined {
+  center: Point, at?: Point, mouse = false): GridCopies | undefined {
   if (!copies.length || !copies.every(joinsGrid)) return undefined;
   const byId = new Map(scene.map(object => [object.id, object]));
   const open = (object?: BoardObject): object is GridAreaObject => isGridArea(object) && !object.locked;
@@ -76,7 +77,8 @@ export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly Bo
   const [first] = selected;
   const parents = new Set(selected.map(object => object.frameParentId));
   const chosen = selected.length === 1 && open(first) ? first : parents.size === 1 && first?.frameParentId ? byId.get(first.frameParentId) : undefined;
-  const grid = open(chosen) ? chosen : under(at ?? center);
+  const below = under(at ?? center);
+  const grid = open(chosen) && (!mouse || below === chosen) ? chosen : below;
   if (!grid) return undefined;
   const notes = grid.gridArea.noteIds.flatMap(id => byId.get(id)?.frameParentId === grid.id ? byId.get(id)! : []);
   const held = notesIn(grid, scene).length;

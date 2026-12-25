@@ -44,13 +44,18 @@ test('Ctrl+A and Ctrl+E still act on the board after a panel or a menu took the 
   await expect(several(page)).toBeVisible();
   expect(await highlighted(page)).toBe('');
 
+  await page.getByTestId('board-canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(several(page)).toHaveCount(0);
   await button(page, 'Animer').click();
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+e');
   await expect(page.getByRole('dialog', { name: 'Exporter', exact: true })).toBeVisible();
   // Dans une fenêtre, le raccourci ne touche plus au tableau.
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(page.getByRole('dialog', { name: 'Exporter', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Exporter', exact: true })).toHaveCount(0);
+  await expect(several(page)).toHaveCount(0);
 });
 
 test('in a field, Ctrl+A keeps selecting the text of that field', async ({ page }) => {

@@ -1031,5 +1031,22 @@ test('Tab chains private notes as on the board, and leaves an empty one without 
     await expect(mine(page)).toHaveCount(4);
     await expect.poll(async () => (await saved()).map(note => note.text).filter(Boolean).sort()).toEqual(['Deuxième idée', 'Première idée', 'Troisième idée']);
     await expect(outlines(owner.page)).toHaveCount(4);
+    // Annuler retire d’abord la note vide, sans toucher au texte d’avant.
+    await mine(page).filter({ hasText: 'Troisième idée' }).dblclick();
+    await expect(field(page)).toHaveValue('Troisième idée');
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveValue('');
+    await expect(mine(page)).toHaveCount(5);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(mine(page)).toHaveCount(4);
+    await mine(page).filter({ hasText: 'Troisième idée' }).dblclick();
+    await page.keyboard.type(' bis');
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(mine(page)).toHaveCount(4);
+    await expect(mine(page).filter({ hasText: 'Troisième idée bis' })).toHaveCount(1);
   });
 });

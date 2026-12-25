@@ -8,6 +8,7 @@ import { WidthControl } from '../object-bar/LineControls';
 import ColorControl from '../object-bar/ColorControl';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
+import { unaimedPlace } from '../unaimed-place';
 import { defaultStickyDimensions, nextStickyX, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
 import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
@@ -169,7 +170,11 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
       // Comme sur le tableau : un post-it écrit ouvre le suivant, un post-it vide rend la touche au navigateur.
       else if (event.key === 'Tab' && !event.shiftKey && !command && !event.altKey && !note.object && note.text.trim()) {
         event.preventDefault();
-        if (!event.repeat) follow(note);
+        if (event.repeat) return;
+        // Le texte s’enregistre avant l’ajout : annuler retire d’abord la note vide, puis seulement ce texte.
+        endTyping(note.id, before.current);
+        before.current = note;
+        follow(note);
       }
       return;
     }
@@ -238,7 +243,7 @@ function duplicate(mode: PrivateMode, note: PrivateNote) {
 }
 
 /** Notes de cette personne et contours des autres, posés dans le repère du tableau. */
-export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper, areas, occupied, reveal }: {
+export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper, areas, occupied, limit, reveal }: {
   mode: PrivateMode; surface: () => HTMLElement | null;
   /** Faux pendant qu’un autre outil est armé : les clics vont au tableau. */
   interactive: boolean; readOnly: boolean;
@@ -250,6 +255,8 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   areas: readonly BoardObject[];
   /** Objets communs que la note suivante évite. */
   occupied: () => readonly BoardObject[];
+  /** Bords du canevas, s’il en a. */
+  limit: () => Box | undefined;
   /** Fait glisser la vue si la note suivante n’y tient pas en entier. */
   reveal: (box: Box) => void;
 }) {
@@ -277,8 +284,11 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   }, [selectedId, select]);
 
   function follow(note: PrivateNote) {
-    const x = nextStickyX(asObject(note), [...occupied(), ...privateObjects(mode.notes, mode.outlines)]);
-    const next = { ...note, id: crypto.randomUUID(), x: Math.round(x), text: '' };
+    const others = [...occupied(), ...privateObjects(mode.notes, mode.outlines)];
+    const bounds = limit();
+    const next = { ...note, id: crypto.randomUUID(), x: Math.round(nextStickyX(asObject(note), others)), text: '' };
+    // Au bord d’un canevas borné, la suivante prend la place libre la plus proche : au-delà, on écrirait sans voir.
+    if (bounds && next.x + next.w > bounds.x + bounds.w) Object.assign(next, unaimedPlace(others, next, { limit: bounds }));
     if (!mode.add([next])) return;
     mode.select(next.id, true);
     reveal(next);

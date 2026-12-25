@@ -107,6 +107,57 @@ test.describe('sur un écran large', () => {
     expect(f.errors).toEqual([]);
   });
 
+  test('Ctrl+V pose sous la souris, à côté de l’original et de la copie d’avant', async ({ page }) => {
+    const source = note({ x: -500, y: -200, w: 160, h: 160, text: 'Origine' });
+    // Assez grand pour recevoir la copie : la souris le vise, elle s’y pose.
+    const card = { id: randomUUID(), type: 'rect', x: 100, y: -350, w: 500, h: 500, text: '' };
+    const f = await open(page, [source, card]);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    const over = (x, y) => page.mouse.move(box.x + box.width / 2 + x, box.y + box.height / 2 + y, { steps: 3 });
+    const at = ({ x, y, w, h }) => ({ x: Math.round(x + w / 2), y: Math.round(y + h / 2) });
+    await over(-420, -120);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+c');
+    // Souris restée sur l’original : la copie se range à côté.
+    await page.keyboard.press('ControlOrMeta+v');
+    expectApart(await f.count(3).then(all => all.filter(({ type }) => type === 'sticky')));
+    // Souris déplacée : la copie arrive dessous, puis la suivante à côté.
+    await over(-300, 200);
+    await page.keyboard.press('ControlOrMeta+v');
+    let notes = (await f.count(4)).filter(({ type }) => type === 'sticky');
+    expect(at(notes.at(-1))).toEqual({ x: -300, y: 200 });
+    await page.keyboard.press('ControlOrMeta+v');
+    notes = (await f.count(5)).filter(({ type }) => type === 'sticky');
+    expectApart(notes);
+    await over(350, -100);
+    await page.keyboard.press('ControlOrMeta+v');
+    expect(at((await f.count(6)).at(-1))).toEqual({ x: 350, y: -100 });
+    // Souris sur une barre : place libre près du milieu, comme avant.
+    await page.mouse.move(box.x + 36, box.y + box.height / 2);
+    await page.keyboard.press('ControlOrMeta+v');
+    const last = (await f.count(7)).at(-1);
+    expect(Math.abs(at(last).x)).toBeLessThan(400);
+    expectApart((await f.scene()).filter(({ type }) => type === 'sticky'));
+    expect(f.errors).toEqual([]);
+  });
+
+  test('des lignes collées proposent d’abord un post-it par ligne, sous la souris', async ({ page }) => {
+    const f = await open(page);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2 - 250, box.y + box.height / 2 + 150);
+    await paste(page, 'Un\nDeux\nTrois');
+    const options = page.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en post-it')).toBeFocused();
+    await expect(options.getByRole('listitem').first()).toContainText('Coller en post-it');
+    await page.keyboard.press('Enter');
+    const notes = await f.count(3);
+    expect(notes.map(({ type, text }) => `${type} ${text}`).sort()).toEqual(['sticky Deux', 'sticky Trois', 'sticky Un']);
+    const middle = notes.reduce((total, { x, w }) => total + x + w / 2, 0) / 3;
+    expect(Math.abs(middle + 250)).toBeLessThan(160);
+    expect(f.errors).toEqual([]);
+  });
+
   test('« Coller ici » garde la place du pointeur, même occupée', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'La lecture du presse-papiers par le menu demande une permission propre à Chromium.');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);

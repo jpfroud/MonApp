@@ -811,6 +811,18 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-58.6 | Tableaux sans classification : une case du propriétaire de l’espace, éteinte partout | — |
 | A-58.7 | « Dernière connexion » est celle de la session ouverte la plus récente | Garder un historique, donnée de plus sur chaque personne |
 
+### [Lot 79 · Recette d’ensemble](../../specs/018-experience-mural/lots/79-recette-d-ensemble.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-79.1 | Ctrl+V colle sous la souris quand elle est sur le tableau. Un contenu de taille voisine dessous, original ou copie d’avant, décale la copie à côté ; un objet au moins quatre fois plus grand la reçoit. Ailleurs, place libre près du milieu. Précise A-55.4 et A-33.32 | Toujours près du milieu |
+| A-79.2 | Des lignes sans colonnes proposent d’abord un post-it par ligne ; la fenêtre reste, le texte y est à un clic. Une seule ligne reste un texte, sans fenêtre | Coller sans fenêtre, alors que Mural en ouvre une |
+| A-79.3 | Chacun se voit dans la couleur que les autres lui voient | — |
+| A-79.4 | Bandeau du mode privé en une phrase | — |
+| A-79.5 | Une annonce sur le tableau dit à chaque éditeur que des groupes sont ouverts, et le sien | — |
+| A-79.6 | « Rejoindre la présentation » reste un clic | Déplacer tout le monde d’office |
+| A-79.7 | Visiteurs qui écrivent en mode privé : à décider par le propriétaire, rien de construit | — |
+
 ### [Lot 12 · Clôture du développement](../../specs/018-experience-mural/lots/12-cloture.md)
 
 | ID | Choix retenu | Écarté |

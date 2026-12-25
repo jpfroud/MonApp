@@ -46,6 +46,7 @@ import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { boardCanvasRectangle } from '../canvas-bounds';
 import { useUnaimedLanding } from '../use-unaimed-landing';
+import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
@@ -181,6 +182,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     show: bounds => command('center', { bounds }),
   });
   const center = useCallback(() => landing.unaimed({ ...viewCenter.current }), [landing]);
+  const pastingPoint = usePastingPoint(placement);
   /** Cadre visible sur un petit écran : zones et tableaux neufs y tiennent en entier. */
   const phoneView = () => compact && surface && shownView.current
     ? { ...viewCenter.current, zoom: shownView.current.zoom, width: surface.clientWidth, height: surface.clientHeight } : undefined;
@@ -491,12 +493,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return () => window.removeEventListener('keydown', listen);
   }, []);
 
+  const pasteCenter = () => { const point = pastingPoint(); return point ? landing.underMouse(point) : center(); };
   const clipboard = useRef<(event: ClipboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
       if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
-      const handled = event.type === 'paste' ? gestures.paste(data, center())
+      const handled = event.type === 'paste' ? gestures.paste(data, pasteCenter())
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
       if (handled) event.preventDefault();
     };

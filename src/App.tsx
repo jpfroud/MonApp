@@ -272,6 +272,7 @@ import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBound
 import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { useUnaimedLanding } from './use-unaimed-landing';
+import { usePastingPoint } from './use-pasting-point';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { drawingChoiceFields, withoutHandRoute } from './drawing-choices';
 import { turnedAngle, type TurnedPlace } from './turn-selection';
@@ -4482,6 +4483,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [sequenceError, setSequenceError] = useState('');
   const sequenceRead = useRef(0);
   const [peers, setPeers] = useState(emptyPeerRoster);
+  /** Couleur sous laquelle les autres voient cette personne : la sienne, sauf si quelqu’un la porte déjà. */
+  const [ownColor, setOwnColor] = useState(() => memberColor(user.id));
   const [cursorLayer] = useState(createCursorLayer);
   const followedOverlay = useRef<FollowedOverlay>({});
   const [following, setFollowing] = useState<BoardParticipant | null>(null);
@@ -7719,6 +7722,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
           case 'presence': {
             const present = data.peers.filter(peer => peer.userId !== user.id);
+            setOwnColor(data.peers.find(peer => peer.userId === user.id)?.color ?? memberColor(user.id));
             cursorLayer.setPlaces(present.flatMap(({ userId, x, y, active }) => active === false ? [] : [[userId, x, y] as const]), data.at);
             if (samePeerRoster(state.peers, present)) return;
             state.peers = present.map(({ userId, name, color, animal }) => ({ userId, name, color, animal }));
@@ -9058,6 +9062,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     },
   });
   const getViewCenter = useCallback(() => landing.unaimed({ x: viewCenter.current.x, y: viewCenter.current.y }), [landing]);
+  const pastingPoint = usePastingPoint(canvasPlacement);
+  /** Un collage au clavier va sous la souris ; hors du tableau, au milieu de la vue. */
+  const getPastePoint = () => { const point = pastingPoint(); return point ? landing.underMouse(point) : getViewCenter(); };
   /** Une image lue pendant une manche cherche sa place comme les autres : deux collages de suite ne se recouvrent pas. */
   const keepLanded = useCallback((images: readonly BoardObject[], point: Point) => {
     const { made, show } = landing.land(point, at => images.map(image => ({ ...image, x: image.x + at.x - point.x, y: image.y + at.y - point.y })), objects => objects);
@@ -14692,7 +14699,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const place = () => {
           let pasted = copyClipboardScene(selection, point, clipboardOptions);
           const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
-            ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point) : undefined;
+            ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point, landing.isUnderMouse(point)) : undefined;
           const landed = ranged ? undefined : landing.land(point, at => at === point ? pasted : copyClipboardScene(selection, at, clipboardOptions), ({ objects }) => objects);
           if (landed) pasted = landed.made;
           const { objects: tiles, lost } = reattachTiles(ranged?.objects ?? pasted.objects, id => pasted.sources.get(id));
@@ -14915,7 +14922,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function paste(event: ClipboardEvent) {
       const data = event.clipboardData;
       if (!canEdit || outsideClipboardContext(event) || editingField(event) || !data) return;
-      if (pasteBoardContent(data, getViewCenter())) event.preventDefault();
+      if (pasteBoardContent(data, getPastePoint())) event.preventDefault();
       else if (workshopClipboard.current?.written && !workshopToolAllowed('shapes')) {
         setNotice(t('Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.'));
       }
@@ -17335,7 +17342,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const authorColor = useCallback((id: string) => peers.find(({ userId }) => userId === id)?.color ?? memberColor(id), [peers]);
+  const authorColor = useCallback((id: string) => id === user.id ? ownColor : peers.find(({ userId }) => userId === id)?.color ?? memberColor(id), [ownColor, peers, user.id]);
   const boardComments = useBoardComments({ boardId: board.id, user, colorOf: authorColor, comments: uncoveredComments, known: comments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden, underCover: commentUnderCover,
     onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, privateRound: privateRoundActive, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
@@ -18814,7 +18821,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           // Une forme choisie après coup repart du texte seul : elle perdrait la mise en forme.
           if (draft.styled && mode.kind !== 'link-cards') replaceSelection(objects.map(object => object.id), origin);
           else if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id), origin);
-          setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+          // Sous la souris, la vue ne bouge que si le collage en dépasse.
+          if (landing.isUnderMouse(draft.point)) canvasPlacement.current?.reveal(bounds);
+          else setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
         reject: message => { if (stillCurrent()) setNotice(message || t('Le collage n’a pas été confirmé.')); },
         ...(mode.kind === 'link-cards' && sync.richCopyBatches && supportsShapeLabels(sync) && selectionReplicationAccess() && {
@@ -21290,7 +21299,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const cursorsMasked = followControls.cursorsRestricted && !facilitating;
   /** Son propre avatar : les commandes de Mural dans son ordre, puis les réactions et le chat du curseur. */
-  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: !facilitating ? roleNames[board.role] : board.role === 'owner' ? t('Propriétaire · vous animez') : t('Animateur · vous animez'), animator: facilitating, own: true, actions: [
+  const ownPresence: PresencePerson = { id: user.id, name: user.name, color: ownColor, role: !facilitating ? roleNames[board.role] : board.role === 'owner' ? t('Propriétaire · vous animez') : t('Animateur · vous animez'), animator: facilitating, own: true, actions: [
     ...(canAskFocus && followControls.available && peers.length ? [{ label: t('Demander à être suivi'), icon: <Eye size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
     ...(canGather && peers.length ? [{ label: t('Rassembler les participants ici'), icon: <Megaphone size={16}/>,
@@ -21330,7 +21339,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function panelPeople(): PanelPerson[] {
     const online = new Set(peers.map(peer => peer.userId));
     return [
-      { id: user.id, name: user.name, role: board.role, animator: facilitating, own: true, online: true },
+      { id: user.id, name: user.name, color: ownColor, role: board.role, animator: facilitating, own: true, online: true },
       ...peers.map(peer => ({ id: peer.userId, name: peer.name, color: peer.color, animal: peer.animal, ability: peer.animal && visitorAbility, role: roleOf(peer.userId), animator: animates(peer.userId), online: true,
         following: following?.userId === peer.userId, follower: followControls.followers.some(({ id }) => id === peer.userId) })),
       ...members.filter(({ userId }) => userId !== user.id && !online.has(userId)).map(({ userId, name, role }) => ({ id: userId, name, role, animator: animates(userId, role), online: false })),
@@ -21562,7 +21571,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={t('Plus de commandes{unreadLabel}', { unreadLabel })} hint={t('Plus de commandes')} icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
           <BarButton id="board-help" label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
-          <BarButton label={t('Mon compte{unreadLabel}', { unreadLabel })} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
+          <BarButton label={t('Mon compte{unreadLabel}', { unreadLabel })} hint={user.name} className="account-button" icon={<Avatar name={user.name} color={ownColor} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
@@ -21627,7 +21636,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
-              paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
+              paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} limit={() => declaredCanvasBoundsRef.current} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
           </>}
           worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
