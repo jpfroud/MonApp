@@ -153,6 +153,8 @@ export function openPods(database, { name, address, port }, { onFailed = () => {
       leave();
       return { held: false, ...(answer.owner && { owner: answer.owner }), ...(answer.unknown && { unknown: true }) };
     },
+    /** Les autres pods en service : [{ name, address, port }], ou undefined si PostgreSQL ne répond pas. */
+    others: async () => (await ask({ peers: true })).peers,
     /** Garde un tableau déjà tenu un moment de plus ; rend de quoi le quitter. */
     hold: use,
     /**

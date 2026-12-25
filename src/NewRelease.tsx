@@ -38,7 +38,8 @@ export default function NewRelease() {
   }
 
   // La zone existe avant son texte : un lecteur d’écran l’annonce alors, sans que le point de saisie bouge.
-  return <div className="new-release" role="status">
+  // Toujours dans la page, pour être annoncée. Sans role="status" : la page en a déjà un, propre à ce qu’on y fait.
+  return <div className="new-release" aria-live="polite">
     {shown && <div className="new-release-card">
       <p>{obstacle === 'work' ? t('Un texte ou un travail n’est pas encore enregistré. Recharger peut le perdre.')
         : obstacle === 'service' ? t('Canevif ne répond pas. Réessayez dans un instant.') : t('Une nouvelle version de Canevif est disponible.')}</p>
