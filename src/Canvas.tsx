@@ -2471,10 +2471,12 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
 }
 
 /** Ce que chaque objet du tableau peut cacher aux objets d’avant, dans l’ordre du dessin. */
-function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>, backgrounds?: ReadonlyMap<string, string>) {
+function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>, backgrounds?: ReadonlyMap<string, string>,
+  formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
   const budget = coverBudget();
   return lanesLast(orderObjects([...objects]), lanes).map(object => ({ id: object.id,
-    hides: hidesTexts(object, exportedObjectBounds(object, indexed, lanes), budget, backgrounds?.has(object.id)) }));
+    hides: hidesTexts(object, exportedObjectBounds(object, indexed, lanes), budget, backgrounds?.has(object.id)
+      || formats?.get(object.id)?.label.runs?.some(({ highlight }) => highlight)) }));
 }
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
@@ -2520,7 +2522,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.clip();
   }
   const recorded = textsApart ? recordTexts(context, bounds, scale) : undefined;
-  const above = recorded ? textCovers(objects, indexed, lanes, textBackgrounds) : [];
+  const above = recorded ? textCovers(objects, indexed, lanes, textBackgrounds, formats) : [];
   const ranks = new Map(above.map(({ id }, rank) => [id, rank]));
   let texts: PageText[] = [];
   // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
@@ -2536,7 +2538,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
       if (lineObject(object)) texts = texts.filter(covered => !labelCovers(text)(covered));
       if (!textInside(text, bounds)) continue;
       const box = textBox(text), rank = ranks.get(object.id) ?? -1;
-      if (!above.some(({ hides }, index) => index > rank && hides?.(box))) texts.push(text);
+      if (!above.some(({ hides }, index) => index > rank && hides?.(box, text.size))) texts.push(text);
     }
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
@@ -7619,7 +7621,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     editing.current = next;
     setEdit(next);
-    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));

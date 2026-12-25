@@ -50,6 +50,18 @@ test('toucher « Post-it » ajoute la note, s’en approche et reçoit aussitôt
   await expect.poll(async () => (await objects()).map(({ text }) => text ?? '')).toEqual(['Première', '']);
 });
 
+test('au doigt, les barres offrent 44 px de haut et le point de connexion reste entier', async ({ page }) => {
+  await open(page);
+  const heights = await page.locator('.bar-button:visible, .zoom-percent:visible').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(5);
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  const status = page.locator('#connection-status');
+  const [area, dot] = [await status.boundingBox(), await status.locator('span').boundingBox()];
+  expect(dot.width).toBeGreaterThanOrEqual(6);
+  expect(area.x + area.width).toBeGreaterThanOrEqual(dot.x + dot.width - .5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('la vue choisie pendant la saisie est gardée', async ({ page }) => {
   await open(page);
   await button(toolbar(page), 'Post-it (N)').tap();

@@ -284,6 +284,10 @@ test('a guest sees what is typed like a member, and nothing during a private rou
   const shown = await live.next(message => message.type === 'visitor-typing');
   assert.equal(shown.text, 'Vu du visiteur');
   assert.ok(!JSON.stringify(shown).includes('example.test') && !JSON.stringify(shown).includes(owner.id));
+  const long = '€'.repeat(3_000), runs = Array.from({ length: 100 }, (_, index) => ({ start: 2 * index, end: 2 * index + 1, bold: true }));
+  member.send({ type: 'typing', epoch: policy.epoch, objectId: note.id, text: long, format: { runs } });
+  const plain = await live.next(message => message.type === 'visitor-typing' && message.text === long);
+  assert.equal('format' in plain, false, 'trop long avec sa mise en forme, le texte se montre sans elle');
   await cover('hide');
   await live.next(message => message.type === 'visitor-typing-end' && message.ids.includes(shown.id));
   type('Sous le rideau');

@@ -51,7 +51,7 @@ async function together(page, browser, object, { role = 'editor', prepare } = {}
   };
   const frames = () => received.flatMap(raw => { try { return [JSON.parse(raw)]; } catch { return []; } });
   const updates = () => frames().filter(({ type }) => type === 'typing').flatMap(({ updates }) => updates);
-  return { bruno, context, errors, id, item, other, picture, steady, received, updates,
+  return { at, bruno, context, errors, id, item, other, picture, steady, received, updates,
     cursors: shown => setDisplayOption(other, 'Afficher les curseurs', shown),
     text: async () => (await (await page.request.get('/api/boards/' + id)).json()).objects.find(({ id }) => id === item.id)?.text,
     seen: words => expect.poll(() => updates().some(({ text }) => text.includes(words)), { timeout: 5000 }).toBe(true),
@@ -98,6 +98,25 @@ for (const [name, object] of [
     await expect.poll(text).toBe(`${object.text} en train de naitre`);
     await gone();
     await expect.poll(picture).toBe(during);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('un champ ouvert sans rien y taper laisse voir le style posé par un collègue', async ({ page, browser }) => {
+  const { context, errors, other, cursors, steady, picture, write, finish, received, at } = await together(page, browser, { type: 'rect', color: '#20243a', text: 'Idees' });
+  try {
+    await cursors(false);
+    const typed = () => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1);
+    await other.mouse.click(...await at(0, 0));
+    const bar = other.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await expect(bar).toBeVisible();
+    await write();
+    await expect.poll(() => typed()?.text).toBe('Idees');
+    expect('format' in typed()).toBe(false);
+    const before = await steady();
+    await bar.getByRole('button', { name: /^Gras/u }).click();
+    await expect.poll(picture).not.toBe(before);
+    await finish();
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

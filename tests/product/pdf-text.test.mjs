@@ -23,7 +23,10 @@ test('a drawn line keeps its place on the board, whatever its alignment, its rot
   context.fillText('   ', 0, 0);
   context.globalAlpha = 0;
   context.fillText('Invisible', 0, 0);
-  assert.equal(drawn.length, 5);
+  context.globalAlpha = 1;
+  context.fillStyle = 'rgba(0, 0, 0, 0)';
+  context.fillText('Transparent', 0, 0);
+  assert.equal(drawn.length, 6);
   assert.deepEqual(recorded.take(), [line('Idée', 5, 7, { width: 40 }), line('Idée', -5, 7, { width: 20 }), line('Idée', 0, 0, { width: 80, size: 24, angle: 90 })]);
   assert.deepEqual(recorded.take(), []);
 });
@@ -59,6 +62,8 @@ test('what an object covers is not written in the file', () => {
   assert.equal(hides({ type: 'text' }), false);
   assert.equal(hides({ type: 'text' }, true), true, 'un texte posé sur un fond');
   assert.equal(hides({ type: 'rect', fill: '#ffffff00' }), false);
+  assert.equal(hides({ type: 'rect', fill: '#ffffff00' }, true), true, 'une forme sans fond aux mots surlignés');
+  for (const type of ['code', 'document', 'chart', 'file']) assert.equal(hides({ type, fill: '#ffffff00', strokeWidth: 0 }), true, `${type} peint toujours son fond`);
   assert.equal(hides({ type: 'image', fill: '#ffffff00' }), true, 'une image sans fond');
   assert.equal(hides({ type: 'rect', opacity: 0 }), false);
   assert.equal(hides({ type: 'connector' }), false);
@@ -69,6 +74,8 @@ test('what an object covers is not written in the file', () => {
   assert.equal(stroke([{ x: 0, y: 16 }, { x: 200, y: 16 }], { opacity: 0.4 }), false, 'surligné');
   assert.equal(hides({ type: 'line', strokeWidth: 32 }), true, 'barré d’une ligne épaisse');
   assert.equal(hides({ type: 'line', strokeWidth: 2 }), false);
+  const leaning = line('Secret', 50, 40, { angle: 45, width: 120, size: 20 });
+  assert.equal(hidesTexts({ id: 'a', type: 'line', x: 0, y: 0, w: 200, h: 100, strokeWidth: 12 }, outline, coverBudget())(textBox(leaning), leaning.size), true, 'un texte penché aussi');
   const framed = { type: 'rect', shape: 'rectangle', fill: 'none' };
   assert.equal(hides({ ...framed, strokeWidth: 12 }), true, 'sous un contour épais');
   assert.equal(hides({ ...framed, strokeWidth: 3 }), false, 'à l’intérieur');
@@ -82,7 +89,7 @@ test('what an object covers is not written in the file', () => {
 });
 
 test('the text of a page is searchable in place, and characters no font knows never spoil it', async () => {
-  const texts = [line('L’été, cœur à 5 €'), line('Привет', 10, 60), line('Go 🚀 日本', 10, 90), line('Au bord', 170, 40)];
+  const texts = [line('L’été, cœur à 5 €'), line('Привет', 10, 60), line('Go 🚀 日本', 10, 90), line('Au bord', 170, 40), line('L’été, cœur à 5 €')];
   const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 200, h: 100 }, async () => ({ image: jpeg, width: 200, height: 100, texts }));
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const page = await (await getDocument({ data: new Uint8Array(await pdf.arrayBuffer()), verbosity: 0 }).promise).getPage(1);

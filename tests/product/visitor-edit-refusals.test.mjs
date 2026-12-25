@@ -199,6 +199,28 @@ test('a guest scales an existing stroke with its frame, and never redraws it', a
   assert.partialDeepStrictEqual(await saved(), larger);
   await accepted(guest.history('undo', history.undo));
   assert.partialDeepStrictEqual(await saved(), { x: 0, y: 0, w: 10, h: 0, points: stroke.points });
+  // Largeur changée seule, puis avec le tracé : l’arrondi admis se mesure sur les points, pas sur le cadre.
+  await accepted(guest.edit([await update(await saved(), { w: 10_000 })]));
+  const shrunk = { w: 10, h: 0, points: stroke.points.map(({ x, y }) => ({ x: x / 1000, y })) };
+  await accepted(guest.edit([await update(await saved(), shrunk)]));
+  await accepted(guest.edit([await update(await saved(), { w: 10_000 })]));
+  await refused(async () => guest.edit([await update(await saved(), { w: 10, h: 0, points: [{ x: 0, y: 0 }, { x: 9e-7, y: 0 }, { x: 1e-5, y: 0 }] })]),
+    'visitor_edit_refused', 'tracé écrasé en deux temps');
+});
+
+test('what a guest scales with its frame stays in it, even against its edge', async t => {
+  const area = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 300, h: 300, text: 'Zone', color: '#dbeafe' };
+  const inner = { id: randomUUID(), type: 'rect', x: 200, y: 200, w: 100, h: 100, text: 'Coin', color: '#223344', frameParentId: area.id };
+  const { guest, update, scene } = await stage(t, [area, inner]);
+  const factor = 1.1, scaled = ({ x, y, w, h }) => ({ x: x * factor, y: y * factor, w: w * factor, h: h * factor });
+  const { history } = await accepted(guest.edit([await update(area, { ...scaled(area), w: 330, h: 330 }), await update(inner, scaled(inner))]));
+  const saved = async () => (await scene()).objects.find(({ id }) => id === inner.id);
+  assert.ok(200 * factor + 100 * factor > 330, 'l’arrondi dépasse la zone');
+  assert.equal((await saved()).frameParentId, area.id);
+  await accepted(guest.history('undo', history.undo));
+  assert.partialDeepStrictEqual(await saved(), { x: 200, y: 200, w: 100, h: 100, frameParentId: area.id });
+  await accepted(guest.edit([await update(area, { w: 330 }), await update(await saved(), { x: 900, w: 110 })]));
+  assert.equal((await saved()).frameParentId ?? null, null, 'emporté loin de sa zone, il la quitte');
 });
 
 test('malformed or oversized values are refused before anything is written', async t => {

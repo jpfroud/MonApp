@@ -57,6 +57,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [79 Recette d’ensemble, à la main](lots/79-recette-d-ensemble.md) | T94 | 77 | `medium` | livré dans la dixième, écarts dans la fiche |
 | [80 Faire disparaître l’ancien nom](lots/80-ancien-nom.md) | T95 | 78 ; gel de la dixième | `medium` | renommage, passage et retour écrits et essayés, pour la onzième ; contrôles complets et préversion à faire |
 | [81 Le texte suit son contenant](lots/81-texte-et-contenant.md) | T96 | 79 | `medium` | livré dans la dixième |
+| [82 Dernier tour des écarts](lots/82-dernier-tour.md) | T97 | 80, 81 | `medium` | livré pour la onzième |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | A à D livrées et éprouvées sur un Kubernetes jetable ; reste la recette sur OpenShift |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -192,6 +193,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T94 Lot 79 : recette d’ensemble à la main, cinq parcours comparés à Mural
 - [ ] T95 Lot 80 : l’ancien nom disparaît ; passage et retour des installations. Écrit et essayé ; reste la passe complète et la onzième préversion
 - [x] T96 Lot 81 : le texte suit la taille de son contenant
+- [x] T97 Lot 82 : dernier tour des écarts ; visiteur, copie répétée, PDF cherchable, frappe mise en forme, relevé relu
 
 ## Clôture
 

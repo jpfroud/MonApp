@@ -160,7 +160,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   function operations(next: BoardOperation[], whole = false) {
     const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
     if (created.length === next.length) return void send(creationGesture(objects, created));
-    submit(next, { whole });
+    // Un étirement coupé en deux envois demanderait deux annulations.
+    submit(next, { whole: whole || next.some(item => item.kind === 'update' && item.patch.w !== undefined) });
   }
 
   function remove(targets = selection, content?: 'keep' | 'remove') {

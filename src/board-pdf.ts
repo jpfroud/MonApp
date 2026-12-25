@@ -83,6 +83,8 @@ async function encodeBoardPdf(pages: readonly Page[], progress?: PdfProgress): P
 async function encodePages(pages: readonly Page[], pixels: number, progress?: PdfProgress): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
   let pdf: InstanceType<typeof jsPDF> | undefined;
+  // Un seul essai par fichier : sans réseau, chaque page attendrait.
+  let wide: ReturnType<typeof wideFont> | undefined;
   let bytes = 0;
   const layouts = pages.map(({ area }) => pageTiles(area, pixels));
   const total = layouts.reduce((count, { tiles }) => count + tiles.length, 0);
@@ -125,7 +127,7 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
     if (texts.length) {
       const { drawPdfTexts, needsWideFont } = await import('./pdf-text.ts');
       const { area } = pages[index];
-      drawPdfTexts(pdf!, texts, area, pdf!.internal.pageSize.getWidth() / area.w, needsWideFont(texts) ? await wideFont() : undefined);
+      drawPdfTexts(pdf!, texts, area, pdf!.internal.pageSize.getWidth() / area.w, needsWideFont(texts) ? await (wide ??= wideFont()) : undefined);
     }
     // Par-dessus toutes les images de la page : une icône peut en chevaucher plusieurs.
     if (icons.size) {

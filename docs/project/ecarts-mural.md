@@ -1,12 +1,39 @@
 # Écarts avec Mural
 
-Relevé du 22 décembre 2026. Demande du propriétaire : « Que ce soit un vrai clone de Mural. »
+Relevé du 22 décembre 2026, relu ligne à ligne dans le code le 25 décembre. Demande du propriétaire : « Que ce soit un vrai clone de Mural. »
 
-Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et prépare les lots 19 à 42. Les modèles de tableaux sont hors sujet. Aucun code n’a été modifié.
+Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et a préparé les lots 19 à 42. Les modèles de tableaux étaient hors sujet : ils sont venus au lot 71.
 
 **237 écarts : 44 se voient dans les dix premières minutes, 118 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
 
-## Les plus visibles, dans l’ordre
+## Où en est-on, le 25 décembre 2026
+
+**Les lots 19 à 42 sont livrés, puis complétés jusqu’au lot 82.** Cette section dit ce qui reste. Plus bas, les tableaux par sujet, les « plus visibles » et les cinquante gestes décrivent Canevif **tel qu’il était le 22 décembre** : ils gardent l’origine et les liens lus, pas l’état présent.
+
+### Ce qui reste, sans service extérieur
+
+| Sujet | Ce qui manque encore | Usage |
+|---|---|---|
+| Image déposée | Réduite à 1 400 px ; un GIF de plus de 560 Ko environ garde sa seule première image, et un message le dit | courant |
+| SVG déposé | Changé en image de 2 880 px : net jusqu’à 400 % s’il garde sa taille de départ | rare |
+| PDF posé en images | Refusé sur un canevas borné | rare |
+| Verrou « animateurs seulement » | Un seul niveau pour un objet déjà dans une zone ou un groupe | atelier |
+| « Supprimer malgré le verrou » | Pas pour une zone en grille, un post-it de grille, un texte ou un tableau mis en forme | rare |
+| Poignées d’une sélection mêlée | Absentes si elle contient un objet verrouillé, une copie liée ou un post-it de grille | rare |
+| Tourner | Zones, tableaux, documents, cartes et nœuds restent droits ; l’aide de Mural ne tranche pas | rare |
+| Zone en grille | Refusée si la zone est groupée ou contient un verrou ou une autre grille | rare |
+| Coller un grand tableau | 100 lignes et 26 colonnes au plus ; 24 × 10 pour un tableau à colonnes typées | rare |
+| Plan | Un groupe d’objets de plusieurs types n’y entre pas ; un croquis ne se masque pas : l’entourer d’une zone | rare |
+| Journal d’activité | Les objets seulement : ni arrivées, ni exports, ni minuteur, ni vote | rare |
+| Refus d’une demande d’accès, ajout à un tableau | Rien ne les annonce à la personne concernée | courant |
+| Phrase secrète d’un lien visiteur | S’ajoute et se change ; pour l’enlever, il faut un nouveau lien | rare |
+| Votes sur un PNG ou un PDF | Absents. L’aide de Mural n’en dit rien ; le CSV donne les nombres | à vérifier devant Mural |
+
+**Différences gardées.** Ctrl+Alt+C copie le style quand un objet est choisi et prend le connecteur sinon. Fusionner des cellules remplies garde leurs textes. Les curseurs sont suspendus en mode privé. Pas d’archive HTML.
+
+Le reste attend un [accord du propriétaire](#ce-qui-attend-un-accord-du-propriétaire) ou un [service extérieur](#ce-qui-demande-un-compte-une-clé-une-dépense-ou-un-fournisseur-dia).
+
+## Les plus visibles le 22 décembre, dans l’ordre
 
 Les 44 écarts de poids 1. Les tableaux par sujet, plus bas, donnent le détail et le lien lu ; ils sont triés de la même façon, puis viennent les poids 2 et 3.
 
@@ -59,6 +86,8 @@ Les 44 écarts de poids 1. Les tableaux par sujet, plus bas, donnent le détail 
 
 ## Défauts à corriger d’abord
 
+**Tous corrigés, sauf le dernier** : sans courriel, un mot de passe oublié passe encore par l’administrateur, qui en pose un provisoire.
+
 Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloqué. Vus à l’écran, sauf le dernier, lu dans le code.
 
 | Défaut | Lot |
@@ -75,6 +104,8 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 | Mot de passe oublié : aucun moyen de revenir dans son compte | 18, point 8 |
 
 ## Lots proposés
+
+Tous livrés ; l’ordre et l’effort ne servent plus qu’à l’historique.
 
 Fiches de trente lignes au plus dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/), une par zone de l’interface. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès. **Ordre** : vague de lancement. **Visibilité** : 1 pour le lot dont un écart se voit le plus tôt.
 
@@ -106,6 +137,8 @@ Les lots 27, 29, 31, 33, 34, 38 et 41 touchent tous `src/Canvas.tsx` : à deux o
 
 ### Transmis aux lots en cours
 
+Tous livrés.
+
 La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a reçu le détail, les liens lus et les lignes de code le 22 décembre 2026.
 
 - **08** : commenter n’importe où ; Entrée envoie ; « Répondre » donne le clavier au champ ; un clic sur un avatar suit la personne ; curseurs, volet Personnes, noms des réactions.
@@ -124,7 +157,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 - **Lot** : celui qui couvre l’écart. « Transmis » : envoyé à une session en cours. « Après accord » et « externe » renvoient aux deux sections qui suivent les tableaux. « Gardé » : écart voulu.
 - **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement, une troisième a relu les fiches 22, 23 et 42 ligne à ligne dans le code. Leurs constats sont intégrés ; les fiches corrigées n’ont pas été relues une seconde fois.
 
-## Relevé par domaine
+## Relevé par domaine, au 22 décembre
 
 ### Canevas, navigation et clavier
 
@@ -421,7 +454,9 @@ Vu à 390 × 844, gestes au doigt simulés.
 | Textes | Propres au téléphone. | « Double-cliquez », « Ctrl+V », « glissez ou cliquez ». | 3 | 27 |
 | Stylet et rotation au doigt | Mode de dessin au stylet ; rotation au doigt. [note du 22/09/2026](https://www.mural.co/blog/product-release-notes) | D’après le code : le stylet agit comme une souris, la poignée de rotation refuse le toucher. | 3 | 27 |
 
-## Les cinquante gestes, essayés à la main
+## Les cinquante gestes, essayés à la main le 22 décembre
+
+Rejoués depuis : voir l’[usage comparé](usage-compare.md).
 
 « Bon » : même geste et même résultat que dans la documentation de Mural. Le numéro renvoie au lot qui traite l’écart. « — » : sans objet au doigt.
 
@@ -480,30 +515,30 @@ Vu à 390 × 844, gestes au doigt simulés.
 
 ## Ce qui attend un accord du propriétaire
 
-Rien à acheter. Mais la structure de la base, une règle de sécurité, un droit d’accès ou une option éteinte par défaut est en jeu.
+Rien à acheter. Mais la structure de la base, une règle de sécurité, un droit d’accès ou une option éteinte par défaut est en jeu. Livrés depuis, et retirés de ce tableau : le rôle d’invité dans un espace, les couleurs de l’entreprise, le verrou « animateurs seulement » (limites en tête de page).
 
 | Écart | Ce qui bloque | Ce que cela changerait |
 |---|---|---|
 | Titre et vignette d’un lien collé (lot 23) | Le serveur devrait lire une page extérieure | Une image et un titre à la place d’une adresse |
 | Contenu web vivant : vidéo, carte, document (lot 23) | Le navigateur de chacun chargerait un site extérieur, que la politique de sécurité interdit | Regarder une vidéo ou une page sans quitter le tableau |
-| Vignette et pages de Word, Excel et PowerPoint ; PDF changé en objets modifiables (lot 37) | Un convertisseur lourd à installer et à isoler sur le serveur | Lire un document sans l’ouvrir ailleurs, reprendre celui d’un autre outil |
+| Vignette et pages de Word, Excel et PowerPoint ; PDF changé en objets modifiables (lot 37). Déjà faits : PowerPoint importé en objets, texte repris de Word, pages de PDF en images | Un convertisseur lourd à installer et à isoler sur le serveur | Lire un document sans l’ouvrir ailleurs |
 | Fichiers de plus de 8 Mo (lot 37) | Volume du service et sauvegardes | Les 45 Mo de Mural |
 | Versions ouvertes aux éditeurs (lot 35) | Un droit réservé au propriétaire du tableau ; elles montrent des contenus effacés depuis | Revenir en arrière sans le propriétaire |
 | Dupliquer le tableau d’une autre personne (lot 36) | Un droit réservé au propriétaire du tableau ; la copie reste après un départ | Repartir du travail d’un collègue |
 | Droits par personne : télécharger, dupliquer, inviter | Un seul rôle par personne dans la base | Des tableaux qu’on montre sans les laisser copier |
-| Photo, nom affiché, adresse vérifiée (lot 26) | Colonnes nouvelles | Reconnaître les gens |
-| Notification d’ajout à un tableau, préférences par type (lot 26) | La table n’accepte que des commentaires | Savoir qu’on a été invité |
-| Accès général « Toute personne ayant un compte » (lot 22) | L’inscription est libre et l’adresse n’est pas vérifiée : ce niveau ouvre à toute personne qui a le lien | Partager un tableau personnel par un simple lien, comme dans Mural |
-| Personnes extérieures dans un espace de travail (lot 22) | Un rôle nouveau, celui d’invité | Ouvrir un tableau d’équipe à un client par un simple lien |
-| Lien visiteur sans fin (lot 26) | `docs/security/policy.md` | Ne plus renvoyer un lien chaque semaine |
-| Dossiers ; type, description, favori et administrateur d’un salon ; y inviter par adresse (lot 36) | Table et colonnes nouvelles | Ranger beaucoup de tableaux, déléguer un salon |
+| Photo, adresse vérifiée ou changée (lot 26). Le nom et le mot de passe se changent déjà | Colonnes nouvelles | Reconnaître les gens |
+| Avis d’ajout à un tableau, avis d’un refus d’accès (lot 26). Les préférences par type existent si l’administration est installée | Une sorte d’avis de plus dans la base | Savoir qu’on a été invité, ou refusé |
+| Accès général « Toute personne ayant un compte » (lot 22). Écrit, mais éteint par `CANEVIF_GENERAL_ACCESS_ACCOUNTS` | L’inscription est libre et l’adresse n’est pas vérifiée : ce niveau ouvre à toute personne qui a le lien | Partager un tableau personnel par un simple lien, comme dans Mural |
+| Lien visiteur sans fin (lot 26). Un an au plus aujourd’hui, ou une date choisie | `docs/security/policy.md` | Ne jamais renvoyer un lien |
+| Dossiers ; type et administrateur d’un salon ; y inviter par adresse (lot 36). La description et le favori sont faits | Table et colonnes nouvelles | Ranger beaucoup de tableaux, déléguer un salon |
 | Versions automatiques gardées un an (lot 35) | Volume de la base, à mesurer ; 90 jours aujourd’hui | Retrouver un vieil état |
 | Supprimer un tableau pour toujours (lot 36) | Irréversible | Faire le ménage |
-| Verrou « animateurs seulement » sur tout objet | Option `sqlite-v3`, éteinte ; elle n’ajoute que les rectangles aux post-it, textes et ellipses | Figer tout un atelier pour les participants |
 | Coche verte dans les réactions d’un post-it ; « Vider » qui les retire (lot 40) | La liste est inscrite dans une contrainte de la base ; compensation V2, éteinte | Un signe « d’accord » en un clic, une note vraiment vide |
-| Style des liaisons d’une carte mentale (lot 41) | Écrit, mais éteint par `CANEVIF_MIND_MAP_BRANCH_STYLES` | Couleur et épaisseur des branches |
-| Couleurs et thèmes de l’entreprise (lot 18) | Données nouvelles, avec l’administration | Les mêmes couleurs partout |
+| Style des liaisons d’une carte mentale (lot 41). L’étiquette est livrée | Écrit, mais éteint par `CANEVIF_MIND_MAP_BRANCH_STYLES` | Couleur et épaisseur des branches |
+| Thèmes de l’entreprise (lot 18). Les couleurs sont faites | Données nouvelles, avec l’administration | Un tableau neuf déjà aux couleurs de la maison |
 | Ouvrir un tableau sur l’écran d’une salle par un code à six chiffres | Un accès sans compte, à peser comme le lien visiteur | Projeter sans se connecter dans la salle |
+| Visiteurs : écrire en mode privé, réagir à un post-it, modèles, panneau des commentaires | Des droits nouveaux pour une personne sans compte | Un visiteur prend toute sa part à l’atelier |
+| SVG gardé vectoriel | Un dessin venu d’ailleurs resterait du code à assainir à chaque affichage | Net à tout zoom |
 
 ## Ce qui demande un compte, une clé, une dépense ou un fournisseur d’IA
 
@@ -516,7 +551,7 @@ Aucune fiche : le propriétaire décide. Ces fonctions existent chez Mural d’a
 | Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Fait au lot 68 |
 | Photo de post-it en papier vers des notes | Ne plus retaper après un atelier en salle | Fournisseur de reconnaissance d’images |
 | Compte rendu de réunion vers un tableau d’actions | Garder une suite après la réunion | IA et accès à la transcription |
-| Assistant extérieur qui lit et modifie un tableau (connecteur MCP, Copilot) | Travailler sur un tableau depuis un autre outil | Règles d’accès à décider ; Copilot demande un accord d’administrateur |
+| Assistant extérieur qui lit et modifie un tableau (connecteur MCP, Copilot). Un script lit déjà un tableau, sans écrire | Travailler sur un tableau depuis un autre outil | Règles d’accès à décider ; Copilot demande un accord d’administrateur |
 | GIF et photos avec recherche | Illustrer sans quitter le tableau | Clés GIPHY et Unsplash, conditions d’affichage de chacun |
 | Très grande bibliothèque d’icônes | Trouver presque n’importe quel mot. Le lot 21 ajoute déjà une grande bibliothèque libre, sans clé | Compte et clé Noun Project, conditions et tarif à lire |
 | Icônes AWS, Azure et Google Cloud | Schémas d’architecture | Lire et accepter les conditions de chaque marque |
@@ -547,7 +582,7 @@ Aucune fiche : le propriétaire décide. Ces fonctions existent chez Mural d’a
 
 ## À corriger dans la référence
 
-La [référence](../../specs/018-experience-mural/reference-mural.md) a servi aux lots 01 à 16. Sur ces points, la documentation de Mural dit autre chose ou davantage. Un lot en cours suit la documentation, pas la référence.
+La [référence](../../specs/018-experience-mural/reference-mural.md) a servi aux lots 01 à 16. Sur ces points, la documentation de Mural dit autre chose ou davantage. Les lots ont suivi la documentation, pas la référence ; ses sections 15 à 18 viennent ensuite des vidéos du propriétaire et l’emportent sur les deux.
 
 | Section | La référence dit | La documentation dit |
 |---|---|---|
@@ -566,10 +601,11 @@ La [référence](../../specs/018-experience-mural/reference-mural.md) a servi au
 **Du côté de Mural.** Il n’a jamais été ouvert : tout vient de sa documentation. Elle se tait, ou se contredit, sur ces points ; un regard du propriétaire devant Mural suffirait.
 
 - Ce que fait le premier clic sur un tableau : la note de décembre 2025 dit qu’il choisit le tableau, une page d’aide plus ancienne dit qu’il écrit.
-- Ce que les autres voient pendant qu’une personne écrit, et ce qui se passe quand deux personnes écrivent dans la même note (lot 42).
+- Ce que les autres voient pendant qu’une personne écrit, mise en forme comprise, et ce qui se passe quand deux personnes écrivent dans la même note (lot 42).
 - La touche qui termine un titre de zone, la taille d’un tableau après l’ajout d’une ligne, une plage de tableur collée dans une cellule, un texte long dans un nœud.
 - Un nœud de carte mentale qu’on déplace : ses enfants suivent-ils toujours ?
-- Un objet qu’on tire jusqu’au bord de l’écran : la vue suit-elle ? Dans Canevif, non.
+- Les voix d’un vote terminé sur une image ou un PDF exportés, et si le texte d’un PDF s’y cherche.
+- Un objet qu’on tire jusqu’au bord de l’écran : la vue suit-elle ? Dans Canevif, oui, après un court arrêt.
 - L’endroit exact d’un collage, et la touche C tenue ou brève.
 - Les tableaux dynamiques, sans page d’aide.
 - Certaines fonctions dépendent de l’offre payée : un compte gratuit ne les montre pas toutes.
@@ -577,7 +613,7 @@ La [référence](../../specs/018-experience-mural/reference-mural.md) a servi au
 **Du côté de Canevif.**
 
 - Un vrai téléphone, une vraie tablette, un stylet, un lecteur d’écran, un Mac. Le toucher a été simulé.
-- Firefox et Safari.
+- Safari sur un appareil Apple. Les essais tournent depuis sur les moteurs de Firefox et de Safari.
 - Un vrai presse-papiers d’Excel, Word et Google Docs, un vrai glisser depuis le bureau ou un autre onglet : simulés.
 - Les échéances réelles : liens, invitations, archives, versions. Lues dans le code et à l’écran.
 - La connexion d’entreprise, les groupes d’annuaire, les courriels de mention.

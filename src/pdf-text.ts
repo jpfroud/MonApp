@@ -52,7 +52,7 @@ export function recordTexts(context: CanvasRenderingContext2D, origin: Point, sc
     if (limit === undefined) fillText.call(context, text, x, y);
     else fillText.call(context, text, x, y, limit);
     const size = Number(/([\d.]+)px/u.exec(context.font)?.[1]);
-    if (!text.trim() || !size || !context.globalAlpha) return;
+    if (!text.trim() || !size || context.globalAlpha < 0.05 || faint(context.fillStyle)) return;
     const natural = context.measureText(text).width, width = Math.min(limit ?? Infinity, natural);
     const left = context.textAlign === 'center' ? x - width / 2 : context.textAlign === 'right' ? x - width : x;
     const base = context.textBaseline === 'middle' ? y + size * 0.35 : y;
@@ -121,6 +121,9 @@ export function textWithin(text: PageText, area: Box) {
   return box.x >= area.x && box.x + box.width <= area.x + area.width && box.y >= area.y && box.y + box.height <= area.y + area.height;
 }
 
+/** Une encre transparente, telle que le canevas la relit. */
+const faint = (ink: CanvasRenderingContext2D['fillStyle']) => typeof ink === 'string' && Number(/^rgba\(.*,\s*([\d.e-]+)\)$/u.exec(ink)?.[1] ?? 1) < 0.05;
+
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 /** Le fond blanc du libellé d’une liaison cache ce qu’il recouvre. */
@@ -136,14 +139,15 @@ export const coverBudget = () => ({ left: 5_000_000 });
 /**
  * Un objet posé par-dessus peut cacher un texte : l’image le tait, le fichier aussi. Dans le doute, il est tenu pour caché. Un trait fin
  * ne cache rien, ni l’intérieur d’une forme sans fond. Un trait de crayon opaque compte là où il passe ; une ligne épaisse, dans tout son
- * cadre, `outline`.
+ * cadre, `outline`. `background` : l’objet peint un fond derrière ses mots.
  */
-export function hidesTexts(object: BoardObject, outline: Box, budget: { left: number }, background = false): ((box: Box) => boolean) | undefined {
+export function hidesTexts(object: BoardObject, outline: Box, budget: { left: number }, background = false): ((box: Box, size?: number) => boolean) | undefined {
   const { type, opacity = 1, fill, strokeWidth = 2 } = object;
   if (!opacity || type === 'text' && !background) return;
   const line = type === 'line' || type === 'connector' || type === 'arrow';
   const covers = (box: Box) => budget.left-- <= 0 || overlaps(box, outline);
-  if (line) return strokeWidth >= 3 ? box => covers(box) && strokeWidth >= box.height * 0.4 : undefined;
+  // Le cadre droit d’un texte penché est bien plus haut que ses lettres : c’est leur taille qui compte.
+  if (line) return strokeWidth >= 3 || background ? (box, size = box.height / 0.6) => covers(box) && (background || strokeWidth >= size * 0.24) : undefined;
   if (type === 'pen' && object.points?.length && !object.rotation) {
     if (opacity < 0.9) return;
     const points = object.points, reach = strokeWidth / 2;
@@ -155,7 +159,9 @@ export function hidesTexts(object: BoardObject, outline: Box, budget: { left: nu
       return points.some((point, index) => inside(points[index - 1] ?? point, point, area));
     };
   }
-  if (type !== 'image' && type !== 'table' && type !== 'sticky' && (fill === 'none' || fill === 'transparent' || fill && /^#[\da-f]{6}00$/iu.test(fill))) {
+  if (background) return covers;
+  // Les autres types peignent toujours un fond, quel que soit leur `fill`.
+  if ((type === 'rect' || type === 'ellipse' || type === 'frame') && (fill === 'none' || fill === 'transparent' || fill && /^#[\da-f]{6}00$/iu.test(fill))) {
     if (!(strokeWidth >= 3)) return;
     // Seul le contour cache. Le cadre d’une ellipse ou d’un losange ne dit pas où il passe : tout l’objet compte alors.
     if (type !== 'rect' || object.rotation || object.shape && !/rectangle$/u.test(object.shape)) return covers;
@@ -177,9 +183,14 @@ export type WideFont = { select: (pdf: jsPDF) => void; keeps: (character: string
 /** Écrit sur la page en cours des textes qui se cherchent et se copient sans se voir : l’image les montre déjà. `scale` : points par unité du tableau. */
 export function drawPdfTexts(pdf: jsPDF, texts: Iterable<PageText>, page: { x: number; y: number; w: number; h: number }, scale: number, wide?: WideFont) {
   const area = { x: page.x, y: page.y, width: page.w, height: page.h };
+  const placed = new Set<string>();
   for (const written of texts) {
     if (!textWithin(written, area)) continue;
     const { text, x, y, width, size, angle } = written;
+    // Deux images voisines se recouvrent : une ligne à leur jonction se note dans les deux.
+    const key = JSON.stringify([text, ...[x, y, size, angle].map(value => Math.round(value * 10))]);
+    if (placed.has(key)) continue;
+    placed.add(key);
     let value = plainSpaces(text);
     if (commonLetters.test(value)) pdf.setFont('helvetica', 'normal');
     else {

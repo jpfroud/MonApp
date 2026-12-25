@@ -328,9 +328,11 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   /** Un objet reste dans sa zone tant qu’il y tient ; il entre dans une autre si le navigateur la propose et si elle le contient. */
-  function followedArea(boardId, object, next, proposal) {
+  function followedArea(boardId, object, next, proposal, scaledIds) {
     const current = object.frameParentId ?? null;
-    const kept = current !== null && proposal !== null && areaAround(boardId, current, next) ? current : null;
+    // Étiré avec sa zone, un objet collé au bord peut en dépasser d’un arrondi, et un texte grandir un peu plus : son milieu suffit.
+    const seen = scaledIds?.has(object.id) && scaledIds.has(current) ? { ...next, x: next.x + next.w / 2, y: next.y + next.h / 2, w: 0, h: 0 } : next;
+    const kept = current !== null && proposal !== null && areaAround(boardId, current, seen) ? current : null;
     return proposal && proposal !== current && areaHolds(boardId, proposal, next) ? proposal : kept;
   }
 
@@ -413,7 +415,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return carried;
   }
 
-  function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds) {
+  function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds, scaledIds) {
     const { id: boardId } = session;
     const moves = visitorGeometryFields.some(field => has(patch, field));
     const carried = Boolean(carriedIds?.has(object.id));
@@ -424,7 +426,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (placed && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;
-    const area = (moves || proposal !== undefined) && !carried && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal) : parent;
+    const area = (moves || proposal !== undefined) && !carried && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal, scaledIds) : parent;
     const applied = area === parent ? patch : { ...patch, frameParentId: area };
     const operation = { id, kind: 'update', objectId: object.id, patch: applied,
       ...(has(patch, 'text') && object.type === 'table' && { expectedText: object.text ?? null }),
@@ -540,6 +542,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const updates = plan.filter(({ kind }) => kind === 'update');
     requireWholeAreas(boardId, updates);
     const carried = carriedGrids(updates);
+    const scaled = new Set(updates.filter(({ patch }) => has(patch, 'w') || has(patch, 'h')).map(({ objectId }) => objectId));
     requireRoom(boardId, operations);
     const groups = new Map();
     for (const { kind, object } of plan) if (kind === 'create' && object.groupId) groups.set(object.groupId, (groups.get(object.groupId) ?? 0) + 1);
@@ -551,7 +554,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
       if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
-      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId, carried);
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);
