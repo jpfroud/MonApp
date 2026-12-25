@@ -6,6 +6,8 @@
 .facilitation-window, .facilitation-form, .facilitation-field { grid-template-columns: minmax(0, 1fr); }
 .facilitation-form, .facilitation-field { display: grid; min-width: 0; gap: 12px; }
 .facilitation-field { gap: 5px; }
+/* Fenêtre basse ou page agrandie : les réglages défilent, le bouton qui lance reste sous les yeux. */
+.facilitation-form > .button-primary[type='submit'] { position: sticky; z-index: 1; bottom: 0; box-shadow: 0 0 0 8px #fff; }
 
 .facilitation-icon {
   display: grid;
