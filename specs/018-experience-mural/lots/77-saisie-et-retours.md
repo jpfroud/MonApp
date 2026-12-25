@@ -102,6 +102,15 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - **Relecture de sécurité indépendante** : aucun droit gagné. Cinq pertes de texte ou de mise en forme corrigées et essayées ; le reste figure dans les limites.
 - **Essai corrigé en chemin** : la déconnexion volontaire ne vérifiait rien sous WebKit, où le service worker cachait la demande à l’essai.
 
+### Vote et laser
+
+- **Échoue sans la correction** : l’essai des voix qui restent, sous Chromium, Firefox et WebKit. Il couvre les trois rôles, la page fermée, le rechargement, l’arrivée tardive, masquer, le vote suivant et la suppression.
+- **Trois moteurs** : `voting` (12 essais), visiteurs, aide, accidents à plusieurs, présence et menus. Tout passe, après correction de quatre essais : deux dépendaient de l’ordre d’arrivée, un visait une demande qui ne sert plus, et une lecture groupée d’images fait planter le Firefox de Playwright, pas la page.
+- **Chromium seul, code final** : 14 fichiers voisins, 119 réussis, dont les deux langues, les commentaires, les présentations et les autres menus.
+- **Laser** : `live-fluidity` et `laser`, 19 réussis sous WebKit, joués seuls. Avec trois fichiers en parallèle, l’essai du laser avait échoué une fois (39 images pour plus de 40).
+- **Écrans regardés** : 1440 et 390 px, les trois rôles ; réglage à 1152 × 720 (1440 × 900 à 125 %), sans défilement.
+- **Relectures indépendantes**, deux passes : deux défauts bloquants corrigés avant livraison. Terminer pouvait couper une personne arrivée juste après le vote de l’animateur ; l’image d’une zone pouvait montrer une étape masquée. Le menu « Vote » entièrement grisé ne se fermait pas avec Échap : corrigé aussi.
+
 ## Limites
 
 - Droit retiré, ou déconnexion avant le retour de la page, pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).

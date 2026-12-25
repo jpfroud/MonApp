@@ -226,7 +226,10 @@ for (const size of Object.keys(sizes)) {
       const rows = results.getByRole('row');
       await expect(rows).toHaveCount(4);
       // Chaque objet se reconnaît à son image, dessinée comme sur le tableau.
-      await expect.poll(() => results.locator('tbody img').evaluateAll(images => images.filter(({ naturalWidth }) => naturalWidth > 0).length)).toBe(3);
+      // Une image à la fois : lues ensemble, elles font planter le Firefox de Playwright.
+      const pictures = results.locator('tbody img');
+      await expect(pictures).toHaveCount(3);
+      for (let index = 0; index < 3; index++) await expect.poll(() => pictures.nth(index).evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
       await expect(rows.nth(1)).toContainText(home.text);
       await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('3');
       await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('3');
@@ -557,7 +560,10 @@ test('a traced part limits the vote, a click on its own mark gives a vote back, 
     const id = randomUUID();
     await change({ action: 'start', id, name: 'Deuxième tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
     await change({ action: 'vote', id, expectedVersion: 0, votes: [offline.id] });
+    // Sa page sait qu’elle a voté : elle ouvrira ces résultats, avant que l’essai ne les ferme.
+    await expect(button(bar(owner), 'Reprendre')).toBeVisible();
     await change({ action: 'close', id });
+    await expect(mark(owner, offline)).toHaveText('1');
 
     const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
     await button(results, 'Fermer').click();
@@ -663,7 +669,7 @@ test('un vote effacé quitte les écrans malgré une lecture refusée, une coupu
     let refused = 0;
     for (const view of [member, visitor]) {
       let first = true;
-      await view.route(url => url.pathname.endsWith('/voting'), route => {
+      await view.route(url => url.pathname.endsWith('/voting/history'), route => {
         if (!first || route.request().method() !== 'GET') return route.continue();
         first = false;
         refused++;
