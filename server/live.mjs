@@ -630,12 +630,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!userConnections?.size) connectedUsers.delete(userId);
   }
 
+  /** Fermées avec des données encore en file : sorties de leur salle, plus rien ne les revoit. Un retrait ou un bail perdu les coupe (pod-rights.mjs). */
+  const unsent = new Set();
+  function cutUnsent() { for (const { socket } of unsent) if (socket.bufferedAmount) socket.terminate(); }
   function disconnect(client, reason, code = 1008, editingDeparture = true) {
     if (client.adrift) [reason, code] = ['Board moved', 1012];
     detach(client, editingDeparture);
     if (client.socket.readyState !== WebSocket.OPEN) return;
     // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part, et la page apprend pourquoi en revenant.
-    if (pods && client.socket.bufferedAmount && (code === 1008 || client.adrift)) return client.socket.terminate();
+    if (pods && client.socket.bufferedAmount) {
+      if (code === 1008 || client.adrift || !pods.alive()) return client.socket.terminate();
+      unsent.add(client);
+      client.socket.once('close', () => unsent.delete(client));
+    }
     client.socket.close(code, reason);
   }
 
@@ -2629,6 +2636,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     relay().connect(boardId, request, socket, head, {
       // Le droit de lire se vérifie d’abord : à qui ne l’a pas, rien ne dit que le tableau est ouvert ailleurs, ni même qu’il existe.
       person: () => session.user.id,
+      right: () => ({ boardId, userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal }),
       allowed: () => store.stillReadable([boardId], session.user.id, ssoPrincipal).has(boardId),
       stranger: () => openBoard(boardId, asked, (error, opened) => once(error || opened.ended ? error : movedBoard(), opened)),
       here(leave) {
@@ -2637,7 +2645,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const read = () => openBoard(boardId, asked, (error, opened) => {
           // Un droit a changé quelque part pendant la lecture. La page entre aussitôt après cette relecture ; elle ne recommence que pour les siens.
           if (!error && !opened.ended && rightsEpoch() !== epoch) try {
-            if (!sameRights(boardId, session, ssoPrincipal, opened.snapshot)) {
+            if (!sameRights(boardId, session, ssoPrincipal, opened)) {
               if (++reads < 5) return read();
               error = movedBoard();
             }
@@ -2653,10 +2661,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }).then(carried => { if (carried && !answered) forgetOpening(); }, error => { if (!answered) once(error); })
       .catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
   }
-  function sameRights(boardId, { user, hash }, principal, { board, draftScope }) {
+  /** Vrai si cette page garde ce qu’elle a lu : la liste des personnes et l’échéance de sa preuve d’identité sont alors remises à jour. */
+  function sameRights(boardId, { user, hash }, principal, opened) {
+    const { board, draftScope } = opened.snapshot;
     const { open, access, barred } = store.standing([{ boardId, userId: user.id, sessionHash: hash, principal }]);
     const [role, scope] = access[boardId]?.[user.id] ?? [];
-    return open.length > 0 && !barred.length && role === board.role && (scope ?? undefined) === draftScope;
+    if (!open.length || barred.length || role !== board.role || (scope ?? undefined) !== draftScope) return false;
+    if (organizationSsoActive) opened.ssoLease = store.liveAccess(boardId, principal)?.ssoLease;
+    if (opened.snapshot.members) opened.snapshot.members = store.members(boardId, user.id, role);
+    return true;
   }
   const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
   /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
@@ -2972,6 +2985,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ({ boardId, userId: session.user.id, sessionHash: session.hash, role, draftScope, animator, principal: ssoPrincipal })),
     /** Ses pages se reconnectent (1012), sans rien enregistrer ici. */
     closeBoard,
+    cutUnsent,
     /** Pour le relais entre pods (pod-relay.mjs). */
     rooms: {
       release: releaseBoard,

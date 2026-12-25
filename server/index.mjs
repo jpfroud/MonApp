@@ -597,7 +597,7 @@ export function createMonAppServer({
     audience: visitorAudience,
     alive: pods?.alive,
   }) : null;
-  podRights = pods && createPodRights({ pods, store, desks, live, visitorLive, endSessions });
+  podRights = pods && createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried: () => podRelay?.carried() ?? [] });
   const startDiscovery = () => runOrganizationDiscoverySchedule({ ...store.discoverySchedule, claim: () => tends() ? store.discoverySchedule.claim() : undefined }, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => {
@@ -3798,6 +3798,9 @@ export function createMonAppServer({
         session = auth.readSession(request);
         return session?.user.id;
       },
+      // Une copie liée montre aussi d’autres tableaux, et un jeton n’a pas de session : ce qui se porte alors se coupe à tout retrait.
+      right: () => target.note || !session || /synced/iu.test(request.url) ? undefined
+        : { boardId: target.board, userId: session.user.id, sessionHash: session.hash, principal: organizationMemberPrincipal(request, session.user, session.hash) },
       allowed: () => target.note ? store.boardNoteGrants.counted(delegatedNoteBearer(request), target.board) !== null : store.stillReadable([target.board], session.user.id, organizationMemberPrincipal(request, session.user, session.hash)).has(target.board),
     });
   }

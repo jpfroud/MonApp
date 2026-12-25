@@ -65,6 +65,8 @@
 - Une demande de tableau se joue sur le pod qui le tient : c’est lui qui relit les droits et retient la réponse. Le pod d’entrée ne fait que porter.
 - Tableau tenu par un pod isolé : le retrait reçoit 503, la page redemande, et l’autre pod le fait à la fin du bail (4,1 s mesurées).
 - Une page dont le droit est retiré se coupe net si des données l’attendent encore, au lieu de les recevoir d’abord.
+- Le pod d’entrée répond des octets qu’il porte : à un retrait, il relit le droit de chaque personne pour qui il porte, et coupe avant de confirmer (`carried`, `pod-relay.mjs`). Une copie liée ou un jeton, qu’il ne sait pas vérifier, se coupe à tout retrait.
+- Une page fermée avec une file pleine (cession, retard) reste suivie : le retrait suivant la coupe.
 - **Pour D6** : les visites sont refusées à plusieurs pods. Mes deux essais de visiteurs vérifient ce refus ; ils rejouent seuls le parcours complet dès que `visits_unavailable` disparaît.
 
 ## Relectures
@@ -73,7 +75,8 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 
 - **Première** : téléchargement lent sur un pod isolé ; adresse encodée ; annonces ordinaires qui gênaient les ouvertures ; un tableau en erreur qui retenait tous les retraits ; attente sans délai.
 - **Deuxième** : retraits de l’annuaire sans attente ; adresse non normalisée ; liste lue pendant un retrait ; copies liées ; ménage pris pour un retrait ; retrait pendant l’arrêt.
-- **Troisième** : retour de connexion OIDC coupé à tort ; archive groupée refaite pour rien. Corrigés, avec un essai chacun, sans quatrième relecture.
+- **Troisième** : retour de connexion OIDC coupé à tort ; archive groupée refaite pour rien. Corrigés, avec un essai chacun.
+- **Quatrième**, sur le branchement avec D4 : octets en file d’une page fermée ; octets gardés par le pod d’entrée ; échéance de la preuve d’identité et liste des personnes à l’ouverture. Corrigés ; chaque protection retirée fait échouer un essai, sauf les deux dernières, relues sans essai propre.
 
 ## Décisions prises en autonomie
 

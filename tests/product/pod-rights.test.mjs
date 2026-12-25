@@ -13,10 +13,10 @@ const board = '11111111-1111-4111-8111-111111111111';
 const page = (userId, more = {}) => ({ boardId: board, userId, sessionHash: `s-${userId}`, role: 'editor', draftScope: 'd', principal: null, ...more });
 
 function fixture(t, { others = ['2'], pages = [], wait = 60_000 } = {}) {
-  const f = { others, pages, said: [], refreshed: [], shut: [], ended: [], reads: [], errors: [], hints: [], closed: new Set(), gone: new Set() };
+  const f = { others, pages, said: [], refreshed: [], shut: [], ended: [], reads: [], errors: [], hints: [], loads: [], cuts: 0, closed: new Set(), gone: new Set() };
   f.news = createPodNews();
   const noted = name => (...args) => f.hints.push([name, ...args]);
-  f.live = { pages: () => f.pages, refreshMembers(id) { f.refreshed.push(id); if (f.broken === id) throw new Error('illisible'); }, closeBoard: id => f.shut.push(id), publishNotifications: noted('notifications'), publishOrganizationChange: noted('organization'),
+  f.live = { pages: () => f.pages, refreshMembers(id) { f.refreshed.push(id); if (f.broken === id) throw new Error('illisible'); }, closeBoard: id => f.shut.push(id), cutUnsent() { f.cuts++; }, publishNotifications: noted('notifications'), publishOrganizationChange: noted('organization'),
     publishAccountNotificationsChange: noted('account'), publishAccessRequests: noted('access'), publishCommentFollowChange: noted('follow') };
   f.store = { otherPods: () => f.others, tellPods: (...said) => f.said.push(said), onRights(listener) { f.taken = listener; },
     standing: asked => f.standing(asked) };
@@ -30,7 +30,7 @@ function fixture(t, { others = ['2'], pages = [], wait = 60_000 } = {}) {
     const value = f.standing(asked);
     if (f.instant) done(undefined, value); else f.reads.push(error => done(error, value));
   } };
-  f.rights = createPodRights({ pods: { news: f.news, number: () => 1, alive: () => f.alive }, store: f.store, desks: f.desks, live: f.live, endSessions: hashes => f.ended.push(...hashes), wait, report: error => f.errors.push(error) });
+  f.rights = createPodRights({ pods: { news: f.news, number: () => 1, alive: () => f.alive }, store: f.store, desks: f.desks, live: f.live, carried: () => f.loads, endSessions: hashes => f.ended.push(...hashes), wait, report: error => f.errors.push(error) });
   t.after(() => f.rights.close());
   f.confirmed = () => f.said.filter(([kind]) => kind === 'rights-seen').flatMap(([, , detail]) => detail.split(' '));
   return f;
@@ -304,4 +304,30 @@ test('un retrait sans rapport ne refait pas une longue archive', async t => {
   const readBoard = createBoardReads({ store: { confirmRead() {} }, desks, epoch: () => f.rights.withdrawn() });
   assert.equal(await readBoard('archives', { response: {}, userId: 'luc', sessionHash: 's-luc' }, {}), 'archive');
   assert.equal(played, 1);
+});
+
+test('ce que ce pod porte pour un autre se coupe avant de confirmer, sauf ce que la personne lit encore', async t => {
+  const f = fixture(t);
+  const cut = [];
+  const load = (name, right, waits = false) => ({ right, waits: () => waits, cut: () => cut.push(name) });
+  f.loads = [load('luc', page('luc')), load('nour', page('nour')), load('jeton', undefined), load('nour lente', page('nour'), true)];
+  f.gone.add('luc');
+  f.instant = false;
+  f.news.deliver([{ kind: 'rights', subject: null, detail: null }]);
+  await settle();
+  f.reads.shift()?.();
+  await settle();
+  assert.deepEqual([cut, f.cuts], [[], 0], 'un droit donné ne coupe rien');
+  f.news.deliver([{ kind: 'rights', subject: null, detail: 'un' }]);
+  await settle();
+  assert.deepEqual([cut, f.confirmed()], [[], []]);
+  f.reads.shift()();
+  await settle();
+  assert.deepEqual([cut.sort(), f.cuts, f.confirmed()], [['jeton', 'luc'], 1, ['un']]);
+  // Sans bail, seul s’arrête ce qui attend encore.
+  cut.length = 0;
+  f.alive = false;
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.ok(f.cuts > 1);
+  assert.deepEqual([...new Set(cut)], ['nour lente']);
 });

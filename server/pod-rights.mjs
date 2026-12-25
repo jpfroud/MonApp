@@ -36,9 +36,9 @@ const inParts = (items, size) => Array.from({ length: Math.ceil(items.length / s
 /**
  * `live.pages()` : { boardId, userId, sessionHash, role, draftScope, principal } pour chaque page membre ouverte ici.
  * `endSessions(hashes)` ferme tout ce que ces sessions tiennent dans ce processus.
- * Une page que ce pod ne fait que relayer se revoit sur le pod de sa salle.
+ * `carried()` : ce que ce pod ne fait que porter pour le pod du tableau (pod-relay.mjs). Celui-ci revoit la page ; les octets déjà ici sont à nous.
  */
-export function createPodRights({ pods, store, desks, live, visitorLive, endSessions, wait = patience, report = error => console.error('MonApp pod rights:', error.code ?? error.name) }) {
+export function createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried = () => [], wait = patience, report = error => console.error('MonApp pod rights:', error.code ?? error.name) }) {
   const pending = new Map(); // Numéro de retrait → { seen: pods qui ont confirmé, awaited, reviewed: ce pod l’a appliqué, since, asked }.
   const answers = new Set(); // Réponses en cours : { response, request, leaving: partie, mais pas encore arrivée }.
   let epoch = 0;
@@ -92,7 +92,8 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
     const pages = live.pages();
     // Une réponse partie vers un client lent : la suite ne part que si l’on sait que la personne y a toujours droit.
     const leaving = cut ? [...answers].filter(answer => answer.leaving) : [];
-    const known = leaving.flatMap(answer => asks(answer.request));
+    const loads = cut ? carried() : [];
+    const known = [...leaving.flatMap(answer => asks(answer.request)), ...loads.flatMap(({ right }) => right ?? [])];
     const stale = new Set();
     if (pages.length || known.length) {
       const asked = [...new Map([...pages, ...known].map(page => [`${page.boardId} ${page.sessionHash}`, page])).values()];
@@ -107,12 +108,14 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
         if (answer.request.still) continue;
         if (!reads.length || reads.some(({ boardId, userId, sessionHash }) => !alive.has(sessionHash) || !access[boardId]?.[userId] || shut.has(`${boardId} ${sessionHash}`))) answer.response.destroy();
       }
+      for (const { right, cut: stop } of loads) if (right && (!alive.has(right.sessionHash) || !access[right.boardId]?.[right.userId] || shut.has(`${right.boardId} ${right.sessionHash}`))) stop();
       for (const { boardId, userId, sessionHash, role, draftScope } of pages) {
         const [now, scope] = access[boardId]?.[userId] ?? [];
         // La liste des personnes d’une salle change aussi quand celle qui part n’y est pas : `boards`.
         if (boards.has(boardId) || now !== role || (scope ?? undefined) !== draftScope || shut.has(`${boardId} ${sessionHash}`)) stale.add(boardId);
       }
     } else for (const { response, request } of leaving) if (!request.still) response.destroy();
+    for (const load of loads) if (!load.right) load.cut();
     for (const { response, request } of leaving) if (request.still && !valid(request)) response.destroy();
     // Relit chaque droit dans la base au moment de fermer ou de changer la page : ce qui précède dit seulement où regarder.
     for (const boardId of stale) {
@@ -120,6 +123,8 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
       try { live.refreshMembers(boardId); } catch (error) { report(error); try { live.closeBoard(boardId); } catch (failure) { report(failure); } }
     }
     visitorLive?.review();
+    // En dernier : ce qui précède vient aussi de fermer des pages.
+    if (cut) live.cutUnsent();
   }
 
   // — Retraits faits par ce pod —
@@ -229,7 +234,10 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
 
   /** Un pod isolé n’entend plus aucun retrait, et l’autre répond dès la fin de son bail : ce qui restait à envoyer s’arrête donc avec lui. */
   const watcher = setInterval(() => {
-    if (answers.size && !pods.alive()) for (const { response, leaving } of answers) if (leaving) response.destroy();
+    if (pods.alive()) return;
+    for (const { response, leaving } of answers) if (leaving) response.destroy();
+    for (const load of carried()) if (load.waits()) load.cut();
+    live.cutUnsent();
   }, watch).unref();
 
   const withdrawnError = () => Object.assign(new Error('Droit retiré pendant la demande.'), { code: 'rights_withdrawn' });

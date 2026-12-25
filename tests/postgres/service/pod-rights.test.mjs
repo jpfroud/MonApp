@@ -95,7 +95,25 @@ async function lockTable(database, table) {
   };
 }
 
-async function scene(t, { through, contracts = [], more } = {}) {
+/** Vingt mégaoctets sur ce tableau, sauf avis contraire : aucune mémoire du système ne les garde tous pour un lecteur arrêté. */
+async function heavy(f, board, host, notes = 4000) {
+  const model = sticky('x'.repeat(5000));
+  host.send({ type: 'op', draftScope: host.scope, op: model });
+  await until(() => f.count(board, 'xxxxx'));
+  const columns = (await f.sql("SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'board_objects' AND table_schema = current_schema()")).map(({ name }) => `"${name}"`);
+  const copied = columns.map(name => name === '"id"' ? 'n.id' : name === '"payload"' ? "replace(o.payload, o.id, n.id)" : `o.${name}`);
+  await f.sql(`INSERT INTO board_objects (${columns}) SELECT ${copied} FROM board_objects o, (SELECT gen_random_uuid()::text AS id FROM generate_series(1, ${notes})) n WHERE o.id = $1`, [model.object.id]);
+}
+/** Une page qui a cessé de lire au milieu de son arrivée. */
+async function stuckPage(t, server, board, person) {
+  const stuck = page(t, server, `/api/boards/${board}/live?accountId=${person.id}`, person.cookie);
+  await new Promise(resolve => stuck.socket.once('open', () => { stuck.socket.pause(); resolve(); }));
+  await pause(300);
+  assert.equal(stuck.of('snapshot').length, 0, 'l’essai exige une page encore en attente');
+  return stuck;
+}
+
+async function scene(t, { through, cut = 'a', contracts = [], more } = {}) {
   const base = await serviceBase(t, { contracts });
   const seed = createStore(base.address());
   const holder = seed.createUser('Espace', `${randomUUID()}@example.test`, 'x');
@@ -104,8 +122,8 @@ async function scene(t, { through, contracts = [], more } = {}) {
   const env = { MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: organization.id,
     MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'), MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), ...more };
   const link = through && await relay(t);
-  const a = await serve(t, base.address(link?.directory), 'pod-a', env);
-  const b = await serve(t, base.address(), 'pod-b', env);
+  const a = await serve(t, base.address(cut === 'a' ? link?.directory : undefined), 'pod-a', env);
+  const b = await serve(t, base.address(cut === 'b' ? link?.directory : undefined), 'pod-b', env);
   const sql = (text, values) => query(base.name, text, values);
   const f = { base, link, a, b, sql, directory: env.MONAPP_SCIM_DIRECTORY_ID };
   f.member = (board, person, role = 'editor') => sql('INSERT INTO board_members (board_id, user_id, role) VALUES ($1, $2, $3)', [board, person.id, role])
@@ -351,14 +369,9 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     const f = await scene(t);
     const s = await f.board();
     const host = await boardPage(t, f.a, s.board, s.owner);
-    const model = sticky('x'.repeat(5000));
-    host.send({ type: 'op', draftScope: host.scope, op: model });
-    await until(() => f.count(s.board, 'xxxxx'));
-    const columns = (await f.sql("SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'board_objects' AND table_schema = current_schema()")).map(({ name }) => `"${name}"`);
-    const copied = columns.map(name => name === '"id"' ? 'n.id' : name === '"payload"' ? "replace(o.payload, o.id, n.id)" : `o.${name}`);
-    await f.sql(`INSERT INTO board_objects (${columns}) SELECT ${copied} FROM board_objects o, (SELECT gen_random_uuid()::text AS id FROM generate_series(1, 4000)) n WHERE o.id = $1`, [model.object.id]);
-    const slow = (person, path) => new Promise((resolve, reject) => {
-      const sent = httpRequest(f.a.url, { path, headers: { Host: new URL(origin).host, Origin: origin, Cookie: person.cookie } }, response => resolve({ status: response.statusCode, async rest() {
+    await heavy(f, s.board, host);
+    const slow = (person, path, server = f.a) => new Promise((resolve, reject) => {
+      const sent = httpRequest(server.url, { path, headers: { Host: new URL(origin).host, Origin: origin, Cookie: person.cookie } }, response => resolve({ status: response.statusCode, async rest() {
         let bytes = 0;
         try { for await (const chunk of response) bytes += chunk.length; } catch { return { cut: true, bytes }; }
         return { cut: false, bytes };
@@ -369,12 +382,86 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     const encoded = `%${s.board.charCodeAt(0).toString(16)}${s.board.slice(1)}`;
     const path = `/api/boards/${s.board}`;
     const downloads = [];
-    for (const [person, address] of [[s.owner, path], [s.guest, path], [s.guest, `/api/boards/${encoded}`], [s.guest, `/.${path}`], [s.guest, `/x/..${path}`], [s.guest, `/%2e${path}`]]) downloads.push(await slow(person, address));
-    assert.deepEqual(downloads.map(({ status }) => status), [200, 200, 200, 200, 200, 200]);
+    // Les deux derniers se portent d’un pod à l’autre : le pod d’entrée garde aussi des octets.
+    for (const [person, address, server] of [[s.owner, path], [s.guest, path], [s.guest, `/api/boards/${encoded}`], [s.guest, `/.${path}`], [s.guest, `/x/..${path}`], [s.guest, `/%2e${path}`], [s.guest, path, f.b], [s.owner, path, f.b]]) downloads.push(await slow(person, address, server));
+    assert.deepEqual(downloads.map(({ status }) => status), Array(8).fill(200));
     await done(f.b, `/api/boards/${s.board}/share?member=${s.guest.id}`, { method: 'DELETE', person: s.owner });
     const [owner, ...others] = await Promise.all(downloads.map(download => download.rest()));
-    assert.deepEqual([owner.cut, ...others.map(({ cut }) => cut)], [false, true, true, true, true, true]);
-    assert.ok(owner.bytes > 20_000_000, `${owner.bytes} octets`);
+    const carried = others.pop();
+    assert.deepEqual([owner.cut, carried.cut, ...others.map(({ cut }) => cut)], [false, false, true, true, true, true, true, true]);
+    for (const { bytes } of [owner, carried]) assert.ok(bytes > 20_000_000, `${bytes} octets`);
+  });
+
+  test('ce que le pod du tableau a fini de remettre s’arrête chez le pod d’entrée', options, async t => {
+    const f = await scene(t);
+    const luc = await account(f.a, 'Luc');
+    // Selon la taille, tout attend déjà dans le pod d’entrée ou non : l’essai couvre les deux.
+    const downloads = await Promise.all([1600, 2000, 2400, 2800].map(async notes => {
+      const { board, owner } = await f.board(luc);
+      const host = await boardPage(t, f.a, board, owner);
+      await heavy(f, board, host, notes);
+      host.socket.close();
+      return new Promise((resolve, reject) => {
+        const sent = httpRequest(f.b.url, { path: `/api/boards/${board}`, headers: { Host: new URL(origin).host, Origin: origin, Cookie: luc.cookie } }, resolve);
+        sent.once('error', reject);
+        sent.end();
+      });
+    }));
+    await pause(1500);
+    await done(f.b, '/api/auth/logout', { method: 'POST', person: luc, body: {} });
+    const ends = await Promise.all(downloads.map(async response => {
+      try { for await (const chunk of response) void chunk; return 'reçu'; } catch { return 'coupé'; }
+    }));
+    assert.deepEqual(ends, Array(4).fill('coupé'));
+  });
+
+  test('une page qui ne lit plus ne reçoit pas la suite après le retrait, chez le pod du tableau comme chez celui qui la porte', options, async t => {
+    const f = await scene(t);
+    const s = await f.board();
+    const host = await boardPage(t, f.a, s.board, s.owner);
+    await heavy(f, s.board, host);
+    const stuck = [await stuckPage(t, f.a, s.board, s.guest), await stuckPage(t, f.b, s.board, s.guest)];
+    await done(f.b, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} });
+    for (const { socket } of stuck) socket.resume();
+    await until(() => stuck.every(({ closed }) => closed));
+    assert.deepEqual(stuck.map(({ inbox }) => inbox.length), [0, 0]);
+    assert.equal(host.closed, false);
+  });
+
+  for (const [what, cut] of [['du tableau', 'a'], ['d’entrée', 'b']]) test(`pod ${what} isolé de la base : une page qui ne lit plus ne reçoit pas la suite`, options, async t => {
+    const f = await scene(t, { through: true, cut });
+    const s = await f.board();
+    const host = await boardPage(t, f.a, s.board, s.owner);
+    await heavy(f, s.board, host);
+    const stuck = await stuckPage(t, f[cut], s.board, s.guest);
+    await f.link.cut();
+    await done(cut === 'a' ? f.b : f.a, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} });
+    stuck.socket.resume();
+    await until(() => stuck.closed);
+    assert.equal(stuck.inbox.length, 0);
+    await f.link.restore();
+  });
+
+  test('une page fermée par une cession, sa file encore pleine, ne reçoit pas la suite après un retrait', options, async t => {
+    const base = await serviceBase(t);
+    const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
+      podEnv: { NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
+    t.after(() => app.close());
+    await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
+    await until(() => app.pods.alive());
+    const server = { url: `http://127.0.0.1:${app.server.address().port}`, plain: true };
+    const [owner, guest] = [await account(server, 'Nour'), await account(server, 'Luc')];
+    const { data: { board } } = await done(server, '/api/boards', { method: 'POST', person: owner, body: { name: 'Atelier' } });
+    await query(base.name, "INSERT INTO board_members (board_id, user_id, role) VALUES ($1, $2, 'viewer')", [board.id, guest.id]);
+    const f = { sql: (text, values) => query(base.name, text, values) };
+    f.count = async (id, text) => Number((await f.sql('SELECT count(*) AS total FROM board_objects WHERE board_id = $1 AND payload LIKE $2', [id, `%${text}%`]))[0].total);
+    await heavy(f, board.id, await boardPage(t, server, board.id, owner));
+    const stuck = await stuckPage(t, server, board.id, guest);
+    await app.relay.move(board.id);
+    await done(server, '/api/auth/logout', { method: 'POST', person: guest, body: {} });
+    stuck.socket.resume();
+    await until(() => stuck.closed);
+    assert.equal(stuck.inbox.length, 0);
   });
 
   test('une page qui s’ouvre pendant le retrait n’est plus là après la réponse', options, async t => {
