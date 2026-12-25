@@ -162,6 +162,8 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
     /** Un atelier y est enregistré : sa ligne se signale de temps en temps. */
     holds: boardId => [...boards.get(boardId)?.values() ?? []].some(({ saved }) => saved !== undefined && saved !== 'null'),
     forget,
+    /** Un autre pod a tenu le tableau : la base seule fait foi. */
+    abandon(boardId) { for (const kind of [...boards.get(boardId)?.keys() ?? []]) drop(boardId, kind); },
     close() {
       for (const lanes of boards.values()) for (const { timer } of lanes.values()) clearTimeout(timer);
       boards.clear();

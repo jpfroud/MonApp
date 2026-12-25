@@ -298,6 +298,35 @@ test('la première page revenue qui repart n’efface pas l’atelier des autres
   assert.deepEqual((({ id: same, veiled: covered }) => [same, covered])(await back.shown(value => value?.canControl)), [id, true]);
 });
 
+test('les curseurs restent masqués quand la personne qui anime est coupée et que la dernière page se ferme', options, async t => {
+  const f = await fixture(t);
+  const [owner, guest] = [await f.open(f.owner), await f.open(f.guest)];
+  owner.send({ type: 'cursor-policy', animatorsOnly: true });
+  await guest.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
+  owner.socket.terminate();
+  await pause(100);
+  await guest.close();
+  await pause(100);
+  const back = await f.open(f.owner, owner.tab);
+  await back.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
+});
+
+test('une zone présentée sous sa pause, puis oubliée par une panne, se repose depuis le canevas', options, async t => {
+  const f = await fixture(t);
+  const [host, guest] = [await f.open(f.editor), await f.open(f.guest)];
+  host.command('shared-presentation-start');
+  const { id } = await host.shown(state => state?.canControl);
+  host.command('shared-presentation-mode', { id, step: 0, mode: 'canvas' });
+  await host.shown(state => state?.canvas);
+  host.command('shared-presentation-veil', { id, step: 1, veiled: true });
+  assert.equal((await host.next(({ type }) => type === 'error')).code, 'shared_presentation_canvas_active');
+  host.command('shared-presentation-veil', { id, step: 1, veiled: true, forgotten: true });
+  const state = await guest.shown(value => value?.veiled);
+  assert.deepEqual([state.canvas, state.step, state.lifts], [undefined, 2, 0]);
+  host.command('shared-presentation-veil', { id, step: 2, veiled: false });
+  assert.equal((await guest.shown(value => value?.step === 3)).lifts, 1);
+});
+
 test('une reprise qui échoue n’ouvre pas le tableau sans son voile', options, async t => {
   const user = { id: randomUUID(), name: 'Alix' };
   const boardId = randomUUID();
@@ -345,6 +374,10 @@ test('la page ne découvre une projection en pause que si l’animateur la lève
     assert.equal(nextPresentation('a', held, { id: 'a', step: step + 1, lifts: 2 }).veiled, undefined);
   }
   assert.equal(next({ id: 'a', step: 5, lifts: 2 }).veiled, undefined, 'levée par l’animateur');
+  // Une levée jamais enregistrée, puis oubliée : la suivante, la vraie, découvre bien.
+  const older = next({ id: 'a', step: 2, lifts: 0 });
+  assert.equal(older.veiled, true);
+  assert.equal(nextPresentation('a', older, { id: 'a', step: 4, lifts: 1 }).veiled, undefined);
   assert.equal(nextPresentation(undefined, shown, null), null, 'une page qui ne suit pas ne se couvre pas');
   assert.equal(nextPresentation('a', { ...shown, veiled: undefined }, null), null);
 });
@@ -368,6 +401,13 @@ test('après une écriture en erreur, l’état redemandé se réécrit et son a
   assert.deepEqual([saves.length, keeper.busy('t')], [4, true]);
   saves[3].done();
   assert.deepEqual([keeper.busy('t'), seen], [false, []]);
+  // Un autre pod a tenu le tableau entre-temps : ce qui attendait ici ne l’emporte plus sur la base.
+  keeper.keep('t', 'follow', { hideCursors: false });
+  keeper.abandon('t');
+  assert.equal(keeper.pending('t', 'follow'), undefined);
+  saves[4].done(new Error('coupure'));
+  await pause(20);
+  assert.equal(saves.length, 5);
 });
 
 test('une ligne de curseurs illisible les garde masqués à chaque reprise', options, async t => {

@@ -10315,13 +10315,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function setSharedProjectionVeil(veiled: boolean) {
     if (!presenting || !activeShared?.canControl || activeShared.veilSupported !== true) return;
-    if (!sendSharedPresentation({ type: 'shared-presentation-veil', id: activeShared.id, step: activeShared.step, veiled })) {
+    if (!sendSharedPresentation({ type: 'shared-presentation-veil', id: activeShared.id, step: activeShared.step, veiled, ...(activeShared.held && { forgotten: true }) })) {
       setNotice(t('Reconnectez le tableau pour modifier le voile de projection.'));
     }
   }
 
   // Une panne a pu faire oublier la pause au serveur : l’onglet qui anime, resté couvert, la repose.
-  const forgottenVeil = canDriveShared && activeShared?.held ? activeShared.step : undefined;
+  const forgottenVeil = canDriveShared && activeShared?.held && status === 'live' && canEdit ? activeShared.step : undefined;
   const restoreVeil = useRef(setSharedProjectionVeil);
   useLayoutEffect(() => { restoreVeil.current = setSharedProjectionVeil; });
   useEffect(() => { if (forgottenVeil !== undefined) restoreVeil.current(true); }, [forgottenVeil]);

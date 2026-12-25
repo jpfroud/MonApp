@@ -22,9 +22,9 @@
 3. **Seul l’onglet qui animait reprend la main** : même compte, même onglet, droits relus. Sinon la présentation se termine, et une page en pause reste couverte : « Présentation interrompue. Quittez-la pour revoir le tableau. »
 4. **Une place attend 30 s** la page coupée sans l’avoir voulu (codes 1006, 1012, 1013). Un départ voulu, une session finie ou un droit retiré y mettent fin aussitôt, comme avant.
 5. **Pendant l’absence de l’animateur, rien ne s’autorise en son nom** : commentaires suspendus, objet montré retiré jusqu’à son retour.
-6. **La manche privée l’emporte** : une présentation ou des groupes enregistrés ne reviennent pas par-dessus.
-
-7. **Une reprise qui échoue n’ouvre pas le tableau.** La page se reconnecte ; elle ne reçoit rien entre-temps.
+6. **Une pause ne se lève que par l’animateur**, pour les membres comme pour les visiteurs. Le serveur compte les levées ; un état repris d’avant la pause ne découvre personne, et l’onglet qui anime la repose de lui-même.
+7. **La manche privée l’emporte** : une présentation ou des groupes enregistrés ne reviennent pas par-dessus.
+8. **Une reprise qui échoue n’ouvre pas le tableau.** La page se reconnecte ; elle ne reçoit rien entre-temps.
 
 ## Ce qui est gardé en base, et quand c’est effacé
 
@@ -50,7 +50,7 @@ Chaque fois : aucune page n’a reçu la présentation sans sa pause, aucun curs
 
 `tests/product/live-workshops.test.mjs`, essais négatifs : onglet d’une autre page du même compte, nom d’onglet emprunté par un autre compte, droits retirés pendant la coupure, animateur qui ne revient pas, manche privée lancée entre-temps, ligne ancienne ou illisible, archivage, base coupée pendant une pause, reprise qui échoue, première page revenue qui repart, bail perdu.
 
-`tests/browser/workshop-restart.spec.mjs` : redémarrage pendant une pause, une vue retenue et des groupes, sous Chromium, Firefox et WebKit. Un observateur dans la page vérifie que la pause ne se lève à aucun instant. Écrans regardés en 1440 et 390 px.
+`tests/browser/workshop-restart.spec.mjs` : redémarrage pendant une pause, une vue retenue et des groupes, sous Chromium, Firefox et WebKit. Un observateur dans la page vérifie que la pause ne se lève à aucun instant. `visitor-stage.spec.mjs` fait de même pour un visiteur, coupé puis revenu seul après un redémarrage. Écrans regardés en 1440 et 390 px.
 
 ### Coût
 
@@ -74,8 +74,10 @@ RELECTURE
 
 ## Limites
 
+- Si la base est coupée, puis que le pod meurt juste après une pause, une page qui arrive avant le retour de l’animateur ne voit pas cette pause. Celles qui suivaient restent couvertes. Si l’animateur a aussi rechargé sa page, il doit la poser puis la lever lui-même.
+- Un visiteur peut ne pas apprendre la fin d’une présentation si le dernier membre termine et ferme aussitôt sa page. Il la quitte d’un geste ; rien ne se découvre.
 - Un animateur qui **recharge sa page** pendant la coupure n’est plus le même onglet. Relancer la présentation la lui rend ; pour les groupes, rien à faire.
 - Une page qui ne suit pas la présentation voit le tableau pendant une pause, comme avant. Une manche privée, elle, cache pour tous.
-- Un visiteur qui suivait un membre coupé doit le suivre de nouveau (D6).
+- Un visiteur qui suivait un membre coupé doit le suivre de nouveau. S’il revient avant tous les membres et que la présentation n’était pas en pause, il doit aussi la rejoindre de nouveau.
 - Une grande révélation interrompue garde le reste privé, comme avant ; seule la mise en page prévue pour ce reste est à recalculer.
 - Une page ancienne, encore ouverte après la mise à jour, se comporte comme avant.

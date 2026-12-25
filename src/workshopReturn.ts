@@ -36,8 +36,8 @@ interface Projection {
 export function nextPresentation<T extends Projection>(joined: string | null | undefined, shown: T | null, next: T | null, ended = false): T | null {
   if (!shown?.veiled || joined !== shown.id) return next;
   if (next?.id === shown.id) {
-    if (next.veiled || shown.lifts === undefined || next.lifts !== shown.lifts) return next;
-    return { ...shown, step: next.step, canControl: next.canControl, interrupted: undefined, held: true };
+    if (next.veiled || shown.lifts === undefined || next.lifts === undefined || next.lifts > shown.lifts) return next;
+    return { ...shown, step: next.step, lifts: next.lifts, canControl: next.canControl, interrupted: undefined, held: true };
   }
   if (next?.canControl || (ended && !shown.interrupted)) return next;
   return { ...shown, canControl: undefined, frameIds: undefined, commentsAvailable: undefined, commentsPosting: undefined, outlineTarget: undefined, held: undefined, interrupted: true };

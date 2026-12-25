@@ -604,11 +604,13 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (typeof veiled !== 'boolean') throw invalid('Visibilité de la projection invalide.');
         if (!client.presentationVeil) throw veilIncompatible();
         if (veiled === state.veiled) return sendState(client, state);
-        if (state.mode === 'canvas') {
+        // Une zone présentée sous sa pause depuis le canevas : une panne a fait oublier les deux.
+        if (state.mode === 'canvas' && !(veiled && input.forgotten === true)) {
           throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux zones avant de masquer la projection.');
         }
         if (veiled) requireVeilCompatibility(room);
         state.veiled = veiled;
+        if (veiled && state.mode === 'canvas') Object.assign(state, { mode: 'frames', outlineTarget: undefined, resting: undefined });
         if (veiled) state.commentsOpen = false; else state.lifts++;
         state.lifting = !veiled;
         state.step++;

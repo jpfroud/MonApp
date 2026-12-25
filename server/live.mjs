@@ -454,8 +454,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (saved) {
         const { hostName, ...kept } = saved;
         if (!pending) workshops.adopt(boardId, kind, kept);
-        room.resumedAt = Date.now();
-        try { activity.resume(room, saved, room.resumedAt); continue; } catch (error) {
+        try { activity.resume(room, saved, Date.now()); continue; } catch (error) {
           // La base ne répond pas : l’appelant n’ouvre pas la salle. Une ligne mal formée, elle, le resterait à chaque essai.
           if (!(error instanceof TypeError)) throw error;
           console.error('MonApp live workshop:', error.name);
@@ -464,7 +463,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Illisible : une page sous voile y reste d’elle-même, et les curseurs restent masqués.
       activity.abandon?.(room);
       const hidden = kind === 'follow' ? { hostId: null, held: false, hideCursors: true } : null;
-      if (hidden) followControl.resume(room, hidden, room.resumedAt = Date.now());
+      if (hidden) followControl.resume(room, hidden, Date.now());
       workshops.keep(boardId, kind, hidden);
     }
   }
@@ -687,7 +686,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
       const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
-        || room.follow.hideCursors && Date.now() - room.resumedAt < graceMs;
+        || room.follow.hideCursors && !client.animator;
       if (returns || awaited) abandonWorkshops(room);
       else {
         // La dernière personne s’en va d’elle-même : l’atelier est fini.
@@ -2026,7 +2025,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
   pods?.onLost(boards => boards.forEach(closeBoard));
   // Un autre pod a pu y écrire entre-temps : rien de ce que ce processus gardait de lui ne vaut plus, postes compris.
-  pods?.onTaken(boardId => { scenes.delete(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
+  pods?.onTaken(boardId => { scenes.delete(boardId); workshops.abandon(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
 
   /** Toute écriture du fil principal peut montrer ou cacher un objet : les aperçus reprennent leur tour derrière elle. */
   function settleDesks() {
@@ -2788,7 +2787,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         writes: [], group: undefined, writing: 0, alone: 0, writeTimer: undefined, asking: {}, uncovered: false,
         privateRoundActive: snapshot.privateRoundActive,
         reactions: new Map(), reactionTimes: new Map(),
-        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(), awaiting: new Set(), resumedAt: 0,
+        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(), awaiting: new Set(),
       };
       rooms.set(boardId, room);
       room.lease = pods?.hold(boardId);
