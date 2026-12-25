@@ -69,6 +69,14 @@
 - Une page fermée avec une file pleine (cession, retard) reste suivie : le retrait suivant la coupe.
 - Visites portées par le relais (D6) : à un retrait, le pod d’entrée relit chaque visite qu’il porte et coupe celles qui ont pris fin, elles seules.
 
+## À un seul pod aussi
+
+La huitième préversion laissait finir un envoi commencé avant le retrait : 30 s pour une page, sans limite pour un téléchargement. Rien d’écrit ensuite ne partait.
+
+- **Page en direct** : le motif part, puis la liaison se coupe 1 s après au plus. Une page trop lente pour lire le motif demande au serveur ce qu’elle peut encore ouvrir, et l’affiche.
+- **Réponse en route** (`server/lasting-answers.mjs`) : elle relit son droit chaque seconde et s’arrête s’il n’est plus là. Une réponse déjà partie ne coûte rien.
+- **Visites** : chacune relit le droit qui montre sa réponse. Fermer les commentaires n’arrête que les commentaires.
+
 ## Relectures
 
 Relecture de sécurité indépendante en lecture seule, puis deux passages sur les corrections. Les constats bloquants et importants sont corrigés, avec les essais ci-dessus.
@@ -78,7 +86,8 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - **Troisième** : retour de connexion OIDC coupé à tort ; archive groupée refaite pour rien. Corrigés, avec un essai chacun.
 - **Quatrième**, sur le branchement avec D4 : octets en file d’une page fermée ; octets gardés par le pod d’entrée ; échéance de la preuve d’identité et liste des personnes à l’ouverture. Corrigés ; chaque protection retirée fait échouer un essai, sauf les deux dernières, relues sans essai propre.
 - **Cinquième et sixième**, sur ces corrections : pod d’entrée figé, page qui demande elle-même la fin, lecture coupée pour rien. Corrigés, relus, plus rien d’important. 
-- **Septième**, sur le raccord avec les visites de D6 : la file d’une visite qui ferme elle-même, ou fermée par la relance d’un poste, partait encore. Corrigé avec un essai, sans nouvelle relecture.
+- **Septième**, sur le raccord avec les visites de D6 : la file d’une visite qui ferme elle-même, ou fermée par la relance d’un poste, partait encore. Corrigé avec un essai.
+- **Huitième et neuvième**, sur le retrait à un seul pod : une réponse à un client déjà parti restait suivie pour toujours ; copies liées, présentation, votes et commentaires des visites échappaient à la coupure ; une question à la base par visite ; un lien ramené à la lecture laissait partir les commentaires. Corrigés, avec un essai chacun.
 
 ## Décisions prises en autonomie
 
@@ -86,6 +95,7 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - **Annoncer depuis la table**, plutôt que depuis chaque route. Une route oubliée serait un droit gardé, sans rien qui le montre. Certaines écritures s’annoncent donc pour rien : la revue ne trouve alors rien à faire.
 - **Répondre plus tard, plutôt que répondre « en cours »**, si un pod ne répond pas : 5 s au plus dans le cas courant. Qui retire un droit doit pouvoir croire la réponse.
 - **Vérifier la personne même avec un seul pod** : c’est le même code partout, et cela ferme une course où la session finissait entre sa lecture et l’écriture.
+- **À un seul pod, couper toute page fermée après 1 s, quel que soit le motif.** Une page en retard se reconnecte plus tôt au lieu de vider d’abord sa file. Pour revenir : la limiter au code 1008 dans `disconnect`.
 - **Un compte arrêté pendant sa propre demande reçoit 401**, comme une session finie.
 
 ## Limites
@@ -96,8 +106,10 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - Avec la connexion d’organisation, la revue relit chaque page une à une.
 - La réponse à une écriture, déjà partie du pod du tableau quand le retrait arrive, peut encore passer par le pod d’entrée : quelques millisecondes, le temps du trajet. La couper ferait perdre sa réponse à une personne qui quitte elle-même un tableau.
 - Un pod isolé de la base coupe toutes les pages, y compris celles qu’il ne fait que porter.
-- **À un seul pod, rien ne change** : la suite d’un envoi commencé avant le retrait peut encore arriver, 30 s au plus pour une page, jusqu’au bout pour un téléchargement. Mesuré sur la huitième préversion ; à décider à part.
-- Un lien visiteur qui passe de la contribution à la lecture ne coupe pas une réponse déjà en route.
+- À un seul pod, une liste de tableaux ou la réponse à une écriture ne relit que la session. Un jeton `/api/v1` ou un contenu intégré n’y est pas relu en route.
+- À un seul pod, une base muette ne coupe personne tant qu’elle se tait.
+- Une session remplacée pendant un export (nouvelle connexion, preuve d’identité) arrête cet export : il se relance.
+- Un lien visiteur ramené à la lecture ne coupe pas une lecture du tableau déjà en route. Présentation, votes et commentaires s’arrêtent.
 - Une réponse lente sans compte connu (contenu intégré, jeton `/api/v1`, participant) ou sans tableau déclaré se coupe à tout retrait : la page redemande.
 - Un rôle abaissé, de l’édition à la lecture, ne coupe pas un envoi déjà en route : la personne garde le droit de lire.
 - Demandes d’un tableau relayées à son pod : D4. Appels et visites : D6. Aucun essai sur un vrai cluster.

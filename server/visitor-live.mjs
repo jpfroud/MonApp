@@ -133,8 +133,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part (pod-rights.mjs). Une page qui a elle-même
     // demandé la fin lirait encore la sienne pendant 30 s.
     if (alive && backlog) return socket.terminate();
-    if (socket.readyState !== WebSocket.OPEN) return;
-    socket.close(code, reason);
+    if (socket.readyState === WebSocket.OPEN) socket.close(code, reason);
+    else if (alive) return;
     const deadline = setTimeout(() => socket.terminate(), 1_000).unref();
     socket.once('close', () => clearTimeout(deadline));
   }
@@ -509,8 +509,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     restartConnections() {
       for (const client of [...clients]) {
         forget(client);
-        if (alive) leave(client, 1012, 'Service restart');
-        else client.socket.close(1012, 'Service restart');
+        leave(client, 1012, 'Service restart');
       }
     },
     close() {

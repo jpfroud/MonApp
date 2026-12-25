@@ -42,10 +42,10 @@ export function reads(boardIds, principal) {
   const request = context.getStore();
   if (request?.open) request.reads = boardIds.map(boardId => ({ boardId, principal }));
 }
-/** Une demande sans compte, une visite par exemple : `still()` dit d’un trait si elle vaut encore. */
-export function visits(still) {
+/** Une demande sans compte, une visite par exemple : `still()` dit d’un trait si elle vaut encore ; `visit` permet d’en relire plusieurs ensemble. */
+export function visits(still, visit) {
   const request = context.getStore();
-  if (request?.open) request.still = still;
+  if (request?.open) Object.assign(request, { still, visit });
 }
 /** Tout ce que la réponse montre vient d’être relu : seul un retrait postérieur, compté par `epoch`, la remet en cause. */
 export function readAt(epoch) {

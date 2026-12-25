@@ -23,7 +23,7 @@ import { organizationVisitorOptionsInput } from './organization-visitor-options.
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
-import { asking, reads, visits } from './asker.mjs';
+import { reads, visits } from './asker.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
@@ -114,6 +114,7 @@ import { createVisitPlaces } from './visit-places.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
 import { createPodRights } from './pod-rights.mjs';
+import { createLastingAnswers } from './lasting-answers.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
@@ -134,7 +135,7 @@ import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
   visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
-  visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
+  visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorPresence } from './visitor-presence.mjs';
@@ -597,6 +598,9 @@ export function createMonAppServer({
     alive: pods?.alive,
   }) : null;
   podRights = pods && createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried: () => podRelay?.carried() ?? [] });
+  /** La réponse montre ce que voit cette visite : elle s’arrête si le lien ne vaut plus. */
+  const visitAsks = visit => visits(() => visitHolds(store.visitorLinks.liveStates([visit])[0], visit), visit);
+  const lastingAnswers = pods ? undefined : createLastingAnswers({ store });
   pods?.onLost(boards => { for (const boardId of boards) visitorLive?.moveBoard(boardId); });
   pods?.onTaken(boardId => visitorLive?.boardArrived(boardId));
   const podEcho = createPodEcho({ pods, store, live, desks });
@@ -1034,7 +1038,7 @@ export function createMonAppServer({
         const sessionHash = visitorSessionHash(request);
         const version = visitorBoardVersion(url);
         const linkId = visitorLinkPin(request);
-        visits(() => Boolean(store.visitorLinks.liveStates([{ sessionHash, linkId }])[0]));
+        visitAsks({ sessionHash, linkId });
         const channel = visitorProjectionChannel(request);
         const caps = { freeText: visitorFreeTextCapability(request), basicShapes: visitorBasicShapesCapability(request),
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
@@ -1109,7 +1113,7 @@ export function createMonAppServer({
         const scope = visitorScopePin(request);
         const address = ingress.clientAddress(request);
         const sessionHash = visitorSessionHash(request);
-        visits(() => Boolean(store.visitorLinks.liveStates([{ sessionHash, linkId }])[0]));
+        visitAsks({ sessionHash, linkId, scope });
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
           await limitVisitors('voting', address);
@@ -1134,6 +1138,7 @@ export function createMonAppServer({
         if (method !== 'GET' || url.search) return failNotFound();
         const visit = [visitorSessionHash(request), visitorLinkPin(request), visitorScopePin(request)];
         await limitVisitors(visitedVote ? 'voting' : 'read', ingress.clientAddress(request));
+        visitAsks({ sessionHash: visit[0], linkId: visit[1], scope: visit[2] });
         const voteId = visitedVote && visitedVote !== 'history' && votingSessionId(segment(visitedVote));
         // Un grand plan se relit en entier : ces lectures attendent leur tour, comme celles du tableau.
         return await visitorReadTurn(() => json(response, 200, !visitedVote ? store.visitorPresentation.read(...visit)
@@ -1145,7 +1150,9 @@ export function createMonAppServer({
         const address = ingress.clientAddress(request);
         if (method === 'GET') {
           await limitVisitors('read', address);
-          return json(response, 200, store.visitorLinks.readComments(visitorSessionHash(request), linkId, scope,
+          const sessionHash = visitorSessionHash(request);
+          visitAsks({ sessionHash, linkId, scope, comments: true });
+          return json(response, 200, store.visitorLinks.readComments(sessionHash, linkId, scope,
             visitorCommentQuery(url.searchParams)));
         }
         if (method === 'POST' && !url.search) {
@@ -2271,7 +2278,7 @@ export function createMonAppServer({
         return json(response, 200, { board, changed });
       }
       case 'synced-copies': {
-        if (podRights && method === 'GET') reads([boardId, ...store.syncedCopies.readableSources(boardId, user.id, organizationMemberPrincipal(request, user, hash))], organizationMemberPrincipal(request, user, hash));
+        if (method === 'GET') reads([boardId, ...store.syncedCopies.readableSources(boardId, user.id, organizationMemberPrincipal(request, user, hash))], organizationMemberPrincipal(request, user, hash));
         const writesPresentation = itemId && method === 'PUT' && url.searchParams.get('view') === 'table-presentation';
         if (itemId ? !writesPresentation && method !== 'GET' && (method !== 'PATCH' || !url.search)
           : url.search || (method !== 'GET' && method !== 'POST')) break;
@@ -3850,7 +3857,7 @@ export function createMonAppServer({
   /** Plusieurs pods : la demande d’un tableau se sert dans le pod qui le tient (pod-relay.mjs). */
   function serveRequest(request, response) {
     // Chaque écriture de cette demande exige que la personne reconnue par `auth` le soit encore (asker.mjs). Portée ailleurs, elle le vérifie là-bas.
-    const play = (work = async () => route(request, response)) => podRights ? podRights.serving(response, work) : asking(work);
+    const play = (work = async () => route(request, response)) => (podRights ?? lastingAnswers).serving(response, work);
     const target = pods && boardPlace(request);
     if (!target) return play();
     if (target.guest) return podRelay.request(target, request, response, { answer: () => play(), person: () => visitPlace(request)?.guest, right: () => ({ guest: target.guest }) });
@@ -4002,6 +4009,7 @@ export function createMonAppServer({
       visitorAudience?.close();
       live.close();
       podRights?.close();
+      lastingAnswers?.close();
       const deskShutdown = desks.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();
