@@ -128,6 +128,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         ] },
         { title: t('Le modifier'), lines: [
           t('Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.'),
+          t('Tirez un coin pour l’agrandir ou le réduire : il garde ses proportions et son texte suit.'),
           t('La taille du texte s’adapte au papier tant que vous ne la réglez pas. Si le texte choisi plus grand déborde, il s’estompe en bas et « Taille automatique » le remet entier.'),
           t('« Passer au croquis », au clic droit, permet de dessiner sur le papier. Le croquis remplace le texte ; « Revenir au texte » fait l’inverse.'),
           t('« Vider le contenu », au clic droit, efface aussi la taille et le style choisis. La couleur du papier reste.'),

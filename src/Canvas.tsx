@@ -103,7 +103,7 @@ import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, 
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
-  textBoxHeight } from './board-rich-text-canvas';
+  resizedMindMapNode, textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
 import { drawAiMark } from './ai/ai-mark';
 import { isAiObject } from '../server/ai/object-mark.mjs';
@@ -3497,10 +3497,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (action?.kind === 'rotate-shape' && action.moved) {
             drawRotationAngle(context, !touched.current && hoverResize.current?.screen || grip, Number(action.angle.toFixed(1)));
           }
-        }
-        if (action?.kind === 'resize' && action.end !== action.grip && action.object.id === id && (object.type === 'sticky' || basicShape(object.type))) {
-          const { x, y } = !touched.current && hoverResize.current?.screen || toScreen(action.end, camera);
-          drawPointerValue(context, { x, y }, `${Math.round(object.w)} × ${Math.round(object.h)}`);
         }
         if (!sketch && !action && selected.size === 1 && canStartConnector(object)) drawConnectionPoints(context, shownFrame(object), camera);
         if (object.locked && !sketch) drawLockBadge(context, object, camera, lineObject(object) ? lineScreenEnds(object, objects, camera)[1] : undefined);
@@ -8355,6 +8351,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { x, y, w, h, points } = previewTable(action.object, settleTable(action.object, squeezed), writeTableStyle);
       return { x, y, w, h, points };
     }
+    // Un nœud de carte mentale s’arrête à son texte : sa lettre ne rétrécit pas, et rien ne s’y couperait sans se voir.
+    if (isMindMapNode(action.object)) {
+      const wanted = { ...action.object, ...patch };
+      const { w, h } = resizedMindMapNode(wanted, current.current.richTextFormats?.get(wanted.id), wanted);
+      return { x: wanted.x - (action.handle.includes('w') ? w - wanted.w : 0), y: wanted.y - (action.handle.includes('n') ? h - wanted.h : 0), w, h };
+    }
     if (action.textRevision === undefined || patch.fontSize !== undefined || patch.w === action.object.w) return patch;
     const object = { ...action.object, ...patch };
     return { ...patch, ...growText(object, fittedTextHeight(object, current.current.richTextFormats?.get(object.id))) };
@@ -10470,8 +10472,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (minScale > maxScale) return;
     const boundedScale = clamp(scale, minScale, maxScale);
     if (scale > 1 ? boundedScale <= 1 : boundedScale >= 1) return;
-    const w = object.w * boundedScale;
-    const h = object.h * boundedScale;
+    const size = { w: object.w * boundedScale, h: object.h * boundedScale };
+    const { w, h } = isMindMapNode(object) ? resizedMindMapNode(object, current.current.richTextFormats?.get(object.id), size) : size;
+    if (w === object.w && h === object.h) return;
     const x = center.x - w / 2;
     const y = center.y - h / 2;
     if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;

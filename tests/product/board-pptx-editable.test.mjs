@@ -84,6 +84,8 @@ test('editable PowerPoint refuses a whole affected frame when an element cannot 
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', textColor: '#1234' })), /hexadécimal/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, paint: 'none', fill: 'url(https://example.test)' })), /hexadécimal/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', fontSize: 0 })), /taille de texte/u);
+  // La taille d’un post-it « Auto » est un calcul : une lettre minuscule ne fait pas refuser tout l’export.
+  await renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', fontSize: 0.2, automaticSize: true }));
   await assert.rejects(renderEditableBoardPresentationPptx([slide('\uFFFF', [rect])]), /titre.*interdit en XML/u);
 });
 

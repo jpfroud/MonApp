@@ -128,3 +128,23 @@ test('un post-it en bande remplit sa hauteur, garde ses proportions, et s’écr
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.find(({ id }) => id === strip.id)).toMatchObject({ w: 350, h: 42 });
   await expect.poll(async () => sizeOf(await lastFrame(page), 'bande') / sizeOf(first, 'bande')).toBeCloseTo(0.5, 4);
 });
+
+test('un nœud de carte mentale tiré plus petit s’arrête à son texte', async ({ page }) => {
+  await Promise.all([watchText(page), registerByApi(page, 'Denis Nœud')]);
+  const node = { id: randomUUID(), type: 'rect', shape: 'rounded-rectangle', mindMapParentId: null, text: 'Une idée repère assez longue à lire', x: -120, y: -60, w: 240, h: 120 };
+  const board = await open(page, [node]);
+  const at = await show(page, board);
+  const saved = async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects[0];
+  const inside = at(0, 0), corner = at(125, 65), end = at(20, -50);
+  await page.mouse.click(inside.x, inside.y);
+  await page.mouse.move(corner.x, corner.y);
+  await expect(page.getByTestId('board-canvas')).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await saved()).w).toBeLessThan(200);
+  const { x, y, h } = await saved();
+  expect({ x, y }).toEqual({ x: node.x, y: node.y });
+  expect(h, 'trois lignes et leurs marges').toBeGreaterThan(60);
+  await expect.poll(async () => sizeOf(await lastFrame(page), 'repère')).toBe(17);
+});

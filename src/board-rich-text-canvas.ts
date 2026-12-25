@@ -330,6 +330,11 @@ export function convertedTextSize(note: BoardObject, change: Pick<BoardObject, '
   }
 }
 
+/** Un nœud redimensionné à la main garde la largeur choisie et s’arrête à son texte : sa lettre ne rétrécit pas. */
+export function resizedMindMapNode(object: BoardObject, format: BoardLabelTextFormat | null | undefined, size: Pick<BoardObject, 'w' | 'h'>) {
+  return fittedMindMapNode(object, format, size, Math.max(size.w, narrowestMindMapText));
+}
+
 /** Hauteur d’un bloc de texte autonome pour ce nombre de lignes. */
 export function textBoxHeight(object: BoardObject, lines: number) {
   const { fontSize, padding } = textStyle(object);
@@ -578,12 +583,14 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
 
 /** Au-delà de cette largeur, un nœud de carte mentale grandit en hauteur. */
 const mindMapTextWidth = 320;
+/** Largeur sous laquelle un nœud que l’on réduit ne descend pas, si son texte la remplit. */
+const narrowestMindMapText = 120;
 
 /** Taille qui montre tout le texte d’un nœud, jamais sous `least` : il s’élargit d’abord, puis passe à la ligne. */
-export function fittedMindMapNode(object: BoardObject, format: BoardLabelTextFormat | null | undefined, least: Pick<BoardObject, 'w' | 'h'>) {
+export function fittedMindMapNode(object: BoardObject, format: BoardLabelTextFormat | null | undefined, least: Pick<BoardObject, 'w' | 'h'>,
+  widest = Math.max(least.w, mindMapTextWidth)) {
   const source = normalizeBoardRichTextLines(object.text ?? '');
   const label = format?.label.basis === source ? format : plainLabelFormat(source);
-  const widest = Math.max(least.w, mindMapTextWidth);
   let { w, h } = least;
   if (!source.trim()) return { w, h };
   // La marge d’une forme dépend de sa taille : deux ou trois passages suffisent à la fixer.
