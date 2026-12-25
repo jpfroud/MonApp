@@ -60,7 +60,8 @@ const board = async name => { const { status, body } = await call(base, 'POST', 
 const intact = async list => { for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
 const sql = text => kube('-n', space, 'exec', 'monapp-postgres-0', '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
 const added = () => sql("SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? sql("SELECT string_agg(name, ' ' ORDER BY name) FROM cv_steps") : 'aucune';
-const serves = from => { const images = kube('-n', space, 'get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'jsonpath={range .items[?(@.status.phase=="Running")]}{.spec.containers[0].image} {end}').split(' ').filter(Boolean); return images.length === (several ? 2 : 1) && images.every(image => image.endsWith(`recette-${short(from)}`)); };
+// Un pod qui s’arrête ne sert déjà plus : le Service l’a quitté.
+const serves = from => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${short(from)}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
   const made = []; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();

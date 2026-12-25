@@ -1,6 +1,6 @@
 # Essayer Canevif sur PostgreSQL
 
-Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b40a9](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-52b40a9).
+Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b40a9](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-52b40a9), la huitième.
 
 **À lire avant d’installer : cette version part d’une base vide.**
 
@@ -10,11 +10,56 @@ Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b
 
 **Elle n’est pas prête pour la production.** L’essayer avec des données d’essai, dans Chrome, Edge ou Firefox.
 
-- [Sur un PC Windows, avec Docker](#essayer-sur-un-pc-windows-avec-docker)
-- [Sur un PC Windows, avec Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes)
-- [Sur OpenShift](#installer-sur-openshift)
+- [Ce qui est nouveau](#ce-qui-est-nouveau), et [ce que doit savoir la personne ou l’agent qui installe](#avant-dinstaller)
+- Installer : [Windows avec Docker](#essayer-sur-un-pc-windows-avec-docker), [Windows avec Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes), [OpenShift](#installer-sur-openshift)
 - [Revenir à la version d’avant](#revenir-à-la-version-davant)
-- [Ce qui n’est pas encore là](#limites)
+- [Quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus)
+- [Ce qui n’est pas encore là, et ce qui n’a pas été essayé](#limites)
+
+## Ce qui est nouveau
+
+Depuis `52b40a9`.
+
+**Pour tout le monde**
+
+- **Créer la suite sans souris.** `Alt` + `Maj` + une flèche pose le même objet, vide, de ce côté, déjà relié. Pour un visiteur qui peut modifier aussi.
+- **Un atelier survit à une coupure.** Présentation commune, vue guidée et sous-groupes reprennent après une coupure de réseau ou un redémarrage du serveur. L’animateur a 30 secondes pour revenir et retrouve la main ; personne d’autre ne la prend entre-temps. Une présentation en pause ne se découvre pas toute seule.
+- **La page se rétablit seule.** Si le serveur ne répond plus à une modification pendant 20 secondes, elle se reconnecte et la renvoie, sans doublon.
+- **« Une nouvelle version de Canevif est disponible »**, en bas de l’écran, dix à vingt-cinq minutes après une mise à jour. **Recharger** ou **Plus tard** : la page ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.
+- **Un appel de groupe coupé par une reconnexion le dit**, et se reprend d’un clic.
+
+**Corrigé**
+
+- Écrire très vite dans un tableau de cellules tout juste créé ne mélange plus deux cases.
+- Une lettre tapée juste après l’annulation d’un post-it vide ne se perd plus.
+- Dans un tableau dynamique tout juste choisi, la première lettre va dans la bonne colonne.
+- Prouver de nouveau son identité d’entreprise, dans un autre onglet, n’arrête plus la présentation et ne perd plus la frappe.
+- Après une déconnexion, aucun autre onglet ne garde votre dernière vue.
+- La vue d’un visiteur qui commence à voter ne part plus aux autres.
+
+**Pour l’exploitation**
+
+- **PostgreSQL seul** : SQLite est retiré.
+- **Kubernetes** : une seule base de fichiers pour OpenShift, Docker Desktop et les autres. Un fichier à remplir, sans autre outil que `oc` ou `kubectl`.
+- **Plusieurs pods, au choix** : mise à jour sans coupure, et service qui continue quand un pod tombe. Un seul pod reste la règle.
+
+## Avant d’installer
+
+| | Docker sur un PC | Kubernetes sur un PC | OpenShift |
+|---|---|---|---|
+| Pour | Essayer Canevif. **Commencer par là** | Essayer l’installation Kubernetes | Une recette à plusieurs |
+| Commande | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
+| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé | La vôtre |
+| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster | Projet neuf |
+| Retour à `52b40a9` | `canevif.ps1 -Retour` | Sans objet : rien n’y était installé | Rouvrir l’ancienne adresse |
+
+**Règles pour l’agent qui installe :**
+
+1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien.
+2. Avant de taper `OUI`, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
+3. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
+4. Si une commande échoue, lire son message et s’arrêter. Le script a déjà remis l’installation d’avant, ou dit comment la reprendre.
+5. L’installation est réussie quand le script affiche « est prêt », suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
 
 ## Essayer sur un PC Windows, avec Docker
 
@@ -128,7 +173,11 @@ Dans Docker Desktop : **Settings**, **Kubernetes**, **Enable Kubernetes**, et au
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 ```
 
-Canevif s’ouvre sur <https://localhost:8443>. **Si ce port est déjà pris**, par l’autre installation par exemple, le script s’arrête sans rien changer : ajouter `-Port 8444`.
+Canevif s’ouvre sur <https://localhost:8443>. **Si l’installation Docker tourne déjà, ce port est pris** : le script s’arrête sans rien changer. Ajouter alors `-Port 8444`, à cette commande et aux suivantes :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444
+```
 
 Créer votre compte, puis se confier l’administration générale :
 
@@ -141,7 +190,21 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateu
 - **« Reset Kubernetes Cluster », dans Docker Desktop, peut effacer ces données.** Aucune commande du script ne le fait.
 - Le script avertit si d’autres PC du réseau peuvent ouvrir Canevif. Dans ce cas, fermer le port dans le pare-feu de Windows.
 
-**Voir Canevif continuer quand un pod tombe** : ajouter `-PlusieursPods`, puis `-PlusieursPods -Demonstration`. C’est une installation à part, vide, sur <https://localhost:8445>. [Pas à pas](../../kubernetes/README.md#plusieurs-pods-sur-docker-desktop).
+### Voir Canevif continuer quand un pod tombe
+
+C’est une troisième installation, vide, à part des deux autres. Prévoir 6 Go de mémoire pour Docker Desktop.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
+```
+
+Canevif s’ouvre sur <https://localhost:8445>. Créer un compte et un tableau, l’ouvrir dans deux fenêtres, puis :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
+```
+
+La démonstration arrête net le pod qui tient votre tableau, puis remplace tous les pods, comme une mise à jour. Continuer d’écrire pendant ce temps : la page se reconnecte seule, le plus souvent en moins de dix secondes. À la fin, tout ce qui a été écrit est là, une seule fois. [Pas à pas](../../kubernetes/README.md#plusieurs-pods-sur-docker-desktop).
 
 [Le reste, et ce qui n’est pas prévu](../../kubernetes/README.md#docker-desktop-sous-windows).
 
@@ -209,7 +272,7 @@ curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 
 Une huitième préversion installée d’après son guide garde ses données dans SQLite : elles ne se reprennent pas. Si PostgreSQL y avait été ajouté, elle se met à jour sur place : [la marche à suivre](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus).
 
-**Un seul Canevif sert la base.** Une mise à jour de Canevif ou de PostgreSQL coupe donc le service quelques instants : il répond « 503 », puis reprend seul.
+**Un seul Canevif sert la base**, sauf si vous choisissez [plusieurs pods](plusieurs-pods.md). Une mise à jour de Canevif ou de PostgreSQL coupe donc le service quelques instants : il répond « 503 », puis reprend seul.
 
 Sauvegarder, restaurer, changer un mot de passe, installer l’administration générale : [Canevif sur PostgreSQL](postgresql.md). Une archive se fait chaque nuit **dans le cluster** ; la copier ailleurs est à votre charge.
 
@@ -224,11 +287,171 @@ Un lien visiteur ou une invitation ne marche que dans la version où il a été 
 
 Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d’aujourd’hui. Si la version récente a changé la forme de la base au point que l’ancienne ne sait plus la lire, le script le dit et laisse la version récente en service.
 
+## Quoi essayer, dans l’ordre
+
+Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `52b40a9` ?** Aller droit aux étapes 40 à 45, ce qui est nouveau.
+
+1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
+2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
+3. **Coller et déposer.** Glisser plusieurs images ensemble, puis un PDF et un fichier Word, depuis votre ordinateur. Double-cliquer sur le PDF pour le lire, puis essayer **Extraire les pages** et `Ctrl+Z`. Copier une liste mise en forme depuis Word ou une page web, puis `Ctrl+V`.
+4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
+5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre. Poser ensuite un **Tableau dynamique**, choisir **Suivre des tâches**, donner un état à deux lignes, ajouter la vue **Colonnes** et glisser une carte. Tirer une liaison d’un post-it vers une cellule.
+6. **Zones et grilles.** Choisir des post-it, clic droit, **Ajouter à › Zone**. La passer en grille, y poser un texte, supprimer un post-it, annuler. Supprimer la zone : choisir de garder ou non son contenu. Dans **Tableaux et zones**, poser un **Planificateur** et glisser un post-it d’une colonne à l’autre : son étiquette suit.
+7. **Visiteur.** Sur un tableau personnel, hors d’un salon, lancer un vote (**Animer › Vote**). Dans **Partager**, choisir **Peut modifier** pour **Toute autre personne avec le lien**. Ouvrir le lien dans la fenêtre privée, choisir un nom et un animal, écrire, voter, réagir avec le bouton du bas. Terminer le vote. Sans fermer la fenêtre du visiteur, passer le lien à **Peut voir** : ses outils disparaissent, l’adresse reste la même.
+8. **Partage.** La fenêtre **Partager** est plus courte : inviter, qui a accès, accès par le lien, **Copier le lien**. Inviter un collègue par son nom. Canevif n’envoie pas de courriel : il faut lui transmettre le lien. Sur le tableau du salon, essayer **Accès par le lien** : **Restreint**, puis **Membres de** votre espace de travail. Un lien pour visiteur y demande d’abord un réglage de l’administration de l’espace et la connexion d’entreprise.
+9. **À deux.** Déplacer un post-it lentement : l’autre personne le voit avancer. Écrire chacun dans un post-it : le texte de l’autre paraît pendant qu’il tape. Écrire en même temps dans le même : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
+10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
+11. **Plan et présentation.** Ouvrir le plan, choisir un objet, **Ajouter la sélection**, puis recommencer avec un autre objet. Masquer une étape, la révéler, puis **Présenter**. Appuyer sur **Faire suivre** : l’autre personne rejoint. Essayer **Passer la main**.
+12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Poser un texte, une forme, une image et un tableau ; double-cliquer dans une case pour y écrire. Recharger la page : tout est encore là. L’autre personne ne voit que des contours. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
+13. **Vote.** **Animer › Vote › Lancer un vote**, essayer **Une partie du tableau**, voter, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
+14. **Exporter et retrouver.** `Ctrl+E` ouvre toutes les formes d’export. Dans **Options du tableau › Historique des versions**, enregistrer une version, supprimer un objet, puis le récupérer depuis cette version.
+15. **Dessiner et tourner.** Dessiner (`D`), effacer une partie d’un trait à la gomme, terminer. Tourner le croquis, puis une forme, en tirant juste à l’extérieur d’un coin.
+16. **Carte mentale.** Écrire l’idée centrale, `Tab` pour une sous-idée, `Entrée` pour une idée voisine. Glisser une branche sur une autre idée. La supprimer, puis annuler.
+17. **Actions, aide et clavier.** Ouvrir la fenêtre des actions (l’éclair, en haut à gauche) et écrire « ajouter 10 post-it ». Ouvrir l’aide, puis la liste des raccourcis. Parcourir les objets avec `Alt+→`.
+18. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un vrai téléphone : aucun n’a servi pendant nos essais. Laisser le doigt appuyé sur un objet, puis choisir **Choisir plusieurs**. Ajouter une photo.
+19. **Relier en écrivant.** Écrire dans un post-it et, sans en sortir, tirer un des points qui l’entourent vers un autre objet. Le texte reste, la liaison se pose.
+20. **Administration générale**, installée d’office sous Windows : [les étapes](#administration-générale).
+21. **Verrou réservé aux animateurs.** Au clic droit sur une image, **Verrouiller › Seuls les animateurs peuvent déverrouiller**. L’autre personne ne peut plus la libérer. Chez vous, essayer **Déplacer sans déverrouiller**, puis **Supprimer malgré le verrou** et `Ctrl+Z` : elle revient verrouillée.
+22. **Façonner un trait.** Relier deux formes par un trait coudé, le choisir et tirer un segment. **Tracé automatique** lui rend son premier dessin. Poser une forme sur le chemin d’un trait non façonné : il la contourne.
+23. **Écrire vite.** Créer des post-it à la suite avec `Tab`, en écrivant sans attendre, accents compris : rien ne doit manquer.
+24. **Invitation.** Ouvrir un lien d’invitation dans un navigateur sans session, se connecter : l’écran **Votre invitation** revient, et rien n’est accepté avant **Rejoindre**.
+25. **Coupure.** Couper le réseau quelques secondes : la page le dit aussitôt, puis repart seule.
+26. **Zone et carte mentale.** Dessiner une zone (`F`) autour de la carte de l’étape 16, puis déplacer la zone : la carte suit. Ajouter une idée avec `Tab` : elle suit aussi. Glisser ensuite la carte dans la grille de l’étape 6, puis déplacer la grille : tout suit.
+27. **Dernier éditeur.** Choisir une forme, une carte et une image, puis **Afficher le dernier éditeur** dans la barre ou au clic droit. Les masquer de la même façon.
+28. **IA, si elle est branchée.** Choisir cinq post-it, **IA › Regrouper par thème**, changer un titre, poser, puis `Ctrl+Z`. En haut de la barre de gauche, ouvrir **Assistant IA** : essayer **Idées en post-it**, **Compte rendu** et **Question**.
+29. **À deux langues.** Vous en français, l’autre personne en anglais, sur le même tableau : écrire, voter, ouvrir les menus. Chacun lit Canevif dans sa langue, et les textes du tableau ne changent pas. Refaire l’étape 7 avec un visiteur en anglais.
+30. **Reprendre où l’on était.** Zoomer dans un coin du tableau, revenir à l’accueil, rouvrir le tableau : même endroit, même zoom. Recharger la page : pareil. Avec l’autre compte, le tableau s’ouvre à sa propre place.
+31. **Dupliquer.** Choisir un post-it, puis `Ctrl+D` trois fois : une rangée régulière, rien par-dessus. Recommencer avec plusieurs objets choisis, puis avec une zone et son contenu. `Ctrl+Z` retire une copie à la fois.
+32. **Créer la suite.** Choisir un post-it et passer sur un de ses points : un aperçu pâle paraît. Cliquer : un post-it vide se pose à côté, relié, prêt à écrire. Tirer un point dans le vide : choisir **Même objet**, un autre post-it, une forme, ou **Garder libre**.
+33. **Sans animer.** Après un vote terminé, ouvrir **Vote** chez l’autre personne et chez un visiteur : **Afficher la page de résultats**, puis **Afficher les votes**. Chez un visiteur qui peut modifier, **Présenter** : votre écran ne bouge pas. Avec `C`, il commente un post-it.
+34. **Fluidité.** À deux, bouger la souris, déplacer un post-it, utiliser le pointeur laser, suivre la vue de l’autre : le mouvement est régulier.
+35. **Modèles.** À l’accueil, ouvrir les **Modèles**. Choisir un but, puis une façon de travailler, chercher « rétro » ou « risques », créer un tableau et y modifier un texte.
+36. **Recadrer une icône.** Poser une icône, la recadrer, zoomer à 400 % : elle reste nette. Changer sa couleur : le cadrage reste. La recadrer de nouveau, puis **Image entière** : elle revient complète.
+37. **Réactions de loin.** Survoler un post-it, **Ajouter une réaction**, puis dézoomer : la pastille suit l’échelle et reste jusqu’à 30 %. La survoler donne les noms.
+38. **Verrou discret.** Verrouiller deux objets : au repos, aucun cadenas. En choisir un : le cadenas paraît, et sa barre le déverrouille. Tracer un cadre autour des deux seuls : il les prend. Tracer un cadre qui touche aussi un objet libre : il laisse les verrouillés. Avec `Ctrl+Maj`, il prend tout.
+39. **`Maj`+clic sur un tableau.** Choisir un post-it, puis `Maj`+clic sur le bord d’un tableau de cellules : les deux sont choisis. Recommencer : le tableau est retiré.
+40. **Suite au clavier.** Choisir un post-it, puis `Alt`+`Maj`+`→` : un post-it vide paraît à droite, relié et choisi. Écrire, `Échap`, puis `Alt`+`Maj`+`↓`. `Ctrl+Z` retire la dernière suite. Recommencer chez un visiteur qui peut modifier.
+41. **Écrire sans attendre.** Créer un tableau de cellules et y taper aussitôt, avec `Tab` entre les cases : chaque mot reste dans la sienne. Créer un post-it, `Ctrl+Z`, puis taper aussitôt : la frappe n’est pas perdue.
+42. **Atelier coupé.** À deux PC, **Présenter**, puis **Faire suivre**. Couper le réseau de la personne qui présente pendant dix secondes : l’autre garde la présentation, et la première reprend la main à son retour.
+43. **Identité renouvelée**, si la connexion d’entreprise est branchée. Pendant une présentation, prouver de nouveau son identité dans un autre onglet : la présentation continue.
+44. **Un pod qui tombe**, avec Kubernetes : [la démonstration](#voir-canevif-continuer-quand-un-pod-tombe).
+45. **Revenir, puis reprendre.** Jouer `-Retour`, retrouver vos anciens tableaux, puis relancer la commande d’installation : les nouveaux sont là.
+
+Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
+
+## L’IA, si elle est branchée
+
+Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage, l’interface n’en montre aucune trace. [La brancher](ia-installation.md), ou [sur un PC](#avec-une-ia-compatible-openai).
+
+| Où | Quoi | Ce qui part |
+|---|---|---|
+| Objets choisis, bouton **IA** de leur barre | Résumer, regrouper par thème ou par ton, proposer un titre, corriger l’orthographe, réécrire, raccourcir, traduire | Le texte de ces objets |
+| Un nœud de carte mentale choisi, **IA › Prolonger la branche** | Des sous-idées | Ce nœud, ceux qui mènent à lui et ses sous-nœuds |
+| **Assistant IA**, en haut de la barre de gauche ; au téléphone, dans **Plus d’outils** | Post-it, carte mentale, schéma, organigramme ou tableau | Votre demande seule |
+| **Assistant IA › Compte rendu** ou **Question** | Un compte rendu à relire, ou une réponse avec renvoi aux objets | Le texte de tout le tableau que vous voyez, et les totaux des trois derniers votes terminés |
+
+- **Ne part jamais** : un contenu de mode privé, une étape qui vous est masquée, une carte liée venue d’un autre tableau, l’auteur d’un objet, un commentaire, une image. Un nom écrit dans un texte part avec lui.
+- **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
+- **Pendant un mode privé**, elle est refusée.
+- **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `MONAPP_AI_PERSONAL_BOARDS` à `0`.
+
+## Ouvrir un lien visiteur quand la connexion est obligatoire
+
+Un tableau personnel n’a besoin de rien de plus que **Partager**. Si un espace impose la connexion d’entreprise, l’exploitation, puis le propriétaire de l’espace, puis celui du tableau ont chacun un geste à faire, dans cet ordre : [les trois gestes](administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Qui tient le lien entre alors sans passer par la connexion d’entreprise, sur ce seul tableau.
+
+## Administration générale
+
+Il y a deux administrations :
+
+- **celle d’un espace**, pour son propriétaire : ouvrir l’espace depuis l’accueil, puis **Administration de l’espace** ;
+- **l’administration générale**, pour toute l’installation : espaces, comptes, règle des liens visiteurs, journal. Elle est en bas de la colonne de gauche de l’accueil, pour les personnes désignées seulement. **Elles voient le nom et l’adresse de tous les comptes**, mais aucun tableau.
+
+Sous Windows, les deux scripts l’installent et demandent qui la tient. Sur OpenShift, elle est absente tant que l’exploitation ne l’a pas [installée](postgresql.md#installer-une-fonction-facultative), puis [confiée à quelqu’un](administration-generale.md#activer). Une fois installée, elle ne s’enlève pas.
+
+Essayer : limiter les liens visiteurs à la lecture, suspendre un compte d’essai, le réactiver, lire le journal.
+
+## Défauts connus
+
+Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cette version ; les autres étaient dans la huitième.
+
+**Un contenu se perd**
+
+- **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
+
+- **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
+
+**Une commande surprend**
+
+- **Mise à jour à un seul pod** *(nouveau)* : Canevif répond « 503 » quelques instants, puis les pages reprennent seules. À plusieurs pods, le service continue.
+- **Animateur qui ne revient pas** *(nouveau)* : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
+- **Session fermée depuis un autre appareil** *(nouveau)* : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
+- **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
+- **Suite reliée au clavier, chez un visiteur** *(nouveau)* : un lecteur d’écran n’entend pas « Objet relié créé ».
+- **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
+- **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
+- **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
+- **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
+- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Tout révéler**, rien ne se perd ni ne se double.
+- **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
+- **`Ctrl+D` deux fois sur le même original** : si l’on revient choisir l’original, la seconde copie se pose exactement sur la première. *En attendant* : la déplacer. Après un `Ctrl+D`, c’est la copie qui est choisie, et la rangée continue.
+- **Icône recadrée avec une version d’avant** : elle reste floue. *En attendant* : la recadrer de nouveau et valider sans rien changer. Une copie faite avec l’ancienne version reste une image.
+- **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.
+- **Votes vus par un lien en lecture** : ils se mettent à jour toutes les 20 secondes.
+- **Grand SVG recadré** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
+- **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
+- **Planificateur en PowerPoint modifiable** : le contour tireté ou pointillé d’une colonne devient plein. Une colonne retirée du plan part quand même avec son planificateur.
+- **Consigne d’une étape** : pas de liste dans une liste. Une consigne déjà écrite dont les lignes commencent par « 1. » s’affiche en liste. Sous Firefox, un style coupé juste avant Entrée peut revenir à la ligne suivante.
+- **Long texte d’un visiteur** : au-delà d’environ 1 000 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
+- **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
+- **Molette sur un tableau de cellules** : elle ne fait rien quand le pointeur est juste sur la ligne qui sépare deux rangées. *En attendant* : déplacer un peu le pointeur.
+- **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
+- **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
+- **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
+- **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
+- **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.
+- **Ligne figée** : quand on a fait défiler un tableau de cellules, les poignées du bord disparaissent jusqu’au retour en haut.
+- **Mot de passe oublié** : personne ne peut revenir seul dans son compte. L’exploitation donne un mot de passe provisoire avec une [commande du serveur](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/sso-installation.md).
+- **Objet créé ou feuille importée au-dessus d’un tableau** : il entre dans une cellule, et le tableau grandit autour de lui. C’est voulu, mais une feuille importée peut doubler la taille du tableau. *En attendant* : se placer sur un endroit vide avant d’importer, ou annuler.
+- **Image de plus de 20 millions de pixels** : elle est refusée. Si le tableau en contenait déjà une, elle garde sa place mais ne s’affiche plus. *En attendant* : la réduire, puis la poser de nouveau.
+- **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
+- **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
+
+- **Anglais, restes de français** : la petite image d’un tableau à l’accueil garde « Étape masquée ». Un tableau affiché dans un autre site suit la langue du navigateur, pas votre choix.
+- **Visiteur et planificateur** : un visiteur ne déplace pas une zone qui entoure un planificateur.
+- **Visiteur et carte rangée dans une grille** : il ne peut pas y ajouter d’idée.
+- **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.
+- **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition. Une correction faite après cette réouverture se perd si l’on ferme par la croix.
+- **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.
+
+## Pas encore comme Mural
+
+Ces points sont prévus ou attendent une décision. Il n’est pas utile de les signaler. [Relevé complet](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/project/ecarts-mural.md).
+
+- **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**, pas de modèles, pas de panneau qui réunit tous les commentaires.
+- **SVG importé** : il devient une image, nette jusqu’à 400 % à sa taille de pose.
+- **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
+- **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
+- **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
+- **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
+- **Invitations** : aucun courriel n’est envoyé.
+- **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
+- **PDF** : le texte y est une image ; il ne se cherche pas et ne se copie pas.
+
+## Taille d’une installation
+
+Sur PostgreSQL, un pod reste à l’aise jusqu’à 750 personnes connectées environ, et sature entre 1 000 et 1 500. À 120 personnes qui écrivent sur un même tableau, une modification est confirmée en 0,1 à 0,2 seconde, dix-neuf fois sur vingt. C’étaient des clients d’essai, sur une seule machine et sans réseau : commencer par un groupe pilote. [Détail des mesures](capacite.md).
+
+Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l’annuaire, 2 000 groupes de 2 000 membres.
+
 ## Limites
 
 - **La reprise des anciens tableaux n’existe pas**, sauf en les exportant puis en les important un par un.
 - **Un seul pod Canevif, sauf si vous en choisissez plusieurs** : [quand et comment](plusieurs-pods.md). Éprouvé sur un Kubernetes jetable, jamais sur OpenShift ; les appels de groupe demandent un seul pod. PostgreSQL reste seul, sans secours automatique.
 - **Restent désactivés jusqu’à votre décision** : l’entrée d’une personne extérieure à l’espace par l’accès général, l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale.
-- **Pas essayé** : Windows, Docker Desktop et son pare-feu, le Kubernetes de Docker Desktop, un vrai cluster OpenShift, un vrai Safari.
+- **Appels de groupe** : ils demandent un relais à installer à part, et un seul pod.
+- **Administration à plusieurs** (administrateurs, invités, membres désactivés) : installée avec l’administration générale sous Windows ; ailleurs, [sur décision](administration-avancee.md).
+- **Relu par personne d’humain** : la sécurité de cette version a été relue par des agents, et l’anglais par personne dont c’est la langue.
+- **Pas essayé** : un vrai Windows, Docker Desktop et son pare-feu, le Kubernetes de Docker Desktop, un vrai cluster OpenShift, un cluster à plusieurs nœuds, un vrai Safari, un vrai téléphone, un vrai fournisseur d’identité, un vrai modèle d’IA, un appel de groupe avec cette image. Les deux scripts Windows ont été joués pour de vrai dans PowerShell 7 sous Linux. Sur une machine Windows de GitHub, ils ne l’ont été qu’avec un `docker` et un `kubectl` imités.
 
 @CONTROLES@
