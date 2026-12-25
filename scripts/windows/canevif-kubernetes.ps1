@@ -2,7 +2,8 @@
 Canevif @COURT@ sur le Kubernetes de Docker Desktop. Une seconde façon de l'essayer, à côté de canevif.ps1 : ses données sont à part,
 et rien de l'installation faite par canevif.ps1 n'est lu ni touché. Depuis le dossier du ZIP :
 
-  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1               installer, ou mettre à jour
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1               installer, ou mettre à jour depuis ce dossier
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour  télécharger la dernière préversion publiée, et l'installer
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444    sur un autre port, si 8443 est pris
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr   confier l'administration générale à ce compte
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Retour       revenir à la version d'avant, et inversement
@@ -21,6 +22,8 @@ Aucune commande d'ici ne les supprime ; « Reset Kubernetes Cluster », dans Doc
 [CmdletBinding(DefaultParameterSetName = 'Installer')]
 param(
   [Parameter(ParameterSetName = 'Retour', Mandatory = $true)][switch]$Retour,
+  # Reconnaît seul une installation à plusieurs pods.
+  [Parameter(ParameterSetName = 'MettreAJour', Mandatory = $true)][switch]$MettreAJour,
   [Parameter(ParameterSetName = 'Desinstaller', Mandatory = $true)][switch]$Desinstaller,
   [Parameter(ParameterSetName = 'Administrateur', Mandatory = $true)][string]$Administrateur,
   [Parameter(ParameterSetName = 'Demonstration', Mandatory = $true)][switch]$Demonstration,
@@ -36,6 +39,10 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ancien-nom.ps1'))) { Write-Host 'ARRÊT : ancien-nom.ps1 manque. Décompresser de nouveau tout le ZIP.'; exit 1 }
 . (Join-Path $PSScriptRoot 'ancien-nom.ps1')
+if ($MettreAJour) {
+  if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'mise-a-jour.ps1'))) { Write-Host 'ARRÊT : mise-a-jour.ps1 manque. Décompresser de nouveau tout le ZIP.'; exit 1 }
+  . (Join-Path $PSScriptRoot 'mise-a-jour.ps1')
+}
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
 $version = '@COURT@'
@@ -450,6 +457,26 @@ function En-Place {
   return $true
 }
 
+# La version posée dans un espace du cluster, et si elle répond ; rien s'il n'y en a pas. Le paramètre masque $espace, que lisent les fonctions appelées.
+function Pose-Dans([string]$espace) {
+  if (-not (En-Place)) { return }
+  $famille = Famille-En-Place
+  $PlusieursPods = $espace -eq 'canevif-pods'
+  $images = @((Kube-Objet @('-n', $espace, 'get', 'deployment', $famille)).spec.template.spec.containers | Where-Object { $_.name -eq $famille } | ForEach-Object { $_.image })
+  if ("$images" -notmatch '^(docker\.io/(library/)?)?canevif:recette-([0-9a-f]{7})$') { throw "La version installée dans l'espace « $espace » est inconnue : $images. Rien n'a été fait." }
+  return @{ espace = $espace; version = $Matches[3]; sert = (Sert $famille) }
+}
+function Chercher-MiseAJour {
+  $espaces = if ($PlusieursPods) { @('canevif-pods') } else { @('canevif', 'canevif-pods') }
+  $posees = @($espaces | ForEach-Object { Pose-Dans $_ })
+  if (-not $posees.Count) { throw 'Canevif n''est pas installé dans ce cluster. L''installer d''abord, sans -MettreAJour.' }
+  $choisie = $posees[(Choisir @($posees | ForEach-Object { if ($_.espace -eq 'canevif-pods') { "Kubernetes à plusieurs pods, $($_.version)" } else { "Kubernetes à un pod, $($_.version)" } }))]
+  if ($choisie.espace -eq 'canevif-pods') { $script:optionsSuivantes += '-PlusieursPods' }
+  if ($Contexte -ne 'docker-desktop') { $script:optionsSuivantes += @('-Contexte', $Contexte) }
+  if ($AutreCluster) { $script:optionsSuivantes += '-AutreCluster' }
+  return (Preparer-MiseAJour $choisie.version $choisie.sert)
+}
+
 function Installer {
   if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Le port doit être compris entre 1024 et 65535.' }
   $fichiers = Verifier-Fichiers
@@ -529,11 +556,15 @@ function Desinstaller {
 $verrou = New-Object System.Threading.Mutex $false, 'Local\Canevif-Kubernetes'
 $tenu = $false
 $code = 0
+# Pour -MettreAJour : le dossier de la version à installer, une fois téléchargée et vérifiée, et les options de l'installation en place.
+$suivante = ''
+$script:optionsSuivantes = @()
 try {
   try { $tenu = $verrou.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $tenu = $true }
   if (-not $tenu) { throw 'Ce script tourne déjà dans une autre fenêtre.' }
   Verifier-Cluster
   if ($Retour) { Revenir }
+  elseif ($MettreAJour) { $suivante = Chercher-MiseAJour }
   elseif ($Desinstaller) { Desinstaller }
   elseif ($Demonstration) { Demontrer }
   elseif ($Administrateur) {
@@ -543,4 +574,8 @@ try {
   } else { Installer }
 } catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }
 finally { if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
+if ($suivante -and -not $code) {
+  try { Installer-MiseAJour $suivante 'canevif-kubernetes.ps1' $script:optionsSuivantes; $code = $LASTEXITCODE }
+  catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }
+}
 exit $code

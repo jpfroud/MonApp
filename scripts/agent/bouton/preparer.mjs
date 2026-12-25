@@ -50,6 +50,7 @@ if (controlled) {
   // Le guide d’une version à l’ancien nom ne doit pas partir avec une version renommée (lot 80), dont les commandes ont changé.
   if (existsSync(join(root, next)) && run('git', ['ls-tree', '--name-only', commit, 'server/former-installation.mjs']).trim()) stop(`${next} doit d’abord remplacer guide-preversion.md : ${short} porte les nouveaux noms.`);
   page = read('docs/operations/page-preversion.md').trimEnd();
+  if (page.includes('@COURT@')) stop('docs/operations/page-preversion.md a encore un repère à remplir.');
   checks = read('docs/operations/controles-preversion.md');
   if (page.split(/\r?\n/u).at(-1) !== `Commit ${commit}` || !page.includes(`/${tag}/`)) stop(`docs/operations/page-preversion.md ne décrit pas ${short}.`);
   // Des résultats relevés sur un autre commit ne doivent jamais être publiés avec celui-ci.
@@ -120,6 +121,9 @@ Commit ${commit}`;
   const tried = /rejoué|été (?:essayé|vérifié)|: essayé/u;
   // Les essais racontés par le guide ont porté sur un autre commit : leurs phrases sont retirées.
   guide = guide.split('\n').map(line => line.replaceAll(' : essayé, ', ' : ').split(/(?<=\.) /u).filter(sentence => !tried.test(sentence)).join(' ')).join('\n');
+  // La mise à jour automatique ne prend qu’une version contrôlée : ici, la commande à coller en installerait une autre. Reste le ZIP à la main.
+  guide = guide.replace(/^\*\*Sous Windows : une seule commande\.\*\*[^]*?(?=^\*\*Avec le ZIP, à la main\.\*\*)/mu, '');
+  if (guide.includes('mise-a-jour.ps1')) stop('Le guide propose encore la mise à jour automatique.');
   guide = guide.replace(/^# .+$/mu, title => `${title}\n\n${warning} Lire d’abord [ce qui n’a pas été vérifié](#contrôles-de-ce-paquet).`);
 }
 
@@ -156,6 +160,8 @@ if (languages) stop('Une langue système est installée dans l’image : l’acc
 
 const config = JSON.parse(run('tar', ['-xOf', join(built, 'paquet/canevif-linux-amd64.tar'), 'manifest.json']))[0].Config.match(/[0-9a-f]{64}/u)[0];
 const count = severity => flaws.filter(flaw => flaw.Severity === severity).length;
+// Lue par -MettreAJour, scripts/windows/mise-a-jour.ps1 : sans elle, aucune installation ne prend cette version.
+if (controlled) page += '\n\n<!-- canevif:controlee -->';
 page += `
 
 ---

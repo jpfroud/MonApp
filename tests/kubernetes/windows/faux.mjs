@@ -63,6 +63,7 @@ function renamed(place, rest) {
   cluster.famille = family;
   return false;
 }
+function containers(name, version) { return { template: { spec: { containers: [{ name, image: `canevif:recette-${version}` }] } } }; }
 function several([verb, kind, name, ...more]) {
   const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
   const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`canevif-${group.version}-${group.rang += 1}`); };
@@ -87,7 +88,7 @@ function several([verb, kind, name, ...more]) {
   else if (verb === 'get' && kind === 'deployment') {
     if (group.manque > 0 && !(group.manque -= 1)) fresh();
     const ready = group.attendre > 0 ? 1 : group.noms.length;
-    say(group.version && { metadata: { generation: 1, annotations: { 'canevif/pose-par': 'canevif-kubernetes.ps1' } }, spec: { replicas: group.voulus },
+    say(group.version && { metadata: { generation: 1, annotations: { 'canevif/pose-par': 'canevif-kubernetes.ps1' } }, spec: { replicas: group.voulus, ...containers(group.famille, group.version) },
       status: { observedGeneration: 1, updatedReplicas: group.voulus, replicas: group.voulus, availableReplicas: ready } });
     if (group.attendre > 0) group.attendre -= 1;
   } else if (verb === 'get' && kind === 'pods') say(all.includes('-l') && { items: group.noms.map(pod => ({ metadata: { name: pod }, status: { conditions: [{ type: 'Ready', status: 'True' }] } })) });
@@ -99,7 +100,7 @@ function several([verb, kind, name, ...more]) {
 }
 function single(rest) {
   const [verb, kind, name] = rest;
-  const deployment = cluster.pose && { metadata: { generation: 1, annotations: cluster.pose.marque ? { 'canevif/pose-par': cluster.pose.marque } : { autre: '1' } },
+  const deployment = cluster.pose && { metadata: { generation: 1, annotations: cluster.pose.marque ? { 'canevif/pose-par': cluster.pose.marque } : { autre: '1' } }, spec: containers(cluster.pose.famille, cluster.pose.version.replace(/-\d+$/u, '')),
     status: { observedGeneration: 1, updatedReplicas: 1, replicas: 1, availableReplicas: cluster.pose.attendre > 0 ? 0 : 1 } };
   if (verb === 'get' && kind === 'nodes') say('node/docker-desktop');
   else if (verb === 'get' && kind === 'namespace') say({ metadata: { uid: cluster.uid } });

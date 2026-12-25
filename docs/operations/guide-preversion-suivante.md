@@ -62,7 +62,26 @@ Depuis `aa058e7`.
 
 ## Mettre à jour depuis `aa058e7`
 
-Vos comptes, vos tableaux et vos réglages sont gardés. Sous Windows, le script copie d’abord la base ; sur OpenShift, suivre [Passer aux nouveaux noms](passage-ancien-nom.md). Télécharger le ZIP, ouvrir PowerShell dans son dossier, puis :
+Vos comptes, vos tableaux et vos réglages sont gardés. Sous Windows, le script copie d’abord la base ; sur OpenShift, suivre [Passer aux nouveaux noms](passage-ancien-nom.md).
+
+**Sous Windows : une seule commande.** Ouvrir PowerShell, coller cette ligne, puis Entrée. Aucun ZIP à télécharger à la main :
+
+```text
+& { $ErrorActionPreference = 'Stop'; $v = '@COURT@'; $n = "canevif-essai-$v.zip"; $u = "https://github.com/jpfroud/MonApp/releases/download/recette-canevif-$v"; $c = Join-Path $HOME "Canevif/canevif-$v"; if (Test-Path $c) { $c += Get-Date -Format '-yyyyMMdd-HHmmss' }; $z = [IO.Path]::GetTempFileName(); try { $s = curl.exe -fsSL --proto '=https' "$u/SHA256-TELECHARGEMENTS.txt"; curl.exe -fL --proto '=https' -o $z "$u/$n"; if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance.' }; $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($z))) -replace '-'; if (@($s) -notcontains "$h  $n") { throw 'Somme absente ou fausse : rien n a ete lance.' }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($z, $c) } finally { Remove-Item $z }; powershell -ExecutionPolicy Bypass -File (Join-Path $c 'mise-a-jour.ps1') }
+```
+
+Elle télécharge cette version dans le dossier `Canevif` de votre compte Windows, compare sa somme à celle qui est publiée, et s’arrête si elle diffère. Elle reconnaît ensuite votre installation et la met à jour avec la même option qu’à l’origine. Si ce PC en a plusieurs, elle demande laquelle.
+
+**Les fois suivantes, encore plus court**, depuis le dossier de cette version, `Canevif\canevif-@COURT@`, ou de toute version suivante :
+
+| Installé avec | Télécharger la dernière préversion et l’installer |
+|---|---|
+| Kubernetes, à un ou plusieurs pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
+| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour` |
+
+Déjà à jour, le script le dit et ne change rien. Une version publiée « non contrôlée » n’est jamais prise ainsi.
+
+**Avec le ZIP, à la main.** Utile si PowerShell n’atteint pas Internet. Le télécharger, ouvrir PowerShell dans son dossier, puis :
 
 ```text
 Expand-Archive canevif-essai-@COURT@.zip -DestinationPath canevif-@COURT@

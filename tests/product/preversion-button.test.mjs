@@ -146,6 +146,7 @@ test('la version contrôlée reprend l’image gardée, puis passe de brouillon 
   assert.match(ready.publication.body, new RegExp(`Commit ${commit}`, 'u'));
   assert.match(ready.guide, /Tout va bien/u);
   assert.doesNotMatch(ready.publication.body + ready.guide, /reconstruite|non contrôlée/u);
+  assert.match(ready.publication.body, /<!-- canevif:controlee -->/u, 'la mise à jour automatique peut la prendre');
   assert.ok(state.calls.every(call => call.startsWith('GET ')), 'la préparation ne fait que lire');
   assert.equal(publish(ready.out).code, 0);
   const [release] = state.releases;
@@ -233,6 +234,7 @@ test('l’état non contrôlé dit d’abord ce qui manque, avec la CI de son pr
   const ready = prepare(latest);
   assert.equal(ready.code, 0, ready.text);
   const { body } = ready.publication;
+  assert.doesNotMatch(body + ready.guide, /canevif:controlee|mise-a-jour\.ps1/u, 'jamais prise par la mise à jour automatique');
   assert.match(body, /^\*\*Version non contrôlée\*\*/u);
   assert.match(body, /le retour à une version plus ancienne\*\* : il n’a pas été essayé/u);
   assert.match(body, /runs\/30\) : \*\*pas réussie\*\*, jouée sur ce commit fusionné avec la branche par défaut\. Tâches : 1 en réussite, 1 en échec, 1 non terminées ou non jouées\. En échec : firefox 2\./u);

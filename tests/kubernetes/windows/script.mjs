@@ -11,13 +11,14 @@ import { delimiter, join, relative, sep } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { prepareHttps } from '../../../server/https.mjs';
+import { fakePublication, placeUpdater } from '../../windows/fausse-publication.mjs';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif-ps-'));
 const bin = join(root, 'bin'), windows = process.platform === 'win32';
 const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), ccccccc: 'c'.repeat(40) };
 const uid = '11111111-2222-3333-4444-555555555555';
-let port, server, profile, count = 0;
+let port, server, profile, publication, count = 0;
 
 const cluster = () => JSON.parse(readFileSync(join(bin, 'cluster.json'), 'utf8'));
 const change = values => writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ ...cluster(), ...values }));
@@ -41,6 +42,7 @@ async function play(version, ...options) {
 const install = version => play(version, '-Port', String(port));
 
 before(async () => {
+  publication = await fakePublication();
   mkdirSync(bin);
   cpSync(new URL('faux.mjs', import.meta.url), join(bin, 'faux.mjs'));
   for (const name of ['kubectl', 'docker']) {
@@ -51,6 +53,7 @@ before(async () => {
     const folder = join(root, version);
     cpSync(join(repository, 'kubernetes'), join(folder, 'kubernetes'), { recursive: true });
     cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
+    placeUpdater(publication, repository, folder);
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
     writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
     const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
@@ -66,7 +69,7 @@ before(async () => {
 });
 const listen = () => new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
 const close = async () => { if (server?.listening) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); };
-after(async () => { await close(); rmSync(root, { recursive: true, force: true }); });
+after(async () => { await close(); await publication.close(); rmSync(root, { recursive: true, force: true }); });
 beforeEach(async () => {
   await close();
   // Windows ne laisse pas déplacer ce dossier : l’essai s’y joue, et seulement sur une machine de CI, qui n’a pas de vrai Canevif.
@@ -256,4 +259,34 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   assert.equal(back.code, 0, back.output);
   assert.deepEqual([cluster().pose.version, cluster().pose.famille], [a, formerName]);
   assert.ok(!calls().some(call => /persistentvolumeclaim|secret/u.test(call.join(' ')) && call.includes('delete')));
+});
+
+test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods, et n’en crée pas une autre', async () => {
+  publication.clear();
+  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
+  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
+  const none = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(none.code, 1);
+  assert.match(none.output, /n'est pas installé/u);
+
+  assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
+  await listen();
+  const done = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(done.code, 0, done.output);
+  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
+  const same = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(same.code, 0, same.output);
+  assert.match(same.output, /déjà à jour : bbbbbbb/u);
+  assert.ok(!did('apply') && !did('load'));
+
+  // Deux installations : la question se pose, et rien ne change sans réponse.
+  await close();
+  assert.equal((await install('aaaaaaa')).code, 0);
+  const asked = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(asked.code, 1);
+  assert.match(asked.output, /1\. Kubernetes à un pod, aaaaaaa[^]*2\. Kubernetes à plusieurs pods, bbbbbbb[^]*Rien n'a été fait/u);
+  assert.match((await play('aaaaaaa', '-MettreAJour', '-PlusieursPods')).output, /déjà à jour/u);
+  change({ pose: { ...cluster().pose, marque: 'autre' }, pods: { ...cluster().pods, version: '' } });
+  assert.match((await play('aaaaaaa', '-MettreAJour')).output, /n'a pas installé/u);
+  rmSync(join(root, 'canevif-bbbbbbb'), { recursive: true, force: true });
 });

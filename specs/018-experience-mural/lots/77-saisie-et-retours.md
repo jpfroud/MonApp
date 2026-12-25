@@ -85,7 +85,20 @@ Retour du propriétaire : la fenêtre « Modèles » montrait trois barres, et d
 - **Essai général** (`window-scrollbars`) : ouvre chaque commande du tableau, l’accueil, le compte et l’administration, barres visibles, en 1920 × 910, 1366 × 768 et 1093 × 614 (zoom 125 %). 61 fenêtres et panneaux du tableau. Sans la correction, il relève 33 défauts.
 - **Exceptions** : un champ de texte et la grille de l’éditeur de tableau gardent leur barre. **Supposé** pour la grille : dépliée, sa barre horizontale sortirait de l’écran.
 
+### 8. Mettre à jour en une commande, pour la onzième
+
+Retour du propriétaire sur la dixième : « Pourquoi il faut que je récupère un zip ? »
+
+- **`-MettreAJour`**, dans `canevif.ps1` et `canevif-kubernetes.ps1` : trouve la dernière préversion contrôlée, la télécharge à côté, vérifie sa somme, la décompresse, puis relance l’installation. Avec Kubernetes, le script reconnaît seul une installation à plusieurs pods. Déjà à jour, il le dit et ne fait rien.
+- **Une commande à coller**, la même pour Docker et Kubernetes, pour qui vient d’une version sans cette option. Elle est en premier dans le guide suivant et dans `page-preversion-suivante.md`, à reprendre au gel ; le ZIP à la main passe en second.
+- Le code commun est dans `scripts/windows/mise-a-jour.ps1`, que le paquet de la préversion emporte.
+
 ## Décisions prises en autonomie
+
+- **Mise à jour automatique : seulement une version contrôlée.** Le bouton pose une marque dans sa page. Une version « non contrôlée » n’est jamais prise, et son guide ne propose pas la commande. La dixième n’a pas cette marque : elle ne peut pas être prise ainsi, la onzième sera la première.
+- **La plus récente se lit dans l’histoire du dépôt**, pas dans la date de mise en ligne : une version plus ancienne peut être publiée après.
+- **Deux installations sur le même PC** : le script demande laquelle, au lieu de tout mettre à jour.
+- **Un dossier du même nom, incomplet ou changé, reste tel quel** : la version va dans un dossier voisin, numéroté.
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
 - **Points de connexion masqués** : le raccourci marche quand même, le réglage ne retire que les points.
@@ -126,7 +139,16 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - **Écrans regardés** : 1440 et 390 px, les trois rôles ; réglage à 1152 × 720 (1440 × 900 à 125 %), sans défilement.
 - **Relectures indépendantes**, deux passes : deux défauts bloquants corrigés avant livraison. Terminer pouvait couper une personne arrivée juste après le vote de l’animateur ; l’image d’une zone pouvait montrer une étape masquée. Le menu « Vote » entièrement grisé ne se fermait pas avec Échap : corrigé aussi.
 
+### Mettre à jour en une commande
+
+- **PowerShell 7 sous Linux**, `docker` et `kubectl` imités, fausse publication locale : `tests/windows/canevif.mjs` 11 sur 11, `tests/kubernetes/windows/script.mjs` 7 sur 7, `preversion-button.test.mjs` 10 sur 10. Joués : à jour, somme fausse ou absente, réseau coupé, redirection étrangère, page sans marque, version plus ancienne publiée après, dossier et ZIP déjà là, commande du guide.
+- **Vrai GitHub** : liste, ordre des versions, puis ZIP de la dixième téléchargé, vérifié et décompressé, sans l’installer. La commande à coller aussi, jusqu’au lancement.
+- **Relecture de sécurité indépendante** : aucun contournement de la somme. Un défaut élevé (retour possible à une version plus ancienne) et trois moyens, corrigés et essayés.
+- **Pas joués ici** : Windows PowerShell 5.1, que la CI joue avec les mêmes imitations ; un vrai Windows avec Docker Desktop ; un proxy d’entreprise.
+
 ## Limites
+
+- **Mise à jour automatique** : la somme vient de la même page GitHub que le ZIP. Elle protège d’un fichier abîmé ou changé en route, pas d’un compte GitHub compromis. Un arrêt brutal pendant le téléchargement laisse un fichier `.partiel`, à effacer à la main. La commande à coller n’emploie pas le proxy réglé dans Windows : reste le ZIP à la main.
 
 - Droit retiré, ou déconnexion avant le retour de la page, pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
 - Session fermée ailleurs pendant le renouvellement : le tableau déjà affiché reste visible 7 à 10 s, sans rien recevoir de nouveau ni pouvoir écrire. Accepté : les 6,5 s ne prolongent aucun droit côté serveur (relecture du lot 04).

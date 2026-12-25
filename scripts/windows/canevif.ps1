@@ -1,7 +1,8 @@
 ﻿<#
 Canevif @COURT@ sur un PC Windows, avec Docker Desktop. Depuis le dossier du ZIP :
 
-  powershell -ExecutionPolicy Bypass -File .\canevif.ps1                  installer, ou mettre à jour
+  powershell -ExecutionPolicy Bypass -File .\canevif.ps1                  installer, ou mettre à jour depuis ce dossier
+  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour     télécharger la dernière préversion publiée, et l'installer
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour          revenir à l'installation d'avant, et inversement
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Administrer     désigner une personne qui administre tout Canevif
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder     copier les données sur ce PC
@@ -20,6 +21,8 @@ param(
   [Parameter(ParameterSetName = 'Retour')][switch]$Rouvrir,
   # Revient à l'installation d'avant PostgreSQL, même après plusieurs mises à jour.
   [Parameter(ParameterSetName = 'Retour')][switch]$AvantPostgreSQL,
+  # Mêmes réglages, mêmes données : rien d'autre à donner.
+  [Parameter(ParameterSetName = 'MettreAJour', Mandatory = $true)][switch]$MettreAJour,
   [Parameter(ParameterSetName = 'Administrer', Mandatory = $true)][switch]$Administrer,
   [Parameter(ParameterSetName = 'Sauvegarder', Mandatory = $true)][switch]$Sauvegarder,
   # Accepte sans question de partir d'une base vide, ou de quitter les données d'aujourd'hui pour celles d'avant PostgreSQL.
@@ -41,6 +44,10 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ancien-nom.ps1'))) { Write-Host 'ARRÊT : ancien-nom.ps1 manque. Décompresser de nouveau tout le ZIP.'; exit 1 }
 . (Join-Path $PSScriptRoot 'ancien-nom.ps1')
+if ($MettreAJour) {
+  if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'mise-a-jour.ps1'))) { Write-Host 'ARRÊT : mise-a-jour.ps1 manque. Décompresser de nouveau tout le ZIP.'; exit 1 }
+  . (Join-Path $PSScriptRoot 'mise-a-jour.ps1')
+}
 # Les textes de Docker et de Canevif arrivent en UTF-8.
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
@@ -596,6 +603,8 @@ function Remettre($etat) {
 }
 
 $script:codeDeSortie = 0
+# Le dossier de la version à installer, une fois téléchargée et vérifiée.
+$suivante = ''
 $script:portDonne = $PSBoundParameters.ContainsKey('Port')
 $script:inscriptionDonnee = $PSBoundParameters.ContainsKey('Inscription')
 # L'état à remettre tant que l'opération n'a pas abouti.
@@ -615,6 +624,15 @@ try {
     if ($etat.encours) { throw 'Une mise à jour ou un retour a été interrompu. Relancer d''abord la même commande.' }
     if ($etat.actuelle -eq 'ancien') { throw 'L''ancienne version est en service : employer son propre canevif.ps1.' }
     if ($Administrer) { Designer $etat.actuelle $Adresse } else { Effacer-Archives $etat.actuelle @(Copier-Donnees $etat.actuelle 'sauvegarde') }
+  } elseif ($MettreAJour) {
+    $etat = Lire-Etat
+    if (-not $etat.actuelle -and -not $etat.encours) { throw 'Canevif n''est pas installé sur ce PC. L''installer d''abord, sans option.' }
+    if ($etat.actuelle -eq 'ancien') { throw 'L''ancienne version est en service. Relancer canevif.ps1 sans option : il explique ce que deviennent vos données.' }
+    $installee = "$(@($etat.actuelle, $etat.encours | Where-Object { $_ })[0])" -replace '-.*$', ''
+    $suivante = Preparer-MiseAJour $installee (-not $etat.encours -and (En-Service))
+    # Une opération coupée se termine par l'installation qui suit, au lieu d'être défaite ici.
+    if ($suivante) { $script:defaire = $null }
+    elseif ($etat.encours) { throw 'Une mise à jour ou un retour a été interrompu. Relancer canevif.ps1 sans option, depuis le dossier de la version voulue.' }
   } elseif ($Retour) { Revenir } else { Installer }
 } catch {
   $script:codeDeSortie = 1
@@ -629,5 +647,9 @@ try {
     catch { Dire "La remise en place a échoué : $($_.Exception.Message)"; Dire ('Vos données restent dans les volumes Docker, et leurs copies dans ' + $copies + '. Relancer la même commande.') }
   }
   if ($tenu) { $verrou.ReleaseMutex() }
+}
+if ($suivante -and -not $script:codeDeSortie) {
+  try { Installer-MiseAJour $suivante 'canevif.ps1' @(); $script:codeDeSortie = $LASTEXITCODE }
+  catch { Dire "ARRÊT : $($_.Exception.Message)"; $script:codeDeSortie = 1 }
 }
 exit $script:codeDeSortie
