@@ -48,8 +48,17 @@ Seconde relecture, par `enterprise-reviewer`, sur ces ajouts : aucun bloquant, d
 
 Troisième relecture, des corrections de la seconde : aucun bloquant. Corrigés : deux flèches copiées ensemble se cachaient encore ; un objet de la taille d’une flèche s’en écartait ; un arrondi pouvait refuser des images au bord du canevas. Laissé, mineur : pendant le mode privé, coller sur sa propre grande forme privée pose à côté d’elle.
 
+Après la passe de CI 51794383176, quatre défauts corrigés :
+
+- Post-it suivant au téléphone et origine d’un tableau vide : deux régressions de ce lot (`canvas-sticky-sequence-input`, `canvas-sticky-sketch`).
+- La fenêtre du mode privé s’ouvrait entre deux gestes et avalait le clic suivant ; défaut antérieur au lot. Elle attend maintenant 700 ms sans geste, bouton relâché, aucun menu ouvert (`private-workshop`).
+- Au téléphone, la note suivante pouvait s’ouvrir sous la barre d’outils (`canvas-sticky-tab`). Trouvé par la quatrième relecture, sans bloquant.
+
+Laissés, mineurs : « Ajuster » sur un tableau vide vise le milieu de la zone libre ; recadrage possible à la révélation quand toutes les étapes sont masquées ; la vue suivie peut reprendre la main après `Tab` ; note privée sur un tableau vide, recadrage possible au premier objet commun (supposé).
+
 ## Essais
 
+- Après ces dernières corrections : `canvas-comment-threads:346`, non modifié, 30 réussites de suite sous WebKit, trois essais à la fois (2 échecs sur 9 avant) ; dix fichiers sous trois moteurs, 276 réussis, aucun échec.
 - Après la fusion : `free-place`, `voting`, `new-area-table-typing` et `visitor-without-facilitation` sous trois moteurs, 129 réussis, aucun échec.
 - Avant la fusion, qui ne change aucun code de l’application : sept fichiers touchés sous trois moteurs, 247 réussis et un échec WebKit, dû au rechargement de page dans l’essai, corrigé ci-dessus ; 18 fichiers voisins sous Chromium, 249 réussis.
 - Série plus large, avant la seconde relecture : 37 fichiers voisins sous Chromium, 413 réussis.
