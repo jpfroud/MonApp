@@ -28,7 +28,8 @@ for (const [title, seconds, busy] of [['writes that outlast their second', 0.6, 
   await query(base.name, `CREATE FUNCTION public.lenteur() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(${seconds}); RETURN NULL; END'`);
   await query(base.name, 'CREATE TRIGGER lenteur AFTER UPDATE ON boards FOR EACH STATEMENT EXECUTE FUNCTION public.lenteur()');
   const move = x => { const op = { id: randomUUID(), kind: 'update', objectId: zone.id, patch: { x } }; live.send({ type: 'op', draftScope, op }); return op.id; };
-  const answer = id => live.next(message => message.opId === id || message.op?.id === id || message.operations?.some(({ op }) => op.id === id));
+  // La base dort déjà 2,2 s par geste : à côté d’un autre fichier, sur deux cœurs, la réponse en prend 3,6. Les 4 s ordinaires ne laissaient pas de marge.
+  const answer = id => live.next(message => message.opId === id || message.op?.id === id || message.operations?.some(({ op }) => op.id === id), 20_000);
   const pointer = busy && setInterval(() => live.send({ type: 'presence', x: 1, y: 1 }), 100);
   t.after(() => clearInterval(pointer));
   const codes = [];

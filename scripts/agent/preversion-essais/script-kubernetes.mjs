@@ -1,0 +1,111 @@
+// Éprouve canevif-kubernetes.ps1 dans un vrai PowerShell 7 sous Linux, sur un cluster kind jetable qui se présente comme celui de Docker Desktop.
+//   KUBECONFIG=… node scripts/agent/preversion-essais/script-kubernetes.mjs <dossier des quatre fichiers> <dossier d’une version plus ancienne> [pods]
+// Avant : kind create cluster --name bureau, contexte renommé docker-desktop, image de PostgreSQL copiée dans le nœud ; docker, kubectl et pwsh dans le PATH.
+// Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
+// la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
+import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { call, docker, note, sticky } from './banc.mjs';
+
+const [files, oldFiles, mode] = process.argv.slice(2);
+if (!files || !oldFiles) throw new Error('Usage : script-kubernetes.mjs <dossier> <dossier plus ancien> [pods]');
+const several = mode === 'pods', space = several ? 'canevif-pods' : 'canevif', port = several ? 8445 : 8444;
+const kube = (...args) => execFileSync('kubectl', ['--context', 'docker-desktop', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const node = docker('ps', '--filter', 'label=io.x-k8s.kind.cluster=bureau', '--format', '{{.Names}}');
+if (!node) throw new Error('Le cluster jetable « bureau » manque.');
+if (kube('get', 'namespace', space, '--ignore-not-found')) throw new Error(`L’espace ${space} existe déjà : rien n’a été touché.`);
+const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${String(seen).slice(-1500)}`); if (!right) process.exitCode = 1; return right; };
+const work = mkdtempSync(join(tmpdir(), 'canevif-kube-'));
+const unpack = (from, to) => { mkdirSync(join(work, to)); execFileSync('unzip', ['-q', join(from, readdirSync(from).find(name => name.endsWith('.zip'))), '-d', join(work, to)]); return join(work, to); };
+const current = unpack(files, 'nouvelle version'), older = unpack(oldFiles, 'ancienne');
+const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
+
+// Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
+const inside = docker('inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', node);
+let door, doorNode;
+const opening = setInterval(() => {
+  let target;
+  try { target = kube('-n', space, 'get', 'service', 'monapp', '--ignore-not-found', '-o', 'jsonpath={.spec.ports[0].nodePort}'); } catch { return; }
+  if (target === doorNode) return;
+  door?.close(); door = undefined; doorNode = target;
+  if (!target) return;
+  door = createServer(client => {
+    const server = connect(Number(target), inside);
+    client.pipe(server).pipe(client);
+    for (const end of [client, server]) end.on('error', () => {}).on('close', () => { client.destroy(); server.destroy(); });
+  }).on('error', error => { note('port', error.code); doorNode = undefined; }).listen(port, '127.0.0.1');
+}, 1500);
+
+const play = (folder, args, input = '') => new Promise(resolve => {
+  const child = spawn('pwsh', ['-NoProfile', '-File', join(folder, 'canevif-kubernetes.ps1'), ...args, ...several ? ['-PlusieursPods'] : []], { cwd: folder, env: { ...process.env, XDG_DATA_HOME: join(work, 'profil') } });
+  let text = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { text += part; });
+  child.stdin.end(input);
+  child.on('close', status => resolve({ status, text }));
+});
+const base = `https://localhost:${port}`;
+const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
+let headers;
+const enter = async path => {
+  const { status, cookies, body } = await call(base, 'POST', path, { body: person });
+  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], 'X-MonApp-Account': body.user.id };
+  return status;
+};
+const board = async name => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); return status === 201 ? { id: body.board.id, name } : undefined; };
+const intact = async list => { for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
+const sql = text => kube('-n', space, 'exec', 'monapp-postgres-0', '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
+const added = () => sql("SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? sql("SELECT string_agg(name, ' ' ORDER BY name) FROM cv_steps") : 'aucune';
+const serves = from => { const images = kube('-n', space, 'get', 'pods', '-l', 'app.kubernetes.io/name=monapp', '-o', 'jsonpath={range .items[?(@.status.phase=="Running")]}{.spec.containers[0].image} {end}').split(' ').filter(Boolean); return images.length === (several ? 2 : 1) && images.every(image => image.endsWith(`recette-${short(from)}`)); };
+/** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
+async function during(action) {
+  const made = []; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
+  const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch { refused += 1; } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
+  const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else refused += 1; } catch { refused += 1; } await delay(1000); } })();
+  const result = await action();
+  over = true;
+  await Promise.all([reading, writing]);
+  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus`, refused };
+}
+const calm = ({ refused }) => !several || refused === 0;
+
+try {
+  const first = await play(older, several ? [] : ['-Port', String(port)]);
+  check('version ancienne installée, base vide', first.status === 0 && first.text.includes('Canevif est prêt') && serves(oldFiles), first.text);
+  check('compte créé', await enter('/api/auth/register') === 201);
+  const kept = [await board('Avant la mise à jour')];
+  const before = added();
+  const updated = await during(() => play(current, []));
+  kept.push(...updated.made);
+  check(`mise à jour (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await intact(kept), updated.text + updated.said);
+  const administration = await play(current, ['-Administrateur', person.email]);
+  check('administration générale confiée', administration.status === 0, administration.text);
+  const again = await play(current, []);
+  check('même commande relancée : rien ne se perd', again.status === 0 && serves(files) && await intact(kept), again.text);
+  const back = await during(() => play(current, ['-Retour']));
+  kept.push(...back.made);
+  check(`retour (${back.said}) : l’ancienne sert, données d’aujourd’hui`, back.status === 0 && serves(oldFiles) && calm(back) && await intact(kept), back.text + back.said);
+  const forth = await during(() => play(current, ['-Retour']));
+  kept.push(...forth.made);
+  check(`et de nouveau la nouvelle (${forth.said})`, forth.status === 0 && serves(files) && calm(forth) && await intact(kept), forth.text + forth.said);
+  if (several) {
+    const shown = await during(() => play(current, ['-Demonstration'], '\n\n'));
+    kept.push(...shown.made);
+    check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
+  }
+  const gone = await play(current, ['-Desinstaller']);
+  check('désinstallation : les données restent', gone.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('monapp-postgres'), gone.text);
+  await delay(3000);
+  const returned = await play(current, []);
+  check('réinstallé : mêmes données, même compte', returned.status === 0 && await enter('/api/auth/login') === 200 && await intact(kept), returned.text);
+} finally {
+  clearInterval(opening);
+  door?.close();
+  kube('delete', 'namespace', space, '--ignore-not-found', '--wait=false');
+  rmSync(work, { recursive: true, force: true });
+}
+process.exit();
