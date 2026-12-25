@@ -70,16 +70,16 @@ test('les réponses de deux tableaux ne s’enregistrent jamais ensemble', async
 });
 
 /** Un pod sans base : il tient les tableaux de `mine`, `owner` dit où sont les autres. */
-async function pod(t, name, { mine = [], owner, keys, others, limits, serve = () => {}, cede = () => true }) {
+async function pod(t, name, { mine = [], owner, keys, others, limits, serve = () => {}, upgrade = () => {}, alive = () => true, cede = () => true }) {
   const held = new Set(mine);
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
-  const pods = { name, others, lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
+  const pods = { name, others, alive: () => alive(), lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
     enter: async id => held.has(id) ? { held: true, leave: () => {} } : { held: false, owner: owner() }, cede: async id => { held.delete(id); return cede(id); } };
   const rooms = { people: () => 0, movable: () => true, release: async () => {} };
-  const relay = createPodRelay({ pods, address: '127.0.0.1', port, keys, clientAddress: () => '192.0.2.1', serve, upgrade: () => {}, rooms, limits: { settle: 1500, ...limits } });
+  const relay = createPodRelay({ pods, address: '127.0.0.1', port, keys, clientAddress: () => '192.0.2.1', serve, upgrade, rooms, limits: { settle: 1500, ...limits } });
   await relay.listen();
   t.after(() => relay.close());
   return { relay, port };
@@ -200,4 +200,81 @@ test('un pod en service muet ne passe pas pour avoir la même clé : on redemand
   list = () => turn++ ? [{ name: 'pod-a', address: '127.0.0.1', port: far.port }] : [asleep];
   await near.relay.agree();
   assert.ok(turn > 1);
+});
+
+/** Ce que le pod d’entrée garde pour une page arrêtée, alors que le pod du tableau a tout remis et n’en répond plus. */
+async function kept(t, { serve, upgrade, live = false }) {
+  const keys = [randomBytes(32)];
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve, upgrade });
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: far.port }) });
+  const person = { person: () => 'Luc', allowed: () => true, right: () => ({ boardId: board, userId: 'Luc' }), answer: () => {}, here: () => {}, stranger: () => {} };
+  const entry = http.createServer((request, response) => void near.relay.request({ board }, request, response, person));
+  entry.on('upgrade', (request, socket, head) => void near.relay.connect(board, request, socket, head, person));
+  entry.listen(0, '127.0.0.1');
+  await once(entry, 'listening');
+  t.after(() => { entry.closeAllConnections(); entry.close(); });
+  const page = net.connect(entry.address().port, '127.0.0.1');
+  t.after(() => page.destroy());
+  page.on('error', () => {});
+  page.pause();
+  page.write(`GET /api/boards/${board}/live HTTP/1.1\r\nHost: x\r\n${live ? 'Connection: Upgrade\r\nUpgrade: websocket\r\n' : 'Connection: close\r\n'}\r\n`);
+  return { near, async rest() {
+    let bytes = 0;
+    page.on('data', chunk => { bytes += chunk.length; });
+    page.resume();
+    await once(page, 'close');
+    return bytes;
+  } };
+}
+const until = async ready => { for (let step = 0; !ready(); step++) { assert.ok(step < 500, 'attente trop longue'); await new Promise(resolve => setTimeout(resolve, 10)); } };
+
+for (const live of [false, true]) test(`${live ? 'une liaison' : 'une réponse'} que le pod du tableau a fini de remettre s’arrête chez celui qui la porte`, async t => {
+  let near;
+  let [sent, done] = [0, false];
+  /** Par morceaux, jusqu’à ce que le pod d’entrée retienne des octets : la mémoire du système change d’une machine à l’autre. */
+  function fill(stream, last) {
+    if (near?.relay.carried()[0]?.waits()) return last(() => { done = true; });
+    sent += 64_000;
+    stream.write(Buffer.alloc(64_000), () => setTimeout(fill, 1, stream, last));
+  }
+  const held = await kept(t, { live,
+    serve: (_, response) => fill(response, end => response.end(end)),
+    upgrade: (_, socket) => { socket.on('error', () => {}); socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'); fill(socket, end => end()); } });
+  near = held.near;
+  await until(() => done && near.relay.carried()[0].waits());
+  const [load] = near.relay.carried();
+  assert.equal(load.right.userId, 'Luc');
+  load.cut();
+  assert.ok(await held.rest() < sent, 'la suite est partie');
+  await until(() => !near.relay.carried().length);
+});
+
+test('une écriture qui n’a pas encore sa réponse n’est pas coupée : c’est peut-être elle qui retire le droit', async t => {
+  const keys = [randomBytes(32)];
+  const answer = Promise.withResolvers();
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve: (_, response) => { void answer.promise.then(() => response.end('retiré')); } });
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: far.port }) });
+  const page = http.createServer((request, response) => void near.relay.request({ board }, request, response, { person: () => 'Luc', allowed: () => true, right: () => ({ boardId: board, userId: 'Luc' }), answer: () => {} })).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => { page.closeAllConnections(); page.close(); });
+  const asked = fetch(`http://127.0.0.1:${page.address().port}/api/boards/${board}/share`, { method: 'DELETE' });
+  await until(() => near.relay.carried().length);
+  near.relay.carried()[0].cut();
+  answer.resolve();
+  assert.equal(await (await asked).text(), 'retiré');
+});
+
+test('une lecture coupée avant d’avoir rien montré se refait', async t => {
+  const keys = [randomBytes(32)];
+  let served = 0;
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve: (_, response) => { if (++served > 1) response.end('lu'); } });
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: far.port }) });
+  const page = http.createServer((request, response) => void near.relay.request({ board }, request, response, { person: () => 'Nour', allowed: () => true, answer: () => {} })).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => { page.closeAllConnections(); page.close(); });
+  const asked = fetch(`http://127.0.0.1:${page.address().port}/api/boards/${board}/synced-copies`);
+  await until(() => served === 1);
+  near.relay.carried()[0].cut();
+  assert.equal(await (await asked).text(), 'lu');
+  await until(() => !near.relay.carried().length);
 });

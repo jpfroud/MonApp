@@ -478,6 +478,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   // Un lien prolongé survit aux visites de sa première durée : elles ne prennent plus de place.
   const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ? AND expires_at > ?');
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
+  const longSession = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE expires_at > ? LIMIT 1');
+  const sessionExists = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE token_hash = ?');
   const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
@@ -1081,7 +1083,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
         }
         const session = freshToken();
-        if (previousHash) deleteSession.run(previousHash);
+        if (previousHash && sessionExists.get(previousHash)) deleteSession.run(previousHash);
         const prefix = link.organization_id ? (link.contribution ? organizationContributionPrefix : organizationReadPrefix)
           : link.contribution ? contributionSessionPrefix : link.salt ? protectedSessionPrefix : '';
         const sessionHash = link.organization_id ? organizationSessionHash(prefix, session)
@@ -1350,7 +1352,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     prune() {
       const time = now();
       // Une image antérieure donne à la visite la durée entière du lien.
-      shortenSessions.run({ end: time + longestSession });
+      if (longSession.get(time + longestSession)) shortenSessions.run({ end: time + longestSession });
       return deleteExpiredLinks.run(time).changes;
     },
   };

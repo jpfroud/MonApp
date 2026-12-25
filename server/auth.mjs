@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt as derivePassword, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { asks } from './asker.mjs';
 import { databaseLinkLost } from './database.mjs';
 import { encryptedOf } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
@@ -85,8 +86,10 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
 
   function readSession(request) {
     const hash = sessionHash(request);
-    const session = store.sessionInfo(hash);
-    return session ? { ...session, hash } : null;
+    const found = store.sessionInfo(hash);
+    const session = found ? { ...found, hash } : null;
+    asks(session);
+    return session;
   }
 
   function issueSession(request, response, persist) {
@@ -96,6 +99,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     const hash = tokenDigest(token);
     const user = persist(previous, hash, time, time + sessionDuration);
     if (!user || user.associationRequired) return user;
+    asks({ user, hash });
     response.appendHeader('Set-Cookie', cookie(request, token, sessionDuration / 1000));
     return { user, previous };
   }
@@ -200,6 +204,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     },
     logout(request, response) {
       const hash = sessionHash(request);
+      asks(null);
       if (hash) store.deleteSession(hash);
       response.setHeader('Set-Cookie', cookie(request, '', 0));
       return hash;

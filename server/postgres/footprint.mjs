@@ -186,7 +186,7 @@ function writeFootprint(sql, named = false) {
  * Tables dont chaque ligne appartient à un seul tableau, déclencheurs et suppressions en cascade compris : deux tableaux y écrivent à la
  * fois sans se voir. Une table ne s’ajoute ici qu’après lecture de ses déclencheurs ; toute autre écriture demande le verrou unique.
  */
-const boardTables = new Map([
+export const boardTables = new Map([
   ['boards', 'id'],
   ...['board_objects', 'board_operations', 'board_version_jobs', 'board_note_last_editor_proofs', 'board_note_last_editor_badges', 'board_sticky_reactions',
     'board_sticky_reaction_counters', 'board_sticky_clear_reaction_receipts', 'board_sticky_clear_reaction_notes', 'board_sticky_clear_reaction_entries',
@@ -250,6 +250,27 @@ const reviewed = new Map([
   ['INSERT INTO library_search_fts (rowid, body) SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?', [1]],
   ['INSERT INTO library_search_object_generations (board_id, version) SELECT id, 1 FROM boards WHERE id = ? ON CONFLICT (board_id) DO UPDATE SET version = library_search_object_generations.version + 1', [0]],
 ].map(([sql, ranks]) => [oneLine(sql), ranks]));
+
+/**
+ * Ce qui donne ou retire un droit (étape D3). Une écriture dans l’une de ces tables, déclencheurs et cascades compris, s’annonce aux autres pods.
+ * Changer ou effacer une ligne peut toujours retirer un droit, sauf hors des `columns` nommées. `insert` dit ce que fait une ligne nouvelle : « taken »,
+ * elle peut en retirer un, une suspension ou un réglage par exemple ; « given », elle en donne un ; « none », elle ne change rien pour une page déjà
+ * ouverte. Une table de droits absente d’ici échoue à tests/product/rights-tables.test.mjs, qui les connaît toutes.
+ */
+/** Effacer ce qui est déjà échu ne retire rien : chaque pod compte les échéances lui-même. Chaque entrée d’un visiteur commence ainsi. */
+const expiry = new RegExp(String.raw`^\s*(?:DELETE FROM \w+|UPDATE \w+ SET digest = NULL, retired_at = expires_at, reason = 'expired')\s+WHERE `
+  + String.raw`(?:(?:\w+ = \? AND )?(?:retired_at IS NULL AND )?expires_at <= \?|id IN \(\s*SELECT id FROM \w+ WHERE (?:retired_at IS NULL AND )?expires_at <= \? ORDER BY expires_at, id LIMIT \d+\))\s*$`, 'iu');
+export const rightsTables = new Map([
+  ...['sessions', 'oidc_identities', 'session_oidc_proofs', 'board_draft_scopes', 'board_visitor_sessions', 'board_visitor_links', 'board_visitor_contribution_links',
+    'board_visitor_comment_links', 'board_activity_audiences', 'board_activity_audience_sessions', 'board_live_embeds', 'board_version_embeds', 'board_read_grants', 'board_note_grants'].map(name => [name, { insert: 'none' }]),
+  ...['board_members', 'organizations', 'organization_members', 'organization_admins', 'organization_guests', 'private_spaces', 'private_space_members', 'organization_board_grants',
+    'scim_groups', 'scim_group_members', 'board_group_grants', 'space_group_grants'].map(name => [name, { insert: 'given' }]),
+  ...['scim_directories', 'scim_directory_users', 'organization_member_suspensions', 'application_administrators', 'application_settings', 'application_account_suspensions',
+    'organization_sso_policies', 'organization_boards', 'organization_visitor_options', 'organization_visitor_link_policies', 'organization_activity_audience_policies', 'organization_classifications',
+    'board_classifications', 'board_automatic_classifications', 'space_classification_defaults'].map(name => [name, { insert: 'taken' }]),
+  ['boards', { insert: 'none', columns: ['archived', 'owner_id'] }],
+  ['users', { insert: 'none', columns: [] }], // Son nom et son mot de passe n’ouvrent aucune page ; ses sessions ont leur table.
+]);
 
 /** Un schéma donne les écritures qu’une écriture entraîne : déclencheurs, puis suppressions en cascade. */
 export class Footprints {
@@ -327,6 +348,51 @@ export class Footprints {
     }
     this.#writes.set(sql, direct ?? null);
     return direct ?? null;
+  }
+  /**
+   * Ce que cette écriture fait aux droits. `change` : « taken » si elle peut en retirer, « given » si elle ne fait qu’en donner, undefined sinon.
+   * `board` et `born` : rangs du seul tableau touché, et du tableau créé ; personne n’avait encore de droit sur un tableau né dans la même transaction.
+   */
+  rights(sql) {
+    let known = this.#rights.get(sql);
+    if (!known) {
+      const write = this.write(sql);
+      const rank = column => write?.keys.find(key => key.column === column)?.at;
+      this.#rights.set(sql, known = { change: this.#change(sql, write), board: rank('board_id'), born: write?.table === 'boards' && write.kind === 'insert' ? rank('id') : undefined });
+    }
+    return known;
+  }
+  #change(sql, write) {
+    if (expiry.test(sql)) return undefined;
+    const judged = (table, kind, columns) => {
+      const known = rightsTables.get(table);
+      if (!known || kind === 'update' && known.columns && columns && !known.columns.some(column => columns.has(column))) return undefined;
+      return kind === 'insert' ? known.insert === 'none' ? undefined : known.insert : 'taken';
+    };
+    const loses = (table, kind, columns) => judged(table, kind, columns) === 'taken' || this.#follows({ table, kind, columns }).some(({ target, targetKind }) => judged(target, targetKind) === 'taken');
+    if (!write) { // WITH … INSERT : les tables écrites se lisent dans le texte ; sans aucune, tout peut avoir changé.
+      const written = [...sql.matchAll(/\b(?:(insert)(?:\s+or\s+\w+)?\s+into|(update)(?:\s+or\s+\w+)?|(delete)\s+from)\s+(?:main\.)?"?(?!set\b)(\w+)/giu)];
+      return !written.length || written.some(([, insert, update, , table]) => loses(table.toLowerCase(), insert ? 'insert' : update ? 'update' : 'delete')) ? 'taken' : undefined;
+    }
+    let found = loses(write.table, write.kind, write.columns) ? 'taken' : judged(write.table, write.kind, write.columns);
+    if (write.kind === 'insert' && /\bconflict\b[^]*\bupdate\b|^\s*(?:replace|insert\s+or\s+replace)\b/iu.test(sql) && rightsTables.has(write.table)) found = 'taken';
+    return found;
+  }
+  #rights = new Map();
+  /** Les écritures qu’entraîne celle-ci, avec leur genre. */
+  #follows({ table, kind, columns }) {
+    const found = new Map();
+    const walk = (from, how, changed) => {
+      for (const effect of this.#effects.get(from) ?? []) {
+        if (effect.kind && effect.kind !== how || effect.columns && changed && !effect.columns.some(column => changed.has(column))) continue;
+        const step = `${effect.target} ${effect.targetKind}`;
+        if (found.has(step)) continue;
+        found.set(step, effect);
+        walk(effect.target, effect.targetKind);
+      }
+    };
+    walk(table, kind, columns);
+    return [...found.values()].map(({ target, targetKind }) => ({ target, targetKind }));
   }
   /**
    * L’instruction ne touche-t-elle que ce que protègent les verrous partagés d’un tableau (connection.mjs) ? Une lecture d’une table de

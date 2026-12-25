@@ -5,6 +5,8 @@
  * Les transactions du stockage passent par round-trips.mjs. Le pont des essais (tests/postgres/sqlite.mjs) hérite de cette classe :
  * la suite du produit éprouve donc ce fichier. Les membres précédés de « _ » lui sont réservés.
  */
+import { randomUUID } from 'node:crypto';
+import { askerGone } from '../asker.mjs';
 import { databaseTaken, isLeaseLost } from './codes.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
 import { translate } from './dialect.mjs';
@@ -26,7 +28,10 @@ const refusedByBase = ({ postgres }) => postgres === undefined || certainRefusal
 const newsStep = ([pod, kind, subject, detail]) => ({ name: 'cv_news', text: 'INSERT INTO cv_news (pod, kind, subject, detail) VALUES ($1, $2, $3, $4)', values: [String(pod), kind, subject, detail] });
 /** Millisecondes ; moins que les délais du fil annexe (worker.mjs, line.mjs), pour qu’un refus reste un refus. */
 const deskPatience = 20_000;
+/** Une session fermée ou un compte arrêté l’est pour toute la transaction, comme un bail perdu : rien ne se rejoue. */
+const isFinal = error => isLeaseLost(error) || error.settled === true;
 const plainRow = value => Object.assign(Object.create(null), value);
+const rightsNews = 'rights';
 let ids = 0;
 
 /** Les requêtes d’une base ouverte, sans dire d’où vient son schéma ni comment elle s’ouvre. */
@@ -50,7 +55,8 @@ export class PostgresDatabase {
    * verrous et sans aller-retour de plus, que ce pod vit et, si un tableau est nommé, qu’il lui appartient encore. Sans `fence`, rien ne part.
    */
   fence;
-  _fence() {
+  _fence() { return [...this._leased(), ...this._present()]; }
+  _leased() {
     const { fence } = this;
     if (!fence) return [];
     const pod = fence.pod();
@@ -62,7 +68,50 @@ export class PostgresDatabase {
   }
   /** Le même contrôle, dans un texte envoyé d’un bloc. */
   _fenceText() {
-    return this._fence().map(({ values: [pod, board, lease] }) => `; SELECT cv_fenced(${BigInt(pod)}, ${board === null ? 'NULL' : `'${board.replaceAll("'", "''")}'`}, ${lease === null ? 'NULL' : BigInt(lease)})`).join('');
+    const plain = value => value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`;
+    return this._fence().map(({ text, values }) => `; ${text.replaceAll(/\$(\d)/gu, (_, rank) => plain(values[rank - 1]))}`).join('');
+  }
+  /**
+   * `{ now(), gone() }` (asker.mjs) : la personne pour qui l’on écrit. PostgreSQL relit sa session et son compte sous les verrous de la
+   * transaction, que prennent aussi une déconnexion et une suspension. `gone` fait l’erreur à rendre s’ils ne valent plus.
+   */
+  asker;
+  #suspends;
+  _present() {
+    const member = this.asker?.now();
+    if (!member) return [];
+    this.#suspends ??= Boolean(this._shadow.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'application_account_suspensions'").get());
+    return [{ name: `cv_present${this.#suspends ? '_rules' : ''}`, values: [member.sessionHash, member.userId, String(Date.now())], text: `SELECT cv_raise('${askerGone}')
+      WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.token_hash = $1::text AND s.user_id = $2::text AND s.expires_at > $3::bigint)
+      OR EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = $2::text AND d.active = 0)${this.#suspends ? `
+      OR EXISTS (SELECT 1 FROM application_account_suspensions a WHERE a.user_id = $2::text)` : ''}` }];
+  }
+  /**
+   * À plusieurs pods, une écriture qui touche aux droits s’annonce d’elle-même, dans sa transaction : aucune route ne peut l’oublier. Un retrait
+   * porte un numéro, que chaque pod confirme (pod-rights.mjs) ; un droit donné n’en a pas besoin.
+   */
+  _announceRights(sql, args) {
+    if (!this.fence) return;
+    const { change, board, born } = this._footprints().rights(sql);
+    if (born !== undefined && this._transaction) this.#born.add(args[born]);
+    if (!change || board !== undefined && this.#born.has(args[board])) return;
+    const said = this._news.find(([, kind]) => kind === rightsNews);
+    const detail = said?.[3] ?? (change === 'taken' ? randomUUID() : null);
+    const subject = board === undefined ? null : args[board]; // La salle de ce tableau relit sa liste de personnes.
+    if (said) { said[3] = detail; if (said[2] !== subject) said[2] = null; }
+    else this._news.push([this.fence.pod(), rightsNews, subject, detail]); // Hors transaction, l’écriture qui suit l’emporte avec elle.
+  }
+  #born = new Set(); // Tableaux créés par la transaction en cours.
+  /** Appelé avec le numéro d’un retrait, une fois celui-ci enregistré. */
+  onRights;
+  #told(news) {
+    if (!news.length) return;
+    this.onNews?.();
+    for (const [, kind, , detail] of news) if (kind === rightsNews && detail !== null) this.onRights?.(detail);
+  }
+  /** Les autres pods en vie, par numéro. Un quart de seconde de plus que leur bail : le temps qu’ils voient eux-mêmes sa fin et coupent leurs envois. */
+  otherPods() {
+    return this._run([{ name: 'cv_others', text: 'SELECT number::text FROM cv_pods WHERE number <> $1 AND expires > clock_timestamp() - interval \'250 milliseconds\'', values: [String(this.fence.pod() ?? 0)] }], undefined, true)[0].rows.map(([number]) => number);
   }
   /**
    * Une annonce aux autres pods, enregistrée avec la transaction en cours, ou seule hors transaction : elle existe si et seulement si le
@@ -81,7 +130,7 @@ export class PostgresDatabase {
   _spread() {
     const news = this._news;
     this._news = [];
-    if (news.length) { this._run(news.map(newsStep), undefined, true); this.onNews?.(); }
+    if (news.length) { this._run(news.map(newsStep), undefined, true); this.#told(news); }
   }
   /** Le verrou unique, ou la part de verrou d’un seul tableau. Un rejeu simple prend toujours le premier (_control). */
   _locks() { return this._board === undefined ? [writerLock] : [sharedLock, boardLock(this._board)]; }
@@ -126,7 +175,10 @@ export class PostgresDatabase {
       const reply = this._call(operation, { id: this._id, link: fresh ? undefined : this._link, ...input }, statement);
       this._reached();
       return reply;
-    } catch (error) { if (error.code === linkLost || error.code === databaseTaken) this._lost(error); throw error; }
+    } catch (error) {
+      if (error.code === linkLost || error.code === databaseTaken) this._lost(error);
+      throw error.errcode === 1811 && error.message === askerGone ? this.asker.gone() : error;
+    }
   }
   _lost() {}
   _reached() {}
@@ -204,9 +256,11 @@ export class PostgresDatabase {
     this._marks = [];
     const sent = this._newsSent;
     this._newsSent = false;
+    this.#born.clear();
     if (done && !sent) return this._spread(); // Une transaction qui n’a rien écrit ne les a pas portées.
+    const news = this._news;
     this._news = [];
-    if (done) this.onNews?.();
+    if (done) this.#told(news);
   }
   _newsSent = false;
   /** Le bail a été vérifié sous les verrous de cette transaction, qu’elle garde jusqu’à sa fin. */
@@ -217,10 +271,12 @@ export class PostgresDatabase {
     const { text } = steps.at(-1);
     steps = [...this._prelude(text, write), ...steps];
     if (!this._transaction) {
-      if (write) this.beforeWrite?.();
-      const results = this._run(write ? [writerLock, ...this._fence(), this._counted, ...steps] : steps, text);
-      if (write) this._own++;
-      return results.at(-1);
+      // L’annonce ne quitte pas son écriture : ce que joue `beforeWrite` ne l’emporte pas, et s’il échoue elle n’existe plus.
+      const news = write ? this._news : [];
+      if (write) { this._news = []; this.beforeWrite?.(); }
+      const results = this._run(write ? [writerLock, ...this._fence(), this._counted, ...steps, ...news.map(newsStep)] : steps, text);
+      if (write) { this._own++; this.#told(news); }
+      return results.at(-1 - news.length);
     }
     const save = { name: 'cv_save', text: 'SAVEPOINT cv_i' };
     const release = { name: 'cv_release', text: 'RELEASE cv_i' };
@@ -231,7 +287,7 @@ export class PostgresDatabase {
       return results.at(-2);
     } catch (error) {
       if (error.code === linkLost) throw error;
-      if (first && !isLeaseLost(error) && ![5, 517].includes(error.errcode)) this._writer = true;
+      if (first && !isFinal(error) && ![5, 517].includes(error.errcode)) this._writer = true;
       this._script('ROLLBACK TO cv_i; RELEASE cv_i');
       throw error;
     }
@@ -309,6 +365,7 @@ export class PostgresDatabase {
       if (this._board !== undefined && !this._footprints().within(sql, args, this._board, type === 'write')) { this._escaped?.(sql); layer.give(); }
       const step = { sql, args, compiled: this._compile(statement, args) };
       if (type === 'read') return layer.read(step);
+      if (type === 'write') this._announceRights(sql, args);
       if (!later) return layer.writeAndRead(step);
       const result = layer.write(step);
       return { rows: [], get changes() { return result().changes; } };
@@ -330,6 +387,7 @@ export class PostgresDatabase {
     const compiled = this._compile(statement, args);
     if (layer?.reading && type === 'read') return layer.read({ sql, args, compiled });
     if (type === 'write' && layer?.reading) layer.written();
+    if (type === 'write') this._announceRights(sql, args);
     const { rows, count } = this._steps([compiled], type === 'write');
     if (type === 'write') this._changes += count;
     return { rows, columns: compiled.columns, changes: type === 'write' ? count : 0 };
@@ -361,7 +419,7 @@ export class PostgresDatabase {
       ending: ({ rank, last }) => rank !== undefined && rank === last,
       // Une erreur sans code PostgreSQL vient d’ici, avant tout envoi.
       // Un bail perdu l’est pour toute la transaction : aucun rejeu, et rien de ce qui suit ne part.
-      refused: error => error.code !== linkLost && !isLeaseLost(error) && refusedByBase(error),
+      refused: error => error.code !== linkLost && !isFinal(error) && refusedByBase(error),
       send: (steps, about) => this._sendTogether(steps, about),
       leave: steps => { if (this._begun) this._tell('script', { id: this._id, link: this._link, text: steps.map(step => step.text).join(';') }); this._begun = false; },
       ended: done => this._ended(done),
