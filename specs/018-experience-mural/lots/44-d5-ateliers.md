@@ -63,7 +63,13 @@ Chaque fois : aucune page n’a reçu la présentation sans sa pause, aucun curs
 | Changer de groupe, médiane | 32 ms | 33 ms |
 | Entrer, 95e centile | 7,8 à 9,9 ms | 8,7 à 10 ms |
 
-RELECTURE
+## Relectures
+
+Quatre passes de sécurité par un agent indépendant, en lecture seule. **Avis final favorable** ; une relecture humaine reste à faire.
+
+- **Corrigé** : une pause encore en attente d’écriture était oubliée à la reprise ; une reprise en échec ouvrait le tableau sans sa pause ; la première page revenue qui repartait effaçait l’atelier des autres ; la pause se levait seule après 30 s, au changement d’étape suivant une panne, à l’arrivée de sous-groupes, et chez les visiteurs à chaque coupure ; masquer attendait la base.
+- **À accepter par le propriétaire** : la première limite ci-dessous.
+
 
 ## Décisions prises en autonomie
 

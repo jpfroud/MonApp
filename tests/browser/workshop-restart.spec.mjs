@@ -1,6 +1,7 @@
 /** Une mise à jour du service, ou un pod qui tombe, pendant un atelier : chacun retrouve sa place sans geste, et le voile ne se lève pas. */
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { chooseBarCommand, grantByApi, openFacilitation, presentTogether, registerByApi } from './support.mjs';
@@ -35,8 +36,10 @@ async function meeting(browser, guests) {
     for (const email of emails.slice(1)) await grantByApi(pages[0], board.id, email, 'editor');
     for (const page of pages) { await page.goto(`/?board=${board.id}`); await live(page); }
     return { pages, frames, close,
-      async restart() {
+      async restart(between = () => {}) {
         await app.close();
+        const db = new DatabaseSync(database.path);
+        try { between(db); } finally { db.close(); }
         for (const page of pages) await expect(page.locator('#connection-status')).not.toContainText('En direct');
         // Le même port, dès qu’il se libère : c’est la même adresse pour les pages.
         const { createMonAppServer } = await import('../../server/index.mjs');
@@ -146,5 +149,39 @@ test('l’animateur parti pendant une pause, l’écran reste couvert jusqu’à
     await button(phone, 'Rejoindre la présentation').click();
     await expect(currentFrame(phone)).toBeVisible();
     await expect(phone.locator('.canvas-area')).not.toHaveAttribute('data-projection-veiled', 'true');
+  } finally { await room.close(); }
+});
+
+test('une pause oubliée par une panne se repose d’elle-même, sans découvrir personne', async ({ browser }) => {
+  const room = await meeting(browser, ['Émile Relecteur']);
+  try {
+    const [host, guest] = room.pages;
+    await presentTogether(host);
+    await button(guest, 'Rejoindre la présentation').click();
+    await chooseBarCommand(host, 'Mettre la projection en pause');
+    const area = guest.locator('.canvas-area');
+    await expect(area).toHaveAttribute('data-projection-veiled', 'true');
+    const seen = await guest.evaluateHandle(() => {
+      const record = { uncovered: 0 };
+      new MutationObserver(() => { if (!document.querySelector('.canvas-area')?.hasAttribute('data-projection-veiled')) record.uncovered++; })
+        .observe(document.body, { subtree: true, childList: true, attributes: true });
+      return record;
+    });
+    const read = db => { const { state } = db.prepare("SELECT state FROM live_workshops WHERE kind = 'presentation'").get(); return JSON.parse(state); };
+    // Le serveur est tombé avant d’enregistrer la pause : la base garde l’étape d’avant.
+    await room.restart(db => {
+      const { step, ...state } = read(db);
+      expect(state.veiled).toBe(true);
+      db.prepare("UPDATE live_workshops SET state = ? WHERE kind = 'presentation'").run(JSON.stringify({ ...state, veiled: false, step: step - 1 }));
+    });
+    // Une page neuve voit la pause : le serveur la connaît de nouveau.
+    const late = await guest.context().newPage();
+    await late.goto(guest.url());
+    await live(late);
+    await button(late, 'Rejoindre la présentation').click();
+    await expect(late.locator('.canvas-area')).toHaveAttribute('data-projection-veiled', 'true');
+    expect((await seen.jsonValue()).uncovered).toBe(0);
+    await button(host, 'Révéler la projection').click();
+    for (const view of [guest, late]) await expect(view.locator('.canvas-area')).not.toHaveAttribute('data-projection-veiled', 'true');
   } finally { await room.close(); }
 });

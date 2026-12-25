@@ -527,7 +527,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       const { type, draftScope } = input;
       // Commencer à l’étape déjà affichée : seule une page qui suit le plan le demande.
       const startsAt = type === 'shared-presentation-start' && client.presentationPlan && Object.hasOwn(input, 'frameId');
-      if (Object.keys(input).length !== commandFields.get(type) + Number(startsAt)) throw invalid('Commande de présentation invalide.');
+      const restores = type === 'shared-presentation-veil' && input.forgotten === true;
+      if (Object.keys(input).length !== commandFields.get(type) + Number(startsAt) + Number(restores)) throw invalid('Commande de présentation invalide.');
       const scope = identifier(draftScope);
       verifyEditor(client, scope);
       const { room, boardId } = client;
@@ -605,7 +606,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (!client.presentationVeil) throw veilIncompatible();
         if (veiled === state.veiled) return sendState(client, state);
         // Une zone présentée sous sa pause depuis le canevas : une panne a fait oublier les deux.
-        if (state.mode === 'canvas' && !(veiled && input.forgotten === true)) {
+        if (state.mode === 'canvas' && !(veiled && restores)) {
           throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux zones avant de masquer la projection.');
         }
         if (veiled) requireVeilCompatibility(room);
