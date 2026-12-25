@@ -7671,7 +7671,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
               followedView.current = data.view;
-              if (!followedOverlay.current.show?.(data.view, data.at)) showFollowedView(data.view, () => followedView.current !== null);
+              if (!followedOverlay.current.show?.(data.view, data.at)) showFollowedView(data.view, () => followedView.current === data.view);
             }
             break;
           case 'follow-ended':

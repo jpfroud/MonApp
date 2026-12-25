@@ -148,6 +148,29 @@ test('a guest follows a member and takes their own view back by moving it', asyn
   });
 });
 
+test('a guest keeps the latest of two followed views received at once', async ({ browser }) => {
+  await together(browser, async ({ guest, mine }) => {
+    await guest.evaluate(() => {
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (wire) {
+        if (globalThis.fixtureSocket !== this) this.addEventListener('message', ({ data }) => { if (String(data).includes('"visitor-follow-view"')) globalThis.fixtureView = JSON.parse(data); });
+        globalThis.fixtureSocket = this;
+        return send.call(this, wire);
+      };
+    });
+    await face(guest, 'Lou Atelier').click();
+    await expect.poll(() => guest.evaluate(() => Boolean(globalThis.fixtureView))).toBe(true);
+    await guest.evaluate(async () => {
+      const { fixtureSocket: socket, fixtureView: { view, at, ...message } } = globalThis;
+      const receive = (x, more) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ ...message, view: { ...view, x }, ...more }) }));
+      receive(0);
+      receive(300, { at: Math.round(performance.now()) });
+      for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame);
+    });
+    await expect.poll(() => mine.painted(-366, -66)).toBe(yellow);
+  });
+});
+
 test('a member follows a guest, who can let them go', async ({ browser }) => {
   await together(browser, async ({ owner, guest, theirs, mine }) => {
     await face(owner, ana).click();

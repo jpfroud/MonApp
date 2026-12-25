@@ -9,7 +9,7 @@ export function useScreenChange(changed: () => void) {
   }, [changed]);
 }
 
-/** Montre une vue suivie ; `still` dit, au moment de l’appliquer, si on suit encore : qui vient de reprendre la main garde sa vue. */
+/** Montre une vue suivie ; `still` dit, au moment de l’appliquer, si c’est encore la dernière : une vue plus récente, ou qui a repris la main, l’emporte. */
 export type ShowFollowedView = (view: BoardView, still: () => boolean) => void;
 
 /** Dernière vue reçue de la personne suivie. Un geste immobilise le canevas : la vue est remontrée quand il se termine. */
@@ -21,7 +21,10 @@ export function useFollowedView(following: boolean, show: ShowFollowedView) {
     // À l’image suivante : un double-clic vise encore la vue où il s’est fait.
     const catchUp = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { if (latest.current) show(latest.current, () => latest.current !== null); });
+      frame = requestAnimationFrame(() => {
+        const view = latest.current;
+        if (view) show(view, () => latest.current === view);
+      });
     };
     // Le canevas prend sa nouvelle taille entre ces deux images.
     const refit = () => {
