@@ -97,8 +97,11 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     const kept = (await stored(base, board)).size;
     const answers = await Promise.all([a, b].flatMap(server => [write(server, guest, near.pins, sticky()), read(server, guest, near.pins)]));
     assert.deepEqual(answers.map(({ status }) => status), [401, 401, 401, 401]);
-    assert.deepEqual(await Promise.all([near.closed, far.closed]), [1008, 1008]);
-    for (const peer of [near, far]) assert.ok(peer.inbox.some(({ type }) => type === 'ended'));
+    // Le pod qui porte la page peut la couper lui-même (1012) avant l’adieu du pod du tableau (1008). Elle revient alors, et reçoit 401 plus bas.
+    const [code, carried] = await Promise.all([near.closed, far.closed]);
+    assert.equal(code, 1008);
+    assert.ok([1008, 1012].includes(carried), `fermée avec ${carried}`);
+    for (const peer of carried === 1008 ? [near, far] : [near]) assert.ok(peer.inbox.some(({ type }) => type === 'ended'));
     stopped = true;
     await writing;
     assert.equal((await stored(base, board)).size, kept);
