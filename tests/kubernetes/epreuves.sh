@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Épreuves à plusieurs pods sur un cluster jetable : tests/kubernetes/epreuves.sh [prepare|joue|efface]. Demande docker, kind et kubectl.
-# IMAGE nomme l’image de Canevif, déjà construite ; la « version suivante » en est une copie avec une étape de schéma de plus. Guide : docs/operations/plusieurs-pods.md.
+# IMAGE nomme l’image de Canevif, déjà construite ; la « version suivante » en est une copie avec une étape de schéma de plus. SUIVANTE nomme une vraie version suivante, à la place de cette copie. Guide : docs/operations/plusieurs-pods.md.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=${IMAGE:-canevif:epreuves}
-suivante=canevif:epreuves-suivante
+suivante=${SUIVANTE:-canevif:epreuves-suivante}
 cluster=canevif-epreuves
 noeud=$cluster-control-plane
 travail=.local/epreuves
@@ -39,7 +39,7 @@ YAML
 
 prepare() {
   # La version d’après, telle qu’elle serait : une étape déclarée additive de plus, une table neuve.
-  docker build -q -t "$suivante" --build-arg "IMAGE=$image" -f - tests/kubernetes <<'DOCKER' > /dev/null
+  [ -n "${SUIVANTE:-}" ] || docker build -q -t "$suivante" --build-arg "IMAGE=$image" -f - tests/kubernetes <<'DOCKER' > /dev/null
 ARG IMAGE
 FROM ${IMAGE}
 USER 0:0
