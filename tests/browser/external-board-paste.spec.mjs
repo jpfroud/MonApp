@@ -128,12 +128,12 @@ test('the paste window drives by keyboard, keeps the board shortcuts out and clo
   const chooser = windowOf(page);
   await canvas.focus();
   expect(await paste(canvas, lines)).toBe(true);
-  await expect(format(page, 'Coller en tableau')).toBeFocused();
-  await expect(chooser.getByRole('listitem')).toHaveCount(4);
-  await page.keyboard.press('ArrowRight');
+  // Sans colonnes, les post-it viennent d’abord et le tableau en dernier.
   await expect(format(page, 'Coller en post-it')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await expect(chooser.getByRole('listitem')).toHaveCount(4);
+  await page.keyboard.press('End');
+  await expect(format(page, 'Coller en tableau')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
   await expect(format(page, 'Coller en un paragraphe')).toBeFocused();
   // Un second collage et les raccourcis du tableau restent sans effet derrière la fenêtre.
   expect(await paste(format(page, 'Coller en un paragraphe'), 'Derrière la fenêtre')).toBe(false);
@@ -151,8 +151,7 @@ test('the paste window drives by keyboard, keeps the board shortcuts out and clo
   expect((await snapshot(page, id)).revision).toBe(initial.revision);
 
   expect(await paste(canvas, lines)).toBe(true);
-  await format(page, 'Coller en tableau').press('ArrowRight');
-  await page.keyboard.press('Enter');
+  await format(page, 'Coller en post-it').press('Enter');
   await expect.poll(async () => (await snapshot(page, id)).objects.map(note => note.text)).toEqual(lines.split('\n'));
   await expect(canvas).toBeFocused();
   await undoReady(page);

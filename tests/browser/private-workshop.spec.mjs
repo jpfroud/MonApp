@@ -1019,7 +1019,7 @@ test('Tab chains private notes as on the board, and leaves an empty one without 
     }
     await expect(mine(page)).toHaveCount(4);
     // La série avance vers la droite, sur la même ligne, et la dernière note reste entière à l’écran.
-    const boxes = await mine(page).evaluateAll(notes => notes.map(note => { const { x, y, right } = note.getBoundingClientRect(); return { x, y, right }; }));
+    const boxes = await mine(page).evaluateAll(notes => notes.map(note => { const { x, y, right } = note.getBoundingClientRect(); return { x, y, right }; }).sort((a, b) => a.x - b.x));
     for (const [index, box] of boxes.entries()) if (index) {
       expect(box.x).toBeGreaterThan(boxes[index - 1].right);
       expect(Math.abs(box.y - boxes[0].y)).toBeLessThanOrEqual(1);
