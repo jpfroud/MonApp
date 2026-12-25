@@ -43,10 +43,15 @@ export const relayLimits = {
   requests: 512,
   /** Parmi elles, celles d’une même personne : une seule ne prend pas toutes les places. */
   person: 64,
-  /** Visiteurs : leur part de ces mêmes places, et celle d’une seule visite. Un lien ouvert à tous ne prive jamais les membres. */
+  /** Visiteurs : leur part de toutes ces places, attente du pod comprise ; celle d’un tableau, puis d’une visite. Un lien ouvert à tous ne prive ni les membres, ni les autres liens. */
   guests: 192,
+  guestBoard: 48,
   guest: 16,
+  /** Leurs liaisons : ouvertes, et en train de s’ouvrir pour une même visite. */
   guestTunnels: 1024,
+  guestOpening: 4,
+  /** Temps total pour que le corps d’une visite arrive. */
+  guestBody: 120_000,
   /** Fin des demandes en cours avant de céder leur tableau. */
   drain: 5000,
   /** Céder tous ses tableaux avant de s’arrêter : passé ce temps, les demandes en cours ne se font plus attendre. */
@@ -128,7 +133,7 @@ const moving = () => Object.assign(new RequestError(503, 'board_moving', 'Une er
 /**
  * `keys` : une ou deux clés de 32 octets, communes aux pods ; la première sert à appeler, toutes à répondre.
  * `serve(request, response)`, `upgrade(request, socket, head)` : l’entrée ordinaire du serveur, pour une demande dont le tableau est ici.
- * `place(request)` : `{ board, open, shown, guest }`, le tableau d’une demande ; `guest` désigne une visite en cours, `shown` le tableau nommé quand un autre reçoit l’écriture. Par défaut, `podBoard`.
+ * `place(request)` : `{ board, open, shown, guest }`, le tableau d’une demande, avec `true` si un autre pod la porte ; `guest` désigne une visite en cours, `shown` le tableau nommé quand un autre reçoit l’écriture. Par défaut, `podBoard`.
  * `rooms` : `release(board)` ferme la salle une fois ses écritures finies ; `people(board?)` compte les pages ; `movable(board)` : rien n’y vit qu’en mémoire.
  */
 export function createPodRelay({ pods, address, port, keys, clientAddress, serve, upgrade, place = podBoard, rooms, limits: given, report = (what, error) => console.error(`MonApp pod relay ${what}:`, error.code ?? error.name) }) {
@@ -151,6 +156,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
   const lines = new Set(); // Liaisons reçues d’autres pods.
   let transported = 0;
   let guestsTransported = 0;
+  const visits = { requests: new Set(), openings: new Set() }; // Ce que des visites attendent d’un autre pod : { board, guest }.
   let leaving = false;
   let closed = false;
   let told = 0;
@@ -166,6 +172,18 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     const owner = owners.get(board);
     if (owner && owner.until > performance.now()) return owner;
     owners.delete(board);
+  }
+  /** Prend la place d’une visite dès qu’elle dépend d’un autre pod, qu’elle attende ou soit déjà portée ; rend de quoi la rendre. */
+  function admit(board, guest, opening) {
+    const places = opening ? visits.openings : visits.requests;
+    const [mine, all] = opening ? [limits.guestOpening, limits.guestTunnels - guestsTransported] : [limits.guest, limits.guests];
+    let same = 0;
+    let near = 0;
+    for (const item of places) { if (item.guest === guest) same++; if (item.board === board) near++; }
+    if (places.size >= all || same >= mine || !opening && near >= limits.guestBoard) throw moving();
+    const item = { board, guest };
+    places.add(item);
+    return () => places.delete(item);
   }
   /** Un travail de plus sur un tableau tenu ici ; rend de quoi le finir. */
   function begin(board) {
@@ -193,34 +211,40 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
    * Vrai si la demande a été portée ailleurs, ou n’attend plus. Fait `here(done)` si le tableau est à ce pod, ou `there(owner, person)` sinon ; `there` rend faux si rien n’a commencé là-bas : on cherche encore.
    * `person()` : qui demande, undefined pour personne de connu. `open` : la route décide seule. `allowed()` : cette personne peut lire ce tableau. Sinon `stranger()`, avant toute attente : rien ne doit dire que ce tableau existe.
    */
-  async function find(board, { shown = board, person, open, allowed, gone, here, there, stranger, guest }) {
+  async function find(board, { shown = board, person, open, allowed, gone, here, there, stranger, guest, opening }) {
     const limit = performance.now() + limits.settle;
     let who;
-    for (let wait = 25; ; wait = Math.min(wait * 2, 250)) {
-      if (pods.lease(board) !== undefined && !moves.has(board)) return here(pods.hold(board));
-      // Une visite a pu se fermer entre deux essais : elle reçoit aussitôt son refus, au lieu d’attendre un pod qui ne la reconnaît plus.
-      if (who === undefined || guest) {
-        who = person();
-        if (who === undefined || !await entitled(shown, who, open, allowed)) return stranger();
-      }
-      await moves.get(board);
-      let owner = known(board);
-      if (pods.lease(board) !== undefined) continue;
-      if (!owner) {
-        if (gone()) return true;
-        const entered = await pods.enter(board);
-        if (entered.held) {
-          if (moves.has(board)) { entered.leave(); continue; }
-          return here(entered.leave);
+    let place;
+    const free = () => { place?.(); place = undefined; };
+    try {
+      for (let wait = 25; ; wait = Math.min(wait * 2, 250)) {
+        if (pods.lease(board) !== undefined && !moves.has(board)) { free(); return await here(pods.hold(board)); }
+        if (guest) place ??= admit(board, guest, opening);
+        // Une visite a pu se fermer entre deux essais : elle reçoit aussitôt son refus, au lieu d’attendre un pod qui ne la reconnaît plus.
+        if (who === undefined || guest) {
+          who = person();
+          if (who === undefined || !await entitled(shown, who, open, allowed)) { free(); return await stranger(); }
         }
-        if (entered.unknown) return stranger();
-        if (entered.owner) remember(board, owner = entered.owner);
+        await moves.get(board);
+        let owner = known(board);
+        if (pods.lease(board) !== undefined) continue;
+        if (!owner) {
+          if (gone()) return true;
+          const entered = await pods.enter(board);
+          if (entered.held) {
+            if (moves.has(board)) { entered.leave(); continue; }
+            free();
+            return await here(entered.leave);
+          }
+          if (entered.unknown) { free(); return await stranger(); }
+          if (entered.owner) remember(board, owner = entered.owner);
+        }
+        if (gone() || owner && await there(owner, who) || gone()) return true;
+        owners.delete(board);
+        if (performance.now() + wait > limit) throw moving();
+        await pause(wait);
       }
-      if (gone() || owner && await there(owner, who) || gone()) return true;
-      owners.delete(board);
-      if (performance.now() + wait > limit) throw moving();
-      await pause(wait);
-    }
+    } finally { free(); }
   }
 
   // ——— Vers le pod du tableau ———
@@ -322,8 +346,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
   function forward(owner, person, board, request, response, guest = false) {
     const peer = peerOf(owner);
     const pending = [...peer.requests];
-    if (pending.length >= limits.requests || pending.filter(item => item.person === person).length >= (guest ? limits.guest : limits.person)
-      || guest && pending.filter(item => item.guest).length >= limits.guests) throw moving();
+    if (pending.length >= limits.requests || !guest && pending.filter(item => item.person === person).length >= limits.person) throw moving();
     const { promise, resolve, reject } = Promise.withResolvers();
     const reads = request.method === 'GET' || request.method === 'HEAD';
     const chunked = request.headers['transfer-encoding'] !== undefined;
@@ -343,7 +366,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     let begun = false;
     const outgoing = call(owner, { method: request.method, path: request.url, headers, agent, setHost: false });
     outgoing.once('socket', socket => { if (socket.connecting) socket.once('secureConnect', () => { sent = true; }); else sent = true; });
-    const item = { board, person, guest, stop: () => outgoing.destroy() };
+    const item = { board, person, stop: () => outgoing.destroy() };
     let late;
     const advancing = () => { clearTimeout(late); late = undefined; };
     const waiting = () => { advancing(); late = setTimeout(() => { if (outgoing.writableNeedDrain) waiting(); else outgoing.destroy(); }, limits.stalled).unref(); }; // L’autre pod peut attendre sa base : la surveillance s’en charge.
@@ -351,9 +374,11 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     void watch(peer);
     const abandoned = () => outgoing.destroy();
     response.once('close', abandoned);
+    const slow = guest && !reads ? setTimeout(() => { if (!outgoing.writableEnded) outgoing.destroy(); }, limits.guestBody).unref() : undefined;
     const finish = (settle, value) => {
       if (!peer.requests.delete(item)) return;
       response.off('close', abandoned);
+      clearTimeout(slow);
       advancing();
       settle(value);
     };
@@ -498,7 +523,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     } catch { return undefined; }
   }
   /** Le tableau d’une demande se relit ici, en base s’il le faut : jamais d’après l’autre pod. Une base muette vaut « ailleurs » : l’autre cherche encore. */
-  function placed(request) { try { return place(request); } catch (error) { complain('place', error); return undefined; } }
+  function placed(request) { try { return place(request, true); } catch (error) { complain('place', error); return undefined; } }
   /** La demande d’un tableau tenu ici, ou undefined. Sa provenance vient du pod qui l’a reçue ; aucune page ne peut la fixer. */
   function accept(request) {
     const { client, encrypted } = said(request) ?? {};
@@ -600,7 +625,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     request({ board, shown, open, guest }, request, response, { person, allowed, answer }) {
       const guarded = () => pods.guard(board, answer);
       return find(board, {
-        shown, person, open, allowed, guest: guest !== undefined, gone: () => response.destroyed, stranger: guarded,
+        shown, person, open, allowed, guest, gone: () => response.destroyed, stranger: guarded,
         async here(leave) {
           const end = begin(board);
           try { return await guarded(); } finally { leave(); end(); }
@@ -609,9 +634,9 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       });
     },
     /** `here(leave)` : ouvre la liaison dans ce pod ; `stranger()` : la refuse comme si le tableau n’existait pas. */
-    connect(board, request, socket, head, { person, allowed, here, stranger, guest = false }) {
+    connect(board, request, socket, head, { person, allowed, here, stranger, guest }) {
       return find(board, {
-        person, allowed, guest, gone: () => socket.destroyed, stranger,
+        person, allowed, guest, opening: true, gone: () => socket.destroyed, stranger,
         here(leave) {
           if (!leaving) return here(leave);
           // Ce pod s’arrête : la page entre ailleurs, et le tableau peut-être repris à l’instant redevient libre.
@@ -619,7 +644,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
           begin(board)();
           throw moving();
         },
-        there: owner => request[relayedFrom] ? Promise.reject(moving()) : tunnel(owner, board, request, socket, head, guest),
+        there: owner => request[relayedFrom] ? Promise.reject(moving()) : tunnel(owner, board, request, socket, head, guest !== undefined),
       });
     },
     /** Ceux de ces tableaux qui sont ouverts dans un autre pod, ou dont personne ne sait rien. */

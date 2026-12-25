@@ -110,6 +110,13 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
     const invented = `/api/boards/${f.target}/synced-copies/${randomUUID()}?view=table`;
     for (const server of [a, b]) assert.deepEqual((await call(server, f.stranger, invented, 'PATCH', input)).data, (await f.edit(server, f.stranger, input)).data);
     assert.deepEqual((await f.journal()).filter(({ operation_id }) => operation_id === input.id), []);
+    // Le pod de l’origine figé, le refus vient aussi vite : rien n’a cherché cette origine.
+    a.child.kill('SIGSTOP');
+    const asked = performance.now();
+    const alone = await f.edit(b, f.colleague, cases['copie lue, origine inconnue'][1]);
+    a.child.kill('SIGCONT');
+    assert.equal(alone.status, 404);
+    assert.ok(performance.now() - asked < 1500);
   });
 
   test('le pod de l’origine tué pendant l’envoi : redemandé avec le même identifiant, le changement ne se fait qu’une fois', options, async t => {

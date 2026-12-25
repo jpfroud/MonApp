@@ -23,6 +23,15 @@ export function createPodEcho({ pods, store, live, desks, report = error => cons
     desks.tell([['objects', boardId]]);
     live.forgetScene(boardId);
   }
+  /** Une salle à la fois : le fil principal rend la main entre deux. */
+  async function catchUp() {
+    for (const { id, name } of store.accountProfile.names([...new Set(live.pages().map(page => page.userId))])) live.renameAccount(id, name, []);
+    for (const boardId of rooms()) {
+      await new Promise(resolve => setImmediate(resolve));
+      for (const place of store.classifications.placesOf([boardId])) for (const part of Object.values(show)) part(place);
+      live.refreshMembers(boardId, { sceneUnchanged: true });
+    }
+  }
   if (pods) {
     pods.news.on('objects', ({ subject }) => forget(subject));
     pods.news.on('board-shown', ({ subject, detail }) => {
@@ -40,14 +49,7 @@ export function createPodEcho({ pods, store, live, desks, report = error => cons
     // Des annonces ont pu manquer : tout ce que montrent les pages de ce pod se relit.
     pods.news.onMissed(() => {
       for (const boardId of pods.boards()) forget(boardId);
-      for (const userId of new Set(live.pages().map(page => page.userId))) {
-        const { name } = store.accountProfile.called(userId) ?? {};
-        if (name !== undefined) live.renameAccount(userId, name, []);
-      }
-      for (const place of store.classifications.placesOf(rooms())) {
-        for (const part of Object.values(show)) part(place);
-        live.refreshMembers(place.boardId, { sceneUnchanged: true });
-      }
+      void catchUp().catch(report);
     });
   }
 

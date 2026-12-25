@@ -63,7 +63,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   /** Liaisons fermées ici pour un changement de droit : leur retour ne compte pas dans la limite de l’adresse. */
   const renewals = new Map();
   /** Tableaux arrivés d’un autre pod à l’instant : { until, back }, avec le nombre de pages déjà revenues de chaque visite. */
-  const arrivals = new Map();
+  const arrivals = new Map(); // Tableau → jusqu’à quand ses visites reviennent.
+  const returned = new Map(); // Visite → retours déjà accordés dans la minute.
   const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
   let closed = false;
   let timer;
@@ -150,13 +151,18 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     leave(client, 1012, 'Visitor access changed');
   }
 
-  /** Une salle entière se relie d’un coup, souvent d’une même adresse, quand son tableau change de pod : le premier retour de chaque page ne compte pas. */
+  /**
+   * Une salle entière se relie d’un coup, souvent d’une même adresse, quand son tableau change de pod : ces retours ne comptent pas. Deux changements par
+   * minute au plus : rouvrir sans cesse un tableau inoccupé, qui « arrive » à chaque fois, ne contourne donc pas la limite.
+   */
   function follows(sessionHash, boardId) {
-    const arrival = arrivals.get(boardId);
-    if (!arrival || arrival.until <= Date.now()) return false;
-    const back = arrival.back.get(sessionHash) ?? 0;
-    if (back >= maximumSessionConnections) return false;
-    arrival.back.set(sessionHash, back + 1);
+    const time = Date.now();
+    if (!(arrivals.get(boardId) > time)) return false;
+    for (const [id, { until }] of returned) { if (until > time) break; returned.delete(id); }
+    let back = returned.get(sessionHash);
+    if (!back) returned.set(sessionHash, back = { count: 0, until: time + 60_000 });
+    if (back.count >= 2 * maximumSessionConnections) return false;
+    back.count++;
     return true;
   }
 
@@ -478,8 +484,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     /** Ce tableau vient d’arriver ici : ses visites se relient bientôt. */
     boardArrived(boardId) {
       const time = Date.now();
-      for (const [id, { until }] of arrivals) if (until <= time) arrivals.delete(id);
-      arrivals.set(boardId, { until: time + renewalMs, back: new Map() });
+      for (const [id, until] of arrivals) if (until <= time) arrivals.delete(id);
+      arrivals.set(boardId, time + renewalMs);
     },
     /** Ce tableau passe à un autre pod : ses visites se relient, et rien de plus ne leur part d’ici. */
     moveBoard(boardId) {

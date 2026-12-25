@@ -1,6 +1,7 @@
 /** Visites et public d’une activité devant deux pods : mêmes droits et mêmes limites que devant un seul (lot 44, étape D6). */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { setTimeout as pause } from 'node:timers/promises';
 import { before, describe, test } from 'node:test';
 import { holder, stored } from './pod-servers.mjs';
@@ -210,5 +211,77 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     assert.equal((await call(b, `/api/boards/${board}/activities/audience`, { ...stranger.access, method: 'DELETE', body: { id: invited.data.audience.id } })).status, 404);
     await ok(call(b, `/api/boards/${board}/activities/audience`, { ...owner.access, headers: { ...owner.access.headers, 'X-MonApp-Draft-Scope': live.scope }, method: 'DELETE', body: { id: invited.data.audience.id } }));
     for (const server of [a, b]) assert.equal((await answer(server)).status, 401);
+  });
+
+  test('pod du tableau figé : une visite qui insiste est refusée aussitôt et ne ralentit aucun membre', options, async t => {
+    const { base, servers: [a, b], owner, board, visits } = await open(t);
+    await member(a, board, owner.cookie);
+    const guest = await enter(b, visits);
+    const { pins } = await visit(a, guest);
+    const { data: other } = await ok(call(b, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Autre' } }), 201);
+    const live = await member(b, other.board.id, owner.cookie);
+    assert.equal(await holder(base, board), 'pod-a');
+    a.child.kill('SIGSTOP');
+    const began = performance.now();
+    const answers = Array.from({ length: 500 }, async () => { const { status } = await read(b, guest, pins); return { status, after: performance.now() - began }; });
+    const slowest = [];
+    for (let turn = 0; turn < 20; turn++) {
+      const op = sticky();
+      const sent = performance.now();
+      live.send({ type: 'op', draftScope: live.scope, op });
+      await live.next(message => message.op?.id === op.id);
+      slowest.push(performance.now() - sent);
+      await pause(50);
+    }
+    const got = await Promise.all(answers);
+    a.child.kill('SIGCONT');
+    // Seize attendent le pod ; les autres savent aussitôt qu’il faut réessayer.
+    const waited = got.filter(({ after }) => after > 3000);
+    assert.ok(waited.length <= 16, `${waited.length} en attente`);
+    assert.ok(got.filter(({ status }) => status === 503).length >= 484, JSON.stringify(got.map(({ status }) => status).slice(0, 20)));
+    assert.ok(Math.max(...slowest) < 1500, `accusé le plus long : ${Math.round(Math.max(...slowest))} ms`);
+  });
+
+  test('les visites d’un lien occupent leurs places, jamais celles d’un autre lien ; en lecture, leur envoi n’est même pas lu', options, async t => {
+    const { servers: [a, b], owner, board, visits } = await open(t);
+    const { data: other } = await ok(call(a, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Autre' } }), 201);
+    for (const id of [board, other.board.id]) await member(a, id, owner.cookie);
+    const crowd = await Promise.all(Array.from({ length: 4 }, () => enter(b, visits)));
+    const pages = await Promise.all(crowd.map(guest => visit(b, guest)));
+    const neighbour = await enter(b, await issue(a, owner, other.board.id));
+    const theirs = await visit(b, neighbour);
+    // Des envois commencés et jamais finis.
+    const slow = (guest, pins) => {
+      const asked = http.request(`${b.url}/api/visitors/notes`, { method: 'POST', agent: false, headers: { Host: 'canevif.test', Origin: 'https://canevif.test', Cookie: guest.cookie, ...pins, 'Content-Type': 'application/json', 'Content-Length': 5000 } });
+      const status = new Promise(resolve => { asked.on('response', response => { response.resume(); resolve(response.statusCode); }); asked.on('error', () => resolve(0)); });
+      asked.write('{');
+      t.after(() => asked.destroy());
+      return { asked, status };
+    };
+    const held = pages.flatMap(({ pins }, at) => Array.from({ length: at < 3 ? 16 : 1 }, () => slow(crowd[at], pins)));
+    assert.equal(await held.at(-1).status, 503);
+    assert.equal((await read(b, crowd[3], pages[3].pins)).status, 503);
+    await ok(read(b, neighbour, theirs.pins));
+    await ok(write(b, neighbour, theirs.pins, sticky()));
+    for (const { asked } of held) asked.destroy();
+    await until(async () => (await read(b, crowd[3], pages[3].pins)).status === 200, 5000);
+    const { data: shown } = await ok(call(a, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Lecture' } }), 201);
+    const reader = await enter(b, await issue(a, owner, shown.board.id, 'read'));
+    const { pins } = await visit(b, reader);
+    assert.equal(await slow(reader, pins).status, 403);
+  });
+
+  test('rouvrir sans cesse un tableau inoccupé finit par rencontrer la limite de l’adresse', options, async t => {
+    const { servers: [a], visits } = await open(t);
+    const guests = await Promise.all(Array.from({ length: 35 }, () => enter(a, visits)));
+    const codes = [];
+    for (let turn = 0; turn < 4; turn++) {
+      const lines = guests.flatMap(({ cookie }) => [cookie, cookie]).map(cookie => line(a, '/api/visitors/live', cookie));
+      codes.push(...await Promise.all(lines.map(({ opened }) => opened)));
+      for (const { socket } of lines) if (socket.readyState === 1) socket.terminate();
+      await pause(3600);
+    }
+    assert.ok(codes.includes(429));
+    assert.ok(codes.filter(code => code === 101).length <= 260);
   });
 });

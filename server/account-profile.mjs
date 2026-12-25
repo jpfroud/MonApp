@@ -11,6 +11,7 @@ export function profileInput(input) {
 /** Ce qu’une personne change à son propre compte : son nom et son mot de passe. */
 export function createAccountProfile(db, { transaction, requireCurrentSession, managed }) {
   const account = db.prepare('SELECT id, name, email, password_hash FROM users WHERE id = ?');
+  const names = db.prepare('SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?))');
   const rename = db.prepare('UPDATE users SET name = ? WHERE id = ?');
   const setPassword = db.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?');
   const boards = db.prepare('SELECT board_id FROM board_members WHERE user_id = ?');
@@ -41,6 +42,8 @@ export function createAccountProfile(db, { transaction, requireCurrentSession, m
       const row = account.get(userId);
       return row && { name: row.name, boardIds: boards.all(userId).map(({ board_id }) => board_id) };
     },
+    /** Les noms de ces personnes, en une lecture. */
+    names: userIds => names.all(JSON.stringify(userIds)),
     requirePassword(userId) {
       if (managed(userId)) throw directory();
       if (!byPassword(account.get(userId))) {

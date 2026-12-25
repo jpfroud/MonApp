@@ -109,6 +109,7 @@ import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInpu
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createPodEcho } from './pod-echo.mjs';
+import { createVisitPlaces } from './visit-places.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
 import { createBoardReads } from './board-reads.mjs';
@@ -1054,9 +1055,10 @@ export function createMonAppServer({
         const address = ingress.clientAddress(request);
         await limitVisitors('write', address);
         const acceptsEdits = visitorEditsCapability(request);
-        // Un envoi volumineux n’est lu que d’une visite qui peut écrire.
+        // Un envoi n’est lu que d’une visite qui peut écrire.
         const sessionHash = visitorSessionHash(request);
-        const writable = acceptsEdits ? store.visitorLinks.requireWritable(sessionHash, linkPin, scopePin) : undefined;
+        const allowed = store.visitorLinks.requireWritable(sessionHash, linkPin, scopePin);
+        const writable = acceptsEdits ? allowed : undefined;
         const writeVisit = (asked, publish) => {
           // Un poste peut s’ouvrir pendant que le corps arrive : le tableau se cherche ici, pas avant.
           const visited = writable ?? visitedBoard(sessionHash, linkPin);
@@ -3781,36 +3783,50 @@ export function createMonAppServer({
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !leaving && !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
+  const visitPlaces = createVisitPlaces(guest => store.visitorLinks.placeOf(guest));
   /** Le tableau d’une visite en cours et cette visite ; undefined sinon, et la demande reçoit ici le refus ordinaire. */
-  function visitPlace(request) {
+  function visitPlace(request, carried = false) {
     if (!visitorOrigin || !visitedPath.test(requestUrl(request).pathname)) return undefined;
     const guest = visitorSessionHash(request);
-    const board = guest ? store.visitorLinks.placeOf(guest) : undefined;
+    const board = guest && visitPlaces.find(guest, carried ? undefined : ingress.clientAddress(request));
     return board && { board, open: true, guest };
   }
   /**
    * Le tableau d’une demande, dans ce pod comme dans celui qui la reçoit. Changer une grille depuis sa copie liée n’écrit que l’origine : la demande
-   * va donc à son pod, seul à pouvoir publier ce changement dans l’ordre. `shown` : le tableau nommé, dont le droit de lire se vérifie d’abord.
+   * va donc à son pod, seul à pouvoir publier ce changement dans l’ordre. `shown` : le tableau nommé.
    */
-  function boardPlace(request) {
+  function boardPlace(request, carried) {
     const target = podBoard(request);
-    if (!target) return visitPlace(request);
+    if (!target) return visitPlace(request, carried);
     const { pathname, searchParams } = requestUrl(request);
     const [, copy] = request.method === 'PATCH' && searchParams.get('view') === 'table' && linkedCopyPath.exec(pathname) || [];
     let copyId;
     try { copyId = copy && identifier(segment(copy)); } catch { return target; }
     const origin = copyId && store.syncedCopies.sourceOf(target.board, copyId);
-    return origin ? { ...target, board: origin, shown: target.board } : target;
+    if (!origin) return target;
+    // Sans droit sur l’origine, rien ne la cherche ni ne la prend : le pod de la copie refuse, comme pour une copie introuvable.
+    const session = auth.readSession(request);
+    const both = [origin, target.board];
+    const readable = session && store.stillReadable(both, session.user.id, organizationMemberPrincipal(request, session.user, session.hash));
+    return both.every(id => readable?.has(id)) ? { ...target, board: origin, shown: target.board } : target;
   }
   /** Ouvre la liaison d’une visite dans le pod de son tableau. */
   function visitUpgrade(request, socket, head, url) {
-    const target = pods && visitPlace(request);
-    if (!target) return visitorLive.upgrade(request, socket, head, url);
-    const { board } = target;
+    if (!pods) return visitorLive.upgrade(request, socket, head, url);
+    let target;
+    try { target = visitPlace(request); }
+    catch (error) {
+      if (error.status !== 429) throw error;
+      return Promise.resolve(socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy()));
+    }
+    const elsewhere = { board: target?.board, current: () => false, hold: () => {} };
+    // Redevenue valable entre-temps, cette visite se relie plutôt que d’ouvrir dans un pod qui ne tient pas son tableau.
+    if (!target) return visitorLive.upgrade(request, socket, head, url, elsewhere);
+    const { board, guest } = target;
     const refused = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
     return podRelay.connect(board, request, socket, head, {
-      guest: true, person: () => visitPlace(request)?.guest, allowed: () => true,
-      stranger: () => visitorLive.upgrade(request, socket, head, url, { board, current: () => false, hold: () => {} }),
+      guest, person: () => visitPlace(request)?.guest, allowed: () => true,
+      stranger: () => visitorLive.upgrade(request, socket, head, url, elsewhere),
       async here(leave) {
         const lease = pods.lease(board);
         const current = () => lease !== undefined && pods.lease(board) === lease && !podRelay.leaves(board);
