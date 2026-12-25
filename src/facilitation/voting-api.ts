@@ -8,7 +8,7 @@ export type VotingRound = VotingScope & {
   voters: number;
   /** Personnes présentes à qui il reste des votes. */
   remaining?: number;
-  mine: { version: number; votes: string[] };
+  mine: { version: number; votes: string[]; /** Voix que compte le serveur, si un objet supprimé en a rendu. */ spent?: number };
   canClose?: boolean;
 };
 export type VoteTotal = { objectId: string; count: number; voters: number };

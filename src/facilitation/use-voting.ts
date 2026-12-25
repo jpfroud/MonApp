@@ -298,7 +298,8 @@ export function useVoting(access: VotingAccess | null) {
       for (let again = false; ; again = true) {
         const { active } = await requestVoting(stable, current.abort.signal);
         if (active?.remaining === undefined) return undefined;
-        const unfinished = active.mine.votes.length < active.votes;
+        // Le serveur compte aussi les voix portées par un objet supprimé depuis.
+        const unfinished = (active.mine.spent ?? active.mine.votes.length) < active.votes;
         const others = Math.max(0, active.remaining - (counted && unfinished ? 1 : 0));
         if (again || Date.now() - votedAt.current > 3_000 || !unfinished && !others) return others;
         await new Promise(resolve => window.setTimeout(resolve, 1_100));

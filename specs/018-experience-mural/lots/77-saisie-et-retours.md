@@ -131,6 +131,8 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - La bande ne nomme ni qui a lancé le vote, ni qui vote encore : le serveur ne donne qu’un nombre, pour ne suivre personne.
 - Un lien en lecture seule relit la liste des votes toutes les 4 secondes : les voix du vote précédent s’effacent, et la page des résultats s’ouvre, avec ce retard. Il apprend seulement qu’un vote est ouvert, ni son nom ni un nombre. Environ 1 800 lectures par minute pour 120 liens en lecture, calculées et non mesurées.
 - Un visiteur peut déduire qu’une étape masquée a reçu des voix, en comparant le nombre de votants pendant le vote au classement ; ni l’objet, ni le texte, ni une personne ne sont donnés. Les totaux du vote qu’il vient de suivre restent lisibles pendant un mode privé.
-- Le serveur envoie encore aux membres le texte des étapes masquées, comme pour le tableau : c’est l’affichage qui les cache.
+- Le serveur envoie encore aux membres le texte des étapes masquées, comme pour le tableau : c’est l’affichage qui les cache. Un objet masqué puis supprimé y retrouve le texte enregistré à la clôture.
+- S’il n’y a qu’un objet votable, ou si tous les autres sont supprimés pendant le vote, chaque nouveau votant a forcément choisi celui-là : aucun code ne peut l’empêcher.
+- Lien en lecture : une page de résultats rouverte pendant un vote se referme en 4 secondes ; un vote sans voix qui finit pendant une saisie ne propose pas de bouton. Ouverte par le menu, la page garde un vote supprimé jusqu’à sa fermeture.
 - Qui rejoint pendant la seconde où l’on termine peut ne pas être compté.
 - La vidéo ne montre qu’un animateur seul : ce que voient les autres vient de la documentation publique.

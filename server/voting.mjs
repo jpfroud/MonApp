@@ -147,9 +147,11 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     if (!row) return null;
     const scope = scopeOf(row);
     const ballot = table.own.get(boardId, row.id, voter(row.id));
-    const reader = createReader(boardId, scope);
+    const votes = ballot ? createReader(boardId, scope).votes(ballot.value) : [];
+    const spent = ballot ? JSON.parse(ballot.value).split(' ').filter(Boolean).length : 0;
     return { id: row.id, name: row.prompt, ...scope, openedAt: row.opened_at, voters: countVoters(boardId, row.id),
-      mine: { version: ballot?.version ?? 0, votes: ballot ? reader.votes(ballot.value) : [] } };
+      // `spent` : voix de ce bulletin tel que `remaining` le compte, quand un objet supprimé en a rendu.
+      mine: { version: ballot?.version ?? 0, votes, ...(spent !== votes.length && { spent }) } };
   }
 
   /**

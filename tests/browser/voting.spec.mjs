@@ -882,6 +882,15 @@ test('terminer coupe seulement quand personne d’autre n’a de vote à placer,
     await button(bar(owner), 'Terminer').click();
     await expect(closing).toContainText('1 autre personne a encore des votes à placer.');
     await button(closing, 'Annuler').click();
+    // L’objet choisi par l’animation est supprimé : elle a déjà fini pour le serveur, le membre n’est toujours pas coupé.
+    await button(bar(owner), 'Revenir au tableau').click();
+    await press(owner, home);
+    await owner.keyboard.press('Delete');
+    await expect(mark(owner, home)).toHaveCount(0);
+    await owner.waitForTimeout(3_200);
+    await button(bar(owner), 'Terminer').click();
+    await expect(closing).toContainText('1 autre personne a encore des votes à placer.');
+    await button(closing, 'Annuler').click();
     // Sans réponse sur ce nombre, la question se pose aussi.
     await press(member, offline);
     await button(bar(member), 'Revenir au tableau').click();

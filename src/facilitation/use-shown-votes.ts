@@ -244,7 +244,7 @@ export function useShownVotes({ access, voting, changes, spread, interval, memor
     refresh: () => read(),
     /** Pose sur le tableau un vote déjà lu, ou celui de cet identifiant. */
     choose: (results: VotingResults) => { reveal(results.id); setShown(results); read(); },
-    show: (id?: string) => { reveal(id); read(0, true); },
+    show: (id?: string) => { reveal(id); setWithheld(undefined); read(0, true); },
     hide,
   };
 }

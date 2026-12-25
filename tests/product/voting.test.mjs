@@ -125,7 +125,7 @@ test('a deleted object gives its votes back and never reaches the results', asyn
   for (const user of [editor, viewer]) await f.voting(user, board, ballot(session.id, ['beta', 'gamma']));
   await f.voting(owner, board, ballot(session.id, ['alpha', 'beta']));
   f.remove(board, 'alpha');
-  assert.deepEqual((await f.voting(owner, board)).data.active.mine, { version: 1, votes: ['beta'] });
+  assert.deepEqual((await f.voting(owner, board)).data.active.mine, { version: 1, votes: ['beta'], spent: 2 });
   assert.deepEqual((await f.voting(owner, board, ballot(session.id, ['beta', 'gamma'], 1))).data.active.mine.votes, ['beta', 'gamma']);
   f.remove(board, 'alpha', 0);
   assert.deepEqual((await f.voting(owner, board)).data.active.mine.votes, ['beta', 'gamma'], 'la restauration ne dépasse pas la limite');
@@ -431,13 +431,15 @@ test('the number of people still voting counts those present with votes left, wi
   // Supprimer un objet ne dit pas combien de personnes, ni laquelle, avaient voté pour lui.
   f.remove(board, 'beta');
   await new Promise(resolve => setTimeout(resolve, 1_100));
-  assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
+  const spent = (await f.voting(viewer, board)).data.active;
+  assert.equal(spent.remaining, 1);
+  assert.deepEqual(spent.mine, { version: 2, votes: ['alpha'], spent: 2 }, 'la page sait que le serveur la compte comme ayant fini');
   // Elle n’en dit rien non plus quand cette personne rejoue ensuite, ni quand elle retire tout.
   f.object(board, 'gamma');
   await f.voting(viewer, board, ballot(session.id, ['alpha', 'alpha'], 2));
   f.remove(board, 'alpha');
   const again = await f.voting(viewer, board, ballot(session.id, ['gamma'], 3));
-  assert.deepEqual(again.data.active.mine, { version: 4, votes: ['gamma'] });
+  assert.deepEqual(again.data.active.mine, { version: 4, votes: ['gamma'], spent: 2 });
   assert.equal((await f.voting(viewer, board, ballot(session.id, ['gamma'], 3))).data.active.mine.version, 4, 'une réponse perdue se rejoue');
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
