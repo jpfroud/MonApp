@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { returnDelay } from './live-workshops.mjs';
 import { identifier, invalid, RequestError } from './validation.mjs';
 
 const focusKinds = new Map([
@@ -24,6 +25,8 @@ const commandFields = new Map([
 export const sharedPresentationTypes = new Set(commandFields.keys());
 const offerLifetime = 30_000;
 const stopped = JSON.stringify({ type: 'shared-presentation', presentation: null });
+/** Finie sous voile sans que personne l’ait levé : la page reste couverte jusqu’à ce qu’on la quitte. */
+const interrupted = JSON.stringify({ type: 'shared-presentation', presentation: null, interrupted: true });
 const offerCleared = JSON.stringify({ type: 'shared-presentation-offer', offer: null });
 const changed = () => new RequestError(409, 'shared_presentation_changed', 'Cette présentation a changé. Actualisez la zone avant de réessayer.');
 const unavailable = () => new RequestError(409, 'shared_presentation_frame_unavailable', 'Cette zone ne figure plus dans cette présentation.');
@@ -34,9 +37,16 @@ const veilIncompatible = () => new RequestError(409, 'shared_presentation_veil_i
 const canDrive = (client, state) => !state.plan || client.presentationPlan === true;
 const canReceiveState = (client, state) => !state.veiled || client.presentationVeil === true;
 
+/** Ce qu’il faut savoir de l’onglet qui présente pour tenir sa place jusqu’à son retour. */
+const hostAbilities = ['presentationPlan', 'presentationVeil', 'presentationComments', 'presentationCommentPosting'];
+const abilitiesOf = client => hostAbilities.filter(name => client[name] === true);
+/** Tient la place de l’animateur dont la connexion est tombée : il ne reçoit rien, ne peut rien, et rien ne s’autorise en son nom. */
+const absentHost = ({ boardId, room, user, tab, draftScope, abilities }) => ({ away: true, closed: true, boardId, room, tab, draftScope,
+  session: { user }, ...Object.fromEntries(abilities.map(name => [name, true])) });
+
 /** Commentaires et quiz appartiennent aux zones : une étape du plan peut aussi être un post-it, un texte ou une sous-zone. */
 export const presentsRootFrame = ({ plan, frames, index }) => !plan || (frames[index].kind === 'frame' && !frames[index].parentId);
-const commentsAvailable = state => state.commentsOpen && state.mode === 'frames' && !state.veiled && presentsRootFrame(state);
+const commentsAvailable = state => state.commentsOpen && !state.host.away && state.mode === 'frames' && !state.veiled && presentsRootFrame(state);
 // Ce qu’une modification d’objet peut changer dans le plan : la présence de l’étape, sa nature ou sa place parmi les zones.
 const planFields = ['type', 'opacity', 'groupId', 'gridArea', 'frameParentId', 'mindMapParentId', 'prototypeTargetId', 'prototypeBranch', 'prototypeControl'];
 const placeFields = ['x', 'y', 'w', 'h'];
@@ -93,8 +103,58 @@ function touchesOutlineTarget(state, operation) {
 }
 
 export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, readPlan = () => ({ steps: [] }), isLiveRootFrame,
-  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false, announce = () => {} },
-  { now = () => performance.now() } = {}) {
+  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false, announce = () => {},
+  keep = (_room, _kept, then) => then?.(), whenKept = (_room, then) => then() },
+  { now = () => performance.now(), graceMs = returnDelay } = {}) {
+  /** Ce que garde la base : des identifiants et des réglages, jamais le contenu d’une étape. */
+  function keptState(state) {
+    const { id, step, index, plan, mode, veiled, commentsOpen, host, scope, offer } = state;
+    const shown = state.outlineTarget ?? state.resting;
+    return { hostId: host.session.user.id, tab: host.tab, scope, abilities: abilitiesOf(host), id, step, index, frameId: state.frames[index].id, plan, mode, veiled, commentsOpen,
+      ...(shown && { target: { id: shown.id, generation: shown.generation, kind: shown.kind ?? 'sticky' } }),
+      ...(offer && { offer: { id: offer.id, targetUserId: offer.targetUserId, until: Date.now() + Math.max(0, Math.round(offer.deadline - now())) } }) };
+  }
+  const save = (room, then) => keep(room, keptState(room.sharedPresentation), then);
+  const tell = (client, payload) => { if (!client.away) send(client, payload); };
+
+  /** La place reste gardée le temps que la page revienne d’elle-même ; au-delà, la présentation se termine comme après un départ. */
+  function awaitHost(state) {
+    clearTimeout(state.waiting);
+    state.waiting = setTimeout(() => {
+      const { room } = state.host;
+      if (state.host.away && room.sharedPresentation === state) stop(room);
+    }, graceMs).unref();
+  }
+  function hostLeaves(state) {
+    const { room, boardId, tab, draftScope, session: { user } } = state.host;
+    state.host = absentHost({ boardId, room, user, tab, draftScope, abilities: abilitiesOf(state.host) });
+    awaitHost(state);
+    // L’objet montré n’est plus vérifié par personne : il disparaît jusqu’au retour, et les commentaires attendent.
+    const { outlineTarget } = state;
+    if (outlineTarget) { state.outlineTarget = undefined; state.resting = outlineTarget; }
+    if (outlineTarget) state.step++;
+    if (outlineTarget || state.commentsOpen) publish(room);
+  }
+  const returning = (client, { host }) => host !== client && host.session.user.id === client.session.user.id && host.tab === client.tab
+    && (host.away || client.tab !== undefined);
+  function hostReturns(client, state) {
+    const { room } = client;
+    clearTimeout(state.waiting);
+    state.waiting = undefined;
+    if (editorScope(client) !== state.scope || !canReceiveState(client, state) || !canDrive(client, state)) {
+      if (room.sharedPresentation === state) stop(room);
+      return;
+    }
+    if (room.sharedPresentation !== state) return;
+    const { resting } = state;
+    state.host = client;
+    state.resting = undefined;
+    if (resting && state.mode === 'canvas' && !state.veiled) state.outlineTarget = readOutlineTarget(client, resting.id, resting.generation, resting.kind ?? 'sticky') ?? undefined;
+    if (room.sharedPresentation !== state) return;
+    if (state.outlineTarget) state.step++;
+    publish(room, true);
+    if (room.sharedPresentation === state) sendOfferStatus(client, state.id, Boolean(state.offer));
+  }
   function verifyCommentAuthority(state) {
     if (!commentsAvailable(state)) return true;
     const { host, scope } = state;
@@ -170,15 +230,46 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (client.room.sharedPresentation === state) sendCheckedState(client, state, includeFrames);
   }
 
+  /** La base garde encore le voile que la salle vient de lever : la révélation attend son enregistrement. */
+  const reveals = (state, kept) => Boolean(kept?.veiled && kept.id === state.id && !state.veiled);
+  /** À une personne qui arrive, rien ne se montre que la base ne sache déjà. */
+  function whenShowable(room, state, then) {
+    whenKept(room, kept => {
+      if (room.sharedPresentation !== state) return;
+      if (reveals(state, kept)) whenShowable(room, state, then); else then();
+    });
+  }
+  /** Ce qui cache part tout de suite ; l’enregistrement suit. */
+  function hide(room) {
+    save(room);
+    deliver(room, false);
+  }
+  /** S’enregistre, puis se montre : personne ne voit une étape ou une révélation qu’un pod tué ferait oublier. */
   function publish(room, includeFrames = false) {
+    const state = room.sharedPresentation;
+    if (!state) return announce(room);
+    state.withFrames ||= includeFrames;
+    if (state.publishing) return save(room);
+    state.publishing = true;
+    save(room, kept => {
+      state.publishing = false;
+      if (room.sharedPresentation !== state) return;
+      if (reveals(state, kept)) return publish(room);
+      const frames = state.withFrames;
+      state.withFrames = false;
+      deliver(room, frames);
+    });
+  }
+
+  function deliver(room, includeFrames) {
     announce(room);
     const state = room.sharedPresentation;
     if (!state || !verifyCommentAuthority(state)) return;
     if (state.outlineTarget) flushOperations(room);
     if (room.sharedPresentation !== state) return;
-    refreshOutlineTarget(state);
+    if (refreshOutlineTarget(state)) return publish(room, includeFrames);
     if (room.sharedPresentation !== state) return;
-    sendCheckedState(state.host, state, includeFrames);
+    if (!state.host.away) sendCheckedState(state.host, state, includeFrames);
     if (room.sharedPresentation !== state) return;
     // Une seule écriture par sorte de page, quel que soit le nombre de personnes.
     const payloads = new Map();
@@ -198,22 +289,24 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   }
 
   function sendOfferStatus(client, sessionId, pending) {
-    send(client, JSON.stringify({ type: 'shared-presentation-offer-status', sessionId, pending }));
+    tell(client, JSON.stringify({ type: 'shared-presentation-offer-status', sessionId, pending }));
   }
 
   function clearOffer(state, offerHost = state.host) {
     const offer = state.offer;
     if (!offer) return;
     state.offer = undefined;
+    const { room } = state.host;
+    if (room.sharedPresentation === state) save(room);
     clearTimeout(offer.timer);
     for (const client of offer.recipients.keys()) send(client, offerCleared);
     sendOfferStatus(offerHost, state.id, false);
   }
 
-  function forgetRecipient(state, client, notify) {
+  function forgetRecipient(state, client, notify, returns = false) {
     const offer = state.offer;
     if (!offer?.recipients.delete(client)) return;
-    if (!offer.recipients.size) clearOffer(state);
+    if (!offer.recipients.size && !returns) clearOffer(state);
     if (notify) send(client, offerCleared);
   }
 
@@ -262,7 +355,9 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (state.offer !== offer) break;
       sendOffer(client, state, offer);
     }
-    if (room.sharedPresentation === state && state.offer === offer) sendOfferStatus(state.host, state.id, true);
+    if (room.sharedPresentation !== state || state.offer !== offer) return;
+    save(room);
+    sendOfferStatus(state.host, state.id, true);
   }
 
   function answerOffer(client, state, id, offerId, scope, accept) {
@@ -274,16 +369,19 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       throw offerChanged();
     }
     const { room } = client;
-    if (room.privateRoundActive || editorScope(state.host) !== state.scope) {
+    // Accepter en l’absence de l’animateur demande encore ses droits ; les perdre ici n’est pas sûr, on attend son retour.
+    if (state.host.away && accept && editorScope(state.host) !== state.scope) throw offerChanged();
+    if (room.privateRoundActive || (!state.host.away && editorScope(state.host) !== state.scope)) {
       stop(room);
       throw offerChanged();
     }
     if (!accept) return clearOffer(state);
     if (!canReceiveState(client, state) || !canDrive(client, state) || editorScope(client) !== scope) throw offerChanged();
     const offerHost = state.host;
+    clearTimeout(state.waiting);
     state.host = client;
     state.scope = scope;
-    state.outlineTarget = undefined;
+    state.outlineTarget = state.resting = undefined;
     if (!client.presentationComments) state.commentsOpen = false;
     state.step++;
     clearOffer(state, offerHost);
@@ -293,17 +391,25 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (room.sharedPresentation === state && state.step === step) publish(room, true);
   }
 
-  function stop(room) {
+  /** `ending` : « commande » si l’animateur termine, « manche » si une manche privée l’arrête ; sinon, elle s’interrompt. */
+  function stop(room, ending) {
     const state = room.sharedPresentation;
     if (!state) return;
     room.sharedPresentation = undefined;
     clearTimeout(state.settling);
-    announce(room);
+    clearTimeout(state.waiting);
     clearOffer(state);
-    if (!state.veiled) return distribute(room, stopped);
-    for (const client of room.clients) {
-      if (canReceiveState(client, state)) send(client, stopped);
-    }
+    const tellEveryone = () => {
+      if (room.sharedPresentation === undefined) announce(room);
+      if (!state.veiled) return distribute(room, stopped);
+      for (const client of room.clients) {
+        if (canReceiveState(client, state)) send(client, !ending && client.tab ? interrupted : stopped);
+      }
+    };
+    // Terminée par une commande : effacée d’abord, elle ne reviendra pas après une panne.
+    if (ending === 'commande') return keep(room, null, tellEveryone);
+    keep(room, null);
+    tellEveryone();
   }
 
   function prune(room, removed) {
@@ -374,6 +480,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     const { room, boardId } = client;
     const current = room.sharedPresentation;
     if (current?.host === client) return sendState(client, current, true);
+    // La même personne, page rechargée pendant la coupure : elle retrouve sa présentation au lieu d’attendre qu’elle expire.
+    if (current?.host.away && current.host.session.user.id === client.session.user.id) return hostReturns(client, current);
     if (current) throw new RequestError(409, 'shared_presentation_active', 'Une présentation est déjà en cours sur ce tableau.');
     if (room.privateRoundActive) throw new RequestError(409, 'shared_presentation_private', 'La présentation est suspendue pendant l’atelier privé.');
     if (room.breakoutSession) throw new RequestError(409, 'shared_presentation_breakout_active', 'Terminez les groupes d’atelier avant de lancer la présentation commune.');
@@ -432,7 +540,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         throw new RequestError(403, 'shared_presentation_host_required', 'Seul l’onglet animateur peut piloter cette présentation.');
       }
       if (id !== state.id) { sendState(client, state, true); throw changed(); }
-      if (type === 'shared-presentation-stop') return stop(room);
+      if (type === 'shared-presentation-stop') return stop(room, 'commande');
       if (type === 'shared-presentation-cancel') {
         if (state.offer) clearOffer(state);
         else sendOfferStatus(client, state.id, false);
@@ -498,7 +606,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         state.veiled = veiled;
         if (veiled) state.commentsOpen = false;
         state.step++;
-        publish(room);
+        if (veiled) hide(room); else publish(room);
         const offer = state.offer;
         if (!veiled && offer && room.sharedPresentation === state) {
           for (const peer of room.clientsByUser.get(offer.targetUserId) ?? []) {
@@ -538,16 +646,58 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       publish(room);
     },
     attach(client) {
-      const state = client.room.sharedPresentation;
-      if (!state || !canReceiveState(client, state)) return;
-      sendState(client, state);
-      attachOffer(client, state, state.offer);
+      const { room } = client;
+      const state = room.sharedPresentation;
+      if (!state) return;
+      if (returning(client, state)) return hostReturns(client, state);
+      if (!canReceiveState(client, state)) return;
+      whenShowable(room, state, () => {
+        if (client.closed || !canReceiveState(client, state)) return;
+        sendState(client, state);
+        attachOffer(client, state, state.offer);
+      });
     },
-    detach(client) {
+    /** `returns` : la connexion est tombée sans que la page l’ait voulu, elle se reconnecte. */
+    detach(client, returns = false) {
       const state = client.room.sharedPresentation;
       if (!state) return;
-      if (state.host === client) return stop(client.room);
-      forgetRecipient(state, client, false);
+      if (state.host === client) return returns ? hostLeaves(state) : stop(client.room);
+      forgetRecipient(state, client, false, returns);
+    },
+    /** La salle se vide ou change de pod : ses délais s’arrêtent, ce qui est en base y reste. */
+    abandon(room) {
+      const state = room.sharedPresentation;
+      if (!state) return;
+      room.sharedPresentation = undefined;
+      clearTimeout(state.settling);
+      clearTimeout(state.waiting);
+      clearTimeout(state.offer?.timer);
+    },
+    /** Reprend une présentation enregistrée. Ses étapes se relisent ; faute de pouvoir la reprendre telle quelle, elle est finie. */
+    resume(room, saved) {
+      const { boardId } = room;
+      const abilities = hostAbilities.filter(name => saved.abilities?.includes(name));
+      const user = { id: saved.hostId, name: saved.hostName };
+      const host = absentHost({ boardId, room, user, tab: saved.tab, draftScope: saved.scope, abilities });
+      const { steps, ...reading } = host.presentationPlan ? readPlan(boardId) : { steps: [] };
+      const plan = steps.length > 0;
+      const frames = plan ? steps : readDeck(boardId);
+      if (room.privateRoundActive || !saved.hostName || !frames.length || (saved.mode !== 'frames' && saved.mode !== 'canvas')
+        || !Number.isSafeInteger(saved.step) || typeof saved.veiled !== 'boolean') return keep(room, null);
+      const found = frames.findIndex(frame => frame.id === saved.frameId);
+      const state = { id: saved.id, step: saved.step + Number(found < 0), index: found < 0 ? Math.max(0, Math.min(saved.index, frames.length - 1)) : found, plan, mode: saved.mode, veiled: saved.veiled,
+        commentsOpen: found >= 0 && saved.commentsOpen === true, host, scope: saved.scope, frames, byId: new Map(frames.map(frame => [frame.id, frame])), watched: new Set(), ...reading };
+      if (saved.target) state.resting = saved.target;
+      if (state.commentsOpen && !presentsRootFrame(state)) state.commentsOpen = false;
+      room.sharedPresentation = state;
+      const left = saved.offer ? Math.min(offerLifetime, saved.offer.until - Date.now()) : 0;
+      if (left > 0) {
+        const offer = { id: saved.offer.id, targetUserId: saved.offer.targetUserId, deadline: now() + left, recipients: new Map() };
+        offer.timer = setTimeout(() => { if (state.offer === offer) clearOffer(state); }, left).unref();
+        state.offer = offer;
+      }
+      awaitHost(state);
+      save(room);
     },
     revalidate(client, canEdit) {
       const state = client.room.sharedPresentation;
@@ -559,7 +709,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     },
     /** Ce que suit un public sans commande : l’étape en cours, et l’objet montré quand on présente depuis le plan. */
     audience({ sharedPresentation: state }) { return state && project(state, false, false, state.outlineTarget); },
-    pause(room) { if (room.privateRoundActive) stop(room); },
+    pause(room) { if (room.privateRoundActive) stop(room, 'manche'); },
     stop,
     outlineChanged(room) {
       if (room?.sharedPresentation) refreshPlan(room);

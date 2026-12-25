@@ -114,6 +114,7 @@ import { commentAction, createdNotice, createManyActions, lockActions, timerActi
 import { placeInGrid } from './actions/create-many';
 import { commandTimer } from './actions/timer-command';
 import { timerMaximumSeconds } from './facilitation/clock';
+import { nextPresentation, pageTab, withoutPresentationComments, workshopComesBack, workshopReturnDelay } from './workshopReturn';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import { designateFacilitator, isFacilitator, mayFacilitate } from './facilitation/facilitators';
@@ -4960,6 +4961,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const currentSharedOutlineCue = useRef<typeof sharedOutlineCue>(undefined);
   const appliedSharedOutlineStep = useRef<{ id: string; step: number }>(undefined);
   const joinedSharedPresentation = useRef<string | null>(null);
+  /** Celle du serveur, qui attend qu’on quitte une présentation interrompue sous sa pause. */
+  const announcedPresentation = useRef<SharedPresentation | null>(null);
   const sharedCanvas = Boolean(sharedMode && sharedPresentation?.id === sharedMode && sharedPresentation.canvas);
   const presenting = presentationOpen && !sharedCanvas;
   // Présenter à plusieurs suit le même plan que présenter seul.
@@ -6386,7 +6389,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       cursorLayer.clear();
     }
 
+    let workshopWait: number | undefined;
+    function endPresentation() {
+      announcedPresentation.current = null;
+      diagramPresentation.current.shared = false;
+      setSharedPresentation(current => nextPresentation(joinedSharedPresentation.current, current, null));
+    }
+    /** Présentation, sous-groupe et vue suivie prennent fin sur cette page. */
+    function forgetWorkshop() {
+      window.clearTimeout(workshopWait);
+      workshopWait = undefined;
+      endPresentation();
+      liveBreakoutSession.current = null;
+      setBreakoutSession(null);
+      changeFollowing(null);
+    }
     function loseAccess(revoked: boolean) {
+      forgetWorkshop();
+      setSharedPresentation(null);
       const recovering = draftsUnread();
       clearPresence();
       setPeers(emptyPeerRoster);
@@ -6546,6 +6566,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
+        tab: pageTab,
         canvasBounds: '1', canvasCenter: '1', boardSettings: '1', followControls: '1', reactionBursts: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
@@ -6595,6 +6616,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!proofCurrent()) return;
         state.ready = true;
         publishView();
+        // Celle que la page suivait avant la coupure n’est peut-être pas encore revenue : le serveur l’attend.
+        const { userId: followed } = followingRef.current ?? {};
+        if (followed) connection.send(JSON.stringify({ type: 'follow', userId: followed, resume: true }));
         dispatchPending();
         refresh();
         if (awaitedFocus) receiveFocusRequest(awaitedFocus);
@@ -6793,12 +6817,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         handoffCommand.current = null;
         livePresentationCanComment.current = false;
         livePresentationCommentScope.current = undefined;
-        diagramPresentation.current.shared = false;
         diagramPresentation.current.offerId = null;
-        setSharedPresentation(null);
         clearSharedOutlineCue();
-        liveBreakoutSession.current = null;
-        setBreakoutSession(null);
+        // La page va revenir d’elle-même : elle garde sa place dans l’atelier, que le serveur garde aussi le même temps.
+        const returns = workshopComesBack(event.code);
+        if (returns) {
+          setSharedPresentation(current => current && withoutPresentationComments(current));
+          workshopWait ??= window.setTimeout(forgetWorkshop, workshopReturnDelay);
+        } else forgetWorkshop();
         setPresentationOffer(null);
         setHandoffPendingSession(null);
         window.clearTimeout(recoveryTimer);
@@ -6903,7 +6929,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
         state.sent.clear();
         clearPresence();
-        changeFollowing(null);
         setFocusOffer(null);
         setFollowControls(current => ({ ...noFollowControls, available: current.available }));
         setReactions([]);
@@ -7486,6 +7511,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             milestoneReadEpoch.current++;
             knownMilestones.current = undefined;
             setMilestoneRevision(value => value + 1);
+            const returned = !receivedSnapshot;
             receivedSnapshot = true;
             state.sent.clear();
             if (data.revision !== state.revision || data.objects.length !== state.objects.size) {
@@ -7540,10 +7566,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (data.privateRoundActive || data.presentationIdle === true) {
               discardPresentationCommentContext();
               clearSharedOutlineCue();
-              setSharedPresentation(null);
+              if (data.privateRoundActive) setSharedPresentation(null); else endPresentation();
             } else if (data.presentationIdle !== false) {
               // An older server did not confirm whether the presentation survived the interruption.
               discardPresentationCommentAttempt();
+              if (returned) endPresentation();
+            }
+            if (returned) {
+              window.clearTimeout(workshopWait);
+              workshopWait = undefined;
+              if (data.breakoutIdle !== false || data.board.role === 'viewer') {
+                liveBreakoutSession.current = null;
+                setBreakoutSession(null);
+              }
             }
             setAllowVisitorLinks(Boolean(data.visitorLinks));
             setAllowVisitorContribution(data.visitorContribution === true);
@@ -7890,7 +7925,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             const scope = presentationCommentScope(user.id, initialBoard.id, next);
             livePresentationCommentScope.current = scope;
             if (presentationCommentAttempt.current?.scope !== scope) presentationCommentAttempt.current = undefined;
+            announcedPresentation.current = next;
             setSharedPresentation(previous => {
+              const shown = nextPresentation(joinedSharedPresentation.current, previous, next, !next && data.interrupted !== true);
+              if (shown !== next) return shown;
               if (!next?.canControl || next.frameIds || next.id !== previous?.id || !previous.frameIds) return next;
               return { ...next, frameIds: previous.frameIds };
             });
@@ -8134,6 +8172,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       window.clearTimeout(organizationProofTimer);
       window.clearTimeout(retryTimer);
       window.clearTimeout(recoveryTimer);
+      window.clearTimeout(workshopWait);
       renewalRequest?.abort();
       window.clearTimeout(renewalSnapshotTimer);
       window.clearTimeout(presenceTimer.current);
@@ -10252,6 +10291,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-stop', id: activeShared.id });
     if (sharingIntent.current) sharingIntent.current = 'left';
     leavePresentation();
+    if (activeShared?.interrupted) setSharedPresentation(announcedPresentation.current);
   }
 
   function switchPresentationMode(mode: 'frames' | 'canvas') {
@@ -21719,7 +21759,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.objectId ? t('Actions de la sélection') : t('Actions du tableau')}
           actions={availableContextActions} close={closeBoardContext}/>}
-        {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{t('Projection en pause.')}</div>}
+        {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{activeShared?.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
@@ -21822,7 +21862,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onDock={setPresentationDock} startFullscreen={!sharedMode}
           onFocus={focusPresentationFrame} onWhole={frameWholeBoard} onExit={closePresentation}
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
-          shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
+          shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled, interrupted: activeShared.interrupted,
             select: canDriveShared ? presentSharedStep : undefined } : undefined}
           follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation && !sharedPresentation.canControl ? t('{name} présente déjà', { name: sharedPresentation.host.name }) : undefined,
             toggle: canDriveShared ? keepPresentationForSelf : shareOwnPresentation } : undefined}
