@@ -24,6 +24,8 @@ Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y
 
 **Corps lourd entre deux pods** (`pod-relay`, passe 51736268212, « WebSocket message timed out »). **Essai.** Ni lenteur ni retenue d’une page par une autre : la machine était trop rapide. L’essai écrit 150 fois sans attendre ; au-delà de 120 messages dans la seconde, le serveur ferme la page, comme voulu, et l’essai guettait 10 s une réponse qui ne pouvait plus venir. Au calme, l’échec se produit à chaque fois ; sous charge, jamais. L’essai écrit maintenant sous cette limite, délais inchangés, et l’erreur commune dit si la liaison a été fermée, et pourquoi. Le relais n’est pas touché.
 
+**Vue du visiteur qui vote** (`visitor-stage`, passe 51736268212, WebKit). **Essai de ce lot.** Sa molette alternait à chaque coup : deux coups dans la même image s’annulaient, la vue ne bougeait pas et rien ne partait. Reproduit à chaque fois sous Chromium avec des images de 30 ms. Vingt coups vont maintenant dans un sens, puis dans l’autre.
+
 ### 2. Vues privées
 
 - **Dernière vue.** Un onglet n’apprenait la déconnexion que si une vue existait déjà. Désormais, ouvrir un tableau crée la place ; sa disparition interdit toute écriture. Une vue écrite au même instant que le départ s’efface aussi.
@@ -40,7 +42,7 @@ Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y
 
 ## Vérifications
 
-- **Essais qui échouent sans la correction** : tableau sur liaison lente et note retirée (Chromium, Firefox), modèle de tableau dynamique et dernière vue après déconnexion (au moins Chromium et Firefox), note retirée chez un visiteur (Chromium). Celui du visiteur qui vote n’échoue sans elle que sous Firefox. Tous passent avec, sous les trois moteurs.
+- **Essais qui échouent sans la correction** : tableau sur liaison lente et note retirée (Chromium, Firefox), modèle de tableau dynamique et dernière vue après déconnexion (au moins Chromium et Firefox), note retirée chez un visiteur (Chromium). Celui du visiteur qui vote échoue sans elle 5 fois sur 5 sous Chromium et Firefox, 1 sur 5 sous WebKit. Tous passent avec, sous les trois moteurs.
 - **Parcours** : 15 fichiers sur trois moteurs (tableaux, points de connexion, visiteur, dernière vue, carte mentale, aide et raccourcis) : Chromium 176 réussis ; Firefox 174 et 2 ignorés d’origine ; WebKit 172, 2 ignorés d’origine et 2 échecs. Le premier venait du nouvel essai du tableau dynamique, resserré puis rejoué : 8 sur 8 sous charge, fichier entier 15 sur 15 par moteur. Le second, `help-paths`, avait dépassé ses 120 s sur la machine chargée ; seul, il passe en 45 s.
 - **Suite produit** : 3 633 essais, 3 570 réussis, 58 ignorés, 5 échecs qui sont les écarts attendus et documentés du passage à PostgreSQL.
 - **Écrans** : liste des raccourcis à 1440 et 390 px, objet relié à 1440 px.

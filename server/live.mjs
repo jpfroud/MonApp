@@ -721,12 +721,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.adrift) [reason, code] = ['Board moved', 1012];
     detach(client, editingDeparture, comesBack(code));
     // Une page qui a elle-même demandé la fin lit encore sa file pendant 30 s.
-    if (client.socket.readyState !== WebSocket.OPEN) return pods && client.socket.bufferedAmount ? client.socket.terminate() : undefined;
+    if (client.socket.readyState !== WebSocket.OPEN && !client.socket.bufferedAmount) return;
+    if (client.socket.readyState !== WebSocket.OPEN && pods) return client.socket.terminate();
     // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part, et la page apprend pourquoi en revenant.
     if (pods && client.socket.bufferedAmount) {
       if (code === 1008 || client.adrift || !pods.alive()) return client.socket.terminate();
       unsent.add(client);
       client.socket.once('close', () => unsent.delete(client));
+    }
+    // À un seul pod, le motif a une seconde pour partir. Une page trop lente pour le recevoir demande au serveur ce qu’elle peut encore ouvrir.
+    if (!pods && client.socket.bufferedAmount) {
+      const deadline = setTimeout(() => client.socket.terminate(), 1000).unref();
+      client.socket.once('close', () => clearTimeout(deadline));
     }
     client.socket.close(code, reason);
   }
