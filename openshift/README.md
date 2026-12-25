@@ -1,6 +1,8 @@
 # Déployer Canevif sur OpenShift
 
-Canevif a besoin de PostgreSQL, dans son propre pod ou fourni par l’organisation. Le rendu [`render-postgres.mjs`](render-postgres.mjs) est obligatoire et passe après tous les autres : [Canevif sur PostgreSQL](../docs/operations/postgresql.md#openshift).
+Canevif a besoin de PostgreSQL, dans son propre pod ou fourni par l’organisation. Le rendu [`render-postgres.mjs`](render-postgres.mjs) est obligatoire et passe après ceux du SSO, des appels et de l’IA : [Canevif sur PostgreSQL](../docs/operations/postgresql.md#openshift).
+
+Pour plusieurs pods, **pas encore possible**, et pour un Kubernetes sans OpenShift, suivre [Plusieurs pods et mises à jour sans coupure](../docs/operations/plusieurs-pods.md).
 
 Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
@@ -8,7 +10,7 @@ Pour brancher une IA compatible OpenAI, suivre [Brancher une IA](../docs/operati
 
 Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).
 
-Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service interne et une Route. La commande `oc process --local` accepte ce format. [Syntaxe de `oc process`](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc#oc-process)
+Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service interne et une Route. La commande `oc process --local` accepte ce format ; `node openshift/render-template.mjs -p NOM=valeur…` fait le même rendu sans `oc`. [Syntaxe de `oc process`](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc#oc-process)
 
 ## Paramètres du projet
 
@@ -62,9 +64,9 @@ oc -n "$OPENSHIFT_PROJECT" rollout status deployment/monapp
 curl --fail --silent --show-error "https://${ROUTE_HOST}/api/health"
 ```
 
-Les sondes interrogent directement le Pod avec le `Host` canonique attendu par MonApp. La recette en préproduction doit aussi confirmer l’admission SCC, l’écriture sur le PVC, une session WebSocket via la Route et la restauration après redémarrage du Pod. Vérifier la réécriture des en-têtes à la sortie du routeur avec la topologie réseau du cluster. [Sondes HTTP Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+Les sondes interrogent directement le Pod avec le `Host` canonique attendu par MonApp. Démarrage et vie lisent `/api/health` ; la disponibilité lit `/api/ready`, qui répond 503 dès que la base ne répond plus ou que l’arrêt commence. La recette en préproduction doit aussi confirmer l’admission SCC, l’écriture sur le PVC, une session WebSocket via la Route et la restauration après redémarrage du Pod. Vérifier la réécriture des en-têtes à la sortie du routeur avec la topologie réseau du cluster. [Sondes HTTP Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 
-Garder un seul Canevif par base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
+Garder un seul Canevif par base : le second attend 32 s, puis refuse. Une mise à jour roulante du modèle à un pod resterait donc bloquée. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
 
 ## Recette du partage d’un tableau sans compte
 

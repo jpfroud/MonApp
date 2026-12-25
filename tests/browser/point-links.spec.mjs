@@ -81,6 +81,47 @@ test('la frappe suit la création sans attendre l’image suivante, après un cl
   await expect.poll(async () => (await added()).map(({ text }) => text).filter(Boolean)).toEqual(['Copie']);
 });
 
+test('au clavier seul, Alt, Maj et une flèche créent la suite reliée de ce côté, à la chaîne, puis on écrit', async ({ page }) => {
+  // Points masqués : le clavier garde la commande, et la vue suit.
+  await page.addInitScript(prefix => {
+    const { getItem } = Storage.prototype;
+    Storage.prototype.getItem = function (key) { return key.startsWith(prefix) ? 'false' : getItem.call(this, key); };
+  }, 'monapp.canvas-connection-points.v2:');
+  const board = await areaBoard(page, { objects: [note] }, view);
+  const added = async () => (await scene(page, board.id)).filter(({ id }) => id !== note.id);
+  await canvas(page).focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await expect.poll(async () => (await added()).length).toBe(4);
+  const right = beside(note, 'e'), below = beside({ ...note, ...right }, 's');
+  const objects = await added(), copies = objects.filter(({ type }) => type === 'sticky');
+  const [second, third] = [right, below].map(place => copies.find(({ x, y }) => x === place.x && y === place.y));
+  expect(objects.filter(({ type }) => type === 'connector').map(({ fromId, toId }) => [fromId, toId]).sort()).toEqual([[note.id, second.id], [second.id, third.id]].sort());
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await added()).find(({ id }) => id === third.id).text).toBe('Suite');
+  for (let turn = 0; turn < 3; turn++) await board.undo();
+  await expect.poll(added).toEqual([]);
+});
+
+test('tourné d’un quart de tour, la flèche du clavier suit ce que l’on voit ; un objet verrouillé ne crée rien', async ({ page }) => {
+  const turned = { ...note, w: 260, x: -130, rotation: 90, turned: true }, held = { ...item('sticky', 'Fixe', 400, -84, 168, 168), locked: true };
+  const { added, board } = await chosen(page, [turned, held], turned);
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  await expect.poll(async () => (await added()).length).toBe(2);
+  const copy = (await added()).find(({ type }) => type === 'sticky');
+  expect(middleOf(copy).x).toBeGreaterThan(middleOf(turned).x + 200);
+  expect(Math.abs(middleOf(copy).y - middleOf(turned).y)).toBeLessThan(1);
+  await board.undo();
+  await expect.poll(added).toEqual([]);
+  await board.select(middleOf(held));
+  await expect(page.getByRole('button', { name: 'Déverrouiller la note', exact: true })).toBeVisible();
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await page.waitForTimeout(300);
+  expect(await added()).toEqual([]);
+});
+
 test('survoler un point montre la suite en pâle, sans rien créer', async ({ page }) => {
   const { board, added } = await chosen(page, [note]);
   const place = beside(note, 'e');
@@ -300,5 +341,10 @@ for (const [size, context] of Object.entries({ 'à 1440 px': undefined, 'au tél
     await expect.poll(async () => (await read()).length).toBe(1);
     await guest.keyboard.press('Control+Shift+z');
     await expect.poll(async () => (await read()).find(({ type }) => type === 'connector')?.fromId).toBe(id);
+    if (context) return;
+    await press(middleOf(small));
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await guest.keyboard.press('Alt+Shift+ArrowDown');
+    await expect.poll(async () => (await read()).filter(({ type, fromId }) => type === 'connector' && fromId === id).length).toBe(2);
   } finally { await board.close(); }
 });

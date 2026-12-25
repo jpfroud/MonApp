@@ -109,6 +109,9 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const runtime = useRef<Runtime>({ entries: [] });
   const live = useRef({ snapshot, reads, connection, refresh, confirmed, closeVisit, fit });
   const drainRef = useRef<() => void>(() => undefined);
+  /** Objets nés du dernier geste, et ceux qu’une annulation en route est en train de retirer. */
+  const born = useRef<string[]>([]);
+  const leaving = useRef<ReadonlySet<string>>(new Set());
   /** Le champ ouvert sur le tableau contient un texte pas encore validé. */
   const drafting = useRef(false);
   const publish = useCallback(() => setVersion(value => value + 1), []);
@@ -365,6 +368,11 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const { objects, formats } = sceneRef.current;
     if (!board.contribution.handRoutes) edits = edits.map(withoutHandRoute);
     const fitted = live.current.fit?.(edits, { objects: visitorView(objects, editableRef.current), formats }) ?? edits;
+    if (kind === 'undo') {
+      const underWay = runtime.current.entries.some(entry => entry.kind === 'undo');
+      leaving.current = new Set([...underWay ? leaving.current : [], ...born.current]);
+    }
+    born.current = kind === 'edit' ? fitted.flatMap(edit => edit.kind === 'create' ? [edit.object.id] : []) : [];
     runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
       edits: fitted, ...(fitted.length && resizesText(fitted[0]) && !resizesText(edits[0]) && { plain: edits }), since: performance.now(), attempts: 0, rereads: 0, ...extra });
     setNotice(undefined);
@@ -469,6 +477,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     /** Le tableau affiché ne contient pas encore un geste ou le résultat d’une annulation, même si le serveur les a reçus. */
     settling: runtime.current.entries.length > 0,
+    /** Une annulation en route va retirer cet objet, encore affiché : il ne reçoit plus la frappe. */
+    awaitsRemoval: (id: string) => leaving.current.has(id) && runtime.current.entries.some(({ kind }) => kind === 'undo'),
     undo: useCallback((repeated?: unknown) => step('undo', repeated === true), [step]), redo: useCallback((repeated?: unknown) => step('redo', repeated === true), [step]),
     /** Un geste n’est pas encore enregistré ; `stalled` : son envoi a échoué, `abandonable` : plusieurs fois. */
     saving: blocked !== undefined, stalled: Boolean(blocked?.attempts), abandonable: (blocked?.attempts ?? 0) > automaticRetries,

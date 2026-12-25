@@ -4,6 +4,7 @@ import { normalizeAudienceCode } from './activity-audience';
 import { startLanguage } from './i18n/language.ts';
 import { takeKept } from './i18n/reload-link.ts';
 import { t } from './i18n/text.ts';
+import NewRelease from './NewRelease.tsx';
 import './app.css';
 
 const container = document.getElementById('root');
@@ -82,6 +83,11 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     return import('./App');
   }).then(({ default: App }) => root.render(<App/>))
     .catch(() => root.render(<main className="loading-page"><p role="alert">{t('Canevif n’a pas pu être chargé.')}</p><a href="/">{t('Réessayer')}</a></main>));
+}
+
+// À côté de l’application et dans le premier fichier chargé : l’annonce ne dépend ni d’elle, ni d’un fichier qui ne serait plus servi.
+if (import.meta.env.PROD) {
+  void startLanguage().then(() => createRoot(document.body.appendChild(document.createElement('div'))).render(<NewRelease/>)).catch(() => {});
 }
 
 if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {

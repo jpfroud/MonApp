@@ -912,6 +912,44 @@ test('when the board is slow to come back, history waits and a field opened on a
   });
 });
 
+test('a letter typed right after undoing an empty note picks a tool instead of writing in the note about to go', async ({ browser }) => {
+  await visit(browser, { context: { serviceWorkers: 'block' } }, async ({ guest, objects, stage }) => {
+    await guest.getByTestId('board-canvas').focus();
+    await guest.keyboard.press('n');
+    await stage.click(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await expect.poll(async () => (await objects('sticky')).length).toBe(1);
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    const held = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => { await held.promise; await route.continue(); }, { times: 1 });
+    await guest.keyboard.press('Control+z');
+    await expect(editor(guest)).toHaveCount(0);
+    await guest.keyboard.press('n');
+    await expect(editor(guest)).toHaveCount(0);
+    held.resolve();
+    await expect.poll(() => objects('sticky')).toEqual([]);
+    await expect(visitorTool(guest, 'sticky')).toHaveAttribute('data-open', 'true');
+  });
+});
+
+test('undoing a move leaves an empty shape ready to be written in while the answer is on its way', async ({ browser }) => {
+  const shape = { id: newId(), type: 'rect', x: -80, y: -60, w: 160, h: 120, text: '', fill: '#ffffff', stroke: '#176b68', strokeWidth: 2 };
+  await visit(browser, { objects: [shape], context: { serviceWorkers: 'block' } }, async ({ guest, objects, stage }) => {
+    await stage.click(0, 0);
+    await guest.keyboard.press('Shift+ArrowRight');
+    await expect.poll(async () => (await objects('rect'))[0].x).toBe(-70);
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    const held = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => { await held.promise; await route.continue(); }, { times: 1 });
+    await guest.keyboard.press('Control+z');
+    await guest.keyboard.type('elan');
+    await expect(editor(guest)).toHaveValue('elan');
+    held.resolve();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('rect')).map(({ x, text }) => [x, text])).toEqual([[-80, 'elan']]);
+  });
+});
+
 test('an undo pressed while the previous one is still being saved says so', async ({ browser }) => {
   const notes = ['Un', 'Deux'].map((text, index) => ({ id: newId(), type: 'sticky', x: index * 200 - 180, y: 0, w: 160, h: 160, text, color: '#fff1a5' }));
   await visit(browser, { objects: notes, context: { serviceWorkers: 'block' } }, async ({ guest, objects, stage }) => {

@@ -70,7 +70,7 @@ test('someone who votes finds the gestures of the vote, and nothing that would s
 
 test('the canvas of a shared presentation announces only the keys it keeps', () => {
   const list = labels(shortcutSections({ ...everything, ...settled, board: false, present: false }, tools));
-  for (const label of ['Exporter le tableau', 'Passer de la flèche à la main, et retour', 'Passer de la flèche au crayon, et retour', 'Post-it carré', 'Titre', 'Relier plusieurs objets à la suite',
+  for (const label of ['Exporter le tableau', 'Passer de la flèche à la main, et retour', 'Passer de la flèche au crayon, et retour', 'Post-it carré', 'Titre', 'Relier plusieurs objets à la suite', 'Créer l’objet suivant, relié',
     'Menu de la sélection ou du tableau', 'Agrandir ou réduire', 'Mettre au premier plan', 'Ajouter ou modifier un lien', 'Déplacer la vue, sans rien de sélectionné',
     'Revenir au tableau', 'Objet suivant ou précédent', 'Résumer le tableau', 'Gras, italique, souligné', 'Tirer une copie', 'Étape suivante ou précédente']) assert.ok(!list.includes(label), label);
   for (const label of ['Post-it', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Annuler', 'Dupliquer', 'Grouper', 'Supprimer', 'Zoomer, dézoomer', 'Voir tout le contenu']) assert.ok(list.includes(label), label);
@@ -78,7 +78,7 @@ test('the canvas of a shared presentation announces only the keys it keeps', () 
 
 test('what is not possible at the moment leaves the list', () => {
   const list = labels(shortcutSections({ ...everything, shapes: false, images: false, drawing: false }, [...viewTools, sticky]));
-  for (const label of ['Rectangle', 'Ellipse', 'Ligne', 'Relier plusieurs objets à la suite', 'Image de l’ordinateur', 'Passer de la flèche au crayon, et retour']) {
+  for (const label of ['Rectangle', 'Ellipse', 'Ligne', 'Relier plusieurs objets à la suite', 'Créer l’objet suivant, relié', 'Image de l’ordinateur', 'Passer de la flèche au crayon, et retour']) {
     assert.ok(!list.includes(label), label);
   }
   assert.ok(list.includes('Titre'));
