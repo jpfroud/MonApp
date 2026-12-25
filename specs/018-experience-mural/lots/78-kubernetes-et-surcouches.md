@@ -57,7 +57,8 @@ Le 25 décembre 2026, sous Linux, sur un Kubernetes jetable à un nœud (k3s 1.3
 
 - **Base seule** : installation, changement de réglage, sauvegarde.
 - **Docker Desktop**, par le vrai script dans PowerShell 7 : refus d’un autre contexte et d’une autre adresse ; installation avec image absente du nœud ; reprise d’une installation ratée ; administration générale ; mise à jour ; retour ; version qui ne démarre pas, l’ancienne remise seule ; port pris ; désinstallation puis réinstallation ; script tué en pleine installation. Le compte créé au début entre encore à la fin.
-- **Reprise** : les nouveaux fichiers posés sur l’ancien rendu Kubernetes sont acceptés, à condition de garder la classe de stockage.
+- **Reprise** : une installation au rendu d’avant, sans compte de sauvegarde, mise à jour en suivant le guide, puis ramenée à l’ancien manifeste. Même compte, mêmes mots de passe, sauvegarde faite. Sans la classe de stockage d’origine, l’API refuse. Essayé avec l’Ingress, pas avec la Route.
+- **ZIP de préversion** fabriqué, et les blocs OpenShift du guide joués dessus avec un `oc` imité.
 - **Validation par l’API**, champs stricts : base, exemple, quatre surcouches, cinq assemblages d’options.
 - Image du relais d’appels reconstruite.
 

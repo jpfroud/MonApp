@@ -79,7 +79,7 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 - **PostgreSQL est seul dans son pod.** Sa mise à jour, un changement de ses réglages ou l’arrêt de son nœud coupent les écritures le temps d’un redémarrage. Une base en haute disponibilité fournie par l’organisation l’évite.
 - **Vider un nœud** : un pod Canevif à la fois. Celui de PostgreSQL n’est pas protégé.
 - Deux pods se placent sur des nœuds et des zones différents si possible. Sur un seul nœud, ils tombent ensemble.
-- Un pod dont le fil principal se bloque garde ses tableaux jusqu’à ce que la sonde de vie l’arrête, deux minutes.
+- Un pod dont le fil principal se bloque perd ses tableaux après 45 s. Si seule sa liaison à la base ne revient pas, il les garde jusqu’à ce que la sonde de vie l’arrête, deux minutes.
 - Une demande de plus de 12 s, comme un gros téléchargement ou une réponse d’IA, peut être coupée quand son pod s’arrête.
 - Les appels de groupe : refusés à plusieurs pods jusqu’à D6.
 

@@ -258,6 +258,7 @@ function Installer {
   $nom = "$version-$choisi"
   Preparer-Dossier $nom $fichiers $choisi
   if ($enPlace) { Sauvegarder }
+  elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Celui de canevif.ps1, s''il existe, garde les siennes.' }
   Dire 'Installation. La première fois, l''image de PostgreSQL se télécharge : cela peut prendre quelques minutes…'
   # Avant de poser : si le script est coupé ici, la même commande reprend, et -Retour connaît déjà la version d'avant.
   $quittee = $etat.actuelle
