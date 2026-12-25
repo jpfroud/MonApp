@@ -357,6 +357,38 @@ test('une vue guidée s’arrête pendant un geste, puis rattrape la personne qu
   } finally { await room.close(); }
 });
 
+test('une vue plus récente l’emporte sur celle qui attendait encore son tour', async ({ page, browser, baseURL }) => {
+  const room = await openTogether({ page, browser, baseURL }, [['Lila Lectrice', 'viewer']]);
+  try {
+    const [lila] = room.views;
+    const [, held] = room.cameras;
+    await lila.evaluate(() => {
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (wire) {
+        if (window.fixtureSocket !== this) this.addEventListener('message', ({ data }) => { if (String(data).includes('"follow-view"')) window.fixtureView = JSON.parse(data); });
+        window.fixtureSocket = this;
+        return send.call(this, wire);
+      };
+    });
+    await button(lila, 'Anne Pilote').click();
+    await expect(status(lila, 'Vous suivez Anne Pilote')).toBeVisible();
+    await expect.poll(() => lila.evaluate(() => Boolean(window.fixtureView))).toBe(true);
+    // Deux vues dans la même image : la première attend encore que la page se redessine quand la seconde est déjà montrée.
+    for (const [x, way] of [[300, 'message'], [600, 'pointerup']]) {
+      await lila.evaluate(async ([x, way]) => {
+        const { fixtureSocket: socket, fixtureView: { view, at, ...message } } = window;
+        const receive = (x, more) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ ...message, view: { ...view, x }, ...more }) }));
+        const latest = () => receive(x, { at: Math.round(performance.now()) });
+        if (way === 'message') { receive(x - 300); latest(); }
+        else { window.dispatchEvent(new Event('pointerup')); requestAnimationFrame(latest); }
+        for (let frame = 0; frame < 10; frame++) await new Promise(requestAnimationFrame);
+      }, [x, way]);
+      await lila.waitForTimeout(300); // La page annonce sa vue au plus tous les huitièmes de seconde : le retour en arrière se verrait ici.
+      expect(held.own.at(-1), way).toMatchObject({ x, zoom: 1 });
+    }
+  } finally { await room.close(); }
+});
+
 test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans pouvoir présenter ailleurs', async ({ page, browser, baseURL }) => {
   const zones = ['Accueil', 'Clôture'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: 700 * index, y: 0, w: 600, h: 400 }));
   const cut = view => view.evaluate(() => window.fixtureSocket.close());
@@ -391,6 +423,8 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     await expect(status(emile, 'Anne Pilote vous propose de suivre sa vue.'), 'une saisie en cours reçoit une proposition au retour de la connexion').toBeVisible();
     await button(emile, 'Suivre').click();
     await expect(status(emile, 'Vous pourrez vous déplacer quand les vues seront libérées.')).toBeVisible();
+    // La barre s’élargit au retour d’Émile : le bouton est à sa place une fois son nom écrit.
+    await expect(status(page, 'Émile Relecteur et Lila Lectrice suivent votre vue')).toBeVisible();
     await button(page, 'Les libérer').click();
     await expect(status(emile, 'Vous suivez Anne Pilote')).toBeVisible();
     await button(emile, 'Présenter').click();

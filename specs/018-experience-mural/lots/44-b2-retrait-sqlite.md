@@ -95,9 +95,33 @@ Le retrait est écrit dans une branche locale, `b2-retrait-local`, non poussée 
 6. **Essais.** Les contrats se posent par `tests/support/contracts.mjs`, une base se copie par `tests/support/copies.mjs`. Garder tout essai qui éprouve un droit ; `visitor-link-role` relit d’anciennes versions, donc `fetch-depth: 0` en CI. `CANEVIF_ROUND_TRIPS=replay` refuse lui-même chaque transaction groupée une fois, avec `rank: -1`.
 7. **CI.** Suite PostgreSQL en six parties dans `unit-integration`, donc dans « CI Success » ; `postgres.yml` disparaît ; le paquet se lance sur une base neuve.
 8. **Schéma.** `scripts/postgres-schema.mjs` part de `declareSchema`, exporté par `store.mjs`, qui initialise aussi la recherche : sans cela, `0001-socle` perd une ligne.
+9. **Suites des relectures.** Voir « Relectures du retrait » : réparation, couverture, marques « board », lanceur qui nettoie ses bases.
+10. **Recherche dans le JSON.** `pair()` de `server/postgres/dialect.mjs` : devant un paramètre texte, l’égalité s’écrit aussi avec `cv_json_text`, la forme que rangent les index. `MONAPP_TEST_FOLDER` donne à chaque parcours navigateur un dossier, effacé ensuite.
+
+## Relectures du retrait, 24 décembre
+
+Trois relectures indépendantes : sécurité, code, puis les corrections elles-mêmes (aucun point bloquant, trois importants corrigés : accès gardés toujours refermés, déclencheur modifié reconnu, essai du ralentissement resserré). Aucun droit perdu, aucune option allumée. Un point bloquant, corrigé : deux méthodes manquaient au pont, donc `organization-sso-runtime.spec.mjs` ne pouvait pas aboutir. Corrigés aussi :
+
+- **Réparer l’administration générale.** `manage-accounts.mjs administrator --repair` ne pouvait plus marcher : le service refuse la base avant, et son compte ne change pas le schéma. Remplacé par `manage.mjs repair`, avec le compte propriétaire, Canevif arrêté. Elle remet les protections du contrat, ferme ce qu’un compte suspendu avait gardé, le note au journal, et s’annule devant tout autre défaut.
+- **Le contrat des réactions** se refuse sur une base où une réaction est restée après sa note : posé, il empêcherait le service de démarrer, et il ne s’enlève pas.
+- **La couverture** redevient mesurée en CI (`COVERAGE=1`, `tests/postgres/coverage.mjs`), sans seuil. Suite complète : 98 % des lignes de `server/`.
+- La commande `import`, déjà vide, partie ; codes morts retirés ; deux essais V13 rouvrent de nouveau une vraie copie ; refus du secret OIDC sans source ou avec deux ; preuves disparues retirées de `controls.md` et `threat-model.md`. **Le retour entre deux images PostgreSQL y est dit « non éprouvé ».**
+
+**Ralentissement trouvé en rejouant la suite.** Couper ou recoller une zone quittait son tableau à cause de trois requêtes. Le geste se rejouait alors sous le verrou commun, une requête à la fois : 13 000 allers-retours pour trois gestes de 200 objets, pendant lesquels tous les autres tableaux attendaient environ 2 s. Corrigé, avec un essai qui échoue si une requête en sort de nouveau (`watchLeaving` du pont). Sortent encore de leur tableau, gestes courts : avis et mentions, votes, révélation d’une étape, journal d’un espace, copies liées. À reprendre en D.
+
+**Second ralentissement, trouvé par les parcours navigateur, présent dans le code poussé.** Aucune recherche par une valeur JSON (enfants d’une zone, groupe, carte liée) ne se servait entièrement de son index : PostgreSQL relisait tous les objets rangés du tableau. Insérer un dessin dans une zone de 589 notes prenait 7,5 s. Corrigé dans la branche locale ; `drawio-page-insert` passe trois fois sur trois.
+
+**À décider par un humain.** `one-person-load` garde un essai qui dépend de la vitesse de la machine : `ecarts.mjs` l’accepte en dépassement de délai, à reprendre avec D, au plus tard le 31 mars 2027. A-020 de `decisions.md` dit encore « SQLite par défaut » et revient à la session de pilotage.
+
+**58 essais « version précédente » restent ignorés** faute d’une ancienne version fournie à la main. Une version d’avant PostgreSQL ne partage plus de base avec celle-ci : ils ne serviront qu’entre versions PostgreSQL.
 
 **Défaut trouvé, présent dans le code poussé.** Avec PostgreSQL, un contrat V13, V3 ou de réactions et le classement du quiz éteint, le service refuse de démarrer. Le témoin contient toujours les tables du classement : `store.mjs` doit les attendre dès qu’elles existent. L’essai `tests/postgres/service/contracts.test.mjs` démarre chaque contrat, classement allumé et éteint. Rien à craindre avec SQLite.
 
 **Après la huitième seulement :** `canevif.ps1`, `script-windows.mjs`, `guide-windows.mjs`, `guide.sh`, `image.sh`, `banc.mjs` et les retours de `preversion-essais/`, car ils servent encore à la huitième. Le lot 72 relit `canevif.ps1` ; `-Retour` vers une version SQLite ne rend pas les données d’aujourd’hui et doit le dire avant d’agir.
 
-**Preuves de la branche locale, 24 décembre.** Suite du produit : 3 584 essais, 3 520 réussis, 57 ignorés faute d’une ancienne version fournie à la main, 7 échecs : cinq écarts nommés, une cadence connue (`one-person-load`), un délai dépassé sous charge qui passe trois fois sur trois seul. Aucun essai de droits ne passe qu’avec SQLite. Image : `check-container.mjs`, `check-compose-postgres.sh` (22 contrôles) et HTTPS avec visiteurs et administration générale réussis.
+**Preuves de la branche locale, 25 décembre, huitième préversion en préparation comprise.**
+
+- Suite du produit : 3 629 essais, 3 565 réussis, 58 ignorés, 6 échecs : les cinq écarts nommés et la cadence connue de `one-person-load`. Aucun essai de droits ne passe qu’avec SQLite.
+- Parcours navigateur : 547 fichiers joués sur PostgreSQL. La mémoire s’est épuisée en fin de passe ; les 63 fichiers restants ou en échec, rejoués sur la version suivante, passent tous une fois l’index corrigé. La passe entière n’a pas été rejouée d’un trait après cette correction : la CI le fera.
+- Image neuve : `check-container.mjs`, `check-compose-postgres.sh` (22 contrôles) et `https-postgres.sh` verts. `test:load` vert : aucune erreur, aucune déconnexion, données retrouvées après redémarrage.
+- Non essayé : un vrai cluster OpenShift, Windows, et le retour entre deux images PostgreSQL.
