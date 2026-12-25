@@ -36,6 +36,7 @@ const actions = {
   board(user) { const { id } = store.createBoard(user, 'Atelier'); return { id, scope: store.snapshot(id, user, { metadataOnly: true }).draftScope }; },
   name: (board, user) => store.snapshot(board, user, { metadataOnly: true }).board.name,
   directory(user) { const id = randomUUID(); const { id: organization } = store.organizations.create(user, 'Espace'); return { id, organization }; },
+  list: user => store.boards(user),
   user: () => store.createUser('Mae', `${randomUUID()}@example.test`, 'x').id,
   touch(board) { pods.hold(board)(); },
   doubt(times) { for (let time = 0; time < times; time++) pods.doubt(); },

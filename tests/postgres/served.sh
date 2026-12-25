@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Joue des essais du produit sur le vrai service PostgreSQL, postes compris : tests/postgres/served.sh [essais…]. Sans argument, tous ceux qui
-# n’ouvrent pas eux-mêmes la base et ne rangent rien à côté d’elle, sans ancienne version. MONAPP_BOARD_DESKS=0 les rejoue sans poste ; PARTS=4 fichiers à la fois.
+# n’ouvrent pas eux-mêmes la base et ne rangent rien à côté d’elle, sans ancienne version. MONAPP_BOARD_DESKS=0 les rejoue sans poste ; CANEVIF_TEST_COLUMNS=1, avec une colonne de plus dans chaque table ; PARTS=4 fichiers à la fois.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
