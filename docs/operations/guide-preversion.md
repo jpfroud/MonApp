@@ -256,7 +256,7 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Avec la préversion `c2e490e`, sur une machine d’essai et avec une sonde dix fois par seconde : une seule demande refusée sur 21 996, en 74 remplacements. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une demi-seconde, et aucun texte n’a été perdu.
+Avec cette préversion, sur une machine d’essai et avec une sonde dix fois par seconde : aucune demande refusée sur 13 892, en 24 remplacements. Avec `c2e490e`, une seule sur 21 996, en 74 remplacements. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une demi-seconde, et aucun texte n’a été perdu.
 
 **La cause de ce refus est corrigée ici.** En s’arrêtant, l’ancien Canevif fermait ses connexions inutilisées. Si le routeur envoyait une demande sur l’une d’elles au même instant, il répondait « 502 ». L’ancien Canevif prévient maintenant le routeur un court instant avant de fermer. Mais c’est la version que l’on quitte qui doit savoir le faire : **cette mise à jour-ci peut encore donner un refus isolé**, les suivantes ne devraient plus. Recharger la page suffit.
 
