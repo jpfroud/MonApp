@@ -1,7 +1,7 @@
 import { focusPanel as focusPanelContent } from '../board-shell/focus-panel';
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Plus, Presentation as PresentationIcon, Vote, Map as MapIcon, MessageSquare,
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Plus, Presentation as PresentationIcon, Search, Vote, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -50,7 +50,7 @@ import { useUnaimedLanding } from '../use-unaimed-landing';
 import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
-import { holdsBoardFocus } from '../typing/typed-keys';
+import { holdsBoardFocus, searchesFromBoardText } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
@@ -64,6 +64,7 @@ import { useScreenChange, type ShowFollowedView } from '../board-panels/use-foll
 import { useVisitorPresence } from './use-visitor-presence';
 import { useOwnPresentation } from './use-own-presentation';
 import { useVisitorStage } from './use-visitor-stage';
+import { useVisitorSearch } from './use-visitor-search';
 import { useVisitorVotes } from './use-visitor-votes';
 import { useVoteMarks } from '../facilitation/use-shown-votes';
 import { voteMenuActions } from '../facilitation/vote-menu';
@@ -77,6 +78,7 @@ import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
 import VisitorPresentation, { VisitorOwnPresentation } from './VisitorPresentation';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
+import VisitorSearch from './VisitorSearch';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
 import { t, tc } from '../i18n/text.ts';
@@ -271,6 +273,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
+  const searching = useVisitorSearch({ available: !voting.joined && !presenting, objects, formats: editing.shownFormats, background, selectedIds,
+    select: ids => { chooseTool('select'); setSelectedIds(ids); }, show: (action, extra) => command(action, extra), compact, focusCanvas });
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
 
   const busyTyping = () => {
@@ -420,7 +424,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useLayoutEffect(() => {
     shortcut.current = event => {
       const { key, code, altKey, shiftKey, repeat, target } = event;
-      if (event.defaultPrevented || event.isComposing || presenting || dialog || linkFrom || opened || inDialog(target) || editsField(target)) return;
+      if (event.defaultPrevented || event.isComposing || presenting || dialog || linkFrom || opened || inDialog(target) || editsField(target) && !searchesFromBoardText(event)) return;
       const act = (run?: () => unknown, once = true) => {
         event.preventDefault();
         if (!repeat || !once) run?.();
@@ -442,6 +446,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         return;
       }
       if (modified && !altKey) {
+        if (letter === 'f' && !shiftKey && !voting.joined) return act(openSearch);
         if (letter === 'z') return act(() => (shiftKey ? editing.redo : editing.undo)(event.repeat), false);
         if (letter === 'y') return act(() => editing.redo(event.repeat), false);
         if (!onCanvas || !canEdit || !selection.length) return;
@@ -533,8 +538,18 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const showPeople = (open: boolean) => {
     // Au téléphone, un seul volet à la fois ; en mode concentration, le volet serait caché.
     if (open && compact) setPanel(null);
-    if (open) setFocusMode(false);
+    if (open) { setFocusMode(false); searching.hide(); }
     setPeopleOpen(open);
+  };
+  /** Un seul volet à droite à la fois. */
+  const openSearch = () => {
+    if (voting.joined || presenting) return;
+    if (compact) setPanel(null);
+    setFocusMode(false);
+    setMenu(false);
+    setPeopleOpen(false);
+    closeComments();
+    searching.start();
   };
   const togglePeople = () => showPeople(!peopleOpen);
   const closePeople = () => {
@@ -635,6 +650,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             { label: t('Vue d’ensemble'), icon: <MapIcon size={16}/>, checked: minimap, run: () => setMinimap(value => !value) },
             { label: t('Afficher la grille'), icon: <Table2 size={16}/>, checked: grid.style !== 'none',
               run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) }],
+          ...(voting.joined ? [] : [[{ label: t('Rechercher dans le tableau'), icon: <Search size={16}/>, shortcut: 'Ctrl+F', run: openSearch }]]),
           [{ label: t('Raccourcis clavier'), icon: <Keyboard size={16}/>, shortcut: '?', opensDialog: true, run: () => { setMenu(false); setDialog('shortcuts'); } }],
         ]} dismiss={restoreFocus => {
           setMenu(false);
@@ -679,9 +695,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}
-          voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks} searchMatchIds={voteFocus}
+          voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks} searchMatchIds={voteFocus ?? searching.matchIds}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
-          brushPresets={inkTools.canvasBrushes} eraser={tools?.drawing ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing} areaBatches={canEdit} areaGrids={canEdit && snapshot.contribution?.areaGrids ? 'alone' : false}
+          brushPresets={inkTools.canvasBrushes} eraser={tools?.drawing ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing} areaBatches={canEdit} areaGrids={canEdit && snapshot.contribution?.areaGrids ? 'alone' : false} scaleBatches={canEdit && snapshot.contribution?.scaleBatches === true}
           getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
           shapesConnector={canEdit && snapshot.contribution?.handRoutes && allowed('connector') ? line => !line.locked && editing.editable.has(line.id) : undefined}
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
@@ -773,6 +789,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       </div>
       <div className="side-panel-column" ref={sideColumn}>
         {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}
+        {searching.open && <VisitorSearch searching={searching} selectedIds={selectedIds}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
         : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}

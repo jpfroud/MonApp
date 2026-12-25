@@ -274,7 +274,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     try {
       const read = (id: string) => objects.find(object => object.id === id);
       const source = detachExternalLinks(content, read);
-      const gesture = copyGesture(objects, source, editing.formats, undefined, besideSelection(source, read, editing.canvasBounds));
+      const gesture = copyGesture(objects, source, editing.formats, undefined, besideSelection(source, read, editing.canvasBounds, () => objects));
       if (!send(gesture)) return;
       if (gesture.ids?.length) select(gesture.ids);
       if ('edits' in gesture) reveal(selectionBounds(shownPlaces(gesture.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []))));

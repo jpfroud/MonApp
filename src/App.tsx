@@ -87,6 +87,7 @@ import NavigationBar, { focusModeEnd, focusModeStart } from './board-shell/Navig
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
 import SearchPanel from './board-panels/SearchPanel';
+import { isShape, objectIcons, objectLabel, objectLabels, objectRowLabel, ObjectRow, shapeOf } from './board-panels/ObjectRow';
 import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
 import { foldSearch } from './board-panels/fold-search';
 import { followEndedNotice, heldLeaveDelay, heldLeaveNotice, noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
@@ -3158,28 +3159,6 @@ const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: 
 const isDrawingTool = (tool: Tool | 'video') => tool === 'pen' || tool === 'highlight';
 type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'library' | 'import' | 'more';
 
-const objectLabels: Record<BoardObject['type'], string> = {
-  sticky: t('Note'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'), arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'), table: tc('à cases', 'Tableau'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
-};
-const objectIcons: Record<BoardObject['type'], IconName> = {
-  sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',
-};
-
-function isShape(object: BoardObject) {
-  return object.type === 'rect' || object.type === 'ellipse';
-}
-
-function shapeOf(object: BoardObject): DrawnShape {
-  return shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
-}
-
-function objectLabel(object: BoardObject) {
-  if (isMindMapNode(object)) return t('Nœud de carte mentale');
-  if (isCardDependency(object)) return t('Dépendance de carte');
-  if (isCardMirror(object)) return t('Carte synchronisée');
-  return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? t('Fichier {label}', { label: fileFormat(object).label }) : objectLabels[object.type];
-}
-
 const sketchHoldsNote = t('Ce post-it porte un croquis : rien n’a été écrit.');
 
 /** Contenu de colonnes typées et aspect du tableau dans une seule écriture. */
@@ -3900,42 +3879,11 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
-function outlineObjectLabel(object: BoardObject) {
-  const type = objectLabel(object);
-  return object.type === 'image' && object.imageAlt != null ? object.imageAlt || t('Image décorative')
-    : object.type === 'document' ? boardDocumentPreview(object).title
-    : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
-    : object.type === 'table' ? type : object.text?.trim() || type;
-}
-
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return t('Aucun objet accessible dans cette vue.');
   const total = plural(objects.length, '1 objet accessible', '{count} objets accessibles', { count: objects.length });
   return t('{total} dans cette vue. {listKinds}.', { total, listKinds: listKinds(objects) });
 }
-
-const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
-  object: BoardObject; selected: boolean; select: (id: string) => void; reveal: (id: string) => void;
-  play: (object: BoardObject, trigger: HTMLElement) => void;
-  editorLabel?: string;
-  unavailableCopy?: boolean;
-}) {
-  const type = unavailableCopy ? '' : objectLabel(object);
-  const label = outlineObjectLabel(object);
-  const canPlay = object.type === 'video' && !!object.attachmentId;
-  const file = isFileTile(object);
-  return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
-    <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
-      <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
-      <span className="outline-label"><strong>{label}</strong>{type && <span>{type}</span>}
-        {editorLabel && <span>{t('Dernier éditeur\u00a0: {name}', { name: editorLabel })}</span>}</span>
-      <Icon name="chevron" size={13}/>
-    </button>
-    <button type="button" className="outline-reveal" aria-label={t('Afficher {label} sur le canevas', { label })} title={t('Afficher sur le canevas')}
-      onClick={() => reveal(object.id)}><Icon name="expand" size={14}/>{' '}{t('Voir')}</button>
-    {canPlay && <button type="button" className="outline-play" aria-label={file ? t('Ouvrir {label}', { label }) : t('Lire la vidéo {label}', { label })} title={file ? t('Ouvrir {label}', { label }) : t('Lire {label}', { label })} onClick={event => play(object, event.currentTarget)}><Icon name={file ? 'document' : 'play'} size={16}/></button>}
-  </li>;
-});
 
 function bodyOf(operation: BoardOperation): OperationBody {
   switch (operation.kind) {
@@ -13950,7 +13898,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const center = drop && clipboardSelectionCenter(portable.objects);
       const place = drop && center ? { x: center.x + drop.by.x, y: center.y + drop.by.y } : undefined;
       const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync),
-        ...(!drop && { shift: besideSelection(portable.objects, id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds) }) });
+        ...(!drop && { shift: besideSelection(portable.objects, id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds, () => projectObjects(sync)) }) });
       const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length ? undefined
         : drop ? pasteIntoGrid(duplicate.objects, projectObjects(sync), [], drop.at, drop.at)
           : duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync));
@@ -13987,7 +13935,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     try {
       const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] }, point,
-        { shift: besideSelection([frame], id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds) });
+        { shift: besideSelection([frame], id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds, () => projectObjects(sync)) });
       const created = createObjects(copy.objects, copy.textFormats, copy.gridAreas, undefined, copy.sources);
       if (created && !point) revealCopies(copy.objects);
       return created;
@@ -15762,7 +15710,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const work = beginPictureExport(t('Préparation du PDF'));
     try {
       const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
-      const look = { ...exportLook(fill), iconsApart: new Map() };
+      const look = { ...exportLook(fill), iconsApart: new Map(), textsApart: true };
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
@@ -15801,7 +15749,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setExportingPdf(true);
     const work = beginPictureExport(t('Préparation du PDF'));
     try {
-      const look = { ...exportLook(fill), iconsApart: new Map() };
+      const look = { ...exportLook(fill), iconsApart: new Map(), textsApart: true };
       const output = exportOutput({ objects, suffix: '-zones', selection: true });
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(withoutCovered(objects, coveredSteps.hidden), frames, (page, area, referenceScene, side) => {
@@ -20646,7 +20594,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const ready = () => blocked || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current ? undefined : sync.draftScope;
     const excerpt = (id: string) => {
       const object = coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id);
-      return object && (outlineObjectLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
+      return object && (objectRowLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
     };
     const shared = { boardId: board.id, accountId: user.id, heading: aiHeading, blocked, scope: ready, excerpt, close: closeBoardPanel };
     const whenReady = <Values extends unknown[]>(run: (...values: Values) => Promise<void>) => async (...values: Values) => {
@@ -21803,7 +21751,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const displayed = resolveCardMirror(object, shownCards);
               const kind = objectLabel(displayed);
               const type = spokenTypes[kind] ?? kind;
-              const shown = outlineObjectLabel(displayed);
+              const shown = objectRowLabel(displayed);
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
               text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? t('Copie liée. Contenu indisponible.')
@@ -21817,7 +21765,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <CommentPinMenu comments={boardComments}/>
         {boardComments.card && <CommentCard comments={boardComments} members={members} sheet={compactBoard} objectName={id => {
           const object = getProjectedObject(sync, id);
-          return object && outlineObjectLabel(object);
+          return object && objectRowLabel(object);
         }}/>}
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
@@ -22008,7 +21956,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             replace: replaceable.length ? replaceSettled : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
-             <OutlineRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
+             <ObjectRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
         {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}

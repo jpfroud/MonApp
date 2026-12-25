@@ -1,5 +1,5 @@
 import type { BoardCanvasBounds } from '../server/board-canvas-bounds.mjs';
-import { copyShift } from '../server/copy-place.mjs';
+import { copyShift, placesTaken } from '../server/copy-place.mjs';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { places } from './canvas-bounds.ts';
 import { isGridArea } from './grid-area.ts';
@@ -34,10 +34,13 @@ function heldPlace(note: BoardObject, read: (id: string) => BoardObject | undefi
 /** Bords d’une zone d’atelier : une copie n’en sort pas, sinon la personne ne pourrait plus l’atteindre. */
 export const roomOf = ({ x, y, w, h }: BoardObject): BoardCanvasBounds => ({ width: w, height: h, x: x + w / 2, y: y + h / 2 });
 
-/** Trajet de « Dupliquer » : la copie se pose à droite de la sélection. */
+/**
+ * Trajet de « Dupliquer » : la copie se pose à droite de la sélection. `scene` est tout le tableau : la copie n’y cache exactement aucun
+ * objet, par exemple une première copie du même original.
+ */
 export function besideSelection(selection: readonly BoardObject[], read: (id: string) => BoardObject | undefined = () => undefined,
-  bounds?: BoardCanvasBounds | null): Point {
+  bounds?: BoardCanvasBounds | null, scene?: () => readonly BoardObject[]): Point {
   const chosen = new Set(selection.map(({ id }) => id));
   const held = selection.flatMap(object => chosen.has(read(object.id)?.frameParentId ?? '') ? [] : heldPlace(object, read));
-  return copyShift([...shownPlaces(selection), ...held], { bounds, zone: commonZone(selection, read) });
+  return copyShift([...shownPlaces(selection), ...held], { bounds, zone: commonZone(selection, read), ...(scene && { taken: placesTaken(selection, scene) }) });
 }

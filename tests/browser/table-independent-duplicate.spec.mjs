@@ -78,10 +78,10 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
       await canvas.click({ button: mouse, position });
     }
 
-    async function verifyCopy(receipt, originalText) {
+    async function verifyCopy(receipt, originalText, step = 1) {
       const scene = await readBoard();
       const copy = scene.objects.find(({ id }) => id === receipt.objectId);
-      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + source.w + 24, y: source.y, text: originalText, locked: false });
+      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + step * (source.w + 24), y: source.y, text: originalText, locked: false });
       expect(await readFields(page, owner, copy.id)).toEqual({ generation: receipt.generation, fields, rowLayout });
       const formats = (await archive()).tableTextFormats;
       expect(formats.find(entry => entry.objectId === copy.id)?.format).toEqual(format);
@@ -130,7 +130,8 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     await expect.poll(() => receipts.map(({ action }) => action)).toEqual(['copy', 'undo', 'redo', 'copy']);
     const keyboardCopy = receipts[3];
     expect(keyboardCopy.objectId).not.toBe(created.objectId);
-    await verifyCopy(keyboardCopy, changedText);
+    // La première copie est toujours là : la seconde se pose un pas plus loin, sans la cacher.
+    await verifyCopy(keyboardCopy, changedText, 2);
     expect(writes.map(({ action }) => action)).toEqual(['copy', 'undo', 'redo', 'copy']);
     if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('grille-dupliquee.png') });
   } finally { try { await editorSocket?.close(); } finally { await editorContext.close(); } }

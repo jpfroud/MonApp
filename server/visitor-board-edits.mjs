@@ -5,7 +5,7 @@ import { fitsOnCanvas } from './canvas-area.mjs';
 import { handRouteReach, shownBend } from './drawing-looks.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
-import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
+import { scalesStroke, visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
 
@@ -530,7 +530,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       if (operation.kind === 'update') {
         const allowed = visitorEditableFields.get(object.type);
         for (const field of Object.keys(operation.patch)) {
-          if (!allowed.has(field) && !(appearance && object.type === 'sticky' && visitorStickyAppearanceFields.has(field))) throw refusedField();
+          if (!allowed.has(field) && !(appearance && object.type === 'sticky' && visitorStickyAppearanceFields.has(field))
+            && !(field === 'points' && scalesStroke(object, operation.patch))) throw refusedField();
           if (signature(object[field] ?? null) !== signature(operation.expected[field])) throw changed();
         }
       }

@@ -180,6 +180,26 @@ test('a line only reattaches to an object the guest may use', async t => {
   assert.equal((await current(line.id)).toId, source.id);
 });
 
+test('a guest scales an existing stroke with its frame, and never redraws it', async t => {
+  const stroke = { id: randomUUID(), type: 'pen', x: 0, y: 0, w: 10, h: 0, color: '#223344', strokeWidth: 2.5, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 10, y: 0 }] };
+  const { guest, refused, update, scene } = await stage(t, [stroke]);
+  const saved = async () => (await scene()).objects.find(({ id }) => id === stroke.id);
+  const larger = { x: 5, y: 5, w: 30, h: 0, points: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 30, y: 0 }] };
+  for (const [label, patch] of [
+    ['tracé seul', { points: larger.points }],
+    ['cadre inchangé', { ...larger, w: 10 }],
+    ['point déplacé', { ...larger, points: [{ x: 0, y: 0 }, { x: 15, y: 0 }, { x: 30, y: 0 }] }],
+    ['point sorti du trait', { ...larger, points: [{ x: 0, y: 0 }, { x: 12, y: 3 }, { x: 30, y: 0 }] }],
+    ['point retiré', { ...larger, points: [{ x: 0, y: 0 }, { x: 30, y: 0 }] }],
+    ['point ajouté', { ...larger, points: [...larger.points, { x: 30, y: 0 }] }],
+    ['tracé effacé', { ...larger, points: null }],
+  ]) await refused(async () => guest.edit([await update(stroke, patch)]), 'visitor_edit_refused', label);
+  const { history } = await accepted(guest.edit([await update(stroke, larger)]));
+  assert.partialDeepStrictEqual(await saved(), larger);
+  await accepted(guest.history('undo', history.undo));
+  assert.partialDeepStrictEqual(await saved(), { x: 0, y: 0, w: 10, h: 0, points: stroke.points });
+});
+
 test('malformed or oversized values are refused before anything is written', async t => {
   const note = sticky(0, 0);
   const { guest, server, refused, update, path, owner, scene } = await stage(t, [note]);

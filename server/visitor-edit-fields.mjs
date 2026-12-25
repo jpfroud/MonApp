@@ -45,3 +45,15 @@ export const visitorRemovableFields = new Set(['layer', ...label, 'shape', 'colo
 
 /** Objets dont le texte peut porter une mise en forme par passage. */
 export const visitorFormattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
+
+/**
+ * Un dessin mis à l’échelle garde son tracé : autant de points, chacun suivant la largeur et la hauteur. C’est la seule écriture
+ * d’un tracé existant ouverte à un invité ; redessiner reste refusé.
+ */
+export function scalesStroke({ type, w, h, points }, patch) {
+  const next = patch.points;
+  if (type !== 'pen' || !Array.isArray(points) || !Array.isArray(next) || next.length !== points.length || !(patch.w >= 0) || !(patch.h >= 0)) return false;
+  const [across, down] = [w > 0 ? patch.w / w : 1, h > 0 ? patch.h / h : 1];
+  const slack = 1e-6 * Math.max(1, patch.w, patch.h);
+  return points.every(({ x, y }, index) => Math.abs(next[index].x - x * across) <= slack && Math.abs(next[index].y - y * down) <= slack);
+}
