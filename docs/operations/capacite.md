@@ -2,7 +2,7 @@
 
 Mesures du lot 43, 23 décembre 2026. **Elles ne valent pas mesure sur l’OpenShift du propriétaire** : conteneur de session, 4 processeurs Intel Xeon à 2,30 GHz, 16 Gio, Node 24.24, disque local dont `fsync` prend 0,16 ms (médiane). Le serveur, le poste de mesure et la base partagent cette machine. Aucun réseau ni routeur entre eux.
 
-> Mesuré sur SQLite, que Canevif n’emploie plus. Sur PostgreSQL, une confirmation à 120 éditeurs prend 0,5 s environ, contre 0,1 s ([détail](postgresql.md)) ; les autres chiffres restent à mesurer.
+> Mesuré sur SQLite, que Canevif n’emploie plus. Sur PostgreSQL, une confirmation à 120 éditeurs prend 0,1 à 0,2 s ([détail](postgresql.md)) ; les personnes connectées en même temps sont [remesurées plus bas](#un-pod-sur-postgresql), le reste est à mesurer.
 
 ## Rejouer
 
