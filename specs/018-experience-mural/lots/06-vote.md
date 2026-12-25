@@ -8,7 +8,7 @@
 
 **À livrer.** Réglage de la session, invitation, vote au clic et retrait à `Maj`+clic, appui long au toucher, barre de session, bulles de compte, page de résultats, export CSV, suppression, visiteurs votants. Vote anonyme, droits vérifiés côté serveur, essai avec 120 votants simultanés.
 
-**Résultat.** Livré le 22 décembre 2026. Code : `server/voting.mjs`, `server/voting-objects.mjs`, `src/facilitation/` (`use-voting.ts`, `Voting*.tsx`). Décision : [ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md).
+**Résultat.** Livré le 22 décembre 2026. Le parcours a été refait par le [lot 77](77-saisie-et-retours.md#parcours-de-vote) : là où les deux fiches diffèrent, la sienne vaut. Code : `server/voting.mjs`, `server/voting-objects.mjs`, `src/facilitation/` (`use-voting.ts`, `Voting*.tsx`). Décision : [ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md).
 
 - **Lancer** : « Animer › Vote › Lancer un vote » : nom, votes par personne, types d’objets ou sélection, qui peut terminer. Réservé au propriétaire.
 - **Voter** : invitation dans une barre noire en haut, puis un clic par vote ; `Maj`+clic ou appui long pour retirer. Une bulle montre ses propres votes. Un glisser déplace la vue. « Voter depuis une liste » sert au clavier et au lecteur d’écran.

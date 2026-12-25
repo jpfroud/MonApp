@@ -98,6 +98,13 @@ test('remote cursor positions update only the cursor layer and keep the particip
     expect(after.sceneClears).toBe(before.sceneClears);
     await expect(roster(2)).toBeVisible();
 
+    // Fenêtre redimensionnée, curseur immobile : son calque se vide, et doit se repeindre sans attendre un geste.
+    for (const size of [{ width: 900, height: 700 }, { width: 1100, height: 800 }]) {
+      await reader.setViewportSize(size);
+      await expect.poll(() => cursor.evaluate(canvas => canvas.parentElement.clientWidth)).toBe(size.width);
+      await expect.poll(() => sampleCursor(cursor)).toEqual([false, true]);
+    }
+
     writer.send({ type: 'presence', active: false });
     await expect.poll(() => sampleCursor(cursor)).toEqual([false, false]);
     await expect(roster(2)).toBeVisible();

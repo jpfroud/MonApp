@@ -654,7 +654,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('Le lancer'), lines: [
           t('Dans « Animer », ouvrez « Vote », puis « Lancer un vote » : un nom, le nombre de votes par personne, puis « Lancer le vote ».'),
           t('« Où voter » limite le vote à la sélection, ou à « Une partie du tableau » que vous tracez. Le reste s’estompe pendant le vote.'),
-          t('« Terminer », dans la barre du vote, l’arrête pour tout le monde.'),
+          t('« Terminer », dans la barre du vote, l’arrête pour tout le monde. Une question s’affiche seulement si d’autres ont encore des votes à placer.'),
         ] },
         { title: t('Voter'), lines: [
           t('Une fenêtre s’ouvre chez chacun : « Commencer à voter », puis cliquez un objet pour lui donner une voix. Cliquez sa pastille pour la reprendre.'),
@@ -663,10 +663,11 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Voter depuis une liste » fait la même chose au clavier. « Revenir au tableau » vous rend la main.'),
         ] },
         { title: t('Lire le résultat'), lines: [
-          t('Le vote est anonyme. À la fin, « Voir les résultats » ouvre le classement, et « Afficher sur le tableau » pose les totaux sur les objets, pour vous seul.'),
+          t('Le vote est anonyme. À la fin, la page des résultats s’ouvre chez les personnes qui votent, et le nombre de voix reste affiché sur les objets, pour tout le monde.'),
           t('À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.'),
-          t('Les flèches de la barre passent d’un vote terminé à l’autre. Dans les résultats, cochez plusieurs votes pour les supprimer ensemble.'),
+          t('« Masquer les votes », dans la barre du haut, les retire de votre écran seulement. « Afficher les votes », dans le menu « Vote », les remet. Après plusieurs votes, cliquez un nom dans cette barre pour voir ses voix.'),
           t('« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans les « Réglages du tableau », rubrique « Atelier ».'),
+          t('« Supprimer des votes », dans « Animer » puis « Vote », efface ceux que vous cochez.'),
           t('Sans animer, ouvrez « Vote », en haut du tableau : « Afficher la page de résultats » et « Afficher les votes ». Un visiteur y lit les mêmes totaux, sans l’export.'),
         ] },
         { title: t('Poser une question'), lines: [

@@ -9,8 +9,28 @@ import { locale, plural, t } from '../i18n/text.ts';
 const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 const failureText = (error: unknown) => error instanceof VotingRequestError ? error.message : t('Les résultats n’ont pas pu être lus. Réessayez.');
 
+/** Objet tel qu’il est sur le tableau. Dessiné quand sa ligne approche de l’écran : un classement en compte jusqu’à cent. */
+function Picture({ id, draw }: { id: string; draw: (objectId: string) => Promise<Blob> | undefined }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let made: string | undefined;
+    let gone = false;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      // Sans image, le texte de l’objet suffit.
+      draw(id)?.then(image => { if (!gone) setUrl(made = URL.createObjectURL(image)); }, () => {});
+    }, { rootMargin: '300px' });
+    observer.observe(frame.current!);
+    return () => { gone = true; observer.disconnect(); if (made) URL.revokeObjectURL(made); };
+    // L’image montre l’objet au moment où la page s’ouvre.
+  }, [id]);
+  return <span ref={frame} className="voting-results__picture">{url && <img src={url} alt=""/>}</span>;
+}
+
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, close, show, locate, remove }: {
+export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, picture, removing, close, show, locate, remove }: {
   access: VotingAccess;
   /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
   changes: number;
@@ -20,6 +40,10 @@ export default function VotingResults({ access, changes, initialId, canManage, t
   /** Un vote en cours cache les totaux des précédents sur le tableau. */
   voteOpen: boolean;
   exists: (objectId: string) => boolean;
+  /** Image d’un objet, dessiné comme sur le tableau. */
+  picture: (objectId: string) => Promise<Blob> | undefined;
+  /** Ouverte pour supprimer : chaque vote se coche. */
+  removing?: boolean;
   close: () => void; show: (results: Results) => void; locate: (objectId: string) => void;
   remove?: (id: string) => Promise<boolean>;
 }) {
@@ -76,6 +100,7 @@ export default function VotingResults({ access, changes, initialId, canManage, t
     if (failed < doomed.length) setAttempt(value => value + 1);
     if (failed) setFailure(several ? plural(failed, '{count} vote n’a pas pu être supprimé. Réessayez.', '{count} votes n’ont pas pu être supprimés. Réessayez.', { count: failed }) : t('Ce vote n’a pas pu être supprimé. Réessayez.'));
   }
+  const boxes = canManage && (removing || (sessions?.length ?? 0) > 1);
   const removeLabel = several ? t('Supprimer {count} votes', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché') : t('Supprimer ce vote');
   const removeQuestion = several ? t('Supprimer {count} votes ?', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché ?') : t('Supprimer ce vote ?');
   const confirmation = <span className="voting-results__confirm" role="group" aria-label={removeQuestion}>
@@ -84,6 +109,8 @@ export default function VotingResults({ access, changes, initialId, canManage, t
 
   const entries = results?.entries ? ranked(results.entries).map(entry => textOf ? { ...entry, label: exists(entry.objectId) ? textOf(entry.objectId) || t('Objet sans texte') : '' } : entry) : [];
   const highest = entries[0]?.count ?? 1;
+  // Un bloc par nombre de voix : les ex æquo se lisent ensemble.
+  const groups = [...new Set(entries.map(({ count }) => count))].map(count => entries.filter(entry => entry.count === count));
   return <dialog ref={dialog} className="voting-results" aria-labelledby="voting-results-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="voting-results-title">{t('Résultats des votes')}</h2>
       <button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={close}><X size={20} aria-hidden="true"/></button></header>
@@ -91,10 +118,10 @@ export default function VotingResults({ access, changes, initialId, canManage, t
     {!sessions ? !failure && <p className="voting-results__empty" role="status">{t('Lecture des votes…')}</p>
       : !sessions.length ? <div className="voting-results__empty"><h3>{t('Aucun vote terminé')}</h3><p>{canManage ? t('Lancez un vote depuis le menu Animer ; son classement apparaîtra ici.') : t('Le classement apparaîtra ici à la fin du premier vote.')}</p></div>
       : <div className="voting-results__body">
-        <nav aria-label={t('Votes terminés')}>{checked.size > 0 && <div className="voting-results__several">
-          {confirming ? confirmation : <button type="button" className="button button-secondary" onClick={() => setConfirming(true)}><Trash2 size={16} aria-hidden="true"/>{removeLabel}</button>}</div>}
+        <nav aria-label={t('Votes terminés')}>{(checked.size > 0 || removing && canManage) && <div className="voting-results__several">
+          {!checked.size ? <p>{t('Cochez les votes à supprimer.')}</p> : confirming ? confirmation : <button type="button" className="button button-secondary" onClick={() => setConfirming(true)}><Trash2 size={16} aria-hidden="true"/>{removeLabel}</button>}</div>}
         <ul>{sessions.map(session => <li key={session.id}>
-          {canManage && sessions.length > 1 && <input type="checkbox" aria-label={t('Cocher « {name} »', { name: session.name })} checked={checked.has(session.id)} disabled={busy} onChange={event => {
+          {boxes && <input type="checkbox" aria-label={t('Cocher « {name} »', { name: session.name })} checked={checked.has(session.id)} disabled={busy} onChange={event => {
             const next = new Set(checked);
             if (event.target.checked) next.add(session.id); else next.delete(session.id);
             setChecked(next);
@@ -117,13 +144,14 @@ export default function VotingResults({ access, changes, initialId, canManage, t
             {!results.entries ? <p className="voting-results__empty">{t('Ce vote a été clos pendant une mise à jour de Canevif. Ses totaux ne peuvent pas être affichés.')}</p>
               : results.withheld ? <p className="voting-results__empty">{t('Moins de 3 personnes ont voté. Le classement révélerait leur choix : il n’a pas été conservé.')}</p>
               : !entries.length ? <p className="voting-results__empty">{results.voters === null ? t('Aucun total à montrer pour ce vote.') : t('Personne n’a voté pendant cette session.')}</p>
-              : <table><thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Objet')}</th><th scope="col">{t('Votes')}</th><th scope="col">{t('Votants')}</th></tr></thead>
-                <tbody>{entries.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>
-                  <td><span className="voting-results__kind">{voteKindLabels[entry.kind]}</span>
+              : <table><thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Objet')}</th><th scope="col">{t('Votes')}</th><th scope="col">{t('Votants uniques')}</th></tr></thead>
+                {groups.map(group => <tbody key={group[0].count}>{group.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>
+                  <td><div className="voting-results__entry">{exists(entry.objectId) && <Picture id={entry.objectId} draw={picture}/>}
+                    <span className="voting-results__words"><span className="voting-results__kind">{voteKindLabels[entry.kind]}</span>
                     {exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{shownLabel(entry.label)}</button>
                       : <span className="voting-results__object">{shownLabel(entry.label)}<em>{t('Objet supprimé')}</em></span>}
-                    <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></td>
-                  <td><strong>{entry.count}</strong></td><td>{entry.voters}</td></tr>)}</tbody></table>}
+                    <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></span></div></td>
+                  <td><strong>{entry.count}</strong></td><td>{entry.voters}</td></tr>)}</tbody>)}</table>}
             {results.omitted > 0 && <p className="field-hint">{plural(results.omitted, 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', { omitted: results.omitted })}</p>}
           </>}
         </section>

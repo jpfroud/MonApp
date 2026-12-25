@@ -94,7 +94,15 @@ Pages : `keyboard-shortcuts`, `override-auto-alignment-lines`, `pop-out-mural-ob
 **Menu Facilitate** : Minuteur · Mode privé · Vote › · Verrouillage › · Pointeur laser (H) · Barre personnalisée.
 
 - **Minuteur** : durée − +, son et essai, démarrer. Le compte à rebours est visible de tous ; un clic permet d’ajouter du temps, changer le son, mettre en pause, arrêter. À la fin, « temps écoulé » en rouge.
-- **Vote** : lancé par l’animation. Nom, nombre de votes, qui peut clore, types d’objets, tout le canevas ou une sélection. Les autres voient une invitation, puis cliquent un objet pour voter et Maj+clic pour retirer. Barre noire : session, votes restants, qui vote encore, clore. Bulle de compte au coin haut droit. Résultats en plein écran : sessions à gauche, objets classés avec votes et votants uniques, export CSV (rang, votes, votants, texte, type). Un visiteur vote sans pouvoir lancer. Le vote est anonyme.
+- **Vote**, relevé le 25 décembre 2026 sur un vote filmé par le propriétaire (animateur seul), complété par la documentation publique :
+  - **Menu** « Facilitate › Voting » : démarrer, afficher les résultats, afficher ou masquer les votes, supprimer. Sans vote passé, les trois derniers sont grisés.
+  - **Réglage** : une fenêtre au centre, tableau assombri, sans défiler. Nom déjà actif, un vote par défaut avec − et +, qui peut clore, types d’objets (tous cochés), tout le canevas ou une sélection. Bouton en bas à droite.
+  - **Invitation**, moins d’une seconde après, aussi chez l’animateur : qui lance, trois dessins (clic, Maj+clic, anonyme), « Commencer à voter ».
+  - **Pendant** : bande noire pleine largeur sous la barre du haut (nom, votes restants, qui vote encore, clore). La barre d’outils disparaît, rien d’autre ne bouge. Contour bleu au survol. Un clic pose une pastille rouge au coin haut droit.
+  - **Fin** : un clic. S’il reste des votes à placer chez d’autres, Mural prévient avant de clore (documentation). La page des résultats s’ouvre chez tous (documentation) : sessions à gauche, objets par nombre de voix sous leur vraie apparence, votants uniques, export CSV (rang, votes, votants, texte, type).
+  - **Après** : page fermée, les pastilles restent, avec une fine bande blanche, une puce par session et une croix. Masquer retire pastilles et bande ; afficher les remet.
+  - **Non documenté** : si masquer vaut pour soi ou pour tous, et ce que voient les autres une fois la page fermée.
+  - Un visiteur vote sans pouvoir lancer. Le vote est anonyme.
 - **Mode privé** : chacun écrit sur le canevas sans voir le contenu des autres, dont on ne montre que le contour. Choix de révéler les auteurs à la fin (non par défaut). Barre noire permanente, confirmation avant de révéler. Pas d’étiquettes pendant ce mode.
 - **Verrouillage** : « Verrouiller des objets » : tous ou par type, et qui peut déverrouiller ; « Déverrouiller » avec le même choix.
 - **Barre personnalisée** : un interrupteur et une case par outil visible des participants.

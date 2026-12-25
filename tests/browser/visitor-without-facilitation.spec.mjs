@@ -177,9 +177,11 @@ test('a reading guest sees finished votes, and can neither vote nor present', as
     await expect(button(guest, 'Présenter')).toHaveCount(0);
     const id = await open();
     await voting({ action: 'close', id });
+    // Ouvrir le menu relit les votes : les voix se posent sans rien demander d’autre.
     await button(guest, 'Vote').click();
-    await item(guest, 'Afficher les votes').click();
     await expect(guest.locator('.voting-bar')).toContainText('Vote terminé');
+    await expect(guest.getByTestId('canvas-vote-mark')).toHaveText(['2', '1']);
+    await guest.keyboard.press('Escape');
     await button(guest, 'Résultats').click();
     const results = guest.getByRole('dialog', { name: 'Résultats des votes' });
     await expect(results.getByRole('row').nth(1)).toContainText('Vélo');

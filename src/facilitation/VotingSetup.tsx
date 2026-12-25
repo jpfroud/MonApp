@@ -1,10 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Minus, Plus, X } from 'lucide-react';
 import { votableKind, votableKinds, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import { objectKindLabels } from '../object-kinds';
 import type { VotingStart } from './voting-api';
 import { fewVotersWarning } from './voting-text';
+import './facilitation.css';
+import './voting.css';
 import { t } from '../i18n/text.ts';
 
 /** Objets visés par la sélection : une zone désigne son contenu, ou elle-même si elle est vide. */
@@ -28,6 +30,22 @@ export function votableSelection(objects: readonly BoardObject[], selectedIds: r
 /** Réglage gardé pendant que l’animation trace sur le tableau la partie soumise au vote. */
 export type VotingDraft = { id: string; name: string; votes: number; closers: 'owner' | 'editors'; kinds: ReadonlySet<VotableKind>; area?: readonly string[] };
 
+/** Fenêtre du réglage, au centre du tableau assombri. */
+export function VotingSetupWindow({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    element.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className="facilitation-window voting-window" aria-label={title} onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => event.stopPropagation()}>
+    <header><h2>{title}</h2><button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={close}><X size={18} aria-hidden="true"/></button></header>
+    {children}
+  </dialog>;
+}
+
 /** Réglage d’un vote : nom, voix par personne, objets et personnes qui peuvent terminer. */
 export default function VotingSetup({ objects, selectedIds, busy, error, blocked, start, draft, trace }: {
   /** Réglage repris après le tracé, et commande qui le lance. */
@@ -35,7 +53,7 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
   objects: readonly BoardObject[]; selectedIds: readonly string[]; busy: boolean; error: string; blocked?: string; start: (round: VotingStart) => void;
 }) {
   const [name, setName] = useState(draft?.name ?? '');
-  const [votes, setVotes] = useState(draft?.votes ?? 3);
+  const [votes, setVotes] = useState(draft?.votes ?? 1);
   const [closers, setClosers] = useState<'owner' | 'editors'>(draft?.closers ?? 'owner');
   const [kinds, setKinds] = useState<ReadonlySet<VotableKind>>(() => draft?.kinds ?? new Set(votableKinds.filter(kind => kind !== 'frame')));
   const [selection] = useState(() => votableSelection(objects, selectedIds));
@@ -62,13 +80,20 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
   }
 
   if (blocked) return <p className="field-hint">{blocked}</p>;
+  const noKind = !present.some(kind => kinds.has(kind));
   return <form className="facilitation-form voting-setup" onSubmit={submit} aria-busy={busy}>
+    <div className="voting-setup__columns"><div>
     <label className="facilitation-field"><span>{t('Nom du vote')}</span>
       <input type="text" value={name} maxLength={votingNameLimit} placeholder={t('Que choisir en premier ?')} data-initial-focus onChange={event => setName(event.target.value)}/></label>
     <div className="voting-stepper" role="group" aria-label={t('Votes par personne')}><span>{t('Votes par personne')}</span>
       <button type="button" className="facilitation-icon" aria-label={t('Un vote de moins')} disabled={votes <= 1} onClick={() => setVotes(votes - 1)}><Minus size={16} aria-hidden="true"/></button>
       <output aria-live="polite">{votes}</output>
       <button type="button" className="facilitation-icon" aria-label={t('Un vote de plus')} disabled={votes >= votesPerPersonLimit} onClick={() => setVotes(votes + 1)}><Plus size={16} aria-hidden="true"/></button></div>
+    <fieldset className="facilitation-choices">
+      <legend>{t('Qui peut terminer le vote')}</legend>
+      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>{t('Les personnes qui animent')}</label>
+      <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>{t('Toute personne qui modifie le tableau')}</label>
+    </fieldset></div>
     <fieldset className="facilitation-choices" onKeyDown={() => { pointed.current = false; }}>
       <legend>{t('Où voter')}</legend>
       <label><input type="radio" name="voting-scope" checked={scope === 'board'} onChange={() => setScope('board')}/>{t('Tout le tableau')}</label>
@@ -77,7 +102,8 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
           const next = new Set(current);
           if (event.target.checked) next.add(kind); else next.delete(kind);
           return next;
-        })}/>{objectKindLabels[kind]}<span>{counts.get(kind)}</span></label>)}</div>}
+        })}/>{objectKindLabels[kind]}<span>{counts.get(kind)}</span></label>)}
+        <button type="button" className="text-button" onClick={() => setKinds(new Set(noKind ? present : []))}>{noKind ? t('Tout cocher') : t('Tout décocher')}</button></div>}
       <label data-disabled={!selection.length || selection.length > votingSelectionLimit || undefined}>
         <input type="radio" name="voting-scope" checked={scope === 'selection'} disabled={!selection.length || selection.length > votingSelectionLimit} onChange={() => setScope('selection')}/>
         {selection.length ? t('La sélection ({count})', { count: selection.length }) : t('La sélection')}</label>
@@ -85,14 +111,9 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
         onChange={() => { if (area || !pointed.current) setScope('area'); else trace({ id, name, votes, closers, kinds }); }}/>{area ? t('Une partie du tableau ({count})', { count: area.length }) : t('Une partie du tableau')}</label>
         {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => trace({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? t('Tracer de nouveau') : t('Tracer')}</button>}</div>
       {(tooMany || selection.length > votingSelectionLimit) && <p className="field-hint">{t('Un vote accepte {votingSelectionLimit} objets choisis au plus.', { votingSelectionLimit })}</p>}
-    </fieldset>
-    <fieldset className="facilitation-choices">
-      <legend>{t('Qui peut terminer le vote')}</legend>
-      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>{t('Les personnes qui animent')}</label>
-      <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>{t('Toute personne qui modifie le tableau')}</label>
-    </fieldset>
-    <p className="field-hint">{targets ? t('Le vote est anonyme : seuls les totaux sont montrés. {fewVotersWarning}', { fewVotersWarning }) : scope === 'area' ? area ? t('Cette partie ne contient aucun objet votable.') : t('Tracez d’abord la partie du tableau.') : t('Aucun objet du tableau ne correspond.')}</p>
+    </fieldset></div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <button type="submit" className="button button-primary" disabled={busy || !targets || tooMany}>{busy ? t('Lancement…') : t('Lancer le vote')}</button>
+    <footer><p className="field-hint">{targets ? t('Le vote est anonyme : seuls les totaux sont montrés. {fewVotersWarning}', { fewVotersWarning }) : scope === 'area' ? area ? t('Cette partie ne contient aucun objet votable.') : t('Tracez d’abord la partie du tableau.') : t('Aucun objet du tableau ne correspond.')}</p>
+    <button type="submit" className="button button-primary" disabled={busy || !targets || tooMany}>{busy ? t('Lancement…') : t('Lancer le vote')}</button></footer>
   </form>;
 }

@@ -49,10 +49,41 @@ La place attend 30 s, comme après une coupure. Pendant ce temps, personne ne co
 
 À plusieurs pods, l’autre pod fermait la page comme une session finie. Une annonce `renewed`, écrite avec le retrait de l’ancienne session, lui dit que la page revient. Elle porte l’empreinte d’une session déjà supprimée. La page patiente 6,5 s après la fermeture, au lieu d’1,2 s : le nouveau cookie peut attendre la confirmation d’un pod isolé, 5 s au plus.
 
+### 5. Parcours de vote
+
+Retour du propriétaire sur la huitième : page des résultats fermée, les voix disparaissaient des objets. Reproduit : 0 pastille chez l’animateur et chez le membre, 2 chez le visiteur. Il a ensuite filmé un vote complet dans Mural et demandé la même fluidité ; le relevé est dans la [référence](../reference-mural.md#9-animation).
+
+**Cause.** Les totaux ne se posaient sur le tableau que par « Afficher sur le tableau ». Ils s’affichent maintenant d’eux-mêmes chez tous, après un rechargement et pour qui arrive plus tard (`use-shown-votes.ts`).
+
+| Étape | Avant | Maintenant |
+|---|---|---|
+| Régler | Volet latéral, 3 votes par défaut | Fenêtre au centre, sans défiler, 1 vote par défaut, « Tout décocher » |
+| Entrer dans le vote | L’animateur entrait sans invitation | Invitation à trois dessins pour tous, animateur compris |
+| Voter | Barre flottante, outils toujours là | Bande pleine largeur, barre d’outils masquée, contour bleu au survol, pastille rouge |
+| Terminer | 2 clics, toujours une confirmation | 1 clic ; une question seulement si d’autres ont encore des votes, ou si leur nombre ne peut pas être lu |
+| Résultats | Liste de textes | Objets sous leur vraie apparence, groupés par nombre de voix |
+| Page fermée | Plus aucune voix chez l’animateur et le membre | Les voix restent, avec une bande : une puce par vote, « Résultats », « Masquer les votes » |
+| Revoir les voix ensuite | 4 clics | 0 |
+
+**Clics de l’animateur** pour un vote à une voix, d’« Animer » jusqu’aux voix lues sur le tableau : 14 avant, 8 maintenant. **Délais** mesurés en local sous Chromium à 1440 px : invitation 116 ms chez l’animateur et 106 ms de plus chez les autres, voix 49 ms, page des résultats 169 ms, 117 ms de plus chez les autres.
+
+Les pastilles suivent un objet qu’on déplace, gardent leur taille de loin et restent pendant une présentation, sans la bande.
+
+### 6. Laser des autres participants
+
+Sous WebKit, il se dessinait environ 40 % aussi souvent que leur curseur. **Produit** : sans carte graphique, le navigateur recompose à chaque image le calque entier, aussi grand que l’écran. Ce calque ne couvre plus que ce qu’il montre, par cases de 128 px. Mesuré sous WebKit : laser de 45-52 à 75-96 images, curseur de 104 à 145. Seuil de l’essai inchangé.
+
+Aucun gain quand 128 px ne tombent pas sur des pixels entiers (zoom du navigateur à 110 %), ni quand deux curseurs sont dans des coins opposés. Le gain sur un poste avec carte graphique n’est pas mesuré.
+
 ## Décisions prises en autonomie
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
 - **Points de connexion masqués** : le raccourci marche quand même, le réglage ne retire que les points.
+- **Vote, « Masquer »** : vaut pour soi seulement. Mural ne le documente pas ; c’est un choix supposé. Il tient au rechargement (navigateur d’un membre, onglet d’un visiteur), et un vote suivant se montre de nouveau.
+- **Vote, page des résultats** : elle s’ouvre chez qui a voté. Mural documente qu’elle s’ouvre chez tous ; l’imposer à qui a répondu « Plus tard » couvrirait son travail. Les voix, elles, se posent chez tous.
+- **Vote supprimé** : le précédent reprend sa place sur les objets. Supposé.
+- **Vote, gardés de Canevif** : « Plus tard », « Revenir au tableau », le vote depuis une liste (clavier), le nom vide accepté, les zones non cochées (sinon un clic dans le vide voterait pour la zone), l’avertissement à un ou deux votants.
+- **Export** : seul le CSV porte les voix, comme chez Mural ; une image du tableau ne les montre pas.
 
 ## Vérifications
 
@@ -80,3 +111,10 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.
 - Un tableau déjà téléchargé qui s’ouvrirait juste après une déconnexion dans un autre onglet pourrait recréer la place des vues, jusqu’à la perte de session. Hypothèse de la relecture, non reproduite.
 - Un visiteur n’entend pas « Objet relié créé », annoncé aux membres.
+
+### Vote
+
+- La bande ne nomme ni qui a lancé le vote, ni qui vote encore : le serveur ne donne qu’un nombre, pour ne suivre personne.
+- Un lien en lecture seule ne sait pas qu’un vote est ouvert : les voix du précédent y restent affichées pendant ce temps. Il ne peut pas voter.
+- Qui rejoint pendant la seconde où l’on termine peut ne pas être compté.
+- La vidéo ne montre qu’un animateur seul : ce que voient les autres vient de la documentation publique.

@@ -56,6 +56,11 @@ export function useVoting(access: VotingAccess | null) {
   joined.current = joinedId;
   /** Vote dont un objet exclu a déjà été signalé : une fois suffit. */
   const refusedIn = useRef<string>(undefined);
+  const votedAt = useRef(0);
+  /** Dernier vote lancé d’ici. */
+  const [startedId, setStartedId] = useState<string>();
+  /** Vote où cette personne est entrée ou garde des voix, même revenue au tableau depuis. */
+  const tookPart = useRef<string>(undefined);
   const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
 
   /** Une relecture sans changement ne redessine pas le tableau. */
@@ -66,7 +71,7 @@ export function useVoting(access: VotingAccess | null) {
     const { active } = next;
     if (previous && previous.id !== active?.id) {
       // Une session supprimée ou d’un autre tableau n’a pas de résultat à montrer.
-      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, joined: joined.current === previous.id, unconfirmed: Boolean(draft.current?.unanswered) });
+      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, joined: tookPart.current === previous.id, unconfirmed: Boolean(draft.current?.unanswered) });
       if (draft.current?.unanswered) setError('');
       setJoinedId(undefined);
       draft.current = null;
@@ -74,6 +79,7 @@ export function useVoting(access: VotingAccess | null) {
     lastActive.current = active ? { id: active.id, name: active.name } : undefined;
     if (active) {
       followed.current = active.id;
+      if (joined.current === active.id || active.mine.votes.length) tookPart.current = active.id;
       setEnded(undefined);
       showClosed(null);
       const current = draft.current;
@@ -248,6 +254,7 @@ export function useVoting(access: VotingAccess | null) {
     const votes = remove ? withoutLast(ballot.votes, objectId) : [...ballot.votes, objectId];
     if (votes === ballot.votes) return;
     ballot.votes = votes;
+    votedAt.current = Date.now();
     setMine(votes);
     // Après une coupure, une lecture vérifie d’abord ce que le serveur a reçu.
     if (ballot.unanswered) session.current?.refresh();
@@ -269,9 +276,8 @@ export function useVoting(access: VotingAccess | null) {
     setBusy(true);
     setError('');
     const starting = action.action === 'start';
-    // Une lecture déjà partie peut montrer le vote avant la réponse du lancement : qui lance y participe dès que la barre
-    // paraît, sinon ses premiers clics ne comptent pas.
-    if (starting) setJoinedId(action.id);
+    if (starting) setStartedId(action.id);
+    // Une lecture déjà partie peut montrer le vote avant la réponse du lancement.
     const visible = () => lastActive.current?.id === action.id;
     try {
       const result = await write(action);
@@ -280,20 +286,39 @@ export function useVoting(access: VotingAccess | null) {
       if (!starting || !visible()) receive(result);
       return true;
     } catch (failure) {
-      if (starting && !visible()) setJoinedId(undefined);
       setError(failure instanceof VotingRequestError ? failure.message : t('Action interrompue. Réessayez.'));
       return false;
     } finally { setBusy(false); }
+  }
+
+  /**
+   * Relit, au moment de terminer, à combien d’autres personnes il reste des votes ; `undefined` si le serveur ne le dit pas.
+   * `counted` : le serveur compte aussi celle qui lit, tant que sa page est en direct. Il partage ce compte pendant une
+   * seconde : juste après un vote d’ici, une seconde lecture départage.
+   */
+  async function othersVoting(counted: boolean) {
+    const current = session.current;
+    if (!current || !stable) return undefined;
+    try {
+      for (let again = false; ; again = true) {
+        const { active } = await requestVoting(stable, current.abort.signal);
+        if (active?.remaining === undefined) return undefined;
+        const unfinished = active.mine.votes.length < active.votes;
+        const others = Math.max(0, active.remaining - (counted && unfinished ? 1 : 0));
+        if (again || Date.now() - votedAt.current > 3_000 || !unfinished && !others) return others;
+        await new Promise(resolve => window.setTimeout(resolve, 1_100));
+      }
+    } catch { return undefined; }
   }
 
   const changed = useCallback(() => session.current?.changed(), []);
   const round = state?.active ?? null;
   return {
     changed,
-    available: Boolean(path && state), state, round, mine, ended, closed, error, busy,
-    joined: Boolean(round && joinedId === round.id),
-    join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
-    dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''), press, refuse, perform,
+    available: Boolean(path && state), pending: Boolean(path && !state), state, round, mine, ended, closed, error, busy,
+    joined: Boolean(round && joinedId === round.id), launched: Boolean(round && startedId === round.id),
+    join: () => { setError(''); setJoinedId(round?.id); tookPart.current = round?.id; }, leave: () => setJoinedId(undefined),
+    dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''), press, refuse, perform, othersVoting,
   };
 }
 export type Voting = ReturnType<typeof useVoting>;

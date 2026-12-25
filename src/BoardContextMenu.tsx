@@ -251,7 +251,8 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     element.style.top = `${clamp(top, bounds.height, window.innerHeight)}px`;
     if (!passive && !element.contains(document.activeElement)) {
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
-      (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
+      // Tout est grisé : le menu prend lui-même le clavier, sinon Échap ne le fermerait pas.
+      (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled') ?? element).focus({ preventScroll: true });
     }
   }, [x, y, anchor, align, downward, label, actionLabels, focusChecked, passive]);
 
@@ -312,7 +313,7 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
   const container = anchor?.closest('dialog[open]')
     // Un tableau en plein écran n’affiche que son contenu : le menu doit y naître.
     ?? (anchor && document.fullscreenElement?.contains(anchor) ? document.fullscreenElement : document.body);
-  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
+  return createPortal(<div className="board-context-menu" ref={menu} role="menu" tabIndex={-1} aria-label={label}
     data-block-canvas-shortcuts={anchor && blocksCanvasShortcuts(anchor) ? true : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)

@@ -511,6 +511,7 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await host.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
     await host.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
     await button(host.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+    await expect(button(host, 'Commencer à voter')).toBeVisible();
     await button(guest, 'Commencer à voter').click();
     await openList(guest);
     await expect(titles(guest)).toHaveText(['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);

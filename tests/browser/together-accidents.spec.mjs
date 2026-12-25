@@ -46,9 +46,13 @@ test('a finished vote no longer covers the shared presentation', async ({ browse
     const act = data => owner.request.post(`/api/boards/${board.id}/voting`, { headers: { 'X-MonApp-Account': user.id }, data });
     const id = randomUUID();
     expect((await act({ action: 'start', id, name: 'Choix', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
+    expect((await act({ action: 'vote', id, expectedVersion: 0, votes: [objects.find(({ type }) => type === 'sticky').id] })).status()).toBe(200);
+    // L’animation a voté elle aussi : sa page des résultats s’ouvrira.
+    await expect(owner.getByRole('region', { name: 'Vote en cours', exact: true }).getByRole('button', { name: 'Reprendre', exact: true })).toBeVisible();
     await button(guest, 'Commencer à voter').click();
     expect((await act({ action: 'close', id })).status()).toBe(200);
-    const ended = guest.getByRole('region', { name: 'Vote terminé', exact: true });
+    for (const view of [owner, guest]) await button(view.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
+    const ended = guest.getByRole('region', { name: 'Résultat du vote', exact: true });
     await expect(ended).toBeVisible();
     await presentTogether(owner);
     await expect(button(guest, 'Rejoindre la présentation')).toBeVisible();

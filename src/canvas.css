@@ -80,13 +80,16 @@
   padding-inline: 7px;
   border: 2px solid #fff;
   border-radius: 14px;
-  background: var(--accent-strong, #12746c);
+  background: #c9304a;
   color: #fff;
   box-shadow: 0 2px 6px #20384959;
+  animation: vote-mark .15s ease-out;
   font: 700 .8125rem system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .canvas-vote-mark[hidden] { display: none; }
+@keyframes vote-mark { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .canvas-vote-mark { animation: none; } }
 
 /* Au-dessus des objets et de leurs repères ; la souris la traverse. */
 .canvas-hint {

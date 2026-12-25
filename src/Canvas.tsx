@@ -2699,6 +2699,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const spacingLayer = useRef<HTMLDivElement>(null);
   const chosenSegment = useRef<{ id: string; index: number } | undefined>(undefined);
   const hoverLine = useRef<string | undefined>(undefined);
+  /** Objet que la souris désigne pendant un vote. */
+  const hoverVote = useRef<string | undefined>(undefined);
   const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
   const linkAhead = useRef<LinkAhead>(undefined);
   const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
@@ -3466,6 +3468,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           straight ? 0 : shapeRotationDegrees(object), writers, BOARD_FONT);
       }
     }
+    const votable = current.current.voting && hoverVote.current ? objects.get(hoverVote.current) : undefined;
+    if (votable) {
+      const straight = lineObject(votable), { x, y, w, h } = shownFrame(votable);
+      const box = straight ? objectBounds(votable, objects, camera.zoom) : { x, y, width: w, height: h };
+      const corner = toScreen(box, camera), width = box.width * camera.zoom, height = box.height * camera.zoom;
+      context.save();
+      context.translate(corner.x + width / 2, corner.y + height / 2);
+      if (!straight) context.rotate(shapeRotationDegrees(votable) * Math.PI / 180);
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 2;
+      context.strokeRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
+      context.restore();
+    }
     let toolbarAnchor: Box | null = null;
     let parentTop: number | undefined;
     let group: Box | null = null;
@@ -4016,21 +4031,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function pressVote(screen: Vector, remove: boolean) {
     const { voting } = current.current;
+    const mark = voting && pointInCanvas(toWorld(screen, viewport.current)) && voteMarkAt(screen);
+    if (mark) return voting.press(mark, true);
+    const pointed = votedAt(screen);
+    if (pointed === 'refused') voting?.refuse();
+    else if (pointed) voting?.press(pointed.id, remove);
+  }
+
+  /** Objet qu’un clic ici désignerait, ou `refused` si seul un objet hors du vote s’y trouve. */
+  function votedAt(screen: Vector): BoardObject | 'refused' | undefined {
+    const { voting } = current.current;
     const point = toWorld(screen, viewport.current);
     if (!voting || !pointInCanvas(point)) return;
-    // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
-    const mark = voteMarkAt(screen);
-    if (mark) return voting.press(mark, true);
     // La vue Colonnes couvre ce qui est dessous, et peut dépasser le tableau.
     const covering = lanesAt(screen);
-    if (covering) return voting.accepts(covering) ? voting.press(covering.id, remove) : voting.refuse();
+    if (covering) return voting.accepts(covering) ? covering : 'refused';
+    // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
     const navigable = orderedObjects.current.filter(object => canvasObjectNavigable(object));
     const candidates = navigable.filter(object => voting.accepts(object)).reverse();
     const context = surface.current?.getContext('2d');
     const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
-    if (object) voting.press(object.id, remove);
-    else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+    return object ?? (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context)) ? 'refused' : undefined);
   }
 
   /** Colonne de la vue « Colonnes » de ce tableau où tombe ce point du canevas, même sous sa dernière carte. */
@@ -4123,11 +4145,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!layer) return;
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
-    const index = objectsById.current;
+    // Une pastille suit l’objet qu’on déplace.
+    const index = mappedObjects(interaction.current);
     for (const element of layer.children) {
       if (!(element instanceof HTMLElement)) continue;
       const object = index.get(element.dataset.objectId ?? '');
-      const visible = Boolean(object && canvasObjectNavigable(object) && objectIsVisible(object, view, index, camera.zoom));
+      const visible = Boolean(object && canvasObjectNavigable(object, index) && objectIsVisible(object, view, index, camera.zoom));
       element.hidden = !visible;
       if (!object || !visible) continue;
       const box = objectBounds(object, index, camera.zoom);
@@ -8628,6 +8651,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const line = !space.current && hover && !target && !spaced ? lineUnder(hover.screen) : undefined;
     if (hoverLine.current !== line?.id) {
       hoverLine.current = line?.id;
+      requestDraw();
+    }
+    const voted = !space.current && hover && !touched.current && current.current.voting ? votedAt(hover.screen) : undefined;
+    const votedId = voted === 'refused' ? undefined : voted?.id;
+    if (hoverVote.current !== votedId) {
+      hoverVote.current = votedId;
       requestDraw();
     }
     const grip = !space.current && hover && !touched.current ? connectionGripAt(hover.screen) : undefined;

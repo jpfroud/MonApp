@@ -472,6 +472,7 @@ test('the guide is not offered during a vote or a presentation, and starting it 
   await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
   await page.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
   await button(page.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+  await button(page, 'Commencer à voter').click();
   await expect(button(page, 'Terminer')).toBeVisible();
   // Pendant qu’on vote, le tableau ne se modifie pas : l’Aide n’a plus ce qui apprend à le remplir.
   await button(page, 'Aide').click();
@@ -479,8 +480,8 @@ test('the guide is not offered during a vote or a presentation, and starting it 
   await expect(entry).toHaveCount(0);
   await page.keyboard.press('Escape');
   await button(page, 'Terminer').click();
-  await page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }).getByRole('button', { name: 'Terminer', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true })).toHaveCount(0);
+  // Seule à voter, elle n’a personne à attendre : un clic suffit.
+  await expect(page.getByRole('dialog', { name: 'Résultats des votes', exact: true })).toBeVisible();
 
   await page.goto(page.url());
   await expect(page.locator('#connection-status')).toContainText('En direct');
