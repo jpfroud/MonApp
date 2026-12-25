@@ -30,6 +30,8 @@ const open = /^\/(?!(?:api|scim)(?:\/|$))|^\/api\/(?:icons|emojis|health|ready)$
 const opens = url => { try { return open.test(new URL(url, 'http://monapp.local').pathname); } catch { return false; } };
 /** Les lectures annoncées par la route (`reads`, asker.mjs), telles que `standing` les attend. */
 const asks = ({ reader, reads }) => reader && reads?.length ? reads.map(read => ({ ...reader, ...read })) : [];
+/** Deux demandes d’une session peuvent parler au nom de comptes différents : chacune a son verdict. */
+const nameOf = ({ boardId, sessionHash, principal }) => `${boardId} ${sessionHash} ${principal?.accountPins ?? ''}`;
 const unconfirmed = message => Object.assign(new Error(message), { code: 'rights_unconfirmed' });
 const inParts = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, rank) => items.slice(rank * size, (rank + 1) * size));
 
@@ -96,23 +98,25 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
     const known = [...leaving.flatMap(answer => asks(answer.request)), ...loads.flatMap(({ right }) => right ?? [])];
     const stale = new Set();
     if (pages.length || known.length) {
-      const asked = [...new Map([...pages, ...known].map(page => [`${page.boardId} ${page.sessionHash}`, page])).values()];
+      const asked = [...new Map([...pages, ...known].map(page => [nameOf(page), page])).values()];
       const state = await standing(asked.map(({ boardId, userId, sessionHash, principal }) => ({ boardId, userId, sessionHash, principal })));
       const { open, access, barred } = state;
       const alive = new Set(open);
       const ended = [...new Set(pages.map(page => page.sessionHash))].filter(hash => !alive.has(hash));
       if (ended.length) endSessions(ended);
-      const shut = new Set(barred.map(rank => `${asked[rank].boardId} ${asked[rank].sessionHash}`));
+      const shut = new Set(barred.map(rank => nameOf(asked[rank])));
+      const lost = read => !alive.has(read.sessionHash) || !access[read.boardId]?.[read.userId] || shut.has(nameOf(read));
       for (const answer of leaving) {
         const reads = asks(answer.request);
         if (answer.request.still) continue;
-        if (!reads.length || reads.some(({ boardId, userId, sessionHash }) => !alive.has(sessionHash) || !access[boardId]?.[userId] || shut.has(`${boardId} ${sessionHash}`))) answer.response.destroy();
+        if (!reads.length || reads.some(lost)) answer.response.destroy();
       }
-      for (const { right, cut: stop } of loads) if (right && (!alive.has(right.sessionHash) || !access[right.boardId]?.[right.userId] || shut.has(`${right.boardId} ${right.sessionHash}`))) stop();
-      for (const { boardId, userId, sessionHash, role, draftScope } of pages) {
+      for (const { right, cut: stop } of loads) if (right && lost(right)) stop();
+      for (const page of pages) {
+        const { boardId, userId, role, draftScope } = page;
         const [now, scope] = access[boardId]?.[userId] ?? [];
         // La liste des personnes d’une salle change aussi quand celle qui part n’y est pas : `boards`.
-        if (boards.has(boardId) || now !== role || (scope ?? undefined) !== draftScope || shut.has(`${boardId} ${sessionHash}`)) stale.add(boardId);
+        if (boards.has(boardId) || now !== role || (scope ?? undefined) !== draftScope || shut.has(nameOf(page))) stale.add(boardId);
       }
     } else for (const { response, request } of leaving) if (!request.still) response.destroy();
     for (const load of loads) if (!load.right) load.cut();

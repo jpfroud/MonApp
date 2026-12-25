@@ -354,7 +354,8 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       right,
       waits: () => response.writableLength > 0,
       // Une écriture sans réponse encore : c’est peut-être elle qui retire ce droit, et l’autre pod relit avant de répondre.
-      cut() { if (reads || response.headersSent) { response.destroy(); outgoing.destroy(); } },
+      // Une lecture qui n’a rien montré se refait, droits relus.
+      cut() { if (response.headersSent) response.destroy(); if (reads || response.headersSent) outgoing.destroy(); },
     });
     const abandoned = () => outgoing.destroy();
     response.once('close', abandoned);
@@ -407,6 +408,12 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
         if (!outgoing.writableFinished) { request.unpipe(outgoing); request.resume(); outgoing.destroy(); }
         finish(resolve, true);
       });
+      answer.on('data', () => {
+        if (pods.alive()) return;
+        answer.unpipe(response);
+        response.destroy();
+        outgoing.destroy();
+      });
       answer.pipe(response);
       answer.on('data', () => { if (response.writableNeedDrain) waiting(); });
       response.on('drain', advancing);
@@ -444,7 +451,8 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       answer.resume();
       if (answer.statusCode === 421 && answer.headers[mark]) { landed(); return finish(false); }
       const again = answer.headers['retry-after'];
-      socket.end(`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage}\r\nConnection: close\r\nContent-Length: 0\r\n${/^\d{1,4}$/u.test(again) ? `Retry-After: ${again}\r\n` : ''}\r\n`);
+      socket.end(`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage}\r\nConnection: close\r\nContent-Length: 0\r\n${/^\d{1,4}$/u.test(again) ? `Retry-After: ${again}\r\n` : ''}\r\n`, () => socket.destroy());
+      setTimeout(() => socket.destroy(), 2000).unref();
       finish(true);
     });
     outgoing.on('upgrade', (answer, far, first) => {
@@ -479,6 +487,8 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       transport.cut = () => { if (over || transport.waits()) { end(); socket.destroy(); } else end(); };
       const back = chunk => {
         if (over) return;
+        // Un pod figé lit à son réveil ce que l’autre envoyait avant un retrait qu’il n’a pas appris.
+        if (!pods.alive()) { end(); return socket.destroy(); }
         frames.pass(chunk);
         if (socket.write(chunk)) return;
         far.pause();

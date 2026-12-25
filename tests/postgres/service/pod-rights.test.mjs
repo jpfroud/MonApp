@@ -442,6 +442,39 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     await f.link.restore();
   });
 
+  test('pod d’entrée figé : à son réveil, il ne livre pas ce qui l’attendait', options, async t => {
+    const f = await scene(t);
+    const s = await f.board();
+    const host = await boardPage(t, f.a, s.board, s.owner);
+    const [target, kept] = [await boardPage(t, f.b, s.board, s.guest), await boardPage(t, f.a, s.board, s.owner)];
+    host.send({ type: 'presence', x: 111_222, y: 5, active: true });
+    await until(() => target.raw().includes('111222'));
+    f.b.child.kill('SIGSTOP');
+    for (let step = 0; step < 5; step++) { host.send({ type: 'presence', x: 777_123 + step, y: 5, active: true }); await pause(60); }
+    host.send({ type: 'op', draftScope: host.scope, op: sticky('pendant le gel') });
+    await until(() => kept.raw().includes('pendant le gel'));
+    await done(f.a, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} });
+    f.b.child.kill('SIGCONT');
+    await until(() => target.closed);
+    assert.equal(/77712|pendant le gel/u.test(target.raw()), false, 'lu après la réponse');
+  });
+
+  test('une page qui demande elle-même la fin ne lit pas sa file après un retrait', options, async t => {
+    const f = await scene(t);
+    const s = await f.board();
+    const host = await boardPage(t, f.a, s.board, s.owner);
+    await heavy(f, s.board, host);
+    const stuck = await stuckPage(t, f.a, s.board, s.guest);
+    let bytes = 0;
+    stuck.socket._socket.on('data', chunk => { bytes += chunk.length; });
+    stuck.socket.close(1000);
+    await pause(300);
+    await done(f.b, '/api/auth/logout', { method: 'POST', person: s.guest, body: {} });
+    stuck.socket.resume();
+    await until(() => stuck.closed);
+    assert.ok(bytes < 20_000_000, `${bytes} octets`);
+  });
+
   test('une page fermée par une cession, sa file encore pleine, ne reçoit pas la suite après un retrait', options, async t => {
     const base = await serviceBase(t);
     const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,

@@ -636,7 +636,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function disconnect(client, reason, code = 1008, editingDeparture = true) {
     if (client.adrift) [reason, code] = ['Board moved', 1012];
     detach(client, editingDeparture);
-    if (client.socket.readyState !== WebSocket.OPEN) return;
+    // Une page qui a elle-même demandé la fin lit encore sa file pendant 30 s.
+    if (client.socket.readyState !== WebSocket.OPEN) return pods && client.socket.bufferedAmount ? client.socket.terminate() : undefined;
     // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part, et la page apprend pourquoi en revenant.
     if (pods && client.socket.bufferedAmount) {
       if (code === 1008 || client.adrift || !pods.alive()) return client.socket.terminate();

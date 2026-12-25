@@ -70,13 +70,13 @@ test('les réponses de deux tableaux ne s’enregistrent jamais ensemble', async
 });
 
 /** Un pod sans base : il tient les tableaux de `mine`, `owner` dit où sont les autres. */
-async function pod(t, name, { mine = [], owner, keys, others, limits, serve = () => {}, upgrade = () => {}, cede = () => true }) {
+async function pod(t, name, { mine = [], owner, keys, others, limits, serve = () => {}, upgrade = () => {}, alive = () => true, cede = () => true }) {
   const held = new Set(mine);
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
-  const pods = { name, others, lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
+  const pods = { name, others, alive: () => alive(), lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
     enter: async id => held.has(id) ? { held: true, leave: () => {} } : { held: false, owner: owner() }, cede: async id => { held.delete(id); return cede(id); } };
   const rooms = { people: () => 0, movable: () => true, release: async () => {} };
   const relay = createPodRelay({ pods, address: '127.0.0.1', port, keys, clientAddress: () => '192.0.2.1', serve, upgrade, rooms, limits: { settle: 1500, ...limits } });
@@ -262,4 +262,19 @@ test('une écriture qui n’a pas encore sa réponse n’est pas coupée : c’e
   near.relay.carried()[0].cut();
   answer.resolve();
   assert.equal(await (await asked).text(), 'retiré');
+});
+
+test('une lecture coupée avant d’avoir rien montré se refait', async t => {
+  const keys = [randomBytes(32)];
+  let served = 0;
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve: (_, response) => { if (++served > 1) response.end('lu'); } });
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: far.port }) });
+  const page = http.createServer((request, response) => void near.relay.request({ board }, request, response, { person: () => 'Nour', allowed: () => true, answer: () => {} })).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => { page.closeAllConnections(); page.close(); });
+  const asked = fetch(`http://127.0.0.1:${page.address().port}/api/boards/${board}/synced-copies`);
+  await until(() => served === 1);
+  near.relay.carried()[0].cut();
+  assert.equal(await (await asked).text(), 'lu');
+  await until(() => !near.relay.carried().length);
 });

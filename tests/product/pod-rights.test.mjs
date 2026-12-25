@@ -331,3 +331,14 @@ test('ce que ce pod porte pour un autre se coupe avant de confirmer, sauf ce que
   assert.ok(f.cuts > 1);
   assert.deepEqual([...new Set(cut)], ['nour lente']);
 });
+
+test('deux demandes d’une session au nom de comptes différents ont chacune leur verdict', async t => {
+  const f = fixture(t);
+  const cut = [];
+  const load = (name, accountPins) => ({ right: page('luc', { principal: { accountPins } }), waits: () => false, cut: () => cut.push(name) });
+  f.loads = [load('bon compte', ['luc']), load('autre compte', ['ana'])];
+  f.barred = asked => asked.flatMap(({ principal }, rank) => principal.accountPins[0] === 'ana' ? [rank] : []);
+  f.news.deliver([{ kind: 'rights', subject: null, detail: 'un' }]);
+  await settle();
+  assert.deepEqual(cut, ['autre compte']);
+});

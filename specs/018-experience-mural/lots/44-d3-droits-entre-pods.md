@@ -92,6 +92,8 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - Les commandes d’exploitation (`manage-accounts.mjs`) n’annoncent rien. Les écritures sont refusées aussitôt ; les pages ouvertes se ferment au contrôle régulier des sessions.
 - Un nouveau nom de compte n’apparaît sur les autres pods qu’à la prochaine ouverture.
 - Avec la connexion d’organisation, la revue relit chaque page une à une.
+- La réponse à une écriture, déjà partie du pod du tableau quand le retrait arrive, peut encore passer par le pod d’entrée : quelques millisecondes, le temps du trajet. La couper ferait perdre sa réponse à une personne qui quitte elle-même un tableau.
+- Un pod isolé de la base coupe toutes les pages, y compris celles qu’il ne fait que porter.
 - Une réponse lente sans compte connu (contenu intégré, jeton `/api/v1`, participant) ou sans tableau déclaré se coupe à tout retrait : la page redemande.
 - Un rôle abaissé, de l’édition à la lecture, ne coupe pas un envoi déjà en route : la personne garde le droit de lire.
 - Demandes d’un tableau relayées à son pod : D4. Appels et visites : D6. Aucun essai sur un vrai cluster.
