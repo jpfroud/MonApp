@@ -311,37 +311,37 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris une heure.
+Modèle à suivre : la neuvième, `7fcf24da`, dont les contrôles finissent.
 
-**La neuvième est la première sur PostgreSQL.** Son guide d’installation est prêt : [guide-preversion-suivante.md](../../../docs/operations/guide-preversion-suivante.md). Le bouton le joint déjà au dernier état du développement, et garde à la huitième le sien. Le jour où `PREVERSION_COMMIT` change, il remplace `guide-preversion.md`, avec les nouveautés et les défauts connus, puis disparaît. Les essais de retour vers les versions sur SQLite ont été retirés : aucune donnée ne passe d’une base à l’autre. Un retour entre deux versions PostgreSQL s’éprouve avec `script-windows.mjs … suite` ; `banc.mjs` sait faire servir une même base PostgreSQL par plusieurs images.
-
-1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
-2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : la préversion que le bouton propose ne change pas. À l’étape 7, donner la même valeur à `PREVERSION_COMMIT` ; rien ne se reconstruit. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
-3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre toutes les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
-4. **Jouer les essais.** Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
+1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
+2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
+3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
+4. **Jouer les essais** sur l’image et le ZIP de l’étape 2. Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
 
    ```bash
-   TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/preversion-essais/image.sh <dossier de preversion.sh>
-   eval "$(scripts/agent/tls-certs.sh)"
-   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 1440 390
-   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 390 1440
-   node scripts/agent/preversion-essais/postgres.mjs <nouvelle image> <dossier de preversion.sh>/paquet <captures>
-   node scripts/agent/preversion-essais/visiteur-modele.mjs <nouvelle image> openshift/monapp-template.json <captures>
-   node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
-   scripts/agent/preversion-essais/https-postgres.sh <nouvelle image>
-   scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh>
-   node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> canevif:recette-52b40a9
-   for cas in neuf suite pannes coupures; do
-     node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> $cas <dossier des fichiers de 52b40a9d>
-   done
+   eval "$(scripts/agent/tls-certs.sh)"                       # dans chaque terminal
+   e=scripts/agent/preversion-essais; image=canevif:recette-<sha7>
+   TRIVY_IMAGE=… TRIVY_CACHE=… $e/image.sh <dossier>
+   $e/guide.sh <dossier>
+   $e/https-postgres.sh $image
+   node $e/deux-langues.mjs $image <captures> 1440 390        # puis 390 1440
+   node $e/postgres.mjs $image <dossier>/paquet <captures>
+   node $e/visiteur-modele.mjs $image kubernetes/exemple <captures>
+   node $e/visiteur-sso.mjs $image <captures>
+   node $e/guide-windows.mjs <dossier> canevif:recette-52b40a9
+   node $e/script-windows.mjs <dossier> neuf                  # puis suite, pannes, coupures, remises, avec <dossier de 52b40a9d>
+   node $e/script-windows.mjs <dossier> versions <dossier d’une version PostgreSQL plus ancienne>
+   KUBECONFIG=… node $e/script-kubernetes.mjs <dossier> <dossier d’une version PostgreSQL plus ancienne>        # puis avec « pods »
+   IMAGE=$image NODE_IMAGE=kindest/node:v1.34.3 tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
    ```
 
-   Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien`, `script-windows` et les bascules échouent. Ne rien lancer d’autre pendant `script-windows.mjs` : il compte les conteneurs `canevif`. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
-
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda`, `7d206f30` et `c0af0de1` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
-5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
-6. **Écrire le guide suivant** dans `docs/operations/guide-preversion-suivante.md`, à partir de `guide-preversion.md`, qu’il remplace à l’étape 7 : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Écrire de même `controles-preversion-suivante.md` et `page-preversion-suivante.md`.
-7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
+   - Chaque commande sort avec 0. Un seul essai Windows à la fois : ils partagent le port 8443, et comptent les conteneurs `canevif`.
+   - `script-kubernetes.mjs` demande un cluster kind dont le contexte s’appelle `docker-desktop`, avec l’image de PostgreSQL déjà copiée. `epreuves.sh` fabrique le sien, et demande la commande `ip` (paquet `iproute2`).
+   - Pour kind, prendre `kindest/node:v1.34.3`.
+   - Vers une version sur SQLite, seul le retour à l’ancienne installation s’éprouve : aucune donnée ne passe d’une base à l’autre. Les essais de bascule et `deux-images.mjs` ne servent plus.
+5. **Vérifier le ZIP seul.** Sur ses seuls fichiers : chaque module `.mjs` se charge, chaque Compose et chaque surcouche se rendent.
+6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes.
+7. **Pousser ensemble** le guide, `controles-preversion.md`, `page-preversion.md`, la ligne EXC-02 et `PREVERSION_COMMIT`, égal à `PREVERSION_SUIVANTE`. Vérifier d’abord avec `preparer.mjs` en local, sans rien publier. Le propriétaire appuie ensuite sur [son bouton](../../../docs/operations/bouton-preversion.md). Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
 **Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
