@@ -142,7 +142,11 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     if (!selection || id !== object.id || text === object.text) return;
     // Le modèle de départ remplace tout le tableau : la cellule choisie se lit déjà dans celui d’après.
     if (started && !asking) {
-      if (draft.current) draft.current = { ...draft.current, base: object.text };
+      if (draft.current) {
+        draft.current = { ...draft.current, base: object.text };
+        // Le champ peint tient encore l’ancienne référence : la lettre suivante la remettrait, et le texte changerait de colonne.
+        repaint(value => value + 1);
+      }
       return;
     }
     const before = parseTableText(text), after = parseTableText(object.text);

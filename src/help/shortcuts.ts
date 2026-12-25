@@ -97,6 +97,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
         add && can.shapes && { label: t('Ligne'), keys: '`Ctrl` + `Alt` + `L`', also: t('trait') },
         add && can.shapes && { label: t('Connecteur, sans rien de sélectionné'), keys: '`Ctrl` + `Alt` + `C`', also: t('flèche lien liaison relier') },
         add && can.shapes && { label: t('Relier plusieurs objets à la suite'), keys: t('Maintenir `C` et glisser'), also: t('flèche lien connecteur') },
+        add && can.shapes && can.board && { label: t('Créer l’objet suivant, relié'), keys: t('`Alt` + `Maj` + `←` `↑` `→` ou `↓`'), also: t('flèche lien connecteur suite même') },
         add && can.images && { label: t('Image de l’ordinateur'), keys: '`Ctrl` + `Alt` + `U`', also: t('photo importer') },
       ]),
     ]) },

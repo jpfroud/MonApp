@@ -1,3 +1,3 @@
 # Qui peut se connecter. Tout le reste est refusé ; le compte d’administration n’entre que depuis l’intérieur du conteneur.
 local    all      all                          trust
-hostssl  canevif  canevif_proprietaire,canevif  all  scram-sha-256
+hostssl  canevif  canevif_proprietaire,canevif,canevif_sauvegarde  all  scram-sha-256

@@ -82,3 +82,16 @@ Tableaux différents, cinq personnes par tableau, base de 45 000 comptes, 12 s p
 Une instance sature vers **1 000 écritures par seconde**, toutes personnes confondues. Au profil ordinaire, elle est à l’aise à 1 000 personnes connectées ; les autres lectures attendent déjà 0,4 s à 2 000 ; elle s’effondre entre 4 000 et 6 000. Un seul fil est occupé : un deuxième processeur n’y change presque rien. Un disque plus lent abaisse ce plafond.
 
 **Au-delà de 1 000 à 2 000 personnes connectées en même temps, une seule instance ne suffit plus**, selon l’usage ordinaire supposé ici. Ce qu’il faut alors relève du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Avant de retenir un chiffre pour l’OpenShift, rejouer ces mesures sur son stockage : le temps d’écriture du disque compte autant que le processeur.
+
+## Un pod sur PostgreSQL
+
+Mesuré le 25 décembre 2026 : un seul Canevif avec trois postes, profil « ordinaire », quatre cœurs partagés entre Canevif, PostgreSQL et le banc. Une passe courte par palier : des ordres de grandeur, pas une capacité garantie.
+
+| Personnes | Confirmation p95 | Autre lecture p95 | Processeur | Mémoire |
+|---|---|---|---|---|
+| 500 | 18 ms | 13 ms | 0,43 | 324 Mio |
+| 750 | 25 ms | 20 ms | 0,53 | 384 Mio |
+| 1 000 | 128 ms | 101 ms | 0,60 | 446 Mio |
+| 1 500 | **2 264 ms** | 10 654 ms | 0,56 | 452 Mio, 98 demandes sans réponse |
+
+Un pod est à l’aise jusqu’à 750 personnes environ et sature entre 1 000 et 1 500. **Débordé, il ne consomme pas plus** : il attend sa base. C’est pourquoi l’ajout de pods se déclenche à 0,4 cœur, et non à une part élevée d’un cœur. [Dimensionnement](plusieurs-pods.md#dimensionnement-en-service)

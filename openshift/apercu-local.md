@@ -226,8 +226,9 @@ jq -e '
 umask 077
 openssl rand -hex 32 | tr -d '\n' > "$OUT/owner-password"
 openssl rand -hex 32 | tr -d '\n' > "$OUT/service-password"
-oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$OUT/owner-password" --from-file="$OUT/service-password"
-rm "$OUT/owner-password" "$OUT/service-password"
+openssl rand -hex 32 | tr -d '\n' > "$OUT/backup-password"
+oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$OUT/owner-password" --from-file="$OUT/service-password" --from-file="$OUT/backup-password"
+rm "$OUT/owner-password" "$OUT/service-password" "$OUT/backup-password"
 node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 10Gi --memory 4Gi \
   < "$OUT/monapp-resources.json" > "$OUT/monapp-postgres-resources.json"
 oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f "$OUT/monapp-postgres-resources.json"
