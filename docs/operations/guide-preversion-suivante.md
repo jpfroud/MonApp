@@ -210,7 +210,7 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 
 **Aucune donnée ne passe d’une base à l’autre, dans aucun sens.** L’ancienne version rouvre vos données telles que vous les aviez quittées. Ce que vous avez fait ici reste dans PostgreSQL et attend votre retour.
 
-- **Sous Windows** : `canevif.ps1 -Retour`, depuis ce dossier. Le script demande de taper `OUI`. Si l’ancienne version était plus ouverte au réseau, il s’arrête et demande d’ajouter `-Rouvrir`.
+- **Sous Windows** : `canevif.ps1 -Retour`, depuis ce dossier. Après une autre mise à jour, `-Retour` ramène à la version précédente ; ajouter `-AvantPostgreSQL` pour rouvrir l’ancienne installation. Le script demande de taper `OUI`. Si l’ancienne version était plus ouverte au réseau, il s’arrête et demande d’ajouter `-Rouvrir`.
 - **Sur OpenShift** : rouvrir l’ancienne adresse. L’ancien projet n’a pas été touché.
 
 Un lien visiteur ou une invitation ne marche que dans la version où il a été créé. Dire à chacun laquelle utiliser.
