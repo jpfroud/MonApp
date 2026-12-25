@@ -5041,6 +5041,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const boardCallObserver = useRef<(message: BoardCallEvent) => void>(undefined);
   const boardCallId = useRef<string | null>(null);
   const boardCallIntent = useRef(false);
+  const boardCallEndedAt = useRef(-Infinity);
 
   const observeBoardCall = useCallback((observe: (message: BoardCallEvent) => void) => {
     boardCallObserver.current = observe;
@@ -6786,6 +6787,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         clearSyncedCopies();
         closeSyncedAction();
         updateReplicationAccess({ connected: false });
+        // Quand le tableau change de serveur, la fin de l’appel arrive souvent juste avant la coupure : personne n’a raccroché.
+        if (event.code !== 1008 && (boardCallId.current || performance.now() - boardCallEndedAt.current < 2000)) {
+          setNotice(t('L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.'));
+        }
+        boardCallEndedAt.current = -Infinity;
         dismissBoardCall();
         setBoardCallStatus(undefined);
         sharingIntent.current = false;
@@ -7169,6 +7175,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return;
           case 'call-ended':
             if (boardCallId.current === data.callId) {
+              boardCallEndedAt.current = performance.now();
               boardCallId.current = null;
               boardCallIntent.current = false;
               boardCallObserver.current?.(data);

@@ -81,5 +81,5 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
     if (batch.entries.length >= batchLimit) sendBallots(boardId);
     return promise;
   }
-  return { write, visit, vote, get parallel() { return desks.parallel; } };
+  return { write, visit, vote, told, get parallel() { return desks.parallel; } };
 }

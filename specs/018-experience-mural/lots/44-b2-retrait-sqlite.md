@@ -163,6 +163,11 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 - Depuis l’ancienne version, un essai raté laissait la base de réserve illisible.
 - Fichier d’état perdu : l’installation en place se retrouve par Docker, réglages compris.
 - `-Retour -AvantPostgreSQL` rouvre l’ancienne installation après plusieurs mises à jour.
+- Fichier d’état perdu, encore : l’étiquette suivie pouvait nommer un dossier déjà rangé ; le script suit maintenant celle de PostgreSQL.
 - Sans essai propre : réglages non repris de nouveau listés, conteneur étranger nommé `canevif-https` refusé, clé de l’IA introuvable signalée avant tout arrêt, image de la version d’avant vérifiée avant un retour.
 
-**Reste connu.** Si une nouvelle version répond, mais que Docker la dit en échec après quatre minutes, ce qu’on y a écrit part avec la base mise de côté, dont le nom s’affiche. La limite vaut par connexion, pas par compte, comme avant ce lot. Une liste JSON comparée à un texte ne répond pas comme SQLite ; aucune requête ne le fait. Rien n’a été joué sous un vrai Windows.
+**Essais du script sur `b30cc064` et cette dernière correction** : installation neuve 19, guide 28, panne à chaque commande 36, coupure à chaque commande 36, coupure pendant chaque commande de la remise en place 13, mise à jour et retour depuis la huitième 28. Aucun échec. Ils tournent dans PowerShell 7 sous Linux, avec un vrai Docker, à la main. En CI, `tests/windows/canevif.mjs` joue les décisions du script sous Windows, avec PowerShell 5.1 et 7, et un Docker imité.
+
+**Entre deux vraies versions PostgreSQL**, de `57209e52` (socle seul) à `069c1543` (étapes `0002-pods` et `0003-secrets-et-limites`) : mise à jour, retour avec les données d’aujourd’hui, nouvelle mise à jour. Rejouer avec `script-windows.mjs <nouvelle> versions <ancienne>`.
+
+**Reste connu.** Si une nouvelle version répond, mais que Docker la dit en échec après quatre minutes, ce qu’on y a écrit part avec la base mise de côté, dont le nom s’affiche. La limite vaut par connexion, pas par compte, comme avant ce lot. Une liste JSON comparée à un texte ne répond pas comme SQLite ; aucune requête ne le fait. Docker Desktop sous Windows n’a jamais été essayé.

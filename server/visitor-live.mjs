@@ -62,6 +62,9 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   const projectionChannels = new Map();
   /** Liaisons fermées ici pour un changement de droit : leur retour ne compte pas dans la limite de l’adresse. */
   const renewals = new Map();
+  /** Tableaux arrivés d’un autre pod à l’instant : { until, back }, avec le nombre de pages déjà revenues de chaque visite. */
+  const arrivals = new Map(); // Tableau → jusqu’à quand ses visites reviennent.
+  const returned = new Map(); // Visite → retours déjà accordés dans la minute.
   const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
   let closed = false;
   let timer;
@@ -77,6 +80,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   function forget(client) {
     if (!clients.delete(client)) return;
     clearTimeout(client.joinTimer);
+    client.leaveBoard?.();
     visitorComments?.forget(client);
     presence?.detach(client);
     audience?.detach(client);
@@ -145,6 +149,21 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     for (const [sessionHash, { until }] of renewals) if (until <= time) renewals.delete(sessionHash);
     renewals.set(client.sessionHash, { count: (renewals.get(client.sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
     leave(client, 1012, 'Visitor access changed');
+  }
+
+  /**
+   * Une salle entière se relie d’un coup, souvent d’une même adresse, quand son tableau change de pod : ces retours ne comptent pas. Trois changements par
+   * minute au plus : rouvrir sans cesse un tableau inoccupé, qui « arrive » à chaque fois, ne contourne donc pas la limite.
+   */
+  function follows(sessionHash, boardId) {
+    const time = Date.now();
+    if (!(arrivals.get(boardId) > time)) return false;
+    for (const [id, { until }] of returned) { if (until > time) break; returned.delete(id); }
+    let back = returned.get(sessionHash);
+    if (!back) returned.set(sessionHash, back = { count: 0, until: time + 60_000 });
+    if (back.count >= 3 * maximumSessionConnections) return false;
+    back.count++;
+    return true;
   }
 
   function returns(sessionHash) {
@@ -378,7 +397,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
 
   return {
-    async upgrade(request, socket, head, url) {
+    /**
+     * `place`, à plusieurs pods : le tableau de cette visite, tenu ici. `current()` : il l’est toujours, et personne ne le cède ; `hold()` le garde
+     * tant que la page est là, et rend de quoi le quitter.
+     */
+    async upgrade(request, socket, head, url, place) {
       socket.on('error', () => socket.destroy());
       if (closed || request.method !== 'GET' || url.search) return reject(socket, 404, 'Not Found');
       let sessionHash;
@@ -386,7 +409,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         requireCanonicalOrigin(request, origin);
         if (!allowsHost(request)) return reject(socket, 403, 'Forbidden');
         sessionHash = visitorSessionHash(request);
-        if (!returns(sessionHash)) await limit(request);
+        if (!returns(sessionHash) && !(place && follows(sessionHash, place.board))) await limit(request);
       } catch (error) {
         if (error.code === databaseLinkLost) return reject(socket, 503, 'Service Unavailable');
         return error.status === 429 ? reject(socket, 429, 'Too Many Requests') : reject(socket, 403, 'Forbidden');
@@ -398,9 +421,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const [admission] = readStates([{ sessionHash, linkId: null }]);
       if (!admission || admission.expiresAt <= Date.now()) return reject(socket, 401, 'Unauthorized');
       if (!admission.contribution && wss.clients.size >= places.reading) return full();
+      // Le tableau a pu passer à un autre pod pendant l’attente : la page se relie, et y sera portée.
+      if (place && (admission.boardId !== place.board || !place.current())) return reject(socket, 503, 'Service Unavailable');
       wss.handleUpgrade(request, socket, head, websocket => {
         const time = Date.now();
-        const client = { sessionHash, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time };
+        const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time, leaveBoard: place?.hold() };
         clients.add(client);
         connectionCounts.set(sessionHash, (connectionCounts.get(sessionHash) ?? 0) + 1);
         client.joinTimer = setTimeout(() => end(client), joinDeadlineMs).unref();
@@ -453,6 +478,22 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         else held.delete(boardId);
         schedule(true);
       };
+    },
+    /** Pages de visite ouvertes ici, d’un tableau ou de tous. */
+    people: boardId => boardId === undefined ? clients.size : [...clients].filter(client => client.boardId === boardId).length,
+    /** Ce tableau vient d’arriver ici : ses visites se relient bientôt. */
+    boardArrived(boardId) {
+      const time = Date.now();
+      for (const [id, until] of arrivals) if (until <= time) arrivals.delete(id);
+      arrivals.set(boardId, time + renewalMs);
+    },
+    /** Ce tableau passe à un autre pod : ses visites se relient, et rien de plus ne leur part d’ici. */
+    moveBoard(boardId) {
+      for (const client of [...clients]) {
+        if (client.boardId !== boardId) continue;
+        forget(client);
+        leave(client, 1012, 'Board moved');
+      }
     },
     restartConnections() {
       for (const client of [...clients]) {

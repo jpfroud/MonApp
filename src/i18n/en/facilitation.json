@@ -689,6 +689,7 @@
   "L’appel est indisponible pendant un atelier privé.": "Calls aren’t available during private mode.",
   "L’appel est temporairement indisponible.": "The call is temporarily unavailable.",
   "L’appel est terminé.": "The call has ended.",
+  "L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.": "The call was cut off when the board reconnected. You can start it again.",
   "L’appel nécessite un navigateur compatible et une connexion sécurisée.": "Calls need a compatible browser and a secure connection.",
   "L’atelier est indisponible.": "The workshop isn’t available.",
   "L’enregistrement a été annulé.": "The recording was canceled.",

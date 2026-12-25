@@ -89,6 +89,18 @@ test('un fichier qui n’est plus servi se dit aussitôt', async ({ page }) => {
   await expect(card(page)).toContainText(told);
 });
 
+test('un fichier manquant dès l’ouverture, avant le premier affichage, se dit aussi', async ({ page }) => {
+  // Après la lecture des scripts et avant que l’interface se monte : l’ordre qu’un navigateur rapide donne parfois à l’essai précédent.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    window.early = !document.querySelector('.new-release');
+    window.dispatchEvent(new Event('vite:preloadError'));
+  }));
+  await page.goto('/aide');
+  await expect(page.locator('.new-release')).toBeAttached();
+  expect(await page.evaluate(() => window.early)).toBe(true);
+  await expect(card(page)).toContainText(told);
+});
+
 test('un texte commencé retient le rechargement, et sans service la page reste ouverte', async ({ page }) => {
   await registerByApi(page, 'Chloé Version');
   const note = { id: randomUUID(), type: 'sticky', text: 'Idée', x: -100, y: -100, w: 200, h: 200 };
