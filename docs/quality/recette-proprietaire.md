@@ -2,7 +2,7 @@
 
 Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
 
-**Cette version part d’une base vide** : créez d’abord votre compte, l’ancien n’y est pas.
+**Mise à jour depuis `aa058e7`** : votre compte et vos tableaux sont là. **Depuis une version plus ancienne, ou pour une installation neuve**, la base est vide : créez d’abord votre compte.
 
 **Il vous faut :**
 
@@ -20,11 +20,11 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 1.1 | Sur l’accueil, **Nouveau tableau**, puis **Créer le tableau** sans donner de nom. | Le tableau « Tableau sans titre » s’ouvre. Cliquez son nom pour le changer. |
-| 1.2 | Double-cliquez dans le vide et écrivez. Appuyez sur `Tab`, écrivez encore. | Un post-it, puis un autre posé à côté, prêt à écrire. |
-| 1.3 | Copiez trois lignes d’un document, cliquez dans le vide, puis `Ctrl+V`. | **Options de collage** propose un tableau, des post-it ou des paragraphes. Choisissez **Coller en post-it**. |
+| 1.2 | Double-cliquez dans le vide et écrivez. Appuyez sur `Tab`, écrivez encore. | Un post-it, puis un autre posé à côté, prêt à écrire. Tirez ensuite un de ses coins : la lettre grandit avec lui. **Nouveau.** |
+| 1.3 | Copiez trois lignes d’un document, placez la souris dans le vide, puis `Ctrl+V`. | **Options de collage** propose d’abord des post-it, posés sous la souris. Choisissez **Coller en post-it**. **Nouveau.** |
 | 1.4 | Glissez une image puis un PDF depuis votre ordinateur. | L’image se pose à l’endroit choisi, le PDF devient une tuile. Un double-clic l’ouvre. |
 | 1.5 | Écrivez dans un post-it, puis tirez un des quatre points qui l’entourent jusqu’à un autre. | Le texte est gardé et une flèche relie les deux. Déplacez l’un d’eux : elle suit. Sans points : **Formes et connecteurs**, tout en bas, allumez **Points de connexion**. |
-| 1.6 | Choisissez un post-it et **cliquez** un de ses points, sans tirer. **Nouveau.** | Un post-it vide se pose à côté, relié, prêt à écrire. |
+| 1.6 | Choisissez un post-it et **cliquez** un de ses points, sans tirer. | Un post-it vide se pose à côté, relié, prêt à écrire. |
 | 1.7 | **Carte mentale**, écrivez une idée, `Tab`, une autre, puis `Entrée`. | `Tab` ajoute une sous-idée, `Entrée` une idée voisine. |
 | 1.8 | `Échap`, puis `F` : dessinez une zone autour de toute la carte et déplacez la zone. | La carte entière suit. |
 
@@ -33,16 +33,16 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 2.1 | Glissez un post-it près d’un autre. Recommencez en tenant `Alt`. | Des repères aident à l’aligner. Avec `Alt`, une copie se pose et l’original reste. |
-| 2.2 | Choisissez un post-it, puis `Ctrl+D` trois fois. **Nouveau.** | Les copies se rangent à droite, à la même hauteur. Aucune ne cache l’original. |
+| 2.2 | Choisissez un post-it, puis `Ctrl+D` trois fois. | Les copies se rangent à droite, à la même hauteur. Aucune ne cache l’original. |
 | 2.3 | Dans **Tableaux et zones**, prenez **Zone** et tapez un titre. Dans la barre qui paraît, **Disposition de la zone**, puis **Disposition en grille**. | Une zone titrée, qui se resserre en grille. |
 | 2.4 | Glissez trois post-it dans cette grille, l’un après l’autre. Tenez le dernier entre les deux autres avant de lâcher. | Ils s’écartent et la place est montrée. Le post-it arrive là où elle était. |
 | 2.5 | Dans **Tableaux et zones**, prenez **Planificateur**. Glissez un post-it dans « À faire », puis dans « Fait ». | Le post-it porte une étiquette, qui change avec la colonne. |
 | 2.6 | Appuyez plusieurs fois sur `Ctrl+Z`, puis sur `Ctrl+Maj+Z`. | Chaque geste se défait, puis revient. |
-| 2.7 | Posez une **icône**, puis **Recadrer l’image** dans sa barre. Validez avec `Entrée`, zoomez fort, changez sa couleur. **Nouveau.** | Elle reste nette et garde son cadrage. |
-| 2.8 | Choisissez un post-it. Tenez `Maj` et cliquez le bord d’un tableau de cellules, pris dans **Tableaux et zones**. **Nouveau.** | Les deux sont choisis. Un second `Maj`+clic retire le tableau. |
-| 2.9 | Au clic droit, verrouillez deux post-it, puis cliquez dans le vide. Tracez un cadre autour des deux seuls. **Nouveau.** | Au repos, aucun cadenas. Le cadre les prend et montre leurs cadenas. |
-| 2.10 | Tracez un cadre qui touche aussi un post-it libre. Recommencez en tenant `Ctrl+Maj`. **Nouveau.** | Le premier cadre laisse les objets verrouillés. Avec `Ctrl+Maj`, il prend tout. |
-| 2.11 | Zoomez dans un coin, revenez à l’accueil, rouvrez le tableau. **Nouveau.** | Vous revenez au même endroit, au même zoom. |
+| 2.7 | Posez une **icône**, puis **Recadrer l’image** dans sa barre. Validez avec `Entrée`, zoomez fort, changez sa couleur. | Elle reste nette et garde son cadrage. |
+| 2.8 | Choisissez un post-it. Tenez `Maj` et cliquez le bord d’un tableau de cellules, pris dans **Tableaux et zones**. | Les deux sont choisis. Un second `Maj`+clic retire le tableau. |
+| 2.9 | Au clic droit, verrouillez deux post-it, puis cliquez dans le vide. Tracez un cadre autour des deux seuls. | Au repos, aucun cadenas. Le cadre les prend et montre leurs cadenas. |
+| 2.10 | Tracez un cadre qui touche aussi un post-it libre. Recommencez en tenant `Ctrl+Maj`. | Le premier cadre laisse les objets verrouillés. Avec `Ctrl+Maj`, il prend tout. |
+| 2.11 | Zoomez dans un coin, revenez à l’accueil, rouvrez le tableau. | Vous revenez au même endroit, au même zoom. |
 
 ### 3. Travailler à plusieurs · 6 minutes
 
@@ -60,9 +60,9 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 4.1 | **Animer**, **Minuteur**, **5 min**, **Démarrer le minuteur**. | Le décompte s’affiche en haut, chez vous et chez Lou. |
 | 4.2 | **Animer**, **Mode privé**, **Lancer le mode privé**. Avec Lou, validez le message, posez un post-it et collez une image. | Vous ne voyez ni l’un ni l’autre. |
 | 4.3 | **Tout révéler**, puis **Révéler**. | Le post-it et l’image de Lou paraissent, sans son nom. |
-| 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Votez avec Lou en cliquant des post-it. | Chaque vote laisse une marque. L’autre ne voit pas votre choix. |
-| 4.5 | **Terminer**, puis confirmez. | Les résultats classés, sans nom. À un ou deux votants, un message prévient que le total peut trahir un choix. |
-| 4.6 | Chez Lou, bouton **Vote** en haut à droite, puis **Afficher la page de résultats**. **Nouveau.** | Lou lit les mêmes totaux, sans pouvoir animer. |
+| 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Une invitation s’ouvre chez vous et chez Lou : **Commencer à voter**, puis cliquez des post-it. **Nouveau.** | Une pastille rouge marque chaque vote. L’autre ne voit pas votre choix. |
+| 4.5 | **Terminer**, puis **Terminer** encore dans la question. Fermez ensuite la page des résultats. **Nouveau.** | Les résultats s’ouvrent chez vous et chez Lou, classés, sans nom. Une fois la page fermée, les voix restent sur les post-it. La question s’affiche à un ou deux votants, car le total peut trahir un choix, ou s’il reste des votes à placer. À partir de trois votants qui ont fini, un seul clic suffit. |
+| 4.6 | Chez Lou, **Masquer les votes** dans la bande du haut, puis bouton **Vote** en haut à droite et **Afficher les votes**. **Nouveau.** | Les voix disparaissent chez Lou seulement, puis reviennent. Lou ne peut pas animer. |
 
 ### 5. Présenter · 4 minutes
 
@@ -74,13 +74,13 @@ Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au ca
 
 ### 6. Partager avec un visiteur · 4 minutes
 
-Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligatoire, le lien visiteur est nouveau et demande d’abord une commande de l’exploitation, puis un réglage de l’espace : [les étapes, dans l’ordre](../operations/guide-preversion.md#ouvrir-un-lien-visiteur-quand-la-connexion-est-obligatoire).
+Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligatoire, le lien visiteur demande d’abord une commande de l’exploitation, puis un réglage de l’espace : [les étapes, dans l’ordre](../operations/guide-preversion.md#ouvrir-un-lien-visiteur-quand-la-connexion-est-obligatoire).
 
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 6.1 | **Partager**, puis **Peut modifier** sous **Toute autre personne avec le lien**, puis **Copier le lien**. | La date de fin du lien est écrite. Si la ligne manque, les liens visiteurs sont éteints sur votre installation. |
 | 6.2 | Ouvrez le lien dans la fenêtre privée, donnez un nom, **Entrer en visiteur**, posez un post-it. | Le visiteur entre sans compte et son post-it paraît chez vous. |
-| 6.3 | Chez le visiteur, **Présenter**, avancez, puis **Terminer**. **Nouveau.** | Les étapes défilent chez le visiteur seul. Votre écran ne bouge pas. |
+| 6.3 | Chez le visiteur, **Présenter**, avancez, puis **Terminer**. | Les étapes défilent chez le visiteur seul. Votre écran ne bouge pas. |
 | 6.4 | Dans **Partager**, repassez à **Aucun accès**. | Chez le visiteur : « Visite indisponible ». |
 
 ### 7. Administrer · 5 minutes
@@ -96,7 +96,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne quarante-cinq essais ; les étapes 40 à 45 sont les nouveautés.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne cinquante-quatre essais ; les étapes 46 à 54 sont les nouveautés.
 
 ## À décider par vous
 
@@ -142,7 +142,7 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 - En mode privé, on ne voit pas les curseurs des autres.
 - Un vote montre des totaux, jamais des noms, même à un ou deux votants : c’est votre choix du 22 décembre.
 - Seul le propriétaire d’un tableau ouvre ses versions et le duplique. Mural le permet à ceux qui modifient.
-- Le membre qui crée un tableau d’équipe lit les autres adresses en partie : `l…@exemple.fr`. Seules les personnes qui administrent l’espace les lisent en entier. **Nouveau.**
+- Le membre qui crée un tableau d’équipe lit les autres adresses en partie : `l…@exemple.fr`. Seules les personnes qui administrent l’espace les lisent en entier.
 - Un tableau s’archive ; rien ne le supprime pour de bon, et un compte ne se supprime pas non plus.
 - Pas de sous-dossiers dans un salon.
 
@@ -158,10 +158,10 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 8. **Administration générale : qui voit les adresses ?** Les personnes désignées lisent l’adresse de tous les comptes. Est-ce acceptable ?
 9. **Administration générale : prendre un espace.** Une personne désignée peut suspendre un propriétaire, puis confier son espace à un complice. Le journal le montre, rien ne l’empêche.
 10. **Administration générale : sept jours** entre la suspension d’un propriétaire et le moment où son espace peut être confié. Est-ce le bon délai ?
-11. **Export PowerPoint modifiable : les étapes masquées y figurent.** Seul un membre qui a le droit d’exporter peut le faire, et il reçoit déjà ce contenu avec le tableau. Le PDF par zones, lui, les retire. Faut-il les retirer aussi du PowerPoint ? **Nouveau.**
-12. **Post-it au verrou réservé aux animateurs : réagir reste possible** à tous ceux qui modifient. Est-ce voulu ? **Nouveau.**
-13. **Objet verrouillé supprimé par un animateur** : un membre qui modifie peut le récupérer pendant 30 minutes ; il revient verrouillé. Est-ce voulu ? **Nouveau.**
-14. **Cadre qui touche des objets libres et des objets verrouillés** : il laisse les verrouillés, pour ne pas emporter un décor. `Ctrl+Maj` prend tout. Votre vidéo de Mural ne montre qu’un cadre sur des objets tous verrouillés. Cela vous convient-il ? **Nouveau.**
+11. **Export PowerPoint modifiable : les étapes masquées y figurent.** Seul un membre qui a le droit d’exporter peut le faire, et il reçoit déjà ce contenu avec le tableau. Le PDF par zones, lui, les retire. Faut-il les retirer aussi du PowerPoint ?
+12. **Post-it au verrou réservé aux animateurs : réagir reste possible** à tous ceux qui modifient. Est-ce voulu ?
+13. **Objet verrouillé supprimé par un animateur** : un membre qui modifie peut le récupérer pendant 30 minutes ; il revient verrouillé. Est-ce voulu ?
+14. **Cadre qui touche des objets libres et des objets verrouillés** : il laisse les verrouillés, pour ne pas emporter un décor. `Ctrl+Maj` prend tout. Votre vidéo de Mural ne montre qu’un cadre sur des objets tous verrouillés. Cela vous convient-il ?
 
 ### Risques à accepter
 
@@ -192,4 +192,4 @@ Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une mach
 - votre **connexion d’entreprise** et votre annuaire ;
 - un collage venu du vrai Word, d’Excel ou de Google Docs.
 
-Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Les pas marqués **Nouveau** ne l’ont pas été ainsi, pas plus que le dépôt de fichiers (1.4), l’entrée de Lou dans l’espace (7.2) et la fin de l’archivage (7.4) ; des essais automatiques séparés les couvrent.
+Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Les pas marqués **Nouveau** ne l’ont pas été ainsi, pas plus que les pas 1.6, 2.2, 2.7 à 2.11 et 6.3, le dépôt de fichiers (1.4), l’entrée de Lou dans l’espace (7.2) et la fin de l’archivage (7.4) ; des essais automatiques séparés les couvrent.

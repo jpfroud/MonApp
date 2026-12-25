@@ -144,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
 3. **Entrée** encore : elle remplace tous les pods, un par un, comme une mise à jour. Compter deux à trois minutes.
 4. Vérifier que tout ce qui a été écrit est là, une seule fois.
 
-Une vraie mise à jour : lancer le script du ZIP suivant avec `-PlusieursPods`. `-Retour`, `-Desinstaller`, `-Administrateur` et `-Port` valent aussi, avec cette option.
+Une vraie mise à jour : lancer le script du ZIP suivant avec `-PlusieursPods`. `-Retour`, `-Desinstaller` et `-Administrateur` valent aussi, avec cette option. `-Port` ne se donne qu’à l’installation, jamais avec une de ces trois.
 
 - **Deux pods, sans plus** : l’autoscaler demande metrics-server, que Docker Desktop ne fournit pas. Pour voir un troisième pod arriver sous charge, appliquer son manifeste officiel et lui ajouter `--kubelet-insecure-tls`, réservé à un PC.
 

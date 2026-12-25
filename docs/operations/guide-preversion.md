@@ -1,16 +1,19 @@
 # Essayer Canevif sur PostgreSQL
 
-Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b40a9](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-52b40a9), la huitième.
+Dixième préversion, `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [aa058e7](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-aa058e7), la neuvième.
 
-**À lire avant d’installer : cette version part d’une base vide.**
+**À lire avant d’installer : vos données suivent-elles ?**
 
-- Elle range ses données dans PostgreSQL. Les comptes et les tableaux d’une version d’avant **n’y seront pas** : il faut recréer les comptes.
-- Vos anciennes données restent entières, là où elles sont. L’ancienne version les rouvre à tout moment.
-- Pour emporter un tableau, l’exporter depuis l’ancienne version avant d’installer, puis l’importer.
+| Vous avez | Ce qui se passe |
+|---|---|
+| **`aa058e7`, la neuvième** | **Tout est gardé** : comptes, tableaux, réglages. Relancer, depuis le nouveau dossier, [la commande de votre installation](#mettre-à-jour-depuis-aa058e7) |
+| `52b40a9` ou une version plus ancienne | Celle-ci **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
+| Rien | Une installation neuve |
 
 **Elle n’est pas prête pour la production.** L’essayer avec des données d’essai, dans Chrome, Edge ou Firefox.
 
 - [Ce qui est nouveau](#ce-qui-est-nouveau), et [ce que doit savoir la personne ou l’agent qui installe](#avant-dinstaller)
+- [Mettre à jour depuis `aa058e7`](#mettre-à-jour-depuis-aa058e7)
 - Installer : [Windows avec Docker](#essayer-sur-un-pc-windows-avec-docker), [Windows avec Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes), [OpenShift](#installer-sur-openshift)
 - [Revenir à la version d’avant](#revenir-à-la-version-davant)
 - [Quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus)
@@ -18,30 +21,66 @@ Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient après [52b
 
 ## Ce qui est nouveau
 
-Depuis `52b40a9`.
+Depuis `aa058e7`.
 
-**Pour tout le monde**
+**Le vote, refait**
 
-- **Créer la suite sans souris.** `Alt` + `Maj` + une flèche pose le même objet, vide, de ce côté, déjà relié. Pour un visiteur qui peut modifier aussi.
-- **Un atelier survit à une coupure.** Présentation commune, vue guidée et sous-groupes reprennent après une coupure de réseau ou un redémarrage du serveur. L’animateur a 30 secondes pour revenir et retrouve la main ; personne d’autre ne la prend entre-temps. Une présentation en pause ne se découvre pas toute seule.
-- **La page se rétablit seule.** Si le serveur ne répond plus à une modification pendant 20 secondes, elle se reconnecte et la renvoie, sans doublon.
-- **« Une nouvelle version de Canevif est disponible »**, en bas de l’écran, dix à vingt-cinq minutes après une mise à jour. **Recharger** ou **Plus tard** : la page ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.
-- **Un appel de groupe coupé par une reconnexion le dit**, et se reprend d’un clic.
+- **Les voix restent sur les objets** une fois la page des résultats fermée, chez tout le monde, visiteurs compris. C’était votre retour.
+- **Moins de clics** : une fenêtre pour régler, une invitation chez chacun, puis on clique les objets. À partir de trois votants, **Terminer** se fait en un clic si les autres ont fini. À un ou deux, il prévient d’abord : le résultat peut révéler un choix.
+- **La page des résultats s’ouvre seule chez tous**, avec les objets sous leur vraie apparence, groupés par nombre de voix. Qui écrit n’est pas interrompu : un bouton l’attend.
+- **Une bande en haut du tableau** choisit le vote affiché et permet de **Masquer les votes**, pour soi seulement.
+
+**Écrire et poser**
+
+- **Le texte d’un post-it suit sa taille.** Tirer un coin agrandit le post-it et sa lettre ensemble, sans changer les lignes. C’était votre retour. Un post-it auquel vous avez choisi une taille de texte la garde.
+- **Étirer plusieurs objets.** Une sélection de formes, sans post-it, s’étire librement par ses coins et ses côtés ; `Maj` garde les proportions. Avec un post-it dedans, elle les garde toujours.
+- **Changer de type** propose les trois formats de post-it : carré, rectangulaire, rond.
+- **`Ctrl+V` colle sous la souris.** Des lignes copiées proposent d’abord un post-it par ligne.
+- **Mode privé : `Tab` crée le post-it privé suivant.** Avant, la phrase suivante se perdait.
+- **Post-it en série au bord de l’écran** : la vue glisse juste ce qu’il faut, elle ne saute plus.
+
+**Fenêtres et atelier**
+
+- **Une seule barre de défilement** par fenêtre : **Modèles**, réglages, commentaires, volets. Les titres et la recherche restent en place.
+- **Groupes d’atelier** : chacun est prévenu sur le tableau, avec un bouton pour choisir son groupe.
+- **Pointeur laser des autres** : plus fluide sur un poste sans carte graphique.
+- **Votre pastille a la même couleur** chez vous et chez les autres.
 
 **Corrigé**
 
-- Écrire très vite dans un tableau de cellules tout juste créé ne mélange plus deux cases.
-- Une lettre tapée juste après l’annulation d’un post-it vide ne se perd plus.
-- Dans un tableau dynamique tout juste choisi, la première lettre va dans la bonne colonne.
-- Prouver de nouveau son identité d’entreprise, dans un autre onglet, n’arrête plus la présentation et ne perd plus la frappe.
-- Après une déconnexion, aucun autre onglet ne garde votre dernière vue.
-- La vue d’un visiteur qui commence à voter ne part plus aux autres.
+- L’invitation au vote ne s’ouvrait pas chez une personne dont un post-it restait choisi.
+- `Ctrl+A` et `Ctrl+E` agissent sur le tableau même après avoir ouvert un volet.
+- Un visiteur voit tout le tableau en arrivant : la barre d’outils ne cache plus la première zone.
+- Le nombre de votants ne révèle plus qu’un objet supprimé avait reçu une voix.
 
 **Pour l’exploitation**
 
-- **PostgreSQL seul** : SQLite est retiré.
-- **Kubernetes** : une seule base de fichiers pour OpenShift, Docker Desktop et les autres. Un fichier à remplir, sans autre outil que `oc` ou `kubectl`.
-- **Plusieurs pods, au choix** : mise à jour sans coupure, et service qui continue quand un pod tombe. Un seul pod reste la règle.
+- **La base ne change pas de forme** depuis `aa058e7` : la mise à jour et le retour gardent les données.
+- **Le nom interne « monapp » disparaîtra dans la version suivante.** Celle-ci s’y prépare : rien à faire aujourd’hui. Si vous écrivez un réglage sous son futur nom, `CANEVIF_…`, Canevif refuse de démarrer et donne le nom attendu, au lieu de l’ignorer.
+
+## Mettre à jour depuis `aa058e7`
+
+Vos comptes, vos tableaux et vos réglages sont gardés. Sous Windows, le script copie d’abord la base ; sur OpenShift, la [sauvegarde](postgresql.md#sauvegarder-et-restaurer) est à faire avant. Télécharger le ZIP, ouvrir PowerShell dans son dossier, puis :
+
+```text
+Expand-Archive canevif-essai-@COURT@.zip -DestinationPath canevif-@COURT@
+Set-Location canevif-@COURT@
+```
+
+Lancer ensuite **la même option qu’à l’installation**. Une autre option crée une installation de plus, vide, à côté de la vôtre.
+
+| Installé avec | Mettre à jour | Adresse | Pendant la mise à jour |
+|---|---|---|---|
+| `canevif-kubernetes.ps1 -PlusieursPods` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` | `https://localhost:8445` | Le service continue |
+| `canevif-kubernetes.ps1` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` | Inchangée | Coupé jusqu’à une demi-minute |
+| `canevif.ps1` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` | Inchangée | Coupé jusqu’à une demi-minute |
+| OpenShift | [Les étapes](#installer-sur-openshift), dans **le même projet** et avec la même adresse | Inchangée | Coupé jusqu’à une demi-minute, sauf à [plusieurs pods](plusieurs-pods.md#mettre-à-jour) |
+
+- **Ne pas redonner `-Port`** : le script reprend celui de votre installation.
+- **C’est réussi** quand le script affiche « est prêt », suivi de l’adresse. Une page restée ouverte propose ensuite **Recharger** ; le faire pour voir les nouveautés.
+- **Si une étape échoue**, le script remet `aa058e7` en service, avec vos données, et dit pourquoi.
+- **Revenir** : la même commande avec `-Retour`. Vos données restent celles d’aujourd’hui. La relancer ramène à cette version.
+- **Garder ce dossier** ; celui de `aa058e7` peut partir une fois la mise à jour réussie, **sauf s’il contient `cle-ia.txt`** : Canevif lit toujours la clé de l’IA à cet endroit, et ne redémarre pas sans elle.
 
 ## Avant d’installer
 
@@ -49,17 +88,18 @@ Depuis `52b40a9`.
 |---|---|---|---|
 | Pour | Essayer Canevif. **Commencer par là** | Essayer l’installation Kubernetes | Une recette à plusieurs |
 | Commande | `canevif.ps1` | `canevif-kubernetes.ps1` | `oc apply -k` |
-| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé | La vôtre |
-| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster | Projet neuf |
-| Retour à `52b40a9` | `canevif.ps1 -Retour` | Sans objet : rien n’y était installé | Rouvrir l’ancienne adresse |
+| Adresse | `https://localhost:8443` | `https://localhost:8444` conseillé ; `8445` avec `-PlusieursPods` | La vôtre |
+| Données | Volumes `canevif-app_…` | Espace `canevif` du cluster, ou `canevif-pods` avec `-PlusieursPods` | Volumes du projet |
+| Retour à `aa058e7` | `canevif.ps1 -Retour` | `canevif-kubernetes.ps1 -Retour`, avec `-PlusieursPods` si vous l’aviez mis | [Remettre l’image d’avant](#revenir-à-la-version-davant) |
 
 **Règles pour l’agent qui installe :**
 
 1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien.
-2. Avant de taper `OUI`, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
-3. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
-4. Si une commande échoue, lire son message et s’arrêter. Le script a déjà remis l’installation d’avant, ou dit comment la reprendre.
-5. L’installation est réussie quand le script affiche « est prêt », suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
+2. **Demander d’abord comment `aa058e7` a été installée**, et reprendre la même commande avec les mêmes options. `kubectl get namespaces` montre `canevif` ou `canevif-pods` ; `docker volume ls`, les volumes `canevif-app_…`.
+3. Si le script demande de taper `OUI`, il part d’une base vide. Avant de le taper, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
+4. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
+5. Si une commande échoue, lire son message et s’arrêter. Le script a déjà remis l’installation d’avant, ou dit comment la reprendre.
+6. L’installation est réussie quand le script affiche « est prêt », suivi de l’adresse, ou quand `/api/ready` répond sur OpenShift.
 
 ## Essayer sur un PC Windows, avec Docker
 
@@ -73,13 +113,13 @@ Set-Location canevif-@COURT@
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 ```
 
-Si une ancienne version est installée, le script rappelle que la base part vide et attend que vous tapiez `OUI`. Toute autre réponse ne change rien. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
+**Depuis `aa058e7`, vos données sont gardées** et aucun `OUI` n’est attendu ; si personne n’administre encore Canevif, le script peut demander qui le fera. Depuis `52b40a9` ou une version plus ancienne, le script rappelle que la base part vide et attend que vous tapiez `OUI` ; toute autre réponse ne change rien. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
 
 - **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
 - **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
 - **Vos réglages passent d’une version à l’autre** : adresse, ouverture au réseau, inscription, IA.
 - **Au premier démarrage, Canevif ne s’ouvre que sur ce PC**, même si l’ancienne version était ouverte au réseau. Le script dit comment l’ouvrir, une fois la personne qui administre désignée.
-- **Les mises à jour suivantes gardent vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
+- **Chaque mise à jour garde vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
 - **Garder le dossier du ZIP** : il sert à changer un réglage, à refermer le réseau, à sauvegarder et à revenir.
 
 **Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui.
@@ -165,7 +205,7 @@ Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écou
 
 Pour essayer l’installation Kubernetes sur ce PC. Pour essayer Canevif lui-même, la façon précédente est plus simple.
 
-**Une autre base, vide elle aussi.** Rien de l’installation Docker n’est lu ni modifié ; aucun compte ni tableau ne passe de l’une à l’autre.
+**Une autre base, vide à la première installation.** Déjà installé avec `aa058e7` ? [Mettre à jour](#mettre-à-jour-depuis-aa058e7) garde tout. Rien de l’installation Docker n’est lu ni modifié ; aucun compte ni tableau ne passe de l’une à l’autre.
 
 Dans Docker Desktop : **Settings**, **Kubernetes**, **Enable Kubernetes**, et au moins 4 Go de mémoire. Puis, depuis le dossier du ZIP ouvert plus haut :
 
@@ -173,7 +213,7 @@ Dans Docker Desktop : **Settings**, **Kubernetes**, **Enable Kubernetes**, et au
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 ```
 
-Canevif s’ouvre sur <https://localhost:8443>. **Si l’installation Docker tourne déjà, ce port est pris** : le script s’arrête sans rien changer. Ajouter alors `-Port 8444`, à cette commande et aux suivantes :
+Canevif s’ouvre sur <https://localhost:8443>. **Si l’installation Docker tourne déjà, ce port est pris** : le script s’arrête sans rien changer. Ajouter alors `-Port 8444` à cette seule commande ; le script s’en souvient ensuite :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444
@@ -192,7 +232,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateu
 
 ### Voir Canevif continuer quand un pod tombe
 
-C’est une troisième installation, vide, à part des deux autres. Prévoir 6 Go de mémoire pour Docker Desktop.
+C’est une troisième installation, à part des deux autres, vide la première fois. Installée avec `aa058e7`, elle se met à jour par la même commande, sans coupure et avec ses données. Prévoir 6 Go de mémoire pour Docker Desktop.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
@@ -210,7 +250,8 @@ La démonstration arrête net le pod qui tient votre tableau, puis remplace tous
 
 ## Installer sur OpenShift
 
-**Prendre un projet OpenShift neuf et une autre adresse.** L’installation d’avant n’est alors pas touchée, et le retour consiste à la rouvrir.
+- **Depuis `aa058e7`** : garder le même projet et la même adresse. Les données restent en place. Faire une [sauvegarde](postgresql.md#sauvegarder-et-restaurer) avant.
+- **Première installation, ou depuis `52b40a9`** : prendre un projet neuf et une autre adresse. L’installation d’avant n’est alors pas touchée, et le retour consiste à la rouvrir.
 
 Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo` et `oc`. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
 
@@ -221,7 +262,7 @@ Télécharger les quatre fichiers de la préversion dans un même dossier vide, 
 ```bash
 verifier() { if [ "$1" = "$2" ]; then echo 'Vérifié'; else echo "ARRÊTER : $3"; fi; }
 oc whoami --show-server
-verifier "$(oc project -q)" "${PROJET_ESSAI:?Nom du projet OpenShift neuf}" 'un autre projet est ouvert'
+verifier "$(oc project -q)" "${PROJET_ESSAI:?Nom du projet OpenShift}" 'un autre projet est ouvert'
 ```
 
 ```bash
@@ -248,7 +289,7 @@ verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .co
 
 ### 2. Remplir votre fichier
 
-Copier l’exemple, puis y écrire l’image, l’adresse et le projet. Aucun secret n’y va.
+Copier l’exemple, puis y écrire l’image, l’adresse et le projet. Aucun secret n’y va. **Depuis `aa058e7`**, reporter aussi vos autres choix du fichier d’alors : stockage, connexion d’entreprise, IA, plusieurs pods.
 
 ```bash
 cp -r kubernetes/exemple kubernetes/chez-nous
@@ -262,6 +303,8 @@ Ouvrir ensuite le fichier pour choisir la classe de stockage, si celle du cluste
 Les mots de passe de la base se tirent au sort dans le cluster, à la première installation. Personne ne les voit.
 
 ### 3. Installer
+
+**À plusieurs pods, une mise à jour ne suit pas ce bloc** : le schéma passe avant les pods. Suivre [Mettre à jour à plusieurs pods](plusieurs-pods.md#mettre-à-jour).
 
 ```bash
 oc apply -k kubernetes/chez-nous --dry-run=server
@@ -278,18 +321,21 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 
 ## Revenir à la version d’avant
 
-**Aucune donnée ne passe d’une base à l’autre, dans aucun sens.** L’ancienne version rouvre vos données telles que vous les aviez quittées. Ce que vous avez fait ici reste dans PostgreSQL et attend votre retour.
+**Vers `aa058e7`, vos données d’aujourd’hui sont gardées.**
 
-- **Sous Windows** : `canevif.ps1 -Retour`, depuis ce dossier. Après une autre mise à jour, `-Retour` ramène à la version précédente ; ajouter `-AvantPostgreSQL` pour rouvrir l’ancienne installation. Le script demande de taper `OUI`. Si l’ancienne version était plus ouverte au réseau, il s’arrête et demande d’ajouter `-Rouvrir`.
+- **Sous Windows** : la commande de votre installation, suivie de `-Retour`, depuis ce dossier. Le script copie d’abord la base. La relancer ramène à cette version.
+- **Sous Windows avec Docker**, si vous avez fermé le réseau ou l’inscription depuis la mise à jour, le script s’arrête et demande d’ajouter `-Rouvrir`, car l’ancienne version était plus ouverte.
+- **Sur OpenShift** : faire une [sauvegarde](postgresql.md#sauvegarder-et-restaurer), remettre l’image de `aa058e7` dans votre fichier, puis refaire [l’étape 3](#3-installer) ; à plusieurs pods, suivre [Revenir en arrière](plusieurs-pods.md#mettre-à-jour).
+
+**Vers `52b40a9` ou une version plus ancienne, aucune donnée ne passe**, dans aucun sens. L’ancienne version rouvre vos données telles que vous les aviez quittées ; ce que vous avez fait ici reste dans PostgreSQL et attend votre retour.
+
+- **Sous Windows avec Docker** : `canevif.ps1 -Retour` si vous venez directement de cette version ; sinon, ajouter `-AvantPostgreSQL`. Le script demande de taper `OUI`. `-Rouvrir` vaut ici aussi.
 - **Sur OpenShift** : rouvrir l’ancienne adresse. L’ancien projet n’a pas été touché.
-
-Un lien visiteur ou une invitation ne marche que dans la version où il a été créé. Dire à chacun laquelle utiliser.
-
-Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d’aujourd’hui. Si la version récente a changé la forme de la base au point que l’ancienne ne sait plus la lire, le script le dit et laisse la version récente en service.
+- Un lien visiteur ou une invitation ne marche alors que dans la version où il a été créé. Dire à chacun laquelle utiliser.
 
 ## Quoi essayer, dans l’ordre
 
-Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `52b40a9` ?** Aller droit aux étapes 40 à 45, ce qui est nouveau.
+Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `aa058e7` ?** Aller droit aux étapes 46 à 54, ce qui est nouveau.
 
 1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
 2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
@@ -297,13 +343,13 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
 5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre. Poser ensuite un **Tableau dynamique**, choisir **Suivre des tâches**, donner un état à deux lignes, ajouter la vue **Colonnes** et glisser une carte. Tirer une liaison d’un post-it vers une cellule.
 6. **Zones et grilles.** Choisir des post-it, clic droit, **Ajouter à › Zone**. La passer en grille, y poser un texte, supprimer un post-it, annuler. Supprimer la zone : choisir de garder ou non son contenu. Dans **Tableaux et zones**, poser un **Planificateur** et glisser un post-it d’une colonne à l’autre : son étiquette suit.
-7. **Visiteur.** Sur un tableau personnel, hors d’un salon, lancer un vote (**Animer › Vote**). Dans **Partager**, choisir **Peut modifier** pour **Toute autre personne avec le lien**. Ouvrir le lien dans la fenêtre privée, choisir un nom et un animal, écrire, voter, réagir avec le bouton du bas. Terminer le vote. Sans fermer la fenêtre du visiteur, passer le lien à **Peut voir** : ses outils disparaissent, l’adresse reste la même.
+7. **Visiteur.** Sur un tableau personnel, hors d’un salon, lancer un vote (**Animer › Vote**). Dans **Partager**, choisir **Peut modifier** pour **Toute autre personne avec le lien**. Ouvrir le lien dans la fenêtre privée, choisir un nom et un animal, écrire, voter, réagir avec le bouton du bas. Terminer le vote : les résultats s’ouvrent chez les deux. Sans fermer la fenêtre du visiteur, passer le lien à **Peut voir** : ses outils disparaissent, l’adresse reste la même.
 8. **Partage.** La fenêtre **Partager** est plus courte : inviter, qui a accès, accès par le lien, **Copier le lien**. Inviter un collègue par son nom. Canevif n’envoie pas de courriel : il faut lui transmettre le lien. Sur le tableau du salon, essayer **Accès par le lien** : **Restreint**, puis **Membres de** votre espace de travail. Un lien pour visiteur y demande d’abord un réglage de l’administration de l’espace et la connexion d’entreprise.
 9. **À deux.** Déplacer un post-it lentement : l’autre personne le voit avancer. Écrire chacun dans un post-it : le texte de l’autre paraît pendant qu’il tape. Écrire en même temps dans le même : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
 10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
 11. **Plan et présentation.** Ouvrir le plan, choisir un objet, **Ajouter la sélection**, puis recommencer avec un autre objet. Masquer une étape, la révéler, puis **Présenter**. Appuyer sur **Faire suivre** : l’autre personne rejoint. Essayer **Passer la main**.
 12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Poser un texte, une forme, une image et un tableau ; double-cliquer dans une case pour y écrire. Recharger la page : tout est encore là. L’autre personne ne voit que des contours. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
-13. **Vote.** **Animer › Vote › Lancer un vote**, essayer **Une partie du tableau**, voter, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
+13. **Vote.** **Animer › Vote › Lancer un vote**, essayer **Une partie du tableau**, voter, terminer, lire les résultats, fermer la page : les voix restent sur les objets. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
 14. **Exporter et retrouver.** `Ctrl+E` ouvre toutes les formes d’export. Dans **Options du tableau › Historique des versions**, enregistrer une version, supprimer un objet, puis le récupérer depuis cette version.
 15. **Dessiner et tourner.** Dessiner (`D`), effacer une partie d’un trait à la gomme, terminer. Tourner le croquis, puis une forme, en tirant juste à l’extérieur d’un coin.
 16. **Carte mentale.** Écrire l’idée centrale, `Tab` pour une sous-idée, `Entrée` pour une idée voisine. Glisser une branche sur une autre idée. La supprimer, puis annuler.
@@ -323,7 +369,7 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 30. **Reprendre où l’on était.** Zoomer dans un coin du tableau, revenir à l’accueil, rouvrir le tableau : même endroit, même zoom. Recharger la page : pareil. Avec l’autre compte, le tableau s’ouvre à sa propre place.
 31. **Dupliquer.** Choisir un post-it, puis `Ctrl+D` trois fois : une rangée régulière, rien par-dessus. Recommencer avec plusieurs objets choisis, puis avec une zone et son contenu. `Ctrl+Z` retire une copie à la fois.
 32. **Créer la suite.** Choisir un post-it et passer sur un de ses points : un aperçu pâle paraît. Cliquer : un post-it vide se pose à côté, relié, prêt à écrire. Tirer un point dans le vide : choisir **Même objet**, un autre post-it, une forme, ou **Garder libre**.
-33. **Sans animer.** Après un vote terminé, ouvrir **Vote** chez l’autre personne et chez un visiteur : **Afficher la page de résultats**, puis **Afficher les votes**. Chez un visiteur qui peut modifier, **Présenter** : votre écran ne bouge pas. Avec `C`, il commente un post-it.
+33. **Sans animer.** Après un vote terminé, cliquer **Masquer les votes** chez l’autre personne et chez un visiteur, puis ouvrir **Vote** : **Afficher les votes**, puis **Afficher la page de résultats**. Chez un visiteur qui peut modifier, **Présenter** : votre écran ne bouge pas. Avec `C`, il commente un post-it.
 34. **Fluidité.** À deux, bouger la souris, déplacer un post-it, utiliser le pointeur laser, suivre la vue de l’autre : le mouvement est régulier.
 35. **Modèles.** À l’accueil, ouvrir les **Modèles**. Choisir un but, puis une façon de travailler, chercher « rétro » ou « risques », créer un tableau et y modifier un texte.
 36. **Recadrer une icône.** Poser une icône, la recadrer, zoomer à 400 % : elle reste nette. Changer sa couleur : le cadrage reste. La recadrer de nouveau, puis **Image entière** : elle revient complète.
@@ -335,7 +381,16 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 42. **Atelier coupé.** À deux PC, **Présenter**, puis **Faire suivre**. Couper le réseau de la personne qui présente pendant dix secondes : l’autre garde la présentation, et la première reprend la main à son retour.
 43. **Identité renouvelée**, si la connexion d’entreprise est branchée. Pendant une présentation, prouver de nouveau son identité dans un autre onglet : la présentation continue.
 44. **Un pod qui tombe**, avec Kubernetes : [la démonstration](#voir-canevif-continuer-quand-un-pod-tombe).
-45. **Revenir, puis reprendre.** Jouer `-Retour`, retrouver vos anciens tableaux, puis relancer la commande d’installation : les nouveaux sont là.
+45. **Revenir, puis reprendre**, si vous venez de `aa058e7`. Jouer `-Retour`, puis de nouveau `-Retour` : vos tableaux sont là chaque fois, y compris ceux écrits entre les deux.
+46. **Un vote complet.** **Animer › Vote › Lancer un vote**, régler, **Lancer le vote**. L’invitation s’ouvre chez tous. Voter, **Terminer**, fermer la page des résultats : les voix restent. Recharger la page : elles sont encore là. Lancer un second vote, puis passer de l’un à l’autre dans la bande du haut.
+47. **Voter pendant que l’autre écrit.** Terminer un vote pendant que l’autre personne tape : son texte continue, et **Voir les résultats** l’attend dans la bande.
+48. **Coller sous la souris.** Copier trois post-it, placer la souris ailleurs, `Ctrl+V` : ils se posent là. Copier trois lignes d’un document : **Options de collage** propose d’abord des post-it.
+49. **Mode privé au clavier.** Le lancer, écrire un post-it, `Tab`, écrire le suivant : rien ne se perd.
+50. **Fenêtres.** Ouvrir **Modèles**, puis les réglages du tableau : une seule barre de défilement, titre et recherche toujours visibles.
+51. **Groupes.** Démarrer des groupes : l’autre personne voit l’annonce et choisit le sien.
+52. **Agrandir un post-it.** Écrire deux lignes, puis tirer un coin : la lettre grandit avec lui, les lignes ne bougent pas. Le rendre très petit, puis `Ctrl+Z`.
+53. **Étirer un schéma.** Relier trois formes, les choisir ensemble et tirer le milieu d’un côté : les écarts suivent, les flèches restent attachées. Recommencer avec `Maj`, puis avec un post-it dans la sélection.
+54. **Changer de format.** Choisir plusieurs post-it, **Changer de type**, puis rectangulaire et rond.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
@@ -373,7 +428,7 @@ Essayer : limiter les liens visiteurs à la lecture, suspendre un compte d’ess
 
 ## Défauts connus
 
-Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cette version ; les autres étaient dans la huitième.
+Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cette version ; les autres étaient dans la neuvième.
 
 **Un contenu se perd**
 
@@ -383,11 +438,11 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 
 **Une commande surprend**
 
-- **Mise à jour à un seul pod** *(nouveau)* : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
-- **Animateur qui ne revient pas** *(nouveau)* : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
-- **Session fermée depuis un autre appareil** *(nouveau)* : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
+- **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
+- **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
+- **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
-- **Suite reliée au clavier, chez un visiteur** *(nouveau)* : un lecteur d’écran n’entend pas « Objet relié créé ».
+- **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
@@ -397,7 +452,14 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 - **`Ctrl+D` deux fois sur le même original** : si l’on revient choisir l’original, la seconde copie se pose exactement sur la première. *En attendant* : la déplacer. Après un `Ctrl+D`, c’est la copie qui est choisie, et la rangée continue.
 - **Icône recadrée avec une version d’avant** : elle reste floue. *En attendant* : la recadrer de nouveau et valider sans rien changer. Une copie faite avec l’ancienne version reste une image.
 - **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.
-- **Votes vus par un lien en lecture** : ils se mettent à jour toutes les 20 secondes.
+- **Votes vus par un lien en lecture seule** *(nouveau)* : ils suivent avec 4 secondes de retard, et une page de résultats rouverte se referme quand un autre vote commence.
+- **Fin d’un vote** *(nouveau)* : une personne qui entre dans le vote à la seconde où il se termine peut ne pas être comptée.
+- **Voix et images exportées** *(nouveau)* : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau.
+- **Outil Commentaire pendant les groupes** : il reste grisé.
+- **Post-it déjà étirés en bande** *(nouveau)* : ils gardent leur forme, et leur texte paraît plus grand qu’avant. Dans un grand post-it, un long texte peut paraître environ 5 % plus petit. Rien n’est modifié dans vos données.
+- **Post-it et formes choisis ensemble** *(nouveau)* : la sélection garde ses proportions. C’est notre supposition ; l’aide de Mural n’en dit rien.
+- **Texte à la taille du post-it sous Windows et sur Mac** *(nouveau)* : essayé avec les polices de Linux seulement. Signaler tout mot coupé.
+- **Un visiteur** ne redimensionne pas plusieurs objets à la fois.
 - **Grand SVG recadré** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
 - **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
 - **Planificateur en PowerPoint modifiable** : le contour tireté ou pointillé d’une colonne devient plein. Une colonne retirée du plan part quand même avec son planificateur.
@@ -446,7 +508,7 @@ Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l�
 
 ## Limites
 
-- **La reprise des anciens tableaux n’existe pas**, sauf en les exportant puis en les important un par un.
+- **La reprise des tableaux de `52b40a9` ou d’avant n’existe pas**, sauf en les exportant puis en les important un par un.
 - **Un seul pod Canevif, sauf si vous en choisissez plusieurs** : [quand et comment](plusieurs-pods.md). Éprouvé sur un Kubernetes jetable, jamais sur OpenShift ; les appels de groupe demandent un seul pod. PostgreSQL reste seul, sans secours automatique.
 - **Restent désactivés jusqu’à votre décision** : l’entrée d’une personne extérieure à l’espace par l’accès général, l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale.
 - **Appels de groupe** : ils demandent un relais à installer à part, et un seul pod.
