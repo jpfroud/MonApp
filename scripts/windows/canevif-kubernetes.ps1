@@ -297,8 +297,12 @@ function Demontrer {
   Dire "$($noms.Count) pods servent la même base : $($noms -join ', ')."
   Dire "1. Ouvrir un même tableau dans deux fenêtres : https://localhost:$(Port-De $etat.actuelle). Écrire dans l'une, lire dans l'autre."
   Read-Host 'Entrée pour arrêter net un pod, sans le prévenir' | Out-Null
-  Kube @('-n', $espace, 'delete', 'pod', $noms[0], '--grace-period=0', '--force') | Out-Null
-  Dire "2. $($noms[0]) est arrêté. Continuer d'écrire : la page peut dire qu'elle se reconnecte, le plus souvent moins de dix secondes, puis tout s'enregistre. Rien n'est à recharger."
+  # Le pod qui tient le tableau ouvert : son arrêt se voit de toutes les fenêtres.
+  $tient = Kube @('-n', $espace, 'exec', 'monapp-postgres-0', '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', 'SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE position(chr(58) in l.subject) = 0 LIMIT 1') -Tolerer
+  $noms = @(Pods-Prets)
+  $vise = if ($noms -contains $tient) { $tient } else { Dire '   Aucun tableau n''est ouvert : la coupure ne se verra pas.'; $noms[0] }
+  Kube @('-n', $espace, 'delete', 'pod', $vise, '--grace-period=0', '--force') | Out-Null
+  Dire "2. $vise est arrêté. Continuer d'écrire : la page peut dire qu'elle se reconnecte, le plus souvent moins de dix secondes, puis tout s'enregistre. Rien n'est à recharger."
   Attendre { (Sert) -and @(Pods-Prets).Count -ge $noms.Count } 'deployment/monapp'
   Dire "   Un autre a pris sa place : $(@(Pods-Prets) -join ', ')."
   Read-Host 'Entrée pour remplacer tous les pods un par un, comme le fait une mise à jour' | Out-Null

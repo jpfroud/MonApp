@@ -1,8 +1,10 @@
 # Plusieurs pods et mises à jour sans coupure
 
-> **Pas encore utilisable.** Les descripteurs sont prêts, Canevif ne l’est pas : à plusieurs sur une base, les pods refusent de démarrer. Il manque les étapes D3 à D6 du [lot 44](../../specs/018-experience-mural/lots/44-d-plusieurs-pods.md). Aujourd’hui, **un seul pod**, et une mise à jour coupe le service le temps d’un redémarrage. Rien ici n’a été essayé sur un vrai OpenShift : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d7-openshift.md).
+> **Un seul pod reste la règle.** Plusieurs, c’est un choix de l’exploitation : une autre surcouche, des clés communes, une base plus grande. Les épreuves sont passées sur un Kubernetes jetable, **jamais sur un vrai OpenShift ni avec de vraies personnes** : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Commencer par une recette.
 
-| | Un pod, aujourd’hui | Plusieurs pods, après D6 |
+Choisir plusieurs pods pour mettre à jour sans arrêter le service, pour continuer quand un pod tombe, ou au-delà de 750 personnes en même temps. Ne pas les choisir avec les **appels de groupe** : Canevif refuse alors de démarrer.
+
+| | Un pod | Plusieurs pods |
 |---|---|---|
 | Surcouche | `openshift`, `docker-desktop` ou la base | La même, suivie de `-plusieurs-pods` |
 | Mise à jour | `Recreate` : l’ancien s’arrête, puis le nouveau démarre | Un pod de plus, puis un de moins, jamais moins que prévu |
@@ -29,7 +31,7 @@ Les adresses du contrôleur se déclarent dans `MONAPP_TRUSTED_PROXY_IPS`, une p
 
 La Route d’OpenShift pose ce cookie elle-même. Sans elle, vérifier qu’il est en place **avant** de passer à plusieurs pods : rien ne le contrôle à votre place. Un navigateur qui bloque les cookies tiers n’a pas cette garantie pour un tableau intégré dans une autre page.
 
-## Plusieurs pods, quand D6 sera livrée
+## Passer à plusieurs pods
 
 ### Préparer une fois
 
@@ -74,6 +76,22 @@ La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait
 
 Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau vit dans un seul pod.
 
+### Durées relevées
+
+Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que 120 personnes écrivent sur un tableau et qu’un atelier se déroule. Aucune modification confirmée perdue ni doublée.
+
+| Événement | Plus longue attente d’une confirmation |
+|---|---|
+| Pod ajouté | 0,5 s |
+| Pod retiré proprement | 2,5 s |
+| Pod tué | 7,3 s |
+| Pod figé | 21 s |
+| Pod isolé du réseau | 22,5 s |
+| PostgreSQL redémarré | 10 s |
+| Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
+
+Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’à 16 s demandé à un pod isolé. Le détail : [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md).
+
 ### Ce qui peut encore couper
 
 - **PostgreSQL est seul dans son pod.** Sa mise à jour, un changement de ses réglages ou l’arrêt de son nœud coupent les écritures le temps d’un redémarrage. Une base en haute disponibilité fournie par l’organisation l’évite.
@@ -81,7 +99,6 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 - Deux pods se placent sur des nœuds et des zones différents si possible. Sur un seul nœud, ils tombent ensemble.
 - Un pod dont le fil principal se bloque perd ses tableaux après 45 s. Si seule sa liaison à la base ne revient pas, il les garde jusqu’à ce que la sonde de vie l’arrête, deux minutes.
 - Une demande de plus de 12 s, comme un gros téléchargement ou une réponse d’IA, peut être coupée quand son pod s’arrête.
-- Les appels de groupe : refusés à plusieurs pods jusqu’à D6.
 
 ## Surveiller
 

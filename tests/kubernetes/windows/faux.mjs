@@ -58,6 +58,7 @@ function several([verb, kind, name, ...more]) {
   } else if (verb === 'get' && kind === 'pods') say(all.includes('-l') && { items: group.noms.map(pod => ({ metadata: { name: pod }, status: { conditions: [{ type: 'Ready', status: 'True' }] } })) });
   else if (verb === 'create' && kind === 'job') say('job créé');
   else if (verb === 'logs') say('dit par le journal');
+  else if (verb === 'exec' && kind === 'monapp-postgres-0') say(group.noms[1]);
   else fail(`kubectl ${all.join(' ')} : non prévu`);
   save();
 }

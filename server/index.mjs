@@ -452,8 +452,6 @@ export function createMonAppServer({
   if (allowsTranscription && hasPublicOrigin && !secureCookies) {
     throw new Error('Local transcription requires secure cookies at a public HTTPS origin');
   }
-  const assistant = createAssistant(aiOptions?.env ?? env, aiOptions);
-  if (assistant.config.problems.length) console.error('MonApp AI: incomplete settings, run node server/ai/check.mjs');
   const oidcConfig = oidcOptions(env, secureCookies, oidcTest);
   const organizationSsoNow = oidcConfig?.now ?? Date.now;
   function setSyncedCopyLease(response, lease) {
@@ -526,6 +524,8 @@ export function createMonAppServer({
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const sharedState = openShared(dbPath);
   const sharedLimits = createSharedLimits({ state: sharedState, secret: createProcessKeys(storeRules.processSecret)('limits') });
+  const assistant = createAssistant(aiOptions?.env ?? env, { ...aiOptions, ...pods && { limits: sharedLimits } });
+  if (assistant.config.problems.length) console.error('MonApp AI: incomplete settings, run node server/ai/check.mjs');
   const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
   const activityWrites = pods ? createBoardWriteQueues(store.commitActivityRequests, { boardOf: pods.fence.board, guard: pods.guard })

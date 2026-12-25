@@ -95,3 +95,41 @@ Mesuré le 25 décembre 2026 : un seul Canevif avec trois postes, profil « ordi
 | 1 500 | **2 264 ms** | 10 654 ms | 0,56 | 452 Mio, 98 demandes sans réponse |
 
 Un pod est à l’aise jusqu’à 750 personnes environ et sature entre 1 000 et 1 500. **Débordé, il ne consomme pas plus** : il attend sa base. C’est pourquoi l’ajout de pods se déclenche à 0,4 cœur, et non à une part élevée d’un cœur. [Dimensionnement](plusieurs-pods.md#dimensionnement-en-service)
+
+## Plusieurs pods sur PostgreSQL
+
+Mesuré le 25 décembre 2026, avec 3 000 comptes, 6 000 tableaux, cinq personnes par tableau et le même profil « ordinaire ». **Quatre cœurs portent tout** : les pods, PostgreSQL et le banc. Une passe de 12 s par palier : des ordres de grandeur.
+
+| Pods | Personnes | Écritures/s | Confirmation médiane · p95 | Autre lecture p95 | Cœurs pris sur 4 |
+|---|---|---|---|---|---|
+| 1 | 750 | 150 | 11 · 32 ms | 25 ms | 1,2 |
+| 1 | 1 000 | 200 | 16 à 199 · 115 à 454 ms | 82 à 1 613 ms | 1,3 |
+| 1 | 1 500 | 300 demandées | **1 449 · 4 161 ms** | 13 117 ms, 381 écritures sans réponse | 1,3 |
+| 2 | 1 000 | 200 | 23 · 82 ms | 27 ms | 2,3 |
+| 2 | 1 500 | 300 | 253 · 850 ms | 141 ms | 2,4 |
+| 4 | 1 000 | 200 | 13 · 50 ms | 21 ms | 2,7 |
+| 4 | 1 500 | 300 | 29 · 141 ms | 32 ms | 3,3 |
+| 4 | 2 000 | 400 | 90 · 379 ms | 84 ms | **3,7** |
+| 8 | 1 000 | 200 | 9 · 29 ms | 11 ms | 2,9 |
+| 8 | 2 000 | 400 | 163 · 474 ms | 185 ms | **4,0** |
+
+**Ce qui est mesuré.**
+
+- Compter **500 personnes à l’aise par pod**, 750 au plus. À 1 000 sur un seul pod, le résultat change d’une passe à l’autre.
+- À 1 500 personnes, un pod s’effondre ; deux enregistrent tout, avec lenteur ; quatre suivent. À 4 et 8 pods, c’est cette machine qui manque de cœurs, pas Canevif : 8 pods ne font pas mieux que 4 à 2 000 personnes.
+- PostgreSQL prend environ 0,45 cœur à 200 écritures par seconde et 0,6 à 300, soit 2 ms par écriture. Le disque d’essai est en mémoire : un vrai disque est plus lent.
+- Quand un pod est nettement plus chargé, il cède un tableau toutes les 10 s : ses pages se reconnectent et renvoient ce qui attendait. Le banc compte ces fermetures ; il a vu jusqu’à 35 pages sur 2 000, sans reconnexion de sa part.
+
+**Ce qui est extrapolé, jamais mesuré.** 11 pods, le plus que l’on puisse servir aujourd’hui en gardant de quoi mettre à jour, porteraient environ **5 500 personnes en même temps**, soit 1 100 écritures par seconde. Il faudrait à peu près onze fois 0,6 cœur pour Canevif et deux à trois cœurs pour PostgreSQL, sur un disque qui suit. Pour 45 000 personnes, cela suffit si une sur huit est connectée au même moment. **À vérifier sur le cluster**, avec de vrais usages.
+
+### D’où vient le plafond de 16 pods
+
+Chaque pod a un numéro de 1 à 16, fixé dans le schéma. 5 restent libres pour une mise à jour : 11 pods servent au plus, 10 dans le réglage fourni.
+
+| Pods | Connexions à PostgreSQL au pire | Relectures et baux |
+|---|---|---|
+| 16 | 256, 250 réglées pour 15 pods au plus ensemble | environ 20 petites demandes par seconde |
+| 32 | 512 | environ 40 |
+| 64 | 1 024 : un regroupeur de connexions devient nécessaire | environ 75 |
+
+Les relectures ne coûtent presque rien ; **ce sont les connexions qui limitent**, puis PostgreSQL lui-même, seul à écrire. Au-delà de 11 pods, il faut donc d’abord une base plus forte. Le plafond reste à 16 : le changer touche une étape de schéma figée et aucun essai ici ne peut le justifier.

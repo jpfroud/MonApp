@@ -494,7 +494,7 @@ test('sans réglage un seul pod sert ; avec, chaque pod dit son nom, son adresse
   const full = { NODE_ENV: 'production', MONAPP_POD_PORT: '4174', MONAPP_POD_NAME: 'canevif-0', MONAPP_POD_IP: '10.0.0.7' };
   for (const alone of [{}, { MONAPP_POD_PORT: '' }, { ...full, MONAPP_POD_PORT: undefined }]) assert.equal(podSettings(alone), undefined);
   assert.deepEqual(podSettings(full), { name: 'canevif-0', address: '10.0.0.7', port: 4174 });
-  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }]) {
+  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }, { MONAPP_POD_IP: '0.0.0.0' }, { MONAPP_POD_IP: '::' }]) {
     assert.throws(() => podSettings({ ...full, ...change }), { code: 'pods_refused' }, JSON.stringify(change));
   }
 });

@@ -204,10 +204,10 @@ test('plusieurs pods : une installation à part, le schéma avant les pods, la v
   assert.equal(cluster().pods.version, 'aaaaaaa');
   assert.match(written(a), /canevif-precedent, newName: canevif, newTag: recette-bbbbbbb/u);
 
-  const before = cluster().pods.noms;
+  const before = cluster().pods.noms, [, holder] = before;
   const shown = await several('aaaaaaa', '-Demonstration');
   assert.equal(shown.code, 0, shown.output);
-  assert.match(shown.output, new RegExp(`2\\. ${before[0]} est arrêté[^]*Un autre a pris sa place : (?!.*${before[0]}\\b)[^]*Tous les pods sont neufs`, 'u'));
+  assert.match(shown.output, new RegExp(`2\\. ${holder} est arrêté[^]*Un autre a pris sa place : (?!.*${holder}\\b)[^]*Tous les pods sont neufs`, 'u'));
   assert.equal(cluster().pods.noms.filter(name => before.includes(name)).length, 0);
 
   assert.equal((await several('aaaaaaa', '-Desinstaller')).code, 0);

@@ -120,7 +120,7 @@ async function serving(database, pods) {
   if (pods === undefined) return startOrganizationServer(database);
   const all = [];
   for (let rank = 0; rank < pods; rank++) {
-    all.push(await startOrganizationServer(database, { podEnv: { MONAPP_KEYS: process.env.MONAPP_KEYS,
+    all.push(await startOrganizationServer(database, { env: { MONAPP_KEYS: process.env.MONAPP_KEYS }, podEnv: {
       MONAPP_POD_NAME: `pod-${rank}`, MONAPP_POD_IP: '127.0.0.1', MONAPP_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) } }));
   }
   return { url: all[0].url, urls: all.map(({ url }) => url), async close() { for (const pod of all) await pod.close(); },

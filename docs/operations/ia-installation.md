@@ -57,6 +57,8 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 
 Un tableau plus grand que le contexte du modèle se lit en huit parties au plus, puis une dernière demande les réunit. Chacune compte dans les trois limites : un grand tableau prend jusqu’à neuf demandes à la personne. L’ensemble s’arrête après trois fois le délai d’une demande. Ce qui n’a pas été lu est annoncé. Une reprise après une réponse inutilisable compte pour l’espace et l’installation, pas pour la personne.
 
+À plusieurs pods, les trois limites par heure valent pour tous ensemble. `MONAPP_AI_CONCURRENT` vaut **pour chaque pod**, et une personne peut avoir une demande en cours sur chacun : le diviser selon le nombre de pods si le serveur de modèles en souffre.
+
 Un réglage incomplet n’empêche pas Canevif de démarrer : l’IA reste absente et la vérification dit pourquoi.
 
 ## Vérifier

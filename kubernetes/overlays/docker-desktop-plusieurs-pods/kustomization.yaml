@@ -16,6 +16,11 @@ patches:
       kind: HorizontalPodAutoscaler
       metadata: { name: monapp }
       spec: { maxReplicas: 3 }
+  - patch: | # Comme à un pod : prépare aussi l’administration générale ; personne n’est désigné par cette étape.
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: monapp-schema }
+      spec: { template: { spec: { containers: [{ name: schema, command: [node, server/postgres/manage.mjs, migrate, --contract, application-administration] }] } } }
   - patch: | # Tous les pods servent le même certificat : sans volume partagé, chacun fabriquerait le sien.
       apiVersion: batch/v1
       kind: Job

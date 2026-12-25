@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createAssistant } from '../../server/ai/assistant.mjs';
+import { memoryLedger, memoryLimits } from '../support/shared-state.mjs';
 import { readAiConfig } from '../../server/ai/config.mjs';
 import { diagnoseAi } from '../../server/ai/diagnose.mjs';
 import { fittedContents, readPassages } from '../../server/ai/contents.mjs';
@@ -225,6 +226,29 @@ test('une réponse absurde est redemandée une fois, puis abandonnée ; le journ
   assert.deepEqual(Object.keys(logs[1]).sort(), ['at', 'board', 'calls', 'event', 'feature', 'model', 'ms', 'objects', 'outcome', 'person', 'receivedChars', 'sentChars']);
   assert.doesNotMatch(JSON.stringify(logs), /quatre|Nombres|hum/u);
   assert.equal(contentsOf(llm.calls[0].body).length, 4);
+});
+
+test('à plusieurs pods, les limites par heure valent pour tous ensemble', async t => {
+  const llm = await startFakeLlm({ answer: () => '{"groupes":[{"titre":"Nombres","n":[1,2,3,4]}]}' });
+  t.after(llm.close);
+  const limited = async (settings, asks) => {
+    const now = () => performance.now();
+    const ledger = memoryLedger(now);
+    const pods = [0, 1].map(() => createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', ...settings }, { log() {}, limits: memoryLimits(now, ledger) }));
+    t.after(() => pods.forEach(pod => pod.close()));
+    const run = async (pod, person, space) => {
+      const leave = pods[pod].enter(person);
+      try { return await pods[pod].run({ feature: 'themes', options: {}, items, person, space, board: 'b' }); } finally { leave(); }
+    };
+    const before = llm.calls.length;
+    for (const ask of asks.slice(0, -1)) await run(...ask);
+    await assert.rejects(run(...asks.at(-1)), { status: 429, code: 'rate_limited' });
+    assert.equal(llm.calls.length - before, asks.length - 1, 'la demande refusée n’atteint pas le modèle');
+  };
+  await limited({ MONAPP_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's2'], [0, 'r', 's3']]);
+  await limited({ MONAPP_AI_PERSON_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'p', 's2'], [0, 'p', 's3']]);
+  await limited({ MONAPP_AI_SPACE_PER_HOUR: '2' }, [[0, 'p', 's'], [1, 'q', 's'], [0, 'r', 's']]);
+  await limited({ MONAPP_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p'], [1, 'q']]);
 });
 
 test('une reprise compte dans la part des tableaux personnels, et relit les droits avant de repartir', async t => {

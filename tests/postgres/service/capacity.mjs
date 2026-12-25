@@ -28,7 +28,10 @@ try {
   let base = note && existsSync(note) && JSON.parse(await readFile(note, 'utf8'));
   if (!base) {
     const { name, files } = base = await serviceBase(kept ? { after() {} } : scope);
+    // Tout s’écrit en une transaction : les plans se choisissent sur des tables encore vides, et liraient tout à chaque ligne.
+    await query('postgres', `ALTER ROLE service_canevif IN DATABASE ${name} SET enable_seqscan = off`);
     buildOrganizationFixture(base.address(), { accounts, boards: accounts * 2, objects: 4, groups: 20 });
+    await query('postgres', `ALTER ROLE service_canevif IN DATABASE ${name} RESET enable_seqscan`);
     await query(name, 'ANALYZE');
     if (note) await writeFile(note, JSON.stringify({ name, files }));
   }

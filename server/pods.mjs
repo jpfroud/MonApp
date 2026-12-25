@@ -39,7 +39,7 @@ export function podSettings(env) {
   const port = /^\d{4,5}$/u.test(env.MONAPP_POD_PORT) ? Number(env.MONAPP_POD_PORT) : 0;
   if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('MONAPP_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
   if (!podName.test(env.MONAPP_POD_NAME ?? '')) throw wrong('MONAPP_POD_NAME doit donner le nom du pod.');
-  if (!isIP(env.MONAPP_POD_IP ?? '')) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod.');
+  if (!isIP(env.MONAPP_POD_IP ?? '') || /^[0:.]+$/u.test(env.MONAPP_POD_IP)) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
   return { name: env.MONAPP_POD_NAME, address: env.MONAPP_POD_IP, port };
 }
 

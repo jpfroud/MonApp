@@ -1,6 +1,6 @@
 # Canevif sur PostgreSQL
 
-PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **Un seul Canevif sert une base à la fois** ; plusieurs pods viendront avec les étapes C et D du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md).
+PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **Un seul Canevif sert une base**, sauf si l’exploitation choisit [plusieurs pods](plusieurs-pods.md).
 
 À 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms).
 

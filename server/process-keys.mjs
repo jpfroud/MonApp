@@ -22,8 +22,8 @@ function read(folder, name) {
     throw refused(`la clé « ${name} » est illisible (${error.code}).`);
   }
   text = text.replace(/\r?\n$/u, '');
-  // Jamais la valeur dans le message. Une clé réelle porte au moins huit chiffres différents : un gabarit rempli de zéros n’en est pas une.
-  if (!/^[0-9a-f]{64}$/iu.test(text) || new Set(text.toLowerCase()).size < 8) throw refused(`la clé « ${name} » doit tenir en 64 caractères hexadécimaux tirés au sort : openssl rand -hex 32.`);
+  // Jamais la valeur dans le message. Une clé réelle porte au moins huit chiffres différents et ne se répète pas : un gabarit rempli de zéros n’en est pas une.
+  if (!/^[0-9a-f]{64}$/iu.test(text) || new Set(text.toLowerCase()).size < 8 || /^(.+)\1+$/iu.test(text)) throw refused(`la clé « ${name} » doit tenir en 64 caractères hexadécimaux tirés au sort : openssl rand -hex 32.`);
   return Buffer.from(text, 'hex');
 }
 
