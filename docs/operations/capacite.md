@@ -122,14 +122,14 @@ Mesuré le 25 décembre 2026, avec 3 000 comptes, 6 000 tableaux, cinq personnes
 
 **Ce qui est extrapolé, jamais mesuré.** 11 pods, le plus que l’on puisse servir aujourd’hui en gardant de quoi mettre à jour, porteraient environ **5 500 personnes en même temps**, soit 1 100 écritures par seconde. Il faudrait à peu près onze fois 0,6 cœur pour Canevif et deux à trois cœurs pour PostgreSQL, sur un disque qui suit. Pour 45 000 personnes, cela suffit si une sur huit est connectée au même moment. **À vérifier sur le cluster**, avec de vrais usages.
 
-### D’où vient le plafond de 16 pods
+### Combien de pods
 
-Chaque pod a un numéro de 1 à 16, fixé dans le schéma. 5 restent libres pour une mise à jour : 11 pods servent au plus, 10 dans le réglage fourni.
+Le schéma en admet 64. **Canevif s’arrête à 16**, mise à jour comprise, tant que l’exploitation ne règle pas `MONAPP_PODS_MAX` : 5 restent libres pour une mise à jour, donc 11 servent au plus, 10 dans le réglage fourni. Les épreuves et mesures vont jusqu’à 8 pods complets ; à 20, seules l’entrée des pods, leur bail et une écriture ont été essayés.
 
-| Pods | Connexions à PostgreSQL au pire | Relectures et baux |
+| Pods | Connexions à PostgreSQL au pire | Demandes à vide |
 |---|---|---|
-| 16 | 256, 250 réglées pour 15 pods au plus ensemble | environ 20 petites demandes par seconde |
-| 32 | 512 | environ 40 |
-| 64 | 1 024 : un regroupeur de connexions devient nécessaire | environ 75 |
+| 16 | 256, 250 réglées pour 15 pods au plus ensemble | environ 75 petites demandes par seconde |
+| 32 | 512 | environ 150 |
+| 64 | 1 024 : un regroupeur de connexions devient nécessaire | environ 290 |
 
-Les relectures ne coûtent presque rien ; **ce sont les connexions qui limitent**, puis PostgreSQL lui-même, seul à écrire. Au-delà de 11 pods, il faut donc d’abord une base plus forte. Le plafond reste à 16 : le changer touche une étape de schéma figée et aucun essai ici ne peut le justifier.
+À vide, un pod fait 4,5 à 5,5 petites demandes par seconde, mesuré à 4 puis à 20 pods : un pod de plus ne fait pas travailler les autres. **Ce sont les connexions qui limitent**, puis PostgreSQL lui-même, seul à écrire. [Relever la limite](plusieurs-pods.md#servir-plus-de-11-pods).

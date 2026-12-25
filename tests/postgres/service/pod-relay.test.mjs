@@ -22,6 +22,14 @@ async function open(server, board, cookie, headers) {
   return live;
 }
 const add = (live, op) => live.send({ type: 'op', draftScope: live.scope, op });
+/** Octets de cette liaison locale que le système garde, des deux côtés ; undefined si le serveur l’a coupée. */
+async function inSystem({ localPort, remotePort }) {
+  const hex = port => port.toString(16).toUpperCase().padStart(4, '0');
+  const rows = (await Promise.all(['tcp', 'tcp6'].map(name => readFile(`/proc/net/${name}`, 'utf8').catch(() => '')))).join('').split('\n').map(line => line.trim().split(/\s+/u));
+  const one = (from, to) => rows.find(row => row[1]?.endsWith(`:${hex(from)}`) && row[2]?.endsWith(`:${hex(to)}`) && row[3] === '01')?.[4].split(':').map(value => parseInt(value, 16));
+  const [here, there] = [one(localPort, remotePort), one(remotePort, localPort)];
+  return here && there ? here[1] + there[0] : undefined;
+}
 /** Rien de confirmé ne manque, rien n’est en double : une ligne par objet, une révision par écriture. */
 async function verify(base, board, pages, others = 0) {
   const confirmed = pages.flatMap(item => [...item.confirmed]);
@@ -219,8 +227,27 @@ describe('relais entre pods', { concurrency: 4 }, () => {
       await pause(12);
     }
     await third.next(({ op }) => op?.id === last.id, 10_000);
+    // Assez pour remplir les tampons du système : ce que la page sourde n’a pas, un pod le garde vraiment.
+    const others = await Promise.all([0, 1, 2].map(rank => open(a, board, people[rank % 2].cookie)));
+    let sent = 150 * text.length;
+    const blocked = async () => { const kept = await inSystem(deaf.socket._socket); return kept === undefined ? Infinity : sent - kept; };
+    for (const end = performance.now() + 60_000; await blocked() < 2_000_000;) {
+      assert.ok(performance.now() < end, 'la page sourde n’a jamais été bloquée');
+      for (let turn = 0; turn < 25; turn++) {
+        for (const writer of [near, ...others]) add(writer, { id: randomUUID(), kind: 'update', objectId: last.object.id, patch: { text: text.slice(8) + randomBytes(4).toString('hex') } });
+        sent += 4 * text.length;
+        await pause(30);
+      }
+    }
+    t.diagnostic(`${Math.round(sent / 1e6)} Mo envoyés, dont ${Math.round((await inSystem(deaf.socket._socket) ?? 0) / 1e3)} Ko dans les tampons du système`);
+    const asked = performance.now();
+    const seen = sticky('Encore là');
+    add(near, seen);
+    await third.next(({ op }) => op?.id === seen.id, 5000);
+    t.diagnostic(`vu par une autre page du même pod en ${Math.round(performance.now() - asked)} ms`);
+    for (const live of others) live.socket.terminate();
     const whole = await request(b.url, `/api/boards/${board}`, { cookie: people[1].cookie });
-    assert.equal(whole.data.objects.length, 150);
+    assert.equal(whole.data.objects.length, 151);
     for (const live of [near, deaf, third]) live.socket.terminate();
   });
 

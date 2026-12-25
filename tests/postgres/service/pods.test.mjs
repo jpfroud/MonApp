@@ -274,6 +274,72 @@ test('un pod qui entre n’efface pas un bail repris au même instant à un pod 
   assert.deepEqual(await query(base.name, 'SELECT pod::text FROM cv_leases'), [{ pod: '901' }]);
 });
 
+test('vingt pods entrent ensemble quand la limite le permet ; seize sans réglage, et jamais plus de soixante-quatre', { timeout: 120_000 }, async t => {
+  const base = await serviceBase(t);
+  const pods = [];
+  // Quatre à la fois : vingt processus qui démarrent ensemble étoufferaient les essais voisins.
+  const enter = async first => pods.push(...await Promise.all([0, 1, 2, 3].map(rank => pod(t, base.address(), `pod-${first + rank}`, { POD_MOST: '20' }))));
+  const count = async () => Number((await query('postgres', 'SELECT xact_commit AS total FROM pg_stat_database WHERE datname = $1', [base.name]))[0].total);
+  /** Demandes à PostgreSQL par seconde et par pod, quand personne ne fait rien. */
+  const idle = async () => {
+    await pause(3000);
+    const [before, since] = [await count(), performance.now()];
+    await pause(10_000);
+    return (await count() - before) / ((performance.now() - since) / 1000) / pods.length;
+  };
+  await enter(0);
+  const few = await idle();
+  for (let first = 4; first < 20; first += 4) await enter(first);
+  const states = await Promise.all(pods.map(item => item.run('state')));
+  assert.deepEqual(states.map(({ seat }) => seat).toSorted((a, b) => a - b), Array.from({ length: 20 }, (_, index) => index + 1));
+  assert.equal(states.filter(({ tends }) => tends).length, 1);
+  await assert.rejects(pod(t, base.address(), 'pod-de-trop', { POD_MOST: '20' }), /20 pods servent déjà cette base.*MONAPP_PODS_MAX/u);
+  await assert.rejects(pod(t, base.address(), 'pod-sans-reglage'), /16 pods servent déjà cette base/u);
+  // Le dernier écrit et se compte à sa place, au-delà de ce que le schéma admettait avant.
+  const last = pods[states.findIndex(({ seat }) => seat === 20)];
+  const user = await last.run('user');
+  const { id, scope } = await last.run('board', user);
+  assert.equal((await last.run('enter', id)).held, true);
+  await last.run('scoped', id, user, scope);
+  assert.ok(Number((await query(base.name, 'SELECT sum(writes) AS total FROM cv_meta WHERE slot BETWEEN 320 AND 335'))[0].total) > 0);
+  const crowded = await idle();
+  t.diagnostic(`à vide, par pod : ${few.toFixed(2)} demandes par seconde à quatre, ${crowded.toFixed(2)} à vingt`);
+  assert.ok(crowded < few * 1.3, 'un pod de plus ne fait pas travailler les autres');
+  // La version précédente entre encore par sa propre porte, dans les seize premières places seulement.
+  assert.deepEqual(await query(base.name, "SELECT given, place FROM cv_enroll('avant', 'x', 1, 5000)"), [{ given: null, place: null }]);
+  await query(base.name, "INSERT INTO cv_pods SELECT 9000 + s, 'plein-' || s, s, 'x', 1, now() + interval '1 hour' FROM generate_series(21, 64) s");
+  assert.deepEqual(await query(base.name, "SELECT given, place FROM cv_enter('de-trop', 'x', 1, 5000, 99)"), [{ given: null, place: null }]);
+});
+
+test('la limite s’élargit pendant que des pods de la version précédente servent ; ils se renouvellent, reviennent, et les deux versions entrent', { timeout: 120_000 }, async t => {
+  const former = join(folder, `avant-${randomUUID()}`);
+  await exec('git', ['worktree', 'add', '--detach', former, 'c103f508'], { cwd: root });
+  t.after(async () => { await exec('git', ['worktree', 'remove', '--force', former], { cwd: root }); await rm(former, { recursive: true, force: true }); });
+  await symlink(join(root, 'node_modules'), join(former, 'node_modules'));
+  const base = await serviceBase(t, { migrated: false });
+  await exec(process.execPath, ['server/postgres/manage.mjs', 'migrate', '--database', base.owner, '--account', 'service_canevif'], { cwd: former, env: process.env });
+  const a = await pod(t, base.address(), 'pod-a', { code: former });
+  const b = await pod(t, base.address(), 'pod-b', { code: former });
+  await assert.rejects(pod(t, base.address(), 'pod-neuf'), /migrate/u, 'sans l’étape, la nouvelle version le dit');
+  const user = await a.run('user');
+  const { id, scope } = await a.run('board', user);
+  await a.run('enter', id);
+  const writing = a.run('hammer', id, user, scope, 6000);
+  await pause(500);
+  const { stdout } = await base.manage('migrate');
+  assert.match(stdout, /0005-places/u);
+  const { done, refused } = await writing;
+  assert.ok(done > 20);
+  assert.deepEqual(refused, {});
+  assert.equal(await objects(base, id), done);
+  assert.deepEqual([a, b].map(item => item.heard('lost')), [[], []], 'aucun pod n’a perdu son bail');
+  const fresh = await pod(t, base.address(), 'pod-neuf');
+  // L’ancienne version redémarre sur la base élargie.
+  await b.run('close');
+  const back = await pod(t, base.address(), 'pod-b', { code: former });
+  assert.deepEqual((await Promise.all([a, fresh, back].map(item => item.run('state')))).map(({ alive, seat }) => [alive, seat]), [[true, 1], [true, 3], [true, 2]]);
+});
+
 test('point de reprise, lecture devenue écriture, transaction figée : le bail se vérifie à chaque fois', options, async t => {
   const base = await serviceBase(t);
   await query(base.name, "INSERT INTO cv_pods VALUES (900, 'p1', 1, 'x', 1, now() + interval '1 hour'); INSERT INTO cv_leases VALUES ('b', 900, 901)");
@@ -493,8 +559,9 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
 test('sans réglage un seul pod sert ; avec, chaque pod dit son nom, son adresse et son port', () => {
   const full = { NODE_ENV: 'production', MONAPP_POD_PORT: '4174', MONAPP_POD_NAME: 'canevif-0', MONAPP_POD_IP: '10.0.0.7' };
   for (const alone of [{}, { MONAPP_POD_PORT: '' }, { ...full, MONAPP_POD_PORT: undefined }]) assert.equal(podSettings(alone), undefined);
-  assert.deepEqual(podSettings(full), { name: 'canevif-0', address: '10.0.0.7', port: 4174 });
-  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }, { MONAPP_POD_IP: '0.0.0.0' }, { MONAPP_POD_IP: '::' }]) {
+  assert.deepEqual(podSettings(full), { most: 16, name: 'canevif-0', address: '10.0.0.7', port: 4174 });
+  assert.equal(podSettings({ ...full, MONAPP_PODS_MAX: '64' }).most, 64);
+  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }, { MONAPP_POD_IP: '0.0.0.0' }, { MONAPP_POD_IP: '::' }, { MONAPP_PODS_MAX: '65' }, { MONAPP_PODS_MAX: '1' }, { MONAPP_PODS_MAX: 'dix' }]) {
     assert.throws(() => podSettings({ ...full, ...change }), { code: 'pods_refused' }, JSON.stringify(change));
   }
 });

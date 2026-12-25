@@ -40,6 +40,14 @@ La dernière passe sur Kubernetes a servi l’image du code livré, corrections 
 
 Compter 500 personnes à l’aise par pod. À 1 500, un pod s’effondre (4,2 s au p95, 381 écritures sans réponse) et quatre suivent (141 ms). Au-delà de 2 000, c’est la machine d’essai qui manque de cœurs. 11 pods porteraient environ 5 500 personnes en même temps : **extrapolé, pas mesuré**.
 
+## Limite du nombre de pods
+
+20 pods entrent ensemble, chacun à sa place ; le 21ᵉ est refusé avec un message clair, et le 17ᵉ sans réglage. À vide, 5,5 demandes par seconde et par pod à quatre, 4,6 à vingt : rien de plus. Ces pods d’essai ont leur bail et leur accès à la base, sans serveur web.
+
+## Une page qui ne lit plus
+
+L’essai de D4 n’envoyait que 600 Ko ; le système en absorbe 4,3 Mo, donc rien ne bloquait. Il envoie maintenant assez pour que 2 Mo restent dans les pods : une autre page du même pod voit un geste en 6 ms.
+
 ## Défauts trouvés et corrigés
 
 - Une page dont la liaison meurt sans se fermer attendait longtemps. Elle en ouvre une autre après 15 s sans réponse à l’ouverture, ou 20 s de silence avec une modification en attente (`src/live-silence.ts`).
@@ -63,15 +71,16 @@ tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
 
 ## Décisions prises en autonomie
 
-- **Le plafond reste à 16 pods**, dont 5 pour une mise à jour. Le lever change une étape de schéma figée, et les connexions à PostgreSQL limitent avant lui.
+- **64 pods dans le schéma, 16 en service** (décision de la session de pilotage). L’étape `0005-places` élargit la règle et se pose pendant le service, avec des pods de la version précédente en route. La limite réelle est un réglage, `MONAPP_PODS_MAX` : la relever ne demande plus d’étape.
+- Cette étape remplace une règle au lieu d’ajouter. Le contrôle des étapes admet cette seule instruction, mot pour mot : elle ne refuse rien de ce que la version précédente écrit.
 - L’essai sous Windows a son propre espace, `canevif-pods`, et son port, 8445 : il ne touche pas l’installation à un pod.
 - L’interrupteur d’essai `MONAPP_PODS_TRIAL` disparaît. `MONAPP_POD_PORT` suffit à choisir plusieurs pods ; les appels de groupe et les clés manquantes ou différentes empêchent toujours de démarrer.
 - Dans l’essai automatique, un retrait ou une mise à jour a 10 s pour passer, moins que la patience d’une page. Il en prend environ 1 seul sur la machine, et en a pris 8 à côté des navigateurs et d’une construction d’image. Perte, doublon et refus restent à zéro dans tous les cas.
-- Une page patiente 15 s pour s’ouvrir et 20 s en silence. C’est ce délai qui fait les 21 s d’un pod figé ; plus court, il couperait des pages dont la réponse est seulement lente.
+- Une page patiente 15 s pour s’ouvrir et 20 s en silence. **C’est ce délai qui fait les 21 à 23 s d’un pod figé ou isolé** ; le tableau, lui, change de pod en 5 s environ. Il n’est pas raccourci : un redémarrage de la base dure jusqu’à 11 s, et ferait se reconnecter toutes les pages à la fois.
 
 ## Revue
 
-Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bloquant. Les constats importants sont corrigés ci-dessus. Restent notés : les places du port interne avant authentification, la base fournie à plusieurs pods, et l’accord humain sur les risques, que personne n’a encore donné.
+Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bloquant. Les constats importants sont corrigés ci-dessus. Restent notés : les places du port interne avant authentification, la base fournie à plusieurs pods, et l’accord humain sur les risques, que personne n’a encore donné. L’étape `0005` a eu sa propre revue : rien de bloquant ; le retour arrière au-delà de 16 pods est écrit dans le guide.
 
 ## Limites
 

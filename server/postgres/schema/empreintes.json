@@ -7,6 +7,8 @@
  "0003-secrets-et-limites.sqlite.json": "c1392de8cc20a9b3dc2853b9e1febcc471b27931e8a0cd0e721162ae3d72b41a",
  "0004-ateliers.sql": "b660dddde246a6af5ca74a4dc551e8b98faea2c642976752b2c8df7455097af3",
  "0004-ateliers.sqlite.json": "beba351a76d9a8f5a1bc467339fc6fbea6bb77f2b7d1389598a80dcdb9eea3b3",
+ "0005-places.sql": "e8c1d3db8fbb5b808ab4fefd4660f228527e8f978cb87001b6e58105d731c517",
+ "0005-places.sqlite.json": "c1392de8cc20a9b3dc2853b9e1febcc471b27931e8a0cd0e721162ae3d72b41a",
  "application-administration.sql": "82812a861fc29de0b71e5d31b0b805fc80d671a29ce6c87389951e19e38ec38c",
  "application-administration.sqlite.json": "7b3028366c74b185b0bccefd755bc2aee802060d9789ff77b3241a2a7dcf6dd1",
  "facilitator-lock-v3.sql": "804a40ffa843bf3ee40e3799cb3895bb71491dd25497b59d8488ce3c8e887da9",

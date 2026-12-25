@@ -27,6 +27,8 @@ const entry = 20_000;
 const tasks = 'service:tasks';
 /** Un nom de tâche n’est jamais un tableau, d’où qu’il vienne : personne ne prend ni ne rend la tâche de fond par une adresse. */
 const isBoard = subject => !String(subject).startsWith('service:');
+/** Pods ensemble, mise à jour comprise, sans réglage contraire. Le schéma en admet 64. */
+const testedPods = 16;
 const podName = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u;
 
 /**
@@ -40,21 +42,23 @@ export function podSettings(env) {
   if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('MONAPP_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
   if (!podName.test(env.MONAPP_POD_NAME ?? '')) throw wrong('MONAPP_POD_NAME doit donner le nom du pod.');
   if (!isIP(env.MONAPP_POD_IP ?? '') || /^[0:.]+$/u.test(env.MONAPP_POD_IP)) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
-  return { name: env.MONAPP_POD_NAME, address: env.MONAPP_POD_IP, port };
+  const most = env.MONAPP_PODS_MAX || String(testedPods);
+  if (!/^\d{1,2}$/u.test(most) || Number(most) < 2 || Number(most) > 64) throw wrong('MONAPP_PODS_MAX attend un nombre de 2 à 64 ; 16 sans réglage.');
+  return { most: Number(most), name: env.MONAPP_POD_NAME, address: env.MONAPP_POD_IP, port };
 }
 
 /**
  * Fait entrer ce pod, et ne revient qu’une fois reconnu ; sinon lève une erreur (`pods_full`, `pod_name_taken`, `postgres_unreachable`…).
  * `onFailed(error)` : le fil du bail s’est arrêté, ce processus ne peut plus servir.
  */
-export function openPods(database, { name, address, port }, { onFailed = () => {}, silence = longestSilence, report = error => console.error('MonApp pods:', error.code ?? error.name) } = {}) {
+export function openPods(database, { name, address, port, most = testedPods }, { onFailed = () => {}, silence = longestSilence, report = error => console.error('MonApp pods:', error.code ?? error.name) } = {}) {
   const { port1: line, port2 } = new MessageChannel();
   const state = new BigInt64Array(new SharedArrayBuffer(32)); // Échéance du bail en millisecondes, messages envoyés, dernier signe de vie du fil principal, numéro du pod.
   const beat = () => Atomics.store(state, 2, process.hrtime.bigint() / 1_000_000n);
   beat();
   const pulse = setInterval(beat, 1000).unref();
   const worker = new Worker(new URL('./postgres/pod-heart.mjs', import.meta.url), {
-    workerData: { port: port2, location: postgresLocation(database), name, address, door: port, life: leaseLife, beat: leaseBeat, silence, state }, transferList: [port2], execArgv: [], env: {},
+    workerData: { port: port2, location: postgresLocation(database), name, address, door: port, most, life: leaseLife, beat: leaseBeat, silence, state }, transferList: [port2], execArgv: [], env: {},
   });
   const news = createPodNews();
   const leases = new Map(); // Tableau ou tâche → numéro de bail, ce que le fil du bail a confirmé.
