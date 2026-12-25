@@ -175,6 +175,32 @@ describe('au-delà d’un tableau', { concurrency: 3 }, () => {
     assert.ok(news.length && !JSON.stringify(news).includes('Renommée'));
   });
 
+  test('des sous-groupes ouverts dans un autre pod empêchent l’archivage en lot et le modèle ; un tableau seulement ouvert ailleurs, non', options, async t => {
+    const { base, servers: [a, b], people: [owner] } = await pods(t);
+    const frames = [0, 1].map(at => ({ id: randomUUID(), type: 'frame', x: at * 500, y: 0, w: 400, h: 300, text: `Cadre ${at}` }));
+    const board = (await made(a, owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: frames })).board.id;
+    const other = (await made(b, owner, '/api/boards', 'POST', { name: 'Autre' })).board.id;
+    const page = await member(a, board, owner.cookie);
+    assert.equal(await holder(base, board), 'pod-a');
+    const headers = { 'X-MonApp-Account': owner.id };
+    const archive = server => call(server, owner, '/api/boards/native-archive-batch', 'POST', { boardIds: [board, other] }, headers);
+    const publish = server => call(server, owner, '/api/templates', 'POST', { requestId: randomUUID(), boardId: board, name: 'Modèle', description: '', category: 'planning' }, headers);
+    for (const server of [a, b]) assert.equal((await archive(server)).status, 200);
+    page.send({ type: 'breakout-start', draftScope: page.scope, rooms: frames.map(({ id }, at) => ({ frameId: id, name: `Groupe ${at}` })), assignments: [], lockNavigation: false });
+    const { session } = await page.next(({ type, session: shown }) => type === 'breakout-state' && shown);
+    const refused = await Promise.all([a, b].map(archive));
+    assert.ok(refused[0].status >= 400);
+    assert.deepEqual([refused[1].status, refused[1].data], [refused[0].status, refused[0].data]);
+    for (const server of [a, b]) assert.equal((await publish(server)).data.code, 'template_private_round');
+    page.inbox.length = 0;
+    page.send({ type: 'breakout-stop', draftScope: page.scope, id: session.id });
+    await page.next(({ type, session: shown }) => type === 'breakout-state' && !shown);
+    for (const server of [a, b]) assert.equal((await archive(server)).status, 200);
+    assert.equal((await publish(b)).status, 201);
+    // Lire ne prend pas le tableau.
+    assert.equal(await holder(base, board), 'pod-a');
+  });
+
   test('un appel entre deux personnes passe d’un pod à l’autre, s’arrête avec son pod et reprend sur l’autre', options, async t => {
     const { base, servers: [a, b], people: [owner, mila] } = await pods(t, { MONAPP_BOARD_CALLS: '1' });
     const board = (await made(a, owner, '/api/boards', 'POST', { name: 'Appel' })).board.id;
