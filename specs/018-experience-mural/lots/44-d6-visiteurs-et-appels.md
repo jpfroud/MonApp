@@ -2,7 +2,7 @@
 
 [Étape D](44-d-plusieurs-pods.md) · [D4, relais](44-d4-relais.md) · [ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md)
 
-**Un visiteur, un public ou une copie liée fonctionnent quel que soit le pod.** Avec un seul pod, rien ne change. Plusieurs pods restent refusés hors essai.
+**Un visiteur, un public ou une copie liée fonctionnent quel que soit le pod.** Avec un seul pod, rien ne change. Plusieurs pods demandent un réglage explicite de l’exploitation (D8).
 
 ## Ce que cela garantit
 

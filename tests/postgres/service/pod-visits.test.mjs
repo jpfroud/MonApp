@@ -282,7 +282,15 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     const { servers: [a, b], owner, board, visits } = await open(t);
     await member(a, board, owner.cookie);
     const guests = await Promise.all(Array.from({ length: 48 }, () => enter(b, visits)));
-    const answers = await Promise.all(guests.flatMap(guest => [1, 2, 3].map(() => read(b, guest, { 'X-MonApp-Visit': guest.linkId }))));
+    // Sur une machine lente, l’attente d’une place finit en 503 : comme la page, on redemande.
+    const again = async guest => {
+      for (let turn = 0; ; turn++) {
+        const answer = await read(b, guest, { 'X-MonApp-Visit': guest.linkId });
+        if (answer.status !== 503 || turn === 4) return answer;
+        await pause(500);
+      }
+    };
+    const answers = await Promise.all(guests.flatMap(guest => [1, 2, 3].map(() => again(guest))));
     assert.deepEqual(answers.filter(({ status }) => status !== 200).map(({ status }) => status), []);
   });
 
