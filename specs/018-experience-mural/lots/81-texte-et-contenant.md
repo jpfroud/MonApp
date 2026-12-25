@@ -69,4 +69,10 @@ Chromium sans carte graphique, avant puis après.
 | 1 500 post-it, zoom : 95 % des images sous | 33,3 ms | 16,8 à 33,3 ms |
 | 20 post-it tirés ensemble : image médiane | 16,7 ms | 16,7 ms |
 | 20 post-it tirés ensemble : calcul du geste entier | 0,85 à 0,92 s | 0,49 à 0,53 s |
+| 20 formes étirées ensemble : image médiane, calcul du geste entier | sans objet | 16,7 ms ; 0,29 s |
 
+## Contrôles
+
+- Essais : `canvas-sticky-text-scale` et `canvas-selection-stretch` (deux personnes, Maj, côté, liaison, téléphone, formats), plus les essais unitaires de composition, d'échelle, de mouvement et de conversion.
+- Une série large sur Chromium : 133 fichiers, 774 essais réussis. Les échecs dus au lot sont corrigés ; deux restent, déjà présents sur la branche distante avant ce lot : `canvas-sticky-sketch` et `canvas-sticky-sequence-input` (au toucher). Ils viennent du recadrage de la note suivante introduit par `d6494598` (lot 79).
+- Deux relectures indépendantes, aucun point bloquant ; points importants corrigés, sauf la police système de Mac et Windows, à regarder sur ces machines.
