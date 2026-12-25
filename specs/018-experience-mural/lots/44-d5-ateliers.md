@@ -71,6 +71,12 @@ Quatre passes de sécurité par un agent indépendant, en lecture seule. **Avis 
 - **À accepter par le propriétaire** : la première limite ci-dessous.
 
 
+## Contrôles
+
+- **Suite complète sur PostgreSQL**, après la fusion avec D1, D3 et D6 : 3 777 essais, 3 714 réussis, 58 ignorés, les 5 écarts attendus.
+- **Navigateurs** : 17 parcours sous Chromium, Firefox et WebKit, 360 réussis. Un seul échec, sous WebKit et sans lien (annuler pendant une coupure), réussi rejoué seul. Après la dernière fusion, seuls les deux parcours de reprise ont été rejoués : 42 réussis.
+- Types, textes, construction, secrets : bons. Étape `0004` gelée.
+
 ## Décisions prises en autonomie
 
 - **30 s d’attente.** Plus long que la reprise d’un pod tué (5 s). Conséquence : si l’animateur perd son réseau, les participants restent en présentation jusqu’à 30 s au lieu d’en sortir aussitôt. Autre option : terminer tout de suite, mais chaque micro-coupure casse l’atelier. Retour : `returnDelay`.
