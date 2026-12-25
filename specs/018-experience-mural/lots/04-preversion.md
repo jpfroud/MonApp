@@ -311,7 +311,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la neuvième, `7fcf24da`, dont les contrôles finissent.
+Modèle à suivre : la neuvième, `aa058e7f`, dont les contrôles finissent.
 
 1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
