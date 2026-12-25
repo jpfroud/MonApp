@@ -8,7 +8,7 @@ import { WidthControl } from '../object-bar/LineControls';
 import ColorControl from '../object-bar/ColorControl';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
-import { defaultStickyDimensions, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
+import { defaultStickyDimensions, nextStickyX, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
 import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
 import type { PrivateMode } from './use-private-mode';
@@ -65,8 +65,10 @@ function movedEnd(note: PrivateNote, end: number, dx: number, dy: number): Parti
   return { ...box, object: { ...note.object!, points: placed } };
 }
 
-function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null;
-  drawing: PrivateDrawing; zoom: number; paper?: BoardPaper }) {
+function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, follow }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null;
+  drawing: PrivateDrawing; zoom: number; paper?: BoardPaper;
+  /** Ouvre à la saisie le post-it suivant. */
+  follow: (note: PrivateNote) => void }) {
   const selected = mode.selectedId === note.id;
   const editing = mode.editingId === note.id && !readOnly && (isWritable(note) || isPrivateTable(note) && note.object?.text !== undefined);
   const { endTyping } = mode;
@@ -164,6 +166,11 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     if (editing) {
       event.stopPropagation();
       if (event.key === 'Escape' || event.key === 'Enter' && command) { event.preventDefault(); endEditing(true); }
+      // Comme sur le tableau : un post-it écrit ouvre le suivant, un post-it vide rend la touche au navigateur.
+      else if (event.key === 'Tab' && !event.shiftKey && !command && !event.altKey && !note.object && note.text.trim()) {
+        event.preventDefault();
+        if (!event.repeat) follow(note);
+      }
       return;
     }
     if (event.target !== root.current) return;
@@ -231,7 +238,7 @@ function duplicate(mode: PrivateMode, note: PrivateNote) {
 }
 
 /** Notes de cette personne et contours des autres, posés dans le repère du tableau. */
-export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper, areas }: {
+export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper, areas, occupied, reveal }: {
   mode: PrivateMode; surface: () => HTMLElement | null;
   /** Faux pendant qu’un autre outil est armé : les clics vont au tableau. */
   interactive: boolean; readOnly: boolean;
@@ -241,6 +248,10 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   paper?: BoardPaper;
   /** Zones peintes du tableau : un texte privé se lit sur celle qu’il recouvre. */
   areas: readonly BoardObject[];
+  /** Objets communs que la note suivante évite. */
+  occupied: () => readonly BoardObject[];
+  /** Fait glisser la vue si la note suivante n’y tient pas en entier. */
+  reveal: (box: Box) => void;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { selectedId, select } = mode;
@@ -265,11 +276,19 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
     return () => document.removeEventListener('pointerdown', leave, true);
   }, [selectedId, select]);
 
+  function follow(note: PrivateNote) {
+    const x = nextStickyX(asObject(note), [...occupied(), ...privateObjects(mode.notes, mode.outlines)]);
+    const next = { ...note, id: crypto.randomUUID(), x: Math.round(x), text: '' };
+    if (!mode.add([next])) return;
+    mode.select(next.id, true);
+    reveal(next);
+  }
+
   return <div ref={layer} className="private-notes" data-inert={!interactive || undefined}>
     {mode.outlines.map((outline, index) => <div key={index} className="private-outline" data-testid="private-outline" aria-hidden="true"
       style={{ left: outline.x, top: outline.y, width: outline.w, height: outline.h }}/>)}
     {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface} drawing={drawing} zoom={zoom}
-      paper={paper && paperUnder(asObject(note), areas, paper)}/>)}
+      paper={paper && paperUnder(asObject(note), areas, paper)} follow={follow}/>)}
   </div>;
 }
 

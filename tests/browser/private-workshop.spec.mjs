@@ -999,3 +999,37 @@ test('during a round, typing on the outline of another person writes nothing and
     expect(await read(owner)).toMatchObject({ revision: common.revision, objects: common.objects });
   });
 });
+
+// Vu à la main : Tab menait au minuteur, et l’idée suivante, prise pour des raccourcis, se perdait.
+test('Tab chains private notes as on the board, and leaves an empty one without adding another', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    const { page } = member;
+    const saved = async () => (await read(member, '/private-workshop')).notes;
+    await startRound(owner.page);
+    await expect(bar(page)).toBeVisible();
+    await page.getByTestId('board-canvas').dblclick({ position: { x: 1000, y: 500 } });
+    await expect(field(page)).toBeFocused();
+    for (const text of ['Première idée', 'Deuxième idée', 'Troisième idée']) {
+      await page.keyboard.type(text);
+      await expect(field(page)).toHaveValue(text);
+      await page.keyboard.press('Tab');
+      await expect(field(page)).toHaveValue('');
+      await expect(field(page)).toBeFocused();
+    }
+    await expect(mine(page)).toHaveCount(4);
+    // La série avance vers la droite, sur la même ligne, et la dernière note reste entière à l’écran.
+    const boxes = await mine(page).evaluateAll(notes => notes.map(note => { const { x, y, right } = note.getBoundingClientRect(); return { x, y, right }; }));
+    for (const [index, box] of boxes.entries()) if (index) {
+      expect(box.x).toBeGreaterThan(boxes[index - 1].right);
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThanOrEqual(1);
+    }
+    expect(boxes.at(-1).right).toBeLessThanOrEqual(1440);
+    // Vide, la dernière note rend la touche au navigateur : aucune note de plus.
+    await page.keyboard.press('Tab');
+    await expect(field(page)).toHaveCount(0);
+    await expect(mine(page)).toHaveCount(4);
+    await expect.poll(async () => (await saved()).map(note => note.text).filter(Boolean).sort()).toEqual(['Deuxième idée', 'Première idée', 'Troisième idée']);
+    await expect(outlines(owner.page)).toHaveCount(4);
+  });
+});

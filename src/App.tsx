@@ -170,7 +170,7 @@ import { byPeriod, formatMoment } from './account/inbox-periods';
 import { markAnswersSeen, waitingNotices } from './account/seen-answers';
 import { roleNames } from './sharing/access';
 import { useBoardModule } from './use-board-module';
-import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
+import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from './BoardContextMenu';
 import BoardReactions, { liveReactionChoices, reactionChoices, ReactionsPicker } from './BoardReactions';
 import { useReactionSender } from './live-reactions';
 import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions';
@@ -15023,6 +15023,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!event.repeat) focusBoardSurface();
         return;
       }
+      if (!event.isComposing && selectsWholeBoard(event)) {
+        event.preventDefault();
+        focusBoardSurface();
+        if (!event.repeat) canvasPlacement.current?.selectAll(event.shiftKey);
+        return;
+      }
       const removal = event.key === 'Delete' || event.key === 'Backspace';
       if (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body)) {
         if (removal) event.preventDefault();
@@ -15067,7 +15073,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
       }
-      if (canvasFocused && canReplicateContent && !sharedCanvas && event.ctrlKey !== event.metaKey
+      if (canReplicateContent && !sharedCanvas && event.ctrlKey !== event.metaKey
         && !event.altKey && !event.shiftKey && !event.isComposing && !event.getModifierState('AltGraph') && event.key.toLowerCase() === 'e') {
         event.preventDefault();
         if (!event.repeat) openExport();
@@ -21621,7 +21627,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
-              paper={surfaceLook} areas={areas}/>}
+              paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
           </>}
           worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
@@ -21844,13 +21850,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
               onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>{t('Quitter mon groupe')}</button>
           </div>}
+          {!presenting && !navigationFrame && editorRole && breakoutSession && <BreakoutNotice session={breakoutSession} open={openBreakoutFrames}/>}
           {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
             accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
             followed={following ? { ...peers.find(peer => peer.userId === following.userId), name: following.name, held: viewIsHeld } : undefined}
             stop={() => { resumeNavigation(); focusBoardSurface(); }} leave={() => { leaveHeldView(); focusBoardSurface(); }}
             followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
             hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
-          {!presenting && !navigationFrame && editorRole && breakoutSession && <BreakoutNotice session={breakoutSession} open={openBreakoutFrames}/>}
               ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
             release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">

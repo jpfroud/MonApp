@@ -7,7 +7,7 @@ import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
 import { acceptsVote, voteText } from '../../server/voting-objects.mjs';
-import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
+import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { heldLeaveNotice } from '../board-panels/follow-state';
@@ -431,6 +431,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       const modified = event.ctrlKey || event.metaKey;
       const altGraph = event.getModifierState('AltGraph');
       if (altKey && !modified && !shiftKey && !altGraph && (key === '=' || code === 'Equal')) return act(focusCanvas);
+      if (selectsWholeBoard(event)) return act(() => { focusCanvas(); placement.current?.selectAll(shiftKey); });
       if (blocksCanvasShortcuts(target)) {
         if (key === 'Delete' || key === 'Backspace') event.preventDefault();
         return;

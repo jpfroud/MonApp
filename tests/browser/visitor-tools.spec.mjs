@@ -1018,3 +1018,29 @@ for (const width of [1440, 390]) test(`« Plus d’outils » ne se montre à un 
     await offers();
   });
 });
+
+for (const width of [1440, 390]) test(`le premier cadrage d’un visiteur ne cache rien sous sa barre d’outils, à ${width} px`, async ({ browser }) => {
+  const objects = ['Accueil', 'Freins', 'Pistes', 'Actions'].map((text, index) => ({ id: newId(), type: 'sticky', text, x: index * 1200, y: 0, w: 900, h: 900, color: '#fff1a5' }));
+  const board = await visitorBoard(browser, { objects, startView: null, viewport: { width, height: 844 } });
+  try {
+    const guest = await board.open(width === 390 ? { hasTouch: true, isMobile: true } : {});
+    await enterVisit(guest, (await board.link()).address);
+    await expect(visitorTool(guest, 'sticky')).toBeEnabled();
+    /** Premier point de la rangée des notes, à l’écran, d’après les pixels du tableau ; et le bord des barres. */
+    const free = () => guest.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="board-canvas"]');
+      const { data, width, height } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      const scale = canvas.getBoundingClientRect().width / width;
+      let left = width, bottom = 0;
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        if (data[at] > 250 && data[at + 1] > 235 && data[at + 1] < 246 && data[at + 2] < 175) { left = Math.min(left, x); bottom = Math.max(bottom, y); }
+      }
+      const bar = document.querySelector('.board-toolbar').getBoundingClientRect();
+      return bar.width < bar.height ? left * scale - bar.right : bar.top - bottom * scale;
+    });
+    await expect.poll(free).toBeGreaterThan(0);
+    await guest.getByRole('button', { name: /^Tout afficher/u }).click();
+    await expect.poll(free).toBeGreaterThan(0);
+  } finally { await board.close(); }
+});
