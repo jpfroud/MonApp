@@ -29,7 +29,7 @@
 | Routes et liaison des visiteurs (`visits_unavailable`) | Servies par le pod du tableau. Le refus n’existe plus |
 | Public d’une activité | Servi par chaque pod |
 | Second tableau tenu ailleurs | La seule écriture concernée, la grille d’une copie liée, va au pod de l’origine |
-| Archivage en lot : un tableau ouvert ailleurs compte comme occupé | Gardé pour l’instant : ce pod ne sait pas si des sous-groupes travaillent là-bas. D5 l’enregistre en base ; le refus se retire dès que D5 est poussée |
+| Archivage en lot : un tableau ouvert ailleurs compte comme occupé | Retiré : les sous-groupes se lisent en base (D5), et encore une fois juste avant de rendre l’archive |
 | Indications hors d’un tableau | Reçues partout |
 | Appel entre personnes, terminé à la cession | Toujours terminé, et annoncé |
 | Appels de groupe : démarrage refusé | Gardé, seulement s’ils sont allumés (`MONAPP_BOARD_GROUP_CALLS=1`) |
@@ -69,10 +69,17 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 | 48 visites, 144 lectures ensemble par l’autre pod | Toutes servies |
 | Tableau inoccupé rouvert sans cesse | La limite par adresse finit par refuser |
 | Pod de l’origine figé, personne sans droit sur elle | 404 aussitôt |
+| Sous-groupes ouverts sur un pod, archive et modèle demandés aux deux | Même refus partout ; rendus dès la fin des sous-groupes, le tableau reste sur son pod |
 | Appel coupé, dans un vrai navigateur | Message affiché, micro éteint, appel repris |
-@NAVIGATEURS@
+| Visiteurs, public d’une activité et appels : 22 fichiers sous trois moteurs | Chromium 177 sur 177. Firefox et WebKit : 173 réussis, 3 ignorés, 1 échec chacun |
+| Après la fusion de D3 et D5 : 7 de ces fichiers | Chromium 71 sur 71 ; Firefox 68 réussis et 3 ignorés ; WebKit 67 réussis, 3 ignorés, 1 échec |
+| Suite entière du produit, avec D1, D3 et D5 | 3 715 réussis, 58 ignorés, 5 échecs : les écarts SQLite attendus |
 
-Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. @RELECTURE@
+Trois essais navigateur échouent par moments quand la machine est chargée : `visitor-outage:109`, `visitor-outage:215` et `languages-visitors:18`. Joué en même temps dans les mêmes conditions, le code d’avant D6 échoue aussi à ces trois endroits. `visitor-live` a échoué plus souvent avec le nouveau code quand les deux versions saturaient la machine (7 fois sur 10 contre 2) ; joué au calme, il passe 42 fois sur 42, contre 41 sur 42 avant.
+
+En CI, « visite retirée alors que la page se fermait » a échoué une fois (passe 51743859543). C’était une course de l’essai : le système avait déjà absorbé les octets que l’essai voulait laisser en file. Avec une file vide, l’essai donne le même résultat et aucun octet ne part après le retrait ; avec une file, la coupure est immédiate (34 fois sur 34). D3 a rendu l’essai stable (408a928f).
+
+Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. Une dernière relecture des corrections ne trouve rien de nouveau, critique ou important.
 
 ## Limites
 
@@ -81,13 +88,12 @@ Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses d
 - Un pod porte au plus 1 024 pages de visite tenues par d’autres.
 - Aucun essai sur un vrai cluster.
 - Des visites complices sur six liens peuvent prendre toutes les places d’envoi des visiteurs d’un pod. Les membres n’en souffrent pas.
+- Un visiteur qui ouvre un grand tableau tenu ailleurs, en même temps que toute une salle, peut lire « momentanément indisponible » après 3 s d’attente ; il doit alors réessayer lui-même.
 - Une page de visite peut recevoir quelques refus 503 pendant qu’un pod mort est remplacé ; elle réessaie.
-- **Modèle publié depuis un tableau ouvert ailleurs** : tant que D5 n’est pas poussée, des sous-groupes en cours là-bas ne l’empêchent pas.
-- **Nouvelle version automatique** : si un autre pod la crée, la liste ouverte chez le propriétaire se met à jour à la prochaine lecture.
+- **Nouvelle version automatique** : si un autre pod la crée, la liste ouverte chez le propriétaire se met à jour à la prochaine lecture. Aucun droit n’en dépend.
 
 ## Décisions prises en autonomie
 
 - **Le public ne passe pas par le relais** : 2 000 répondants le rempliraient, et rien ne dépend d’une salle.
 - **L’appel ne se rétablit pas seul** : rallumer un micro sans geste de la personne surprendrait.
 - **Un étranger reçoit le même 404 sur tous les pods**, y compris quand une route commence à écrire avant de vérifier son droit.
-- **L’archivage en lot reste prudent** jusqu’à D5 : refuser à tort vaut mieux que livrer un travail privé.
