@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createAuth } from '../../server/auth.mjs';
 import { createStore } from '../../server/store.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const issuer = 'https://identity.example.test';
@@ -27,7 +28,7 @@ function browser() {
 function fixture(t, path = ':memory:') {
   const store = createStore(path);
   t.after(() => store.close());
-  const auth = createAuth(store, { secureCookies: true, authRateLimit: true, clientAddress: () => '192.0.2.1' });
+  const auth = createAuth(store, { secureCookies: true, authRateLimit: true, limits: memoryLimits(Date.now), clientAddress: () => '192.0.2.1' });
   const complete = (claims, confirmation, { request, response } = browser()) =>
     auth.completeOidcLogin(request, response, claims, confirmation);
   async function local(email) {

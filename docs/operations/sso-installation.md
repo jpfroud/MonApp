@@ -6,8 +6,8 @@ Canevif utilise un fournisseur **OpenID Connect** par instance. Commencer en pr�
 
 | Mode | Docker Compose | OpenShift | À l’ouverture de Canevif sans session |
 |---|---|---|---|
-| Manuel, par défaut | `MONAPP_OIDC_AUTO_LOGIN=0` ou variable absente | Sans `--auto-login` | Choix entre le mot de passe et le bouton SSO. La connexion SSO exige une association préalable. |
-| Automatique | `MONAPP_OIDC_AUTO_LOGIN=1` | Ajouter `--auto-login` au rendu OIDC | Redirection vers le fournisseur. Sa session existante peut suffire pour revenir à **Mes tableaux**. Un premier accès peut créer un compte. |
+| Manuel, par défaut | `MONAPP_OIDC_AUTO_LOGIN=0` ou variable absente | Variable absente des réglages | Choix entre le mot de passe et le bouton SSO. La connexion SSO exige une association préalable. |
+| Automatique | `MONAPP_OIDC_AUTO_LOGIN=1` | `MONAPP_OIDC_AUTO_LOGIN=1` dans les réglages | Redirection vers le fournisseur. Sa session existante peut suffire pour revenir à **Mes tableaux**. Un premier accès peut créer un compte. |
 
 **Avant d’activer le mode automatique**, limiter chez le fournisseur les personnes autorisées à utiliser ce client. Le bouton SSO du mode automatique utilise les mêmes règles de création de compte que la redirection. Prévoir un essai du mot de passe local sur `https://tableau.example.test/?login=local` en remplaçant l’hôte par le vôtre.
 
@@ -33,37 +33,34 @@ Les points d’autorisation, d’échange du code et de clés doivent être sur 
 
 Le secret du client reste dans le coffre de l’organisation. Le faire livrer par le dispositif de secrets du site. Le fichier monté contient une seule valeur UTF-8 de 1 à 4 096 octets, sans BOM, espace de bord ou caractères de contrôle, avec un éventuel LF ou CRLF final. Ne jamais le joindre à un ticket, le mettre dans Git, le donner à l’agent ou le passer en argument. L’ancien réglage `MONAPP_OIDC_CLIENT_SECRET` et le nouveau `MONAPP_OIDC_CLIENT_SECRET_FILE` sont exclusifs.
 
-## 2. Déployer sur OpenShift
+## 2. Déployer sur OpenShift ou Kubernetes
 
-Partir du modèle et du répertoire `openshift` de la **même préversion** que l’image Linux amd64. Utiliser Node 24 pour le rendu. Le guide de la préversion décrit le transfert vers le registre et la récupération du digest. Le projet cible doit posséder un Secret Opaque, par exemple `canevif-oidc`, avec la clé **client-secret**. Son nom doit être distinct des Secrets d’appels. L’équipe d’exploitation le provisionne indépendamment des manifestes.
+Partir du dossier `kubernetes` de la **même préversion** que l’image. L’équipe d’exploitation crée dans le projet le Secret Opaque `canevif-oidc`, avec la clé **client-secret**, à part des manifestes. Puis, dans [votre copie de `kubernetes/exemple/`](../../kubernetes/README.md#openshift) :
 
-Depuis le répertoire contenant `openshift/` et `server/`, fournir dans le shell les variables non sensibles suivantes. `IMAGE_REPOSITORY` désigne le dépôt sans tag, `IMAGE_SHA256` le digest du registre sans son préfixe, `ROUTE_HOST` le nom DNS sans schéma, `STORAGE_CLASS` la classe du PVC, `OIDC_ISSUER` et `OIDC_CLIENT_ID` les valeurs enregistrées. Les exemples utilisent Bash. Contrôler le projet actif avant l’admission.
-
-La commande ci-dessous prépare le **mode manuel**. Pour le **mode automatique**, ajouter `--auto-login` juste après `--secret-name canevif-oidc`, avant la barre de continuation. Le script écrit `MONAPP_OIDC_AUTO_LOGIN` dans le Deployment avec la valeur `0` ou `1`. La variable du shell ne pilote pas le rendu OpenShift.
-
-```bash
-set -euo pipefail
-oc project -q
-oc process --local -o json -f openshift/monapp-template.json \
-  -p "IMAGE_REPOSITORY=$IMAGE_REPOSITORY" -p "IMAGE_SHA256=$IMAGE_SHA256" \
-  -p "ROUTE_HOST=$ROUTE_HOST" -p "STORAGE_CLASS=$STORAGE_CLASS" \
-  > base.json
-node openshift/render-oidc.mjs --issuer "$OIDC_ISSUER" \
-  --client-id "$OIDC_CLIENT_ID" --secret-name canevif-oidc \
-  < base.json > canevif-oidc.json
-oc apply --dry-run=server -f canevif-oidc.json
+```yaml
+components:
+  - ../components/sso
+  - ../components/adresse
+configMapGenerator:
+  - name: canevif
+    behavior: merge
+    literals:
+      - MONAPP_PUBLIC_ORIGIN=https://canevif.exemple.fr
+      - MONAPP_OIDC_ISSUER=https://identite.exemple.fr/realms/canevif
+      - MONAPP_OIDC_CLIENT_ID=canevif
+      # - MONAPP_OIDC_AUTO_LOGIN=1          # mode automatique
+      # - MONAPP_PASSWORD_REGISTRATION=0    # plus de compte par mot de passe
 ```
 
-Sur une installation existante, reprendre exactement la capacité du PVC, les IP du proxy et les paramètres des liens invités déjà retenus lors du rendu de `base.json`. Le modèle utilise les valeurs par défaut pour les paramètres facultatifs omis. Si les appels de groupe sont activés, appliquer leur rendu avant le rendu OIDC. Le rendu OIDC contrôle la structure du modèle livré. Appliquer les personnalisations d’exploitation approuvées après cette étape et relire le manifeste final.
-
-Le rendu ajoute un seul montage en lecture seule sur le conteneur `monapp`. La clé obligatoire se trouve dans `/run/secrets/canevif-oidc/client-secret`. Le serveur lit le fichier au démarrage. Vérifier que l’UID attribué peut le lire via son groupe et que le PVC est accessible. L’admission à blanc ne garantit ni la présence du Secret ni la validité des identifiants. Après validation du projet, de la sauvegarde et du manifeste par l’exploitation, appliquer le fichier **canevif-oidc.json**. Conserver une seule réplique.
-
 ```bash
-oc apply -f canevif-oidc.json
-oc rollout status deployment/monapp
+oc apply -k kubernetes/chez-nous --dry-run=server
+oc apply -k kubernetes/chez-nous
+oc -n canevif rollout status deployment/monapp
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/health"
 curl --fail --silent --show-error "https://$ROUTE_HOST/api/auth/oidc/config"
 ```
+
+La clé se monte en lecture seule dans `/run/secrets/canevif-oidc/client-secret`, pour le seul conteneur `monapp`, qui la lit au démarrage. Après son remplacement, redémarrer Canevif. L’essai à blanc ne garantit ni la présence du Secret ni la validité des identifiants. Sur une installation existante, garder la taille et la classe des volumes, les adresses des routeurs et les réglages des liens visiteurs.
 
 ## 3. Déployer avec Docker Compose
 
@@ -111,7 +108,7 @@ Dans les deux modes, vérifier qu’un lecteur reste lecteur, qu’un utilisateu
 Par défaut, une personne peut encore créer un compte avec une adresse et un mot de passe, à côté du SSO : l’adresse n’est pas vérifiée, et ce compte échappe à l’annuaire. **Avec le SSO, fermer cette inscription.**
 
 1. Créer d’abord un compte local de secours et garder son mot de passe dans le coffre. Il entre par `/?login=local`, même si le fournisseur est en panne.
-2. Sur OpenShift, ajouter `--close-registration` à la commande `render-oidc.mjs`. Sur Compose, exécuter `export MONAPP_PASSWORD_REGISTRATION=0`. Toute valeur autre que `0` ou `1` bloque le démarrage.
+2. Sur OpenShift, ajouter `MONAPP_PASSWORD_REGISTRATION=0` aux réglages. Sur Compose, exécuter `export MONAPP_PASSWORD_REGISTRATION=0`. Toute valeur autre que `0` ou `1` bloque le démarrage.
 3. Vérifier que `/api/auth/oidc/config` contient `"registration":false`, que la page de connexion ne propose plus **Créer un compte** ni le tableau d’exemple, et que le compte de secours entre.
 
 Les comptes existants gardent leur mot de passe et leurs tableaux. Une invitation ne crée pas de compte : la personne invitée se connecte d’abord par le SSO. Une version antérieure de Canevif ignore ce réglage et rouvre l’inscription. Pour revenir en arrière, retirer l’option ou remettre `1`.

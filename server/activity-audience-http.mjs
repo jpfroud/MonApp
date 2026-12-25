@@ -9,7 +9,6 @@ const budgets = Object.freeze({
   issue: [12, 144], join: [2400, 12_000], invalid: [30], read: [64_000, 240_000], answer: [12_000, 48_000],
   leave: [2400, 12_000], member: [120, 24_000],
 });
-const keysPerAction = 4096;
 const windowMs = 60_000;
 const rateLimited = () => new RequestError(429, 'rate_limited', 'Réessayez dans une minute.');
 
@@ -60,40 +59,35 @@ export function audienceCookie(token, maxAgeSeconds) {
   return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
 }
 
-export function createAudienceRateLimits(now = Date.now) {
-  const actions = Object.fromEntries(Object.entries(budgets).map(([action, [perKey, globalLimit]]) =>
-    [action, { perKey, globalLimit, keys: new Map(), global: null, nextSweep: 0 }]));
-
-  function sweep(state, time) {
-    if (time < state.nextSweep) return;
-    state.nextSweep = Infinity;
-    for (const [key, entry] of state.keys) {
-      if (entry.until <= time) state.keys.delete(key);
-      else state.nextSweep = Math.min(state.nextSweep, entry.until);
-    }
+/** `limits` : celles de tous les pods (shared-limits.mjs). */
+export function createAudienceRateLimits(limits) {
+  const actions = Object.fromEntries(Object.entries(budgets).map(([action, [perKey, installation]]) => [action, {
+    own: limits.budget(`audience:${action}`, { most: perKey, window: windowMs, refuse: rateLimited }),
+    all: installation && limits.budget(`audience:${action}:all`, { most: installation, window: windowMs, refuse: rateLimited }),
+  }]));
+  async function limit(action, key) {
+    const { own, all } = actions[action];
+    all?.check(''); // Plafond commun atteint : une adresse de plus n’écrit plus rien.
+    const waited = await own.take(key);
+    return await all?.take('') || waited; // Vrai s’il a fallu attendre la base.
   }
-
-  return (action, key, { checkOnly = false } = {}) => {
-    const state = actions[action];
-    const time = now();
-    const existing = state.keys.get(key);
-    const local = existing?.until > time ? existing : null;
-    const global = state.global?.until > time ? state.global : null;
-    if ((local && local.count >= state.perKey) || (global && global.count >= state.globalLimit)) throw rateLimited();
-    if (!existing && state.keys.size >= keysPerAction) {
-      sweep(state, time);
-      if (state.keys.size >= keysPerAction) throw rateLimited();
-    }
-    if (checkOnly) return;
-    const until = time + windowMs;
-    if (local) local.count++;
-    else {
-      state.keys.set(key, { count: 1, until });
-      state.nextSweep = Math.min(state.nextSweep, until);
-    }
-    if (state.globalLimit !== undefined) {
-      if (global) global.count++;
-      else state.global = { count: 1, until };
+  /**
+   * Joue `work` en comptant les codes refusés, et eux seuls. `write` range le travail dans sa file ; il n’y entre qu’avec un essai en main, et
+   * recommence si une demande voisine l’a dépensé entre-temps.
+   */
+  limit.guess = async (key, write, work) => {
+    const { own } = actions.invalid;
+    for (;;) {
+      await own.ready(key);
+      const answer = await write(() => {
+        if (!own.has(key)) return undefined;
+        try { return { value: work() }; } catch (error) {
+          if (error instanceof RequestError && error.status === 404) own.charge(key, 1);
+          throw error;
+        }
+      });
+      if (answer) return answer.value;
     }
   };
+  return limit;
 }

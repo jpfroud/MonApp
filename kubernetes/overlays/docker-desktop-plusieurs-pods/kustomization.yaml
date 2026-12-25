@@ -1,0 +1,35 @@
+# PAS ENCORE : voir ../../components/plusieurs-pods. Pour essayer plus tard, sur un PC, l’ajout de pods et une mise à jour sans coupure.
+# L’autoscaler demande metrics-server, que Docker Desktop ne donne pas toujours : ../../README.md#plusieurs-pods-sur-docker-desktop.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: canevif
+resources: [../docker-desktop]
+components: [../../components/plusieurs-pods]
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: Service
+      metadata: { name: monapp }
+      spec: { sessionAffinity: ClientIP } # À la place du cookie d’une Route : ce PC reste sur un pod.
+  - patch: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: { name: monapp }
+      spec: { maxReplicas: 3 }
+  - patch: | # Tous les pods servent le même certificat : sans volume partagé, chacun fabriquerait le sien.
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-cles }
+      spec: { template: { spec: { containers: [{ name: cles, env: [{ name: CANEVIF_HTTPS_NOM, value: localhost }] }] } } }
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: monapp
+                env: [{ name: MONAPP_HTTPS_CERT_FILE, value: /run/secrets/canevif-https/tls.crt }, { name: MONAPP_HTTPS_KEY_FILE, value: /run/secrets/canevif-https/tls.key }]
+                volumeMounts: [{ name: canevif-https, mountPath: /run/secrets/canevif-https, readOnly: true }]
+            volumes: [{ name: canevif-https, secret: { secretName: canevif-https, optional: false, defaultMode: 0440 } }]

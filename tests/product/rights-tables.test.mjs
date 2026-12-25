@@ -18,7 +18,7 @@ const apart = {
     'organization_board_move_audit', 'scim_directory_audit', 'scim_group_audit', 'application_audit', 'board_space_moves', 'board_note_grant_receipts', 'board_note_grant_changes',
     'board_note_grant_management', 'board_sticky_unlock_requests', 'board_activity_audience_organization', 'board_visitor_link_organizations'],
   'une demande ou une invitation : le droit naît dans une autre table': ['board_access_requests', 'board_invites', 'organization_invites', 'organization_guest_invites', 'organization_join_requests',
-    'organization_openings', 'organization_ownership_offers', 'organization_reactivation_requests'],
+    'organization_openings', 'organization_ownership_offers', 'organization_reactivation_requests', 'cv_oidc_flows'],
   'le contenu ou l’état d’un seul tableau, tenu par le pod de sa salle': ['private_workshop_rounds', 'private_workshop_notes', 'private_workshop_anonymous_operations', 'board_facilitator_locks',
     'board_table_shared_views', 'board_retention_holds', 'board_activity_guest_responses', 'board_presentation_quiz_members', 'board_presentation_quiz_guest_run_uses',
     'board_presentation_quiz_guest_grant_uses', 'board_presentation_quiz_guest_cohorts', 'board_presentation_quiz_guest_enrollments', 'board_presentation_quiz_guest_ballot_speed',

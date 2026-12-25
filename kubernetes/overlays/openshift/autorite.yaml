@@ -1,0 +1,7 @@
+# Remplie par le cluster avec l’autorité qui signe le certificat de la base.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monapp-postgres-ca
+  labels: { app.kubernetes.io/name: monapp-postgres }
+  annotations: { service.beta.openshift.io/inject-cabundle: 'true' }

@@ -4,11 +4,12 @@ import { contracts } from './frozen.mjs';
 import { migrate, repairAdministration } from './installation.mjs';
 import { postgresLocation } from './location.mjs';
 
-const usage = `Usage, service arrêté, avec le compte propriétaire du schéma :
+const usage = `Usage, avec le compte propriétaire du schéma :
   node server/postgres/manage.mjs migrate --database <postgres://…> --account <compte de l’application> [--contract <nom>]…
-      installe le schéma ou l’étape qui manque, puis donne ses droits au compte de l’application
+      installe le schéma ou l’étape qui manque, puis donne ses droits au compte de l’application ;
+      pendant que Canevif sert, seulement une étape qui ne fait qu’ajouter (sinon : arrêter le service d’abord)
   node server/postgres/manage.mjs repair --database <postgres://…>
-      remet les protections de l’administration générale quand un démarrage les dit perdues ; sauvegarder d’abord
+      remet les protections de l’administration générale quand un démarrage les dit perdues ; service arrêté, sauvegarder d’abord
 
 --database vaut par défaut MONAPP_POSTGRES_OWNER, et --account MONAPP_POSTGRES_ACCOUNT.
 Contrats facultatifs : ${contracts.join(', ')}.`;

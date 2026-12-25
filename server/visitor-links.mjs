@@ -290,44 +290,29 @@ export function visitorCookie(token, maxAgeSeconds) {
 
 const entersToContribute = sessionHash => sessionHash.startsWith(contributionSessionPrefix) || sessionHash.startsWith(organizationContributionPrefix);
 
-/** `reads` : lectures par minute et par adresse. Une salle entière de visiteurs partage la sienne et demande plus. */
-export function createVisitorRateLimits({ now = Date.now, reads = 400 } = {}) {
-  const windowMs = 60_000;
-  const buckets = new Map();
+const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.'), { retryAfter: seconds });
+
+/**
+ * `limits` : celles de tous les pods (shared-limits.mjs), sous ce nom. `reads` : lectures par minute et par adresse. Une salle entière de visiteurs
+ * partage la sienne et demande plus.
+ */
+export function createVisitorRateLimits(limits, name, { reads = 400 } = {}) {
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const limits = { issue: 12, redeem: 120, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
-
-  function take(key, limit, time, count) {
-    let bucket = buckets.get(key);
-    if (!bucket || bucket.until <= time) {
-      if (buckets.size >= 4096 && !bucket) {
-        for (const [id, entry] of buckets) if (entry.until <= time) buckets.delete(id);
-        if (buckets.size >= 4096) return false;
-      }
-      bucket = { count: 0, until: time + windowMs };
-      buckets.set(key, bucket);
-    }
-    if (bucket.count + count > limit) return false;
-    bucket.count += count;
-    return true;
-  }
-
-  function limit(action, key, count = 1) {
-    const time = now();
-    for (const [name, most] of [[`${action}:${key}`, limits[action]], [`${action}:all`, limits[action] * 12]]) {
-      if (take(name, most, time, count)) continue;
-      const refusal = new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.');
-      refusal.retryAfter = Math.ceil(((buckets.get(name)?.until ?? time + windowMs) - time) / 1000);
-      throw refusal;
-    }
+  const most = { issue: 12, redeem: 120, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
+    limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
+    limits.budget(`${name}:${action}:all`, { most: own * 12, window: 60_000, refuse: rateLimited }),
+  ]]));
+  async function limit(action, key, count = 1) {
+    const [own, all] = budgets[action];
+    all.check(''); // Plafond commun atteint : une adresse de plus n’écrit plus rien.
+    const waited = await own.take(key, count);
+    return await all.take('', count) || waited; // Vrai s’il a fallu attendre la base.
   }
   /** Compte ce qui vient d’être fait, sans rien refuser : la suite attendra. */
-  limit.charge = (action, key, count) => {
-    for (const name of [`${action}:${key}`, `${action}:all`]) {
-      const bucket = buckets.get(name);
-      if (bucket) bucket.count += count;
-    }
-  };
+  limit.charge = (action, key, count) => { const [own, all] = budgets[action]; own.charge(key, count); all.charge('', count); };
+  /** Refuse, sans attendre ni compter, si ce qui précède a dépassé le plafond. */
+  limit.check = (action, key) => { const [own, all] = budgets[action]; own.check(key, { beyond: true }); all.check('', { beyond: true }); };
   return limit;
 }
 
@@ -450,7 +435,7 @@ function readStickyGeometryReceipt(patch) {
 
 const auditRole = contribution => contribution ? 'editor' : 'viewer';
 
-export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, onLinkUsage, readBackground, readStartView, readTags = () => [],
+export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
@@ -517,7 +502,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const noteHistory = createVisitorNoteHistory(db, historyV13Available);
-  const linkUsage = createVisitorLinkUsage(db, { onMeasured: onLinkUsage });
+  const linkUsage = createVisitorLinkUsage(db);
 
   /** Têtes de pile après l’écriture : l’annulation est proposée sans attendre une nouvelle lecture. */
   function editHeads(boardId, author) {
@@ -980,8 +965,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const guard = authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
         if (row?.id !== linkId || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
-        const token = linkKey.recall(row.id);
-        return token && matchesLink(row, token, row.protected, guard) ? token : null;
+        return linkKey.recall(row.id, token => matchesLink(row, token, row.protected, guard));
       }, 'DEFERRED');
     },
     prepareIssue(boardId, actorId, role = 'read', principal) {
@@ -1043,7 +1027,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const guard = authorizeOwner(boardId, actorId, role, principal);
         const contribution = role === 'contribute';
         if (Boolean(row.contribution) !== contribution) {
-          const token = linkKey.recall(linkId);
+          const token = linkKey.recall(linkId, found => matchesLink(row, found, row.protected, guard));
           const known = token && matchingLink(row, token, row.protected, guard);
           // Un lien de contribution fermé avec l’option ne rouvre pas en lecture.
           if (!known || row.contribution && !contributionEnabled || guard && !organizationPolicy.authorized(linkId, boardId, actorId, row.contribution ? 'contribute' : 'read')) {
@@ -1245,13 +1229,10 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (!linkPin) throw accessUnavailable();
       return transaction(() => authorizedSession(sessionHash, linkPin, now()).id, 'DEFERRED');
     },
-    noteLinkUsage: linkUsage.note,
     /** `breakout` : des sous-groupes sont en cours ; à donner quand l’appelant n’est pas le fil des salles. */
     writeNote(sessionHash, linkPin, asked, scopePin = null, breakout = undefined) {
-      let countUsage;
       const result = transaction(() => {
         let request = asked;
-        countUsage = linkUsage.open();
         const session = writableSession(sessionHash, linkPin, scopePin);
         const editing = request.kind === 'edit' || request.edit === true ? writeEdits(session, sessionHash, request) : null;
         if (editing && !editing.earlier) return editing;
@@ -1342,7 +1323,6 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           ...(editing && { objects: [[objectId, createdRevision]], history: editHeads(session.id, author) }), ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(operation.patch) }) },
           commit: { boardId: session.id, op: broadcast, revision, userId: author }, textFormat };
       });
-      countUsage();
       if (result.historyConflict) {
         throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
       }

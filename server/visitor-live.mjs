@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
+import { databaseLinkLost } from './database.mjs';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
@@ -377,7 +378,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
 
   return {
-    upgrade(request, socket, head, url) {
+    async upgrade(request, socket, head, url) {
       socket.on('error', () => socket.destroy());
       if (closed || request.method !== 'GET' || url.search) return reject(socket, 404, 'Not Found');
       let sessionHash;
@@ -385,10 +386,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         requireCanonicalOrigin(request, origin);
         if (!allowsHost(request)) return reject(socket, 403, 'Forbidden');
         sessionHash = visitorSessionHash(request);
-        if (!returns(sessionHash)) limit(request);
+        if (!returns(sessionHash)) await limit(request);
       } catch (error) {
+        if (error.code === databaseLinkLost) return reject(socket, 503, 'Service Unavailable');
         return error.status === 429 ? reject(socket, 429, 'Too Many Requests') : reject(socket, 403, 'Forbidden');
       }
+      if (closed || socket.destroyed) return reject(socket, 503, 'Service Unavailable');
       if (!sessionHash) return reject(socket, 401, 'Unauthorized');
       const full = () => reject(socket, 429, 'Too Many Requests');
       if (wss.clients.size >= places.contributing || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) return full();

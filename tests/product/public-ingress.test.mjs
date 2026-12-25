@@ -4,6 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createAuth } from '../../server/auth.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { createPublicIngress } from '../../server/public-ingress.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
@@ -139,23 +140,23 @@ test('trusted peer resolution accepts one literal forwarded address and preserve
 
   const lookup = new Error('Lookup marker');
   const auth = createAuth({ userByEmail() { throw lookup; } }, {
-    authRateLimit: true, secureCookies: true, clientAddress: ingress.clientAddress,
+    authRateLimit: true, limits: memoryLimits(Date.now), secureCookies: true, clientAddress: ingress.clientAddress,
   });
-  for (let i = 0; i < 60; i++) auth.throttleOidc(proxy('2001:db8::4'), { local: true });
-  assert.throws(() => auth.throttleOidc(proxy('2001:0db8:0::4'), { local: true }), { status: 429 });
-  for (let i = 0; i < 510; i++) auth.throttleOidc(proxy('2001:db8::4'));
-  assert.throws(() => auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
-  assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::5')));
-  assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
-  // A sign-in waits five minutes: what one address starts across two windows must stay under the 1024 pending ones.
+  for (let i = 0; i < 60; i++) await auth.throttleOidc(proxy('2001:db8::4'), { local: true });
+  await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4'), { local: true }), { status: 429 });
+  for (let i = 0; i < 510; i++) await auth.throttleOidc(proxy('2001:db8::4'));
+  await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
+  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::5')));
+  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
+  // A sign-in waits five minutes: what one address starts across two windows must stay well under the pending ones of the whole installation.
   const greedy = proxy('2001:db8::6');
-  auth.throttleOidc(greedy);
+  await auth.throttleOidc(greedy);
   t.mock.timers.tick(5 * 60 * 1000 - 1000);
   let waiting = 0;
-  const insist = () => { for (let i = 0; i < 1100; i++) try { auth.throttleOidc(greedy); waiting++; } catch (error) { assert.equal(error.status, 429); } };
-  insist();
+  const insist = async () => { for (let i = 0; i < 1100; i++) try { await auth.throttleOidc(greedy); waiting++; } catch (error) { assert.equal(error.status, 429); } };
+  await insist();
   t.mock.timers.tick(1000);
-  insist();
+  await insist();
   assert.ok(waiting > 1000 && waiting < 1024, `${waiting} connexions en attente`);
 
   const attempt = (request, index) => auth.login(request, null, { email: `test-${index}@ingress.example.test`, password: 'fixture' });

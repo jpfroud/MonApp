@@ -116,3 +116,16 @@ test('a pasted grid stops being replaceable once a column is typed or a cell for
     expectedText: 'Alpha', expectedTextFormat: null, text: 'Alpha', textFormat }, draftScope, sessionHash, principal);
   refused(id, formatted.id);
 });
+
+test('a linked copy names the boards it comes from, among those this person still reads', async t => {
+  const { store, owner, principal, board, snapshot } = await fixture(t);
+  const originals = [note('Première source'), note('Seconde source')];
+  const [first, second, target] = [board(originals[0]), board(originals[1]), board(note('Repère'))];
+  for (const [index, sourceBoardId] of [first, second].entries()) {
+    store.syncedCopies.create(target, owner.id, { id: randomUUID(), sourceBoardId, sourceObjectId: originals[index].id, draftScope: snapshot(target).draftScope, x: 320, y: 240 * index }, principal);
+  }
+  assert.deepEqual(new Set(store.syncedCopies.readableSources(target, owner.id, principal)), new Set([first, second]));
+  const reader = store.createUser('Lecture', 'reader@example.test', 'fixture-unused');
+  store.grant(first, owner.id, reader.email, 'viewer');
+  assert.deepEqual(store.syncedCopies.readableSources(target, reader.id, { ...principal, accountId: reader.id }), [first]);
+});

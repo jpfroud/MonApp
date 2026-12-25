@@ -1,8 +1,11 @@
 /** Deux serveurs complets sur la même base, sous le réglage d’essai : des pages ouvertes, un pod figé, isolé ou tué, et rien de confirmé ne se perd. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { describe, test } from 'node:test';
 import { WebSocket } from 'ws';
@@ -10,12 +13,15 @@ import { account, connectBoard, request } from '../../product/support.mjs';
 import { query, relay, root, serviceBase, until } from './support.mjs';
 
 const options = { timeout: 90_000 };
+const keys = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
+writeFileSync(join(keys, 'current'), randomBytes(32).toString('hex'), { mode: 0o600 });
+process.once('exit', () => rmSync(keys, { recursive: true, force: true }));
 let doors = 4200 + process.pid % 1000;
 
 async function serve(t, address, name, env = {}) {
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_BOARD_DESKS: '2',
-      ...name && { MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1' }, ...env } });
+      ...name && { MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1', MONAPP_KEYS: keys }, ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { child.said += text; });
@@ -73,6 +79,11 @@ const stored = async (base, board) => new Set((await query(base.name, 'SELECT id
 const holder = async (base, board) => (await query(base.name, 'SELECT p.name FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE l.subject = $1', [board]))[0]?.name;
 
 describe('pods, serveur complet', { concurrency: 2 }, () => {
+  test('un pod sans clé commune ne démarre pas, et le dit', options, async t => {
+    const base = await serviceBase(t);
+    await assert.rejects(serve(t, base.address(), 'pod-a', { MONAPP_KEYS: undefined }), /MONAPP_KEYS : plusieurs pods partagent des clés/u);
+  });
+
   test('un tableau ouvert sur un pod se refuse sur l’autre, sans le dire à qui n’y a pas droit ; il passe à l’autre une fois fermé', options, async t => {
     const { base, servers: [a, b], people, board } = await workshop(t);
     const live = connectBoard(a.url, board, people[0].cookie);

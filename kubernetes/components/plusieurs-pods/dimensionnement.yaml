@@ -1,0 +1,27 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: monapp
+  labels: { app.kubernetes.io/name: monapp }
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector: { matchLabels: { app.kubernetes.io/name: monapp } }
+---
+# Demande un serveur de mesures : OpenShift l’a, un Kubernetes ordinaire souvent pas (metrics-server).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: monapp
+  labels: { app.kubernetes.io/name: monapp }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: monapp }
+  minReplicas: 2
+  # 11 au plus : 16 pods tiennent ensemble, et une mise à jour en fait passer jusqu’à 5 de plus. Au-delà de 10, 16 connexions de plus par pod.
+  maxReplicas: 10
+  # Une valeur, pas une part : un pod débordé attend sa base et plafonne vers 0,6 cœur. Mesures : docs/operations/plusieurs-pods.md.
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: AverageValue, averageValue: 400m } } }]
+  behavior:
+    scaleUp: { stabilizationWindowSeconds: 60, policies: [{ type: Pods, value: 2, periodSeconds: 60 }] }
+    # Retirer un pod déplace ses tableaux : un seul à la fois, et après un quart d’heure calme.
+    scaleDown: { stabilizationWindowSeconds: 900, policies: [{ type: Pods, value: 1, periodSeconds: 300 }] }

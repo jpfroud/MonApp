@@ -132,7 +132,6 @@ export function hearNews(store, events) {
     if (kind === 'passages') store.recallPassages(value);
     else if (kind === 'covers') store.noteRestoredCovers(value);
     else if (kind === 'objects') store.forgetObjects(value);
-    else if (kind === 'usage') store.visitorLinks.noteLinkUsage(...value);
   }
 }
 

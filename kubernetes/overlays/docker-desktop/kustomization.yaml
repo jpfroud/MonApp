@@ -1,0 +1,47 @@
+# Un PC avec Docker Desktop et son Kubernetes : https://localhost:8443. Sous Windows, scripts/windows/canevif-kubernetes.ps1 l’installe.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: canevif
+resources: [../../base, espace.yaml]
+components: [../../components/adresse]
+configMapGenerator:
+  - name: canevif
+    behavior: merge
+    literals:
+      - MONAPP_PUBLIC_ORIGIN=https://localhost:8443
+      - MONAPP_VISITOR_LINKS=1
+      - MONAPP_VISITOR_CONTRIBUTION=1
+      - MONAPP_HTTPS=1 # Canevif sert le HTTPS lui-même : aucun contrôleur Ingress à installer.
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: Service
+      metadata: { name: monapp }
+      spec:
+        type: LoadBalancer # Docker Desktop l’ouvre sur ce PC.
+        ports: [{ $patch: replace }, { name: http, port: 8443, targetPort: http, protocol: TCP }]
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      # Le script Windows ne met à jour, ne ramène et ne retire que ce qu’il a posé.
+      metadata: { name: monapp, annotations: { canevif/pose-par: canevif-kubernetes.ps1 } }
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: schema # Prépare aussi l’administration générale ; personne n’est désigné par cette étape.
+                command: [node, server/postgres/manage.mjs, migrate, --contract, application-administration]
+            containers:
+              - name: monapp
+                resources: { requests: { cpu: 100m, memory: 512Mi } }
+                startupProbe: { httpGet: { scheme: HTTPS } }
+                readinessProbe: { httpGet: { scheme: HTTPS } }
+                livenessProbe: { httpGet: { scheme: HTTPS } }
+  - patch: |
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: { name: monapp-postgres }
+      spec: { template: { spec: { containers: [{ name: postgres, resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } } }] } } }
+  - target: { kind: PersistentVolumeClaim }
+    patch: |
+      - { op: replace, path: /spec/resources/requests/storage, value: 5Gi }

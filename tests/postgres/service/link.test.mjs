@@ -32,7 +32,8 @@ test('un second processus refuse de servir et le dit, puis sert quand le premier
   const [status] = await once(second, 'exit');
   assert.notEqual(status, 0);
   assert.match(second.said, /Un autre Canevif sert déjà cette base/u);
-  await assert.rejects(base.manage('migrate'), /Canevif sert cette base/u, 'une maintenance attend aussi l’arrêt du service');
+  await assert.rejects(base.manage('repair'), /Canevif sert cette base/u, 'une maintenance attend aussi l’arrêt du service');
+  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /ne s’installe que service arrêté/u);
   apply(sticky());
   store.close();
   const third = createStore(base.address());

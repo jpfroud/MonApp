@@ -1,6 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { boardObjectInput, coordinate, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
-import { createVisitorRateLimits } from './visitor-links.mjs';
 
 const hour = 60 * 60_000;
 const maxGrants = 4;
@@ -136,7 +135,6 @@ export function prepareActiveManagedNote(db, now = Date.now) {
 export function createBoardNoteGrants(db, {
   access, requireBoard, requireCurrentSession, accountActive, privateRound, transaction, publishNote, changeNote, readObject, now = Date.now,
 }) {
-  const limitToken = createVisitorRateLimits({ now });
   const active = db.prepare('SELECT * FROM board_note_grants WHERE digest = ? AND expires_at > ?');
   const grants = db.prepare(`SELECT id, label, created_at, expires_at,
     EXISTS(SELECT 1 FROM board_note_grant_management WHERE grant_id = board_note_grants.id) AS manages FROM board_note_grants
@@ -161,7 +159,6 @@ export function createBoardNoteGrants(db, {
     if (boardId !== grant.board_id) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
     const board = access(boardId, grant.owner_id);
     if (!board || board.organization_id || board.role !== 'owner' || board.owner_id !== grant.owner_id) throw unavailable();
-    limitToken('issue', grant.id);
     if (manages && !management.get(grant.id)) {
       throw new RequestError(403, 'note_grant_scope', 'La portée de ce jeton autorise la création de notes.');
     }
@@ -191,6 +188,11 @@ export function createBoardNoteGrants(db, {
   }
 
   return {
+    /** Le jeton encore valable que désigne cette empreinte, sur ce tableau : ses demandes se comptent avant de commencer. */
+    counted(tokenDigest, boardId) {
+      const grant = active.get(tokenDigest, now());
+      return grant && grant.board_id === boardId && accountActive(grant.owner_id) ? grant.id : null;
+    },
     list(boardId, ownerId, principal) {
       return transaction(() => {
         requirePersonalOwner(boardId, ownerId, principal);

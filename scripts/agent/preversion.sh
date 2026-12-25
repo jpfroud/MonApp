@@ -53,21 +53,29 @@ cd "$source"
 for former in compose.postgres.yaml openshift/render-rolling.mjs docs/operations/rolling.md; do
   if [ -f "$former" ]; then cp --parents "$former" "$package"; fi
 done
-cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} \
+cp --parents compose.yaml compose.oidc.yaml \
   server/organization-sso-proof.mjs docs/operations/{sso-installation,runbook}.md \
   specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
 # Un commit d’avant le lot 68 n’a pas l’IA.
-if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs server/phrase.mjs docs/operations/ia-installation.md "$package"; fi
+if [ -f compose.ai.yaml ]; then cp --parents compose.ai.yaml server/ai/config.mjs server/phrase.mjs docs/operations/ia-installation.md "$package"; fi
+# Kustomize depuis le lot 78 ; avant lui, un modèle et des rendus en Node.
+if [ -d kubernetes ]; then
+  cp -r kubernetes "$package"; cp --parents docs/operations/{postgresql,plusieurs-pods}.md "$package"
+else
+  cp --parents openshift/{monapp-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} "$package"
+  cp openshift/monapp-template.json "$package"
+fi
+if [ -f openshift/render-ai.mjs ]; then cp --parents openshift/render-ai.mjs "$package"; fi
 # Un commit d’avant le lot 44 n’a pas PostgreSQL.
 if [ -f openshift/render-postgres.mjs ]; then cp --parents openshift/render-postgres.mjs openshift/postgres/* server/postgres/location.mjs docs/operations/postgresql.md "$package"; fi
 # Un commit d’avant l’étape D7 du lot 44 n’a pas ce module, que partagent les rendus.
 if [ -f openshift/rendering.mjs ]; then cp --parents openshift/rendering.mjs "$package"; fi
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
-if [ -f scripts/windows/canevif.ps1 ]; then
-  cp compose.https.yaml "$package"
-  sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g" scripts/windows/canevif.ps1 > "$package/canevif.ps1"
-fi
+if [ -f scripts/windows/canevif.ps1 ]; then cp compose.https.yaml "$package"; fi
+for script in scripts/windows/*.ps1; do
+  [ ! -f "$script" ] || sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g" "$script" > "$package/$(basename "$script")"
+done
 # Une étape de schéma publiée ne change plus jamais : elle doit être gelée avant.
 if [ -f server/postgres/schema/empreintes.json ]; then
   (cd server/postgres/schema; jq -r 'to_entries[] | "\(.value)  \(.key)"' empreintes.json > "$out/gel.txt"
@@ -76,9 +84,10 @@ if [ -f server/postgres/schema/empreintes.json ]; then
 fi
 # Un rendu dont un module manque ne se verrait que sur le poste de la personne qui installe.
 for render in "$package"/openshift/render-*.mjs; do
+  [ -f "$render" ] || continue
   node --input-type=module -e 'await import(process.argv[1])' "file://$render" || { echo "Le paquet ne contient pas tout ce que demande $(basename "$render")."; exit 1; }
 done
-cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
+cp "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
 cd "$package"
 find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
 zip -q -X -r "$out/canevif-essai-$short.zip" .
