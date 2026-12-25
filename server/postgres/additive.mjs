@@ -78,6 +78,11 @@ const plain = new RegExp(String.raw`^(?:bigint|integer|text|boolean|bytea|jsonb|
 /** Des colonnes seules : une expression pourrait échouer sur une valeur que la version précédente écrit. */
 const simple = /^\((?:\(?"?\w+"?\)?(?: ASC| DESC)?(?: NULLS FIRST| NULLS LAST)?(?:, (?=[("\w])|(?=\)$)))+\)$/iu;
 /**
+ * Une règle remplacée par une plus large sur une table d’une vingtaine de lignes : tout ce que la version précédente écrit y passe encore, et elle ne lit
+ * la place que d’elle-même. Même nom, pour qu’elle la compte encore (shape.mjs). Admise mot pour mot, elle seule.
+ */
+const widerSeats = 'ALTER TABLE cv_pods DROP CONSTRAINT cv_pods_seat_check, ADD CONSTRAINT cv_pods_seat_check CHECK (seat BETWEEN 1 AND 64)';
+/**
  * Les instructions d’une étape qui font plus qu’ajouter à côté de ce que la version précédente emploie ; aucune pour une étape additive.
  * `functions` et `columns` : noms des étapes d’avant. Un nom de colonne déjà pris ailleurs rendrait une jointure ambiguë.
  */
@@ -86,6 +91,7 @@ export function beyondAdding(sql, { functions = new Set(), columns = new Set() }
   const fresh = created(statements);
   const added = new Map();
   return statements.filter(text => {
+    if (text === widerSeats) return false;
     if (/\bON\s+CONFLICT\b/iu.test(text)) return true;
     const [, constrained, , rule] = constraint.exec(text) ?? [];
     if (constrained && !fresh.has(constrained)) {

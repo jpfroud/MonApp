@@ -69,12 +69,23 @@ oc rollout status deployment/monapp
 | Mesure | Processeur, moyenne de 400 millièmes de cœur par pod | Un pod débordé plafonne vers 0,6 cœur, car il attend sa base : un seuil en pourcentage d’un cœur ne se déclencherait jamais |
 | Ajouter | 2 pods par minute au plus, après 1 min de charge | Un pod neuf est prêt en moins d’une minute |
 | Retirer | 1 pod toutes les 5 min, après 15 min calmes | Un retrait déplace ses tableaux |
-| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : le bail en admet 16 ensemble, et une mise à jour en fait passer jusqu’à 5 de plus |
+| `minReplicas`, `maxReplicas` | 2 et 10 | 11 pods au plus : 16 tiennent ensemble (`MONAPP_PODS_MAX`), et une mise à jour en fait passer jusqu’à 5 de plus |
 | `POSTGRESQL_MAX_CONNECTIONS` | 250 | 16 connexions par pod au pire, 5 pods de passage, 10 gardées pour l’exploitation, dont 3 réservées par PostgreSQL. Chacune prend de la mémoire à la base : la mesurer. Avec une base fournie, vérifier son vrai `max_connections` |
 
 La mémoire ne sert pas de mesure : Node la garde, et aucun pod ne se retirerait. Mesures d’un pod sur PostgreSQL : [Capacité](capacite.md#un-pod-sur-postgresql). **Le seuil est à recaler** sur le cluster et avec l’usage réel : lire `oc get hpa monapp` et la charge au moment où la confirmation dépasse 100 ms, puis viser environ les deux tiers.
 
 Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau vit dans un seul pod.
+
+### Servir plus de 11 pods
+
+Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais éprouvé avec de vrais pods au-delà de 8** ; le faire d’abord en recette.
+
+1. Vérifier que PostgreSQL suit : processeur, disque, mémoire. Il est seul à écrire.
+2. Porter `POSTGRESQL_MAX_CONNECTIONS` à 16 par pod, pods de passage compris, plus 10. Changer ce réglage redémarre PostgreSQL.
+3. Mettre `MONAPP_PODS_MAX` dans la ConfigMap `canevif`, de 2 à 64, au moins 5 de plus que `maxReplicas`. La même valeur pour tous les pods.
+4. Relever `maxReplicas`.
+
+Au-delà de la limite, un pod refuse de démarrer et le dit : « 16 pods servent déjà cette base ». Les autres continuent.
 
 ### Durées relevées
 
@@ -89,6 +100,8 @@ Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que
 | Pod isolé du réseau | 23 s |
 | PostgreSQL redémarré | 11 s |
 | Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
+
+**Les 22 à 23 s d’un pod figé ou isolé viennent de la page**, qui attend 20 s de silence avant d’ouvrir une autre liaison ; l’autre pod, lui, reprend le tableau en 5 s environ. Il n’est pas raccourci : PostgreSQL met jusqu’à 11 s à redémarrer, et toutes les pages se reconnecteraient d’un coup au pire moment.
 
 Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’à 16 s demandé à un pod isolé. Le détail : [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md).
 
