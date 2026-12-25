@@ -35,6 +35,20 @@ Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y
 
 `Alt` + `Maj` + une flèche crée le même objet, vide, de ce côté, relié et choisi : on recommence, ou on écrit. Mêmes règles, mêmes refus et même annulation que le clic sur un point, pour un membre et pour un visiteur. Pour un objet tourné, la flèche suit ce que l’on voit, au quart de tour près. Le raccourci figure dans la liste (`?`) et dans l’aide « Flèches et liens », en français et en anglais.
 
+### 4. Identité prouvée de nouveau pendant un atelier
+
+Défaut signalé par D3, reproduit : prouver de nouveau son identité d’organisation, depuis un autre onglet, comptait comme un départ voulu.
+
+| Qui | Avant | Maintenant |
+|---|---|---|
+| Personne qui présente, guide la vue ou tient les groupes | Tout s’arrêtait pour tout le monde | Tout reste ; elle retrouve la main dans le même onglet |
+| Personne qui suit, ou placée dans un groupe | Elle en sortait | Elle garde sa place |
+| Personne qui écrit | Ses frappes se perdaient environ une seconde ; un titre de zone se fermait | Le champ reste ouvert ; ce qu’elle quitte pendant l’attente s’enregistre ensuite |
+
+La place attend 30 s, comme après une coupure. Pendant ce temps, personne ne commande, et la pause reste posée. Les droits se relisent au retour : un droit retiré ou une déconnexion arrête la présentation. Une preuve **expirée** retire toujours l’accès, donc la place.
+
+À plusieurs pods, l’autre pod fermait la page comme une session finie. Une annonce `renewed`, écrite avec le retrait de l’ancienne session, lui dit que la page revient. Elle porte l’empreinte d’une session déjà supprimée.
+
 ## Décisions prises en autonomie
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
@@ -50,6 +64,9 @@ Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y
 Relecture indépendante de sécurité : aucun défaut bloquant. Le point important, un garde-fou trop large chez le visiteur, est corrigé et essayé.
 
 ## Limites
+
+- Droit retiré pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
+- À plusieurs pods, encore refusés hors essai : si la confirmation des autres pods tarde plus d’une seconde environ, ou si un pod constate la fin de la session avant d’avoir lu l’annonce, la page peut demander de se reconnecter, et la frappe en cours se perd. Aucun droit n’est gagné. Trouvé à la relecture, non reproduit.
 
 - Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.
 - Un tableau déjà téléchargé qui s’ouvrirait juste après une déconnexion dans un autre onglet pourrait recréer la place des vues, jusqu’à la perte de session. Hypothèse de la relecture, non reproduite.

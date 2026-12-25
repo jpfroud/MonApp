@@ -6,6 +6,7 @@ import { openPods } from '../../../server/pods.mjs';
 import { askedBy } from '../../../server/asker.mjs';
 import { deskWork } from '../../../server/desk-work.mjs';
 import { createStore } from '../../../server/store.mjs';
+import { organizationSsoSubjectFingerprint } from '../../../server/organization-sso-proof.mjs';
 
 const { POD_DATABASE: database, POD_NAME: name } = process.env;
 const pods = openPods(database, { name, address: '127.0.0.1', port: 4174 }, { ...process.env.POD_SILENCE && { silence: Number(process.env.POD_SILENCE) }, onFailed: error => process.send({ event: 'failed', value: error.code }) });
@@ -15,6 +16,8 @@ const leaves = new Map();
 pods.onLost(boards => process.send({ event: 'lost', value: boards }));
 pods.onGiven(board => process.send({ event: 'given', value: board }));
 pods.news.on('essai', news => process.send({ event: 'news', value: news }));
+const heard = []; // Dans l’ordre reçu : retraits de droit et sessions remplacées.
+for (const kind of ['rights', 'renewed']) pods.news.on(kind, ({ detail }) => heard.push({ kind, detail, at: performance.now() }));
 pods.news.onMissed(() => process.send({ event: 'missed' }));
 
 const sticky = () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 80, h: 60, text: name } });
@@ -84,6 +87,10 @@ const actions = {
     return { done, refused };
   },
   endSession: hash => { store.deleteSession(hash); },
+  /** Nouvelle preuve d’identité d’une personne déjà associée à `subject` : une session remplace l’autre. */
+  renewSession: ({ userId, sessionHash }, next, issuer, subject) => store.replaceVerifiedOidcSession(sessionHash, next, userId, Date.now(), Date.now() + 3_600_000, { issuer, verifiedAt: Date.now(),
+    authTime: Math.floor(Date.now() / 1000), profileFingerprint: '0'.repeat(64), subjectFingerprint: organizationSsoSubjectFingerprint(issuer, subject) }).id,
+  heard: () => heard,
   /** Retire puis rend l’accès de ces personnes, sans relâche. */
   async stir(board, owner, people, ms) {
     const end = performance.now() + ms;

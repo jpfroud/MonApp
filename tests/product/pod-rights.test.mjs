@@ -13,7 +13,7 @@ const board = '11111111-1111-4111-8111-111111111111';
 const page = (userId, more = {}) => ({ boardId: board, userId, sessionHash: `s-${userId}`, role: 'editor', draftScope: 'd', principal: null, ...more });
 
 function fixture(t, { others = ['2'], pages = [], wait = 60_000 } = {}) {
-  const f = { others, pages, said: [], refreshed: [], shut: [], ended: [], reads: [], errors: [], hints: [], loads: [], cuts: 0, closed: new Set(), gone: new Set() };
+  const f = { others, pages, said: [], refreshed: [], shut: [], ended: [], returning: [], reads: [], errors: [], hints: [], loads: [], cuts: 0, closed: new Set(), gone: new Set() };
   f.news = createPodNews();
   const noted = name => (...args) => f.hints.push([name, ...args]);
   f.live = { pages: () => f.pages, refreshMembers(id) { f.refreshed.push(id); if (f.broken === id) throw new Error('illisible'); }, closeBoard: id => f.shut.push(id), cutUnsent() { f.cuts++; }, publishNotifications: noted('notifications'), publishOrganizationChange: noted('organization'),
@@ -30,7 +30,7 @@ function fixture(t, { others = ['2'], pages = [], wait = 60_000 } = {}) {
     const value = f.standing(asked);
     if (f.instant) done(undefined, value); else f.reads.push(error => done(error, value));
   } };
-  f.rights = createPodRights({ pods: { news: f.news, number: () => 1, alive: () => f.alive }, store: f.store, desks: f.desks, live: f.live, carried: () => f.loads, endSessions: hashes => f.ended.push(...hashes), wait, report: error => f.errors.push(error) });
+  f.rights = createPodRights({ pods: { news: f.news, number: () => 1, alive: () => f.alive }, store: f.store, desks: f.desks, live: f.live, carried: () => f.loads, endSessions: (hashes, { renewed = false } = {}) => { f.ended.push(...hashes); if (renewed) f.returning.push(...hashes); }, wait, report: error => f.errors.push(error) });
   t.after(() => f.rights.close());
   f.confirmed = () => f.said.filter(([kind]) => kind === 'rights-seen').flatMap(([, , detail]) => detail.split(' '));
   return f;
@@ -62,6 +62,15 @@ test('un retrait ne se confirme que par une relecture partie après lui, et réu
   assert.deepEqual(f.confirmed(), ['un', 'deux']);
   assert.deepEqual(f.refreshed, [board]);
   assert.deepEqual(f.errors.map(({ code }) => code), ['panne']);
+});
+
+test('la page d’une identité prouvée de nouveau sur un autre pod revient ; celle d’une session fermée, non', async t => {
+  const f = fixture(t, { pages: [page('luc'), page('ana')] });
+  f.closed.add('s-luc').add('s-ana');
+  // Le retrait se lit avant l’annonce qui l’explique : les deux arrivent ensemble.
+  f.news.deliver([{ kind: 'rights', subject: null, detail: 'un' }, { kind: 'renewed', subject: null, detail: 's-luc' }]);
+  await settle();
+  assert.deepEqual([f.ended.toSorted(), f.returning, f.confirmed()], [['s-ana', 's-luc'], ['s-luc'], ['un']]);
 });
 
 test('session fermée, rôle changé, connexion d’organisation refusée : seules les pages concernées bougent', async t => {

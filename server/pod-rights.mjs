@@ -37,7 +37,7 @@ const inParts = (items, size) => Array.from({ length: Math.ceil(items.length / s
 
 /**
  * `live.pages()` : { boardId, userId, sessionHash, role, draftScope, principal } pour chaque page membre ouverte ici.
- * `endSessions(hashes)` ferme tout ce que ces sessions tiennent dans ce processus.
+ * `endSessions(hashes, { renewed })` ferme tout ce que ces sessions tiennent dans ce processus.
  * `carried()` : ce que ce pod ne fait que porter pour le pod du tableau (pod-relay.mjs). Celui-ci revoit la page ; les octets déjà ici sont à nous.
  */
 export function createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried = () => [], wait = patience, report = error => console.error('MonApp pod rights:', error.code ?? error.name) }) {
@@ -46,6 +46,9 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
   let epoch = 0;
   let withdrawn = 0; // Retraits seulement.
   let closed = false;
+
+  /** Sessions remplacées après une nouvelle preuve d’identité, selon un autre pod : leurs pages reviennent. Empreinte → heure de l’annonce. */
+  const renewed = new Map();
 
   // — Relecture des pages de ce pod —
   let queued; // La relecture à venir, commune à tout ce qui arrive avant son départ.
@@ -103,7 +106,9 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
       const { open, access, barred } = state;
       const alive = new Set(open);
       const ended = [...new Set(pages.map(page => page.sessionHash))].filter(hash => !alive.has(hash));
-      if (ended.length) endSessions(ended);
+      const { true: replaced, false: over } = Object.groupBy(ended, hash => renewed.has(hash));
+      if (over) endSessions(over);
+      if (replaced) endSessions(replaced, { renewed: true });
       const shut = new Set(barred.map(rank => nameOf(asked[rank])));
       const lost = read => !alive.has(read.sessionHash) || !access[read.boardId]?.[read.userId] || shut.has(nameOf(read));
       for (const answer of leaving) {
@@ -193,6 +198,12 @@ export function createPodRights({ pods, store, desks, live, visitorLive, endSess
     pods.news.on('rights', ({ subject, detail }) => {
       changed(detail !== null);
       void review({ boardId: subject, token: detail, cut: detail !== null });
+    }),
+    // Dans la même transaction que le retrait de l’ancienne session : les deux annonces se lisent ensemble, avant la relecture qu’elles demandent.
+    pods.news.on('renewed', ({ detail }) => {
+      const time = performance.now();
+      for (const [hash, since] of renewed) if (time - since > wait) renewed.delete(hash);
+      renewed.set(detail, time);
     }),
     pods.news.on(again, ({ detail }) => { changed(true); void review({ token: detail }); }),
     pods.news.on(seen, ({ subject, detail }) => {

@@ -987,6 +987,8 @@ export interface CanvasProps {
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
+  /** L’écriture est fermée un instant et va se rouvrir : le champ ouvert reste ouvert, la frappe continue, rien ne part d’ici là. */
+  writingReturns?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
   onDraftKept?: (text: string, object?: BoardObject) => void;
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */

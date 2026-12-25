@@ -5181,12 +5181,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) {
+    if (!props.canEdit && !props.writingReturns && editing.current && !editing.current.rich) {
       const kept = Boolean(props.notePermissions || props.onDraftKept);
       if (!kept) keepDraft(editing.current);
       stopEditing(kept);
     }
-  }, [props.tool, props.canEdit]);
+  }, [props.tool, props.canEdit, props.writingReturns]);
+  // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
+  useEffect(() => {
+    if (props.canEdit && editing.current && !keepsEditorOpen(editor.current?.ownerDocument.activeElement ?? null)) stopEditing(true);
+  }, [props.canEdit]);
 
   useLayoutEffect(() => {
     const action = interaction.current;
@@ -7817,8 +7821,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
   function leaveEditing() {
-    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
+    const { canEdit, writingReturns, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
+    // L’écriture revient dans un instant : la personne quitte le champ, et son texte part à ce moment-là.
+    if (!canEdit && writingReturns && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
+      surface.current?.focus({ preventScroll: true });
+      return;
+    }
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
     if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value, active.object);
     stopEditing(canEdit || !active?.rich, { explicit: true });
@@ -7858,6 +7867,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (!current.current.canEdit || !sameConnectorStyleTarget(label.target, editor?.target(object.id))
           || !editor?.commit(label.target, object.text ?? null, value || null)) label.preserve(value);
       }
+      return;
+    }
+    if (save && !rich && !current.current.canEdit && current.current.writingReturns) {
+      notifyRichDraftDirty(value !== (object.text ?? '')); // La page retient un départ tant que ce texte n’est pas parti.
       return;
     }
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
@@ -10963,7 +10976,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
   const editedObject = edit && (props.objects.find(object => object.id === edit.object.id) ?? edit.object);
   const editTextBackground = editedObject?.type === 'text' ? props.textBackgrounds?.get(editedObject.id) : undefined;
-  const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit
+  const richEditorBlocked = Boolean(edit?.rich && (!props.canEdit && !props.writingReturns
     || props.notePermissions && activeRichPermission === undefined
     || editedObject?.locked));
   // Keep the placement palettes mounted so closing an editor does not refocus them.
@@ -10997,7 +11010,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   });
   const focusedCell = props.tableCells?.selection;
   useLayoutEffect(uncoverCell, [focusedCell?.id, focusedCell?.focus.row, focusedCell?.focus.column]);
-  const cellTable = props.tableCells?.selection && props.canEdit
+  const cellTable = props.tableCells?.selection && (props.canEdit || props.writingReturns)
     ? props.objects.find(object => object.id === props.tableCells!.selection!.id && object.type === 'table' && !object.locked) : undefined;
   const cellSelection = props.tableCells?.selection;
   const dynamicObjects = useMemo(() => props.dynamicTables ? props.objects.filter(object => dynamicStyleOf(object) && object.opacity !== 0 && !props.syncedCopies?.has(object.id)) : [], [props.dynamicTables && props.objects, props.syncedCopies]);
