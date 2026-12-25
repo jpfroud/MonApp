@@ -106,7 +106,7 @@ function Refuser-Ancien-Interrompu {
 # Un Canevif répond-il ? Celui qui redémarre sans fin ne compte pas.
 function En-Service {
   if (Conteneur-Tourne $ancien) { return $true }
-  return [bool](Docker-Lancer @('ps', '-q', '--filter', "name=^/?$projet-($nouveauNom|$ancienNom)-1`$", '--filter', 'status=running', '--filter', 'health=healthy'))
+  return [bool](Docker-Lancer @('ps', '-q', '--filter', "name=^/?$projet-$nouveauNom-1`$", '--filter', "name=^/?$projet-$ancienNom-1`$", '--filter', 'status=running', '--filter', 'health=healthy'))
 }
 function Arreter-Ancien { foreach ($nom in @($ancienHttps, $ancien)) { if (Conteneur-Tourne $nom) { Docker-Lancer @('stop', '-t', '40', $nom) | Out-Null } } }
 

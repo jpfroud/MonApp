@@ -19,6 +19,8 @@ const finish = (text = '', code = 0) => {
   (code ? process.stderr : process.stdout).write(text);
   process.exitCode = code;
 };
+// Sous Windows, cmd.exe relaie ces appels : il couperait un argument sans espace, donc sans guillemets, à ces caractères.
+if (args.some(arg => /[|&<>]/u.test(arg) && !/\s/u.test(arg))) { process.stderr.write('argument coupé par cmd.exe\n'); process.exit(1); }
 const versionOf = image => image.split('-').at(-1);
 
 function compose(rest) {
@@ -95,10 +97,11 @@ else if (verb === 'volume') {
 }
 else if (verb === 'ps') {
   // cmd.exe retire « ^ » d’un argument sans guillemets.
-  const name = /name=\^?\/\?(\S+?)\$/u.exec(line)[1], every = args[1] === '-aq';
+  const names = [...line.matchAll(/name=\^?\/\?(\S+?)\$/gu)].map(found => found[1]), every = args[1] === '-aq';
   const served = all.canevif && (every || all.canevif.sert);
-  const there = name.includes('|') || name.startsWith('canevif-app-') && name !== 'canevif-app-postgres-1' ? served && (name.includes('|') || name === `canevif-app-${all.canevif.service}-1`) : { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres }[name];
-  finish(there ? 'abc123' : '');
+  const there = { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres, [`canevif-app-${all.canevif?.service}-1`]: served };
+  // Plusieurs noms : l’un ou l’autre suffit, comme avec le vrai docker.
+  finish(names.some(name => there[name]) ? 'abc123' : '');
 } else if (verb === 'inspect') {
   if (args.at(-1) === 'canevif-app-postgres-1') finish(JSON.stringify({ 'com.docker.compose.project.working_dir': all.postgres.dossier }));
   else if (line.includes('PortBindings')) finish('{"4173/tcp":[{"HostIp":"127.0.0.1","HostPort":"8443"}]}');
