@@ -71,7 +71,13 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 | Pod de l’origine figé, personne sans droit sur elle | 404 aussitôt |
 | Sous-groupes ouverts sur un pod, archive et modèle demandés aux deux | Même refus partout ; rendus dès la fin des sous-groupes, le tableau reste sur son pod |
 | Appel coupé, dans un vrai navigateur | Message affiché, micro éteint, appel repris |
-| Visiteurs, public d’une activité et appels : 22 fichiers sous trois moteurs | Chromium 177 sur 177. Firefox et WebKit : 173 réussis, 3 ignorés et 1 échec chacun (`visitor-outage:215`, `languages-visitors:18`), alors que la machine était chargée ; rejoués seuls, les deux passent 4 fois sur 4. Cause non établie |
+| Visiteurs, public d’une activité et appels : 22 fichiers sous trois moteurs | Chromium 177 sur 177. Firefox et WebKit : 173 réussis, 3 ignorés, 1 échec chacun |
+| Après la fusion de D3 et D5 : 7 de ces fichiers | Chromium 71 sur 71 ; Firefox 68 réussis et 3 ignorés ; WebKit 67 réussis, 3 ignorés, 1 échec |
+| Suite entière du produit, avec D1, D3 et D5 | 3 715 réussis, 58 ignorés, 5 échecs : les écarts SQLite attendus |
+
+Trois essais navigateur échouent par moments quand la machine est chargée : `visitor-outage:109`, `visitor-outage:215` et `languages-visitors:18`. Joué en même temps dans les mêmes conditions, le code d’avant D6 échoue aussi à ces trois endroits. `visitor-live` a échoué plus souvent avec le nouveau code quand les deux versions saturaient la machine (7 fois sur 10 contre 2) ; joué au calme, il passe 42 fois sur 42, contre 41 sur 42 avant.
+
+En CI, « visite retirée alors que la page se fermait » a échoué une fois (passe 51743859543). C’était une course de l’essai : le système avait déjà absorbé les octets que l’essai voulait laisser en file. Avec une file vide, l’essai donne le même résultat et aucun octet ne part après le retrait ; avec une file, la coupure est immédiate (34 fois sur 34). D3 a rendu l’essai stable (408a928f).
 
 Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. Une dernière relecture des corrections ne trouve rien de nouveau, critique ou important.
 
