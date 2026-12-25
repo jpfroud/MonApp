@@ -1,9 +1,10 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
-//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]
+//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises> [<dossier d’une version sur SQLite>]
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
-// puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un.
+// puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
+// une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { call, docker, note, remove, sticky } from './banc.mjs';
 
 const [files, mode, oldFiles] = process.argv.slice(2);
-if (!files || !['neuf', 'suite', 'pannes', 'coupures'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
+if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
 const project = 'label=com.docker.compose.project=canevif-app';
 const mine = () => [...docker('ps', '-aq', '--filter', project).split('\n'), ...docker('ps', '-aq', '--filter', 'name=^/?canevif(-(avant|https|remplace|preparation|copie))?$').split('\n')].filter(Boolean);
 const volumes = () => [...docker('volume', 'ls', '-q', '--filter', project).split('\n'), docker('volume', 'ls', '-q', '--filter', 'name=^canevif-donnees$')].filter(Boolean);
@@ -190,7 +191,7 @@ try {
     for (const [label, env] of [['ne démarre pas', {}], ['change la base puis ne démarre pas', { ETAPE: '2222222' }]]) {
       const bad = existsSync(join(work, '2222222')) ? join(work, '2222222') : another('2222222', true);
       const failed = play(bad, [], env);
-      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'rien n\'a changé') && served() === image(next) && await finds(after) && tidy(), failed.text);
+      check(`version suivante qui ${label} : celle en place sert, données comprises`, failed.status === 1 && failed.text.includes(env.ETAPE ? 'canevif_avant_' : 'sert de nouveau') && served() === image(next) && await finds(after) && tidy(), failed.text);
       check('  … et se met encore à jour', play(next, []).status === 0 && await finds(after));
     }
     // Une version abîmée a changé la base, puis PowerShell est tué : à la reprise, la copie du premier essai reste la bonne.
@@ -206,15 +207,50 @@ try {
     rmSync(join(work, 'profil/Canevif/etat.json.neuf'), { recursive: true });
     const ended = play(next, ['-Retour']);
     check('état impossible à écrire : rien n’est défait, la même commande termine', stuck.status === 1 && !stuck.text.includes('Remise en place') && ended.status === 0 && served() === image(current) && await finds(written) && await finds(after) && tidy(), `${stuck.text}\n${ended.text}`);
+    // La nouvelle version sert sans que l'état le sache, change la forme de la base, puis une relance échoue : la copie ne prend rien sans accord.
+    const unknown = play(next, [], { FIGE: 1 });
+    const rank = steps().findIndex(step => step.includes('sauvegarder.sh')) + 1;
+    rmSync(join(work, 'profil/Canevif/etat.json.neuf'), { recursive: true });
+    const served2 = await works('Écrit sans que l’état le sache');
+    const stage = query => docker('exec', 'canevif-app-postgres-1', 'psql', '-q', 'canevif', '-c', query);
+    stage("INSERT INTO cv_schema (name, digest) VALUES ('0099-essai', 'x')");
+    const asked = play(next, [], { PANNE: rank }, 'non\n');
+    stage("DELETE FROM cv_schema WHERE name = '0099-essai'");
+    const healed = play(next, []);
+    check('nouvelle version déjà en service, relance qui échoue : la copie ne remplace rien sans accord', unknown.status === 1 && asked.status === 1 && asked.text.includes('prise au premier essai') && healed.status === 0 && await finds(served2) && tidy(), `${asked.text}\n${healed.text}`);
+    // Coupé après l'arrêt de la version en place, puis une relance qui s'arrête aussitôt.
+    const halt = play(next, []) && steps().findIndex(step => step.includes('sauvegarder.sh')) + 1;
+    play(next, [], { COUPURE: halt });
+    const file2 = join(next, 'compose.yaml'), good = readFileSync(file2);
+    writeFileSync(file2, `${good}# changé\n`);
+    const early = play(next, []);
+    writeFileSync(file2, good);
+    check('coupure, puis relance refusée aussitôt : Canevif sert de nouveau', early.status === 1 && early.text.includes('a changé') && await finds(served2) && tidy(), early.text);
+    // L'ancienne version en service, une nouvelle change la base de réserve puis échoue.
+    const first1 = play(next, ['-Retour', '-AvantPostgreSQL', '-Oui']);
+    check('retour avant PostgreSQL, même après plusieurs mises à jour', first1.status === 0 && served() === image(older) && await finds(before), first1.text);
+    const reserve = play(abime, ['-Oui'], { ETAPE: '2222222' });
+    check('échec depuis l’ancienne version : elle sert', reserve.status === 1 && served() === image(older) && await finds(before) && tidy(), reserve.text);
+    const usable = play(next, ['-Retour']);
+    check('  … et la base de réserve se relit', usable.status === 0 && await finds(served2), usable.text);
+    // L'ancien conteneur supprimé à la main alors qu'il servait.
+    play(next, ['-Retour', '-Oui']);
+    docker('rm', '--force', 'canevif');
+    const gone = play(next, []);
+    check('ancien conteneur supprimé : PostgreSQL reprend', gone.status === 0 && await finds(served2) && tidy(), gone.text);
+    // État perdu, puis version abîmée.
+    rmSync(stateFile);
+    const both = play(abime, [], { ETAPE: '2222222' });
+    check('état perdu, puis version qui échoue : celle en place sert', both.status === 1 && served() === image(next) && await finds(served2) && tidy(), both.text);
+    play(next, ['-Reseau', 'pc-essai']);
     // Sans l'état, la base est encore là : copiée avant d'être reprise.
     rmSync(stateFile);
-    docker('rm', '--force', 'canevif');
     const number = copies().length;
     const lost = play(current, []);
-    check('état perdu : la base est copiée, puis reprise', lost.status === 0 && copies().length === number + 1 && await finds(written), lost.text);
+    check('état perdu : la base est copiée, puis reprise, réglages compris', lost.status === 0 && copies().length === number + 1 && lost.text.includes('https://pc-essai:8443') && await finds(served2), lost.text);
     writeFileSync(stateFile, '');
     const empty = play(current, []);
-    check('état vidé par une coupure de courant : le script dit quoi faire', empty.status === 1 && empty.text.includes('illisible') && await finds(written), empty.text);
+    check('état vidé par une coupure de courant : le script dit quoi faire', empty.status === 1 && empty.text.includes('illisible') && await finds(served2), empty.text);
     clean();
     // Un retour ne rouvre rien sans le dire.
     installOld();
@@ -233,6 +269,20 @@ try {
     play(current, ['-Oui', '-Inscription', 'fermee']);
     const local = play(current, ['-Retour', '-Oui']);
     check('retour qui rouvrirait l’inscription, sur ce PC : refusé aussi', local.status === 1 && local.text.includes('-Rouvrir') && served() === image(current), local.text);
+  } else if (mode === 'remises') {
+    const bad = another('2222222', true);
+    play(current, []);
+    const known = await works('Avant l’essai');
+    play(bad, [], { ETAPE: '2222222' });
+    const all = steps();
+    const from = all.findIndex(step => step.endsWith('--wait-timeout 240')) + 2;
+    for (let rank = from; rank <= all.length; rank += 1) {
+      play(bad, [], { ETAPE: '2222222', COUPURE: rank });
+      // Au plus deux relances de la version en place : la première rend la copie, avec accord, la seconde met à jour.
+      let again = play(current, [], {}, 'OUI\n'), text = again.text;
+      if (again.status !== 0) { again = play(current, []); text += again.text; }
+      check(`remise, coupure ${all[rank - 1].slice(0, 100)} → relancé`, again.status === 0 && served() === image(current) && await finds(known) && tidy(), text);
+    }
   } else {
     const next = another('1111111');
     const scenes = {
