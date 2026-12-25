@@ -2,7 +2,7 @@
 
 **But.** Tâche T95, onzième préversion. Demande du propriétaire, 25 décembre 2026 : « Quand l’application a été initialisée, elle a été initialisée avec le nom monapp et le nom canevif est venu après. Or, il reste encore des traces de monapp. Je vois ça par exemple dans les pods là, qui sont lancés. Il faut vraiment faire disparaître complètement cet ancien nom. »
 
-**État.** Temps A : inventaire, plan et outil poussés. Dans la dixième, avec l’accord de la session parente : nouveaux noms lus, réglages renommés refusés, relais entre pods corrigé. Temps B : au signal de la session parente, après le gel de la dixième. Passage des installations : à écrire et à essayer avant.
+**État.** Temps A : inventaire, plan et outil poussés. Dans la dixième, avec l’accord de la session parente : nouveaux noms lus, réglages renommés refusés, relais entre pods corrigé. Temps B : au signal de la session parente, après le gel de la dixième. Passage des installations : écrit et essayé sur une copie renommée, retour compris ; script Windows à faire au temps B.
 
 ## Ce que l’inventaire a montré
 
@@ -92,7 +92,7 @@ Une étape interrompue se relance. Avant l’étape 5, l’abandon remet l’anc
 
 **Garde-fous contre une installation vide à côté de l’ancienne.**
 - Kubernetes : la préparation du schéma refuse si le **nom DNS** `monapp` ou `monapp-postgres` existe encore dans le projet. Pas d’essai de connexion : la règle réseau de l’ancienne base la couperait, et l’ancienne passerait pour absente. Valable aussi avec `base-fournie` et `cles-fournies`.
-- Docker : `cles.sh` refuse si la base a ses clés et que l’un des deux petits volumes n’a pas sa marque de copie.
+- Docker : `cles.sh` refuse si la base a ses clés et que le nouveau petit volume est vide.
 
 **Base fournie par l’organisation** (`base-fournie`) : pas de copie de la base, seulement `monapp-data` à un seul pod.
 
@@ -134,6 +134,31 @@ Une étape interrompue se relance. Avant l’étape 5, l’abandon remet l’anc
 | Mise à jour suivante | Onzième vers onzième à plusieurs pods, sans coupure |
 
 Le passage sur OpenShift ne s’éprouve ici que par le rendu et une vraie API : aucun cluster OpenShift n’est disponible.
+
+### 6. Passage : ce qui est écrit et essayé
+
+`scripts/passage-ancien-nom.sh` (Docker, Kubernetes, OpenShift, retour), `scripts/renommage/onzieme.mjs` (ce que le renommage change en plus des noms, garde-fous compris), guide `docs/operations/passage-ancien-nom.md`. Rien de tout cela n’agit dans la dixième.
+
+Banc : cluster `kind` d’un nœud, images de la dixième et de la copie renommée, base de 73 à 90 Mo. À chaque essai : connexion, tableaux, lien visiteur, jeton de lecture, ancienne session fermée. Une sonde extérieure mesure le plus long silence.
+
+| Installation | Passage | Vu par la sonde | Retour, données du jour |
+|---|---|---|---|
+| Un pod | 24 à 25 s | 24,9 s | 10 à 13 s ; 14 s aux données du passage |
+| Plusieurs pods | 31 à 43 s | 28,6 s | 18 à 23 s |
+| Base fournie | 22 s | non mesuré | 14 s |
+| Surcouche OpenShift, Routes et certificats de service simulés | 26 à 29 s | 25,2 s | 11 à 12 s |
+| Docker | 6 à 8 s | 3,8 à 4,1 s | 2 s |
+
+Pannes jouées, l’ancienne version sert de nouveau à chaque fois, avec son nombre de pods, son autoscaler et sa sauvegarde de nuit :
+- arrêt brutal (`kill -9`) au début de la copie, pendant, à l’ouverture ; pendant un retour, avant et après l’échange des bases ;
+- arrêt demandé pendant la copie ; nouvelle version qui ne démarre pas ; image de copie introuvable, refusée avant la coupure ;
+- base en marche ou mal arrêtée, volume déjà rempli, quota trop court, adresse partagée, règle réseau tierce, surcouche à l’ancien nom : refus ;
+- onzième posée sans passage, Docker et Kubernetes : refus, avec la commande à lancer ;
+- passage, retour, second passage ; réglage fermé depuis : accord demandé.
+
+Trouvé par ces essais et corrigé : tableaux des modèles au mauvais préfixe, jeton de lecture d’avant refusé, droits du volume perdus sous Docker, volumes retenus par des pods ou conteneurs finis, quota mal compté.
+
+**Pas joué** : vrai OpenShift, plusieurs nœuds, vraie image de production (sans interpréteur de commandes ; la copie n’en dépend pas), plusieurs pods avec base fournie, grosse base, PowerShell, navigateurs, mise à jour suivante sans coupure.
 
 ## Points contestés
 
@@ -190,6 +215,14 @@ Toutes les empreintes conservées en base ou détenues par des tiers étaient d�
 
 Relecture indépendante, lecture seule : aucun bloquant, un important, cinq mineurs. Corrigés : l’onglet de la onzième resté ouvert, et le lecteur oublié de `src/App.tsx`. Les autres sont dans « Limites » et « À tenir ».
 
+### Sécurité, passage des installations
+
+Relecture indépendante, en lecture seule, du script et de ses garde-fous. Premier avis : trois bloquants (aucune sortie après une panne à l’ouverture ; ni reprise ni retour après un arrêt brutal pendant la copie ; une erreur du cluster prise pour « application arrêtée ») et neuf importants. Tous corrigés.
+
+Second avis, sur le code corrigé : plus de bloquant, dix constats résolus, deux partiels, six défauts nouveaux dont trois importants. Tous corrigés ensuite, et les pannes correspondantes rejouées ; cette dernière correction n’a pas été relue une troisième fois.
+
+Reste à voir au temps B, sur le code : les quatre bloquants du plan qui concernent le produit (réglages, relais, retour, garde-fou). Un projet qui interdit toute sortie par défaut n’a pas été essayé avec une base fournie ; une règle réseau dédiée est posée pour ce cas.
+
 ### Technique (`plan-eng-review`)
 
 Aucune question posée au propriétaire, selon sa consigne d’autonomie : l’option recommandée est prise et notée. Mise à jour de GStack refusée, sa version est épinglée. La relecture de sécurité tient lieu d’avis extérieur ; aucun autre modèle n’a été consulté.
@@ -222,6 +255,8 @@ ancien volume intact du début à la fin ; retour = anciens objets reposés dess
 | Codes d’erreur traduits à la sortie de la base (accord de la session parente) | Étape de schéma | Aucune base changée | Retirer la traduction |
 | Textes d’empreinte gardés en exception, avec leur raison (accord de la session parente) | Les renommer | Liens et invitations déjà donnés resteraient sinon lettre morte ; rien n’en est visible | Aucun besoin |
 | La dixième refuse les onglets de la onzième | Les laisser agir | Trouvé en relecture : ils agiraient au nom d’un autre compte | Retirer une ligne de `index.mjs` |
+| Réglages comparés un par un au retour, tout écart demande un accord | Ne comparer que l’inscription | Un lien visiteur ou un SSO fermé se rouvrirait en silence | Raccourcir la comparaison |
+| Anciens objets gardés dans un Secret | Une ConfigMap | Une Route peut contenir la clé de son certificat | Aucun besoin |
 | Copie de fichiers, base arrêtée | Réplique PostgreSQL | Plus simple à vérifier et à abandonner | Ancien volume intact |
 
 ## GSTACK REVIEW REPORT
