@@ -141,14 +141,13 @@ test('Docker Desktop : HTTPS par Canevif lui-même, sur ce PC, sans contrôleur 
   assert.ok(objects.every(({ kind, metadata }) => ['Namespace'].includes(kind) || metadata.namespace === 'canevif'));
 });
 
-test('plusieurs pods : marqué « pas encore », jamais un pod de moins, un arrêt qui tient dans son délai', () => {
+test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son délai', () => {
   for (const name of several) {
     const objects = every[name];
     const { spec } = one(objects, 'Deployment', 'monapp');
     const pod = podOf(objects), app = appOf(objects);
     assert.deepEqual(spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
     assert.equal('replicas' in spec, false, 'le nombre de pods appartient à l’autoscaler');
-    assert.equal(spec.template.metadata.annotations['canevif/plusieurs-pods'], 'pas-encore');
     const pause = Number(/(\d+)\)$/u.exec(app.lifecycle.preStop.exec.command.at(-1))[1]) / 1000;
     assert.ok(pause >= 5 && pod.terminationGracePeriodSeconds >= pause + forcedExit / 1000 + 10);
     assert.ok(spec.minReadySeconds * 2 > pod.terminationGracePeriodSeconds, 'pas plus de deux pods qui finissent à la fois');

@@ -37,6 +37,8 @@ const { values } = parseArgs({ options: {
   fixture: { type: 'string' },
   /** S’arrête une fois la préparation écrite. */
   'prepare-only': { type: 'boolean', default: false },
+  /** Pods qui servent ce tableau pendant la charge, les personnes réparties entre eux ; le premier le tient. MONAPP_KEYS donne leurs clés communes. */
+  pods: { type: 'string', default: '1' },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
 
@@ -50,6 +52,7 @@ const clients = integer(values.clients, 2, 300, 'clients');
 const objects = integer(values.objects, clients, 20_000, 'objects');
 const seconds = integer(values.seconds, 5, 3600, 'seconds');
 const rtt = integer(values['rtt-ms'], 0, 1000, 'rtt-ms');
+const pods = integer(values.pods, 1, 8, 'pods');
 const typists = integer(values.typists, 0, clients, 'typists');
 const movers = integer(values.movers, 0, clients, 'movers');
 const movingPeriod = 100;
@@ -69,8 +72,8 @@ function percentile(values, point) {
   return Math.round(values[Math.ceil(values.length * point) - 1] * 10) / 10;
 }
 
-async function isolatedServer(path) {
-  const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path } });
+async function isolatedServer(path, podEnv) {
+  const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path, podEnv } });
   const [url] = await once(worker, 'message');
   let ended = false;
   worker.once('exit', () => { ended = true; });
@@ -130,13 +133,23 @@ async function createFixture(url, dbPath) {
 const database = values.database ? { path: values.database, async close() {} } : await temporaryDatabase();
 let service;
 const sockets = [];
+/** Le service pendant la charge : seul, ou plusieurs pods dont le premier répond aux demandes du banc. */
+async function serving() {
+  if (pods === 1) return isolatedServer(database.path);
+  const all = [];
+  for (let rank = 0; rank < pods; rank++) all.push(await isolatedServer(database.path, { MONAPP_KEYS: process.env.MONAPP_KEYS,
+    MONAPP_POD_NAME: `pod-${rank}`, MONAPP_POD_IP: '127.0.0.1', MONAPP_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) }));
+  return { url: all[0].url, urls: all.map(({ url }) => url), async busy() { return (await this.each()).reduce((sum, value) => sum + value, 0); },
+    each: () => Promise.all(all.map(pod => pod.busy())), async close() { for (const pod of all) await pod.close(); } };
+}
 async function play() {
-  service = await isolatedServer(database.path);
   const known = values.fixture && existsSync(values.fixture) && JSON.parse(await readFile(values.fixture, 'utf8'));
+  service = known ? await serving() : await isolatedServer(database.path);
   const fixture = known || await createFixture(service.url, database.path);
   if (values.fixture && !known) await writeFile(values.fixture, JSON.stringify(fixture), { mode: 0o600 });
   const { boardId, path, actors, initialIds, owner } = fixture;
   if (values['prepare-only']) return;
+  if (pods > 1 && !known) { await service.close(); service = await serving(); }
   const search = values['exercise-search'] ? createSearchExercise({ actors, boardId, objectIds: initialIds }) : null;
   const groupId = values['exercise-arrangement'] ? randomUUID() : null;
   const arrangement = groupId ? {
@@ -184,9 +197,10 @@ async function play() {
   let finishing = false;
 
   for (const [index, actor] of actors.entries()) {
+    const url = service.urls?.[index % pods] ?? service.url;
     const started = performance.now();
-    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live?${cursorPaths ? 'cursorPaths=1&' : ''}${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
-      headers: { Cookie: actor.cookie, Origin: service.url },
+    const socket = new WebSocket(`${url.replace(/^http/, 'ws')}${path}/live?${cursorPaths ? 'cursorPaths=1&' : ''}${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
+      headers: { Cookie: actor.cookie, Origin: url },
     });
     sockets.push(socket);
     socket.on('close', (code, reason) => {
@@ -281,6 +295,7 @@ async function play() {
   console.log(`Charge active ${clients} éditeurs, ${seconds}s, RTT synthétique ${rtt}ms.`);
 
   const busyBefore = await service.busy();
+  const eachBefore = await service.each?.();
   receivedBytes = 0;
   cursorBytes = 0;
   const start = performance.now();
@@ -358,6 +373,7 @@ async function play() {
     await wait(10);
   }
   const serverBusy = (await service.busy() - busyBefore) / duration;
+  const eachBusy = (await service.each?.())?.map((value, rank) => Math.round((value - eachBefore[rank]) / duration * 1000) / 10);
   const drainUntil = performance.now() + 5000;
   while (pending.size && performance.now() < drainUntil) await wait(30);
   if (search) await search.drain();
@@ -435,6 +451,7 @@ async function play() {
       kibPerSecondPerReader: Math.round(movingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(movingTimes, 0.5), shownP95Ms: percentile(movingTimes, 0.95) } }),
     cursors: { protocol: values.cursors, frames: presenceEvents + cursorEvents, kibPerSecondPerReader: Math.round(cursorBytes / 1024 / clients / seconds * 10) / 10 },
     received: { kibPerSecondPerReader: Math.round(receivedBytes / 1024 / clients / seconds * 10) / 10 },
+    ...(pods > 1 && { pods, podsCpuPercent: eachBusy }),
     serverCpuPercent: Math.round(serverBusy * 1000) / 10,
     ackP50Ms: percentile(ackTimes, 0.5),
     joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),

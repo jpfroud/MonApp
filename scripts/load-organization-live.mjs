@@ -4,10 +4,13 @@
  *   node scripts/load-organization-live.mjs --database /tmp/organisation --people 500,1000,2000 [--profile soutenu]
  *
  * « ordinaire » : une écriture toutes les cinq secondes et deux positions de curseur par seconde, en moyenne par personne connectée.
+ * `--pods 1,2,4` rejoue chaque palier avec ce nombre de pods sur une même base PostgreSQL (MONAPP_KEYS donne leurs clés) ; les personnes d’un tableau
+ * arrivent par des pods différents, comme derrière une Route.
  * « soutenu » : le rythme de scripts/load.mjs, deux écritures et dix positions par seconde, sans pause.
  */
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { cpus } from 'node:os';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -33,7 +36,7 @@ async function runClients({ url, seats, seconds, profile }) {
   const people = [];
   const open = seat => new Promise(resolve => {
     const started = performance.now();
-    const socket = new WebSocket(`${url.replace(/^http/u, 'ws')}/api/boards/${seat.board}/live`, {
+    const socket = new WebSocket(`${(seat.url ?? url).replace(/^http/u, 'ws')}/api/boards/${seat.board}/live`, {
       headers: { Host: new URL(publicOrigin).host, Origin: publicOrigin, Cookie: seat.cookie }, handshakeTimeout: 30_000 });
     socket.on('error', error => { fail(`connexion ${error.message}`); resolve(); });
     socket.on('close', () => { if (!finishing) closed += 1; resolve(); });
@@ -112,9 +115,32 @@ function chooseSeats(database, count) {
   return seats.slice(0, count).map((seat, index) => ({ board: seat.board, order: seat.order, cookie: actors[index].cookie }));
 }
 
-async function measure(database, count, seconds, profile, workers) {
+/** Un serveur, ou plusieurs pods : le premier répond aux lectures du banc, les usages s’additionnent. */
+async function serving(database, pods) {
+  if (pods === undefined) return startOrganizationServer(database);
+  const all = [];
+  for (let rank = 0; rank < pods; rank++) {
+    all.push(await startOrganizationServer(database, { podEnv: { MONAPP_KEYS: process.env.MONAPP_KEYS,
+      MONAPP_POD_NAME: `pod-${rank}`, MONAPP_POD_IP: '127.0.0.1', MONAPP_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) } }));
+  }
+  return { url: all[0].url, urls: all.map(({ url }) => url), async close() { for (const pod of all) await pod.close(); },
+    async usage() {
+      const parts = await Promise.all(all.map(pod => pod.usage()));
+      const cpu = parts.map(({ cpuCores }) => cpuCores);
+      return { cpuCores: cpu.reduce((a, b) => a + b, 0), rssMiB: Math.max(...parts.map(({ rssMiB }) => rssMiB)), blockedMaxMs: Math.max(...parts.map(({ blockedMaxMs }) => blockedMaxMs)), cpu };
+    } };
+}
+/** Processeur de toute la machine depuis le relevé précédent, en cœurs : dit si c’est elle qui plafonne. */
+function wholeMachine() {
+  const read = () => cpus().reduce((sum, { times }) => ({ idle: sum.idle + times.idle, all: sum.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+  const from = read();
+  return () => { const to = read(); return Math.round((1 - (to.idle - from.idle) / (to.all - from.all)) * cpus().length * 100) / 100; };
+}
+
+async function measure(database, count, seconds, profile, workers, pods) {
   const seats = chooseSeats(database, count);
-  const server = await startOrganizationServer(database);
+  const server = await serving(database, pods);
+  if (pods) for (const [index, seat] of seats.entries()) seat.url = server.urls[(index + Math.floor(index / team)) % pods];
   const others = watchOthers(server.url);
   const threads = Array.from({ length: workers }, (_, part) => new Worker(new URL(import.meta.url), { workerData: {
     url: server.url, seconds, profile, seats: seats.filter((_seat, index) => Math.floor(index / team) % workers === part) } }));
@@ -124,22 +150,24 @@ async function measure(database, count, seconds, profile, workers) {
     const arrivalSeconds = (performance.now() - arriving) / 1000;
     await server.usage();
     others.take();
+    const machineUse = wholeMachine();
     const finals = threads.map(thread => once(thread, 'message'));
     for (const thread of threads) thread.postMessage('partez');
     await wait(seconds * 1000);
     const usage = await server.usage();
     const waited = others.take();
+    const machineCores = machineUse();
     const parts = (await Promise.all(finals)).map(([message]) => message);
     const all = key => parts.flatMap(part => part[key]);
     const sum = key => parts.reduce((total, part) => total + part[key], 0);
     const failures = {};
     for (const part of parts) for (const [reason, times] of Object.entries(part.failures)) failures[reason] = (failures[reason] ?? 0) + times;
-    return { personnes: count, tableaux: count / team, connectees: joined.reduce((a, b) => a + b, 0), arriveeSecondes: Math.round(arrivalSeconds * 10) / 10,
+    return { ...pods && { pods }, personnes: count, tableaux: count / team, connectees: joined.reduce((a, b) => a + b, 0), arriveeSecondes: Math.round(arrivalSeconds * 10) / 10,
       ouvertureP95Ms: percentile(all('joins'), 0.95), ecritures: sum('sent'), ecrituresParSeconde: Math.round(sum('sent') / seconds),
       sansReponse: sum('unanswered'), coupures: sum('closed'), erreurs: failures,
       confirmationMedianeMs: percentile(all('acknowledged'), 0.5), confirmationP95Ms: percentile(all('acknowledged'), 0.95), confirmationMaxMs: percentile(all('acknowledged'), 1),
       vueParAutresP95Ms: percentile(all('seen'), 0.95), autreLectureP95Ms: percentile(waited, 0.95),
-      processeur: Math.round(usage.cpuCores * 100) / 100, memoireMio: Math.round(usage.rssMiB), blocageMaxMs: Math.round(usage.blockedMaxMs),
+      processeur: Math.round(usage.cpuCores * 100) / 100, ...usage.cpu && { processeurParPod: usage.cpu.map(value => Math.round(value * 100) / 100) }, processeurMachine: machineCores, memoireMio: Math.round(usage.rssMiB), blocageMaxMs: Math.round(usage.blockedMaxMs),
       retardPosteDeMesureMs: Math.round(Math.max(...parts.map(part => part.late))) };
   } finally {
     await others.stop();
@@ -152,12 +180,12 @@ if (!isMainThread) await runClients(workerData);
 else {
   const { values } = parseArgs({ options: {
     database: { type: 'string' }, people: { type: 'string', default: '500' }, seconds: { type: 'string', default: '15' },
-    profile: { type: 'string', default: 'ordinaire' }, workers: { type: 'string', default: '2' }, output: { type: 'string' },
+    profile: { type: 'string', default: 'ordinaire' }, workers: { type: 'string', default: '2' }, pods: { type: 'string' }, output: { type: 'string' },
   } });
   if (!values.database || !profiles[values.profile]) throw new Error('--database et un profil connu sont requis.');
   const report = { date: new Date().toISOString(), machine: machine(), profil: values.profile, ...profiles[values.profile], paliers: [] };
-  for (const people of values.people.split(',').map(Number)) {
-    const level = await measure(values.database, people, Number(values.seconds), values.profile, Number(values.workers));
+  for (const pods of values.pods?.split(',').map(Number) ?? [undefined]) for (const people of values.people.split(',').map(Number)) {
+    const level = await measure(values.database, people, Number(values.seconds), values.profile, Number(values.workers), pods);
     report.paliers.push(level);
     console.log(JSON.stringify(level));
   }

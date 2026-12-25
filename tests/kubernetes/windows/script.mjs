@@ -31,6 +31,7 @@ async function play(version, ...options) {
   const child = spawn(shell, ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', script, ...options],
     { env: { ...process.env, PATH: bin + delimiter + process.env.PATH, LOCALAPPDATA: profile, XDG_DATA_HOME: profile } });
   writeFileSync(join(bin, 'pid'), String(child.pid));
+  child.stdin.end('\n\n'); // La démonstration attend deux fois Entrée.
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; });
   const code = await new Promise(resolve => child.on('close', resolve));
@@ -162,4 +163,53 @@ test('mise à jour, retour coupé puis repris, version refusée, retrait', async
   assert.equal((await play('bbbbbbb', '-Desinstaller')).code, 0);
   const [removed] = calls().filter(call => call.includes('delete'));
   assert.ok(!/secret|persistentvolumeclaim|pvc|namespace/iu.test(removed.join(' ').replace('--context', '')), removed.join(' '));
+});
+
+test('plusieurs pods : une installation à part, le schéma avant les pods, la version d’avant gardée pour les pages ouvertes', async () => {
+  const several = (version, ...options) => play(version, '-PlusieursPods', ...options);
+  const written = name => readFileSync(join(profile, 'Canevif-Kubernetes', uid, 'plusieurs-pods', name, 'installation/kustomization.yaml'), 'utf8');
+  const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`);
+  /** Le port s’ouvre dès que `placed` : une installation neuve refuse un port déjà pris. */
+  const opened = async (placed, work) => {
+    await close();
+    const opening = (async () => { while (!placed()) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+    const answer = await work;
+    await opening;
+    return answer;
+  };
+  assert.equal((await opened(() => cluster().pose, install('aaaaaaa'))).code, 0);
+  assert.match((await several('aaaaaaa', '-Demonstration')).output, /Installer d'abord/u);
+  assert.match((await play('aaaaaaa', '-Demonstration')).output, /ajouter -PlusieursPods/u);
+
+  await close();
+  const fresh = await opened(() => cluster().pods?.version, several('aaaaaaa', '-Port', String(port)));
+  assert.equal(fresh.code, 0, fresh.output);
+  assert.match(fresh.output, /-PlusieursPods -Administrateur VOTRE-ADRESSE/u);
+  assert.match(written(a), /docker-desktop-plusieurs-pods/u);
+  assert.ok(!written(a).includes('canevif-precedent'), 'aucune version d’avant à la première');
+  assert.equal(cluster().pods.version, 'aaaaaaa');
+
+  assert.equal((await several('bbbbbbb')).code, 0);
+  assert.match(written(b), /version-precedente.*canevif-precedent, newName: canevif, newTag: recette-aaaaaaa/su);
+  assert.ok(did('--from=cronjob/monapp-postgres-sauvegarde'));
+
+  // Un schéma refusé laisse les pods d’avant, puis le retour les remet.
+  change({ schemaRate: true });
+  const stopped = await several('aaaaaaa');
+  assert.equal(stopped.code, 1);
+  assert.match(stopped.output, /les pods n'ont pas changé/u);
+  assert.equal(cluster().pods.version, 'bbbbbbb');
+  change({ schemaRate: false });
+  assert.equal((await several('bbbbbbb', '-Retour')).code, 0);
+  assert.equal(cluster().pods.version, 'aaaaaaa');
+  assert.match(written(a), /canevif-precedent, newName: canevif, newTag: recette-bbbbbbb/u);
+
+  const before = cluster().pods.noms;
+  const shown = await several('aaaaaaa', '-Demonstration');
+  assert.equal(shown.code, 0, shown.output);
+  assert.match(shown.output, new RegExp(`2\\. ${before[0]} est arrêté[^]*Un autre a pris sa place : (?!.*${before[0]}\\b)[^]*Tous les pods sont neufs`, 'u'));
+  assert.equal(cluster().pods.noms.filter(name => before.includes(name)).length, 0);
+
+  assert.equal((await several('aaaaaaa', '-Desinstaller')).code, 0);
+  assert.deepEqual([cluster().pods.version, cluster().pose.version], ['', a], 'l’autre installation n’a pas bougé');
 });

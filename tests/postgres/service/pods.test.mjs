@@ -490,11 +490,11 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
   assert.ok((await (await pod(t, base.address(), 'pod-a')).run('state')).alive);
 });
 
-test('sans réglage un seul pod sert ; avec, il faut le réglage d’essai', () => {
-  const full = { NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_POD_PORT: '4174', MONAPP_POD_NAME: 'canevif-0', MONAPP_POD_IP: '10.0.0.7' };
-  assert.equal(podSettings({}), undefined);
+test('sans réglage un seul pod sert ; avec, chaque pod dit son nom, son adresse et son port', () => {
+  const full = { NODE_ENV: 'production', MONAPP_POD_PORT: '4174', MONAPP_POD_NAME: 'canevif-0', MONAPP_POD_IP: '10.0.0.7' };
+  for (const alone of [{}, { MONAPP_POD_PORT: '' }, { ...full, MONAPP_POD_PORT: undefined }]) assert.equal(podSettings(alone), undefined);
   assert.deepEqual(podSettings(full), { name: 'canevif-0', address: '10.0.0.7', port: 4174 });
-  for (const change of [{ NODE_ENV: 'production' }, { NODE_ENV: undefined }, { MONAPP_PODS_TRIAL: undefined }, { MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }]) {
+  for (const change of [{ MONAPP_POD_PORT: '80' }, { MONAPP_POD_PORT: '4173' }, { MONAPP_POD_PORT: 'x' }, { MONAPP_POD_NAME: '' }, { MONAPP_POD_NAME: 'A b' }, { MONAPP_POD_IP: 'canevif' }]) {
     assert.throws(() => podSettings({ ...full, ...change }), { code: 'pods_refused' }, JSON.stringify(change));
   }
 });

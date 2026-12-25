@@ -21,7 +21,47 @@ if (program === 'docker') {
 } else {
   if (args[0] !== '--context' || args[1] !== 'docker-desktop') fail('contexte absent');
   const rest = args.slice(2);
-  if (rest[0] === '-n') { if (rest[1] !== 'canevif') fail('mauvais espace'); rest.splice(0, 2); }
+  // Les deux installations, à un pod et à plusieurs, vivent dans deux espaces du même cluster.
+  let place = 'canevif';
+  if (rest[0] === '-n') { place = rest[1]; if (!['canevif', 'canevif-pods'].includes(place)) fail('mauvais espace'); rest.splice(0, 2); }
+  const [verb, kind, name] = rest;
+  if (place === 'canevif-pods' || name === 'canevif-pods' || verb === 'apply' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) several(rest);
+  else single(rest);
+}
+function several([verb, kind, name, ...more]) {
+  const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
+  const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`monapp-${group.version}-${group.rang += 1}`); };
+  const all = [verb, kind, name, ...more];
+  if (verb === 'get' && kind === 'namespace') say(group.espace && { metadata: { name } });
+  else if (verb === 'create' && kind === 'namespace') group.espace = true;
+  else if (verb === 'apply') {
+    if (!group.espace) fail('espace absent');
+    const text = readFileSync(join(name, 'kustomization.yaml'), 'utf8');
+    if (more[0] === '-l') { if (cluster.schemaRate) group.rate = true; else group.schema = true; }
+    else {
+      if (!group.schema) fail('pods posés avant leur schéma');
+      Object.assign(group, { version: /newTag: recette-(\w+)/u.exec(text)[1], port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), noms: [], attendre: 1 });
+      fresh();
+    }
+  } else if (verb === 'delete' && kind === 'job') Object.assign(group, name === 'canevif-cles' ? { schema: false, rate: false } : {});
+  else if (verb === 'delete' && kind === 'pod') { group.noms = group.noms.filter(pod => pod !== name); group.manque = 2; }
+  else if (verb === 'delete') Object.assign(group, { version: '', noms: [] });
+  else if (verb === 'rollout') { group.noms = []; fresh(); group.attendre = 1; }
+  else if (verb === 'get' && kind === 'job') say(name === 'monapp-schema' ? { status: group.rate ? { failed: 5 } : { succeeded: 1 } } : { status: { conditions: [{ type: 'Complete', status: 'True' }] } });
+  else if (verb === 'get' && kind === 'service') say(group.version && { spec: { ports: [{ port: group.port }] } });
+  else if (verb === 'get' && kind === 'deployment') {
+    if (group.manque > 0 && !(group.manque -= 1)) fresh();
+    const ready = group.attendre > 0 ? 1 : group.noms.length;
+    say(group.version && { metadata: { generation: 1, annotations: { 'canevif/pose-par': 'canevif-kubernetes.ps1' } }, spec: { replicas: group.voulus },
+      status: { observedGeneration: 1, updatedReplicas: group.voulus, replicas: group.voulus, availableReplicas: ready } });
+    if (group.attendre > 0) group.attendre -= 1;
+  } else if (verb === 'get' && kind === 'pods') say(all.includes('-l') && { items: group.noms.map(pod => ({ metadata: { name: pod }, status: { conditions: [{ type: 'Ready', status: 'True' }] } })) });
+  else if (verb === 'create' && kind === 'job') say('job créé');
+  else if (verb === 'logs') say('dit par le journal');
+  else fail(`kubectl ${all.join(' ')} : non prévu`);
+  save();
+}
+function single(rest) {
   const [verb, kind, name] = rest;
   const deployment = cluster.pose && { metadata: { generation: 1, annotations: cluster.pose.marque ? { 'canevif/pose-par': cluster.pose.marque } : { autre: '1' } },
     status: { observedGeneration: 1, updatedReplicas: 1, replicas: 1, availableReplicas: cluster.pose.attendre > 0 ? 0 : 1 } };
