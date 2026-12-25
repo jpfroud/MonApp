@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { identifier, invalid, operationInput, RequestError, requireRecord, requiredText, signature } from './validation.mjs';
 import { phrase } from './phrase.mjs';
+import { signedBy } from './process-keys.mjs';
 
 const previewLifetime = 5 * 60 * 1000;
 const receiptLimit = 256;
@@ -150,8 +151,8 @@ export function createNoteClusterReceipts(db, mode = 'manual', key = randomBytes
     SELECT ordinal FROM ${table} WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ${receiptLimit - 1}
   )`);
 
-  function sign(expires, binding) {
-    return createHmac('sha256', key).update(`monapp:${domain}:preview:v1\0`)
+  function sign(expires, binding, secret = key) {
+    return createHmac('sha256', secret).update(`monapp:${domain}:preview:v1\0`)
       .update(JSON.stringify([expires, binding])).digest('base64url');
   }
 
@@ -169,7 +170,7 @@ export function createNoteClusterReceipts(db, mode = 'manual', key = randomBytes
       if (!parsed) throw noteClusterChanged();
       const expires = Number(parsed[1]);
       if (expires <= time || expires > time + previewLifetime ||
-        !timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(sign(expires, binding)))) throw noteClusterChanged();
+        !signedBy(key, secret => timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(sign(expires, binding, secret))))) throw noteClusterChanged();
     },
     previous(boardId, actorId, requestId, draftScope) {
       const row = read.get(boardId, actorId, requestId);

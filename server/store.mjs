@@ -39,7 +39,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
 import { phrase } from './phrase.mjs';
-import { createProcessKeys } from './process-keys.mjs';
+import { createProcessKeys, signedBy } from './process-keys.mjs';
 import { boardWord } from './board-words.mjs';
 import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
@@ -673,7 +673,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   generalAccessAccounts = false, visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
   visitorBreakoutActive = () => false, publishComments = () => {},
   /** Un poste du serveur (board-desks.mjs) : `desk` ouvre une connexion de plus ; le reste annonce ce que ce fil retient aux autres. */
-  desk, fence, processSecret, onPassages, onRestoredCovers, onObjectsForgotten, onLinkUsage,
+  desk, fence, processSecret, onPassages, onRestoredCovers, onObjectsForgotten,
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -753,7 +753,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     installSchema(db, transaction, audienceQuizRankingEnabled);
     transaction(() => installAccountColorPaletteTable(db));
-    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry), charged: Boolean(desk) });
+    librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
     tableFields = createBoardTableFields(db);
@@ -4519,15 +4519,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return origins;
   }
 
-  // Like the linked-copy validator, this proof only lives as long as this server process.
+  // Like the linked-copy validator, this proof lives as long as the key: one server process, or the shared keys of several pods.
   const workshopPasteKey = processKey('workshop-paste');
   const pasteChanged = () => new RequestError(409, 'workshop_paste_changed', 'La sélection a changé ou la copie a expiré. Copiez-la de nouveau.');
-  function workshopPasteProof(boardId, userId, principal, { draftScope, observedRevision, mixed }, origins) {
+  function workshopPasteProof(boardId, userId, principal, { draftScope, observedRevision, mixed }, origins, key = workshopPasteKey) {
     const content = origins.map(({ source, generation }) => {
       if (competingObjectChanges({ boardId, objectId: source.id, revision: observedRevision, field: 'all' }, null)) throw pasteChanged();
       return [source, generation, boardRichText.read(boardId, source.id, generation)];
     });
-    return createHmac('sha256', workshopPasteKey).update(signature([boardId, userId, principal.sessionHash,
+    return createHmac('sha256', key).update(signature([boardId, userId, principal.sessionHash,
       draftScope, observedRevision, Boolean(mixed), content])).digest();
   }
 
@@ -4575,8 +4575,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const bounds = paste && boardCanvasBounds.read(boardId).bounds;
       let { x: dx, y: dy } = workshopCopyShift(boardId, origins.map(({ source }) => source));
       if (paste && !previous) {
-        const proof = workshopPasteProof(boardId, userId, principal, input, origins);
-        if (!timingSafeEqual(proof, Buffer.from(paste.proof, 'hex'))) throw pasteChanged();
+        const given = Buffer.from(paste.proof, 'hex');
+        if (!signedBy(workshopPasteKey, key => timingSafeEqual(workshopPasteProof(boardId, userId, principal, input, origins, key), given))) throw pasteChanged();
         const center = clipboardSelectionCenter(origins.map(({ source }) => source));
         dx = paste.x - center.x;
         dy = paste.y - center.y;
@@ -5459,13 +5459,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });
   const visitorLinks = createVisitorLinks(db, {
-    transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
+    transaction, linkKey: createVisitorLinkKey(dbPath, processSecret), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, allowsVisitors: applicationRules.allowsVisitors, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: () => visitorV13Installed, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
-    breakoutActive: visitorBreakoutActive, onLinkUsage,
+    breakoutActive: visitorBreakoutActive,
     edits: visitorEdits,
     allowPen: boardId => !workshopTools.hiddenFromParticipants(boardId).includes('drawing'),
     hiddenTools: workshopTools.hiddenFromParticipants,
@@ -7266,7 +7266,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     completeOidcLogin(previous, tokenHash, createdAt, expiresAt, identity, local) {
       return transaction(() => {
         if (previous && statement.sessionUser.get(previous, Date.now())) return null;
-        if (local && local.current() !== true) return null;
         const { issuer, subject, verifiedAt } = identity;
         // A suspended identity must not look like a new user, even if its claims have changed.
         let user = statement.oidcUser.get(issuer, subject);
@@ -7443,7 +7442,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
-    chargeSearch: (userId, query) => librarySearch.charge(userId, query),
     searchLibrary(userId, query, principal) {
       if (!organizationSsoGate) return librarySearch.search(userId, query);
       return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
@@ -8115,8 +8113,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { board: boardSummary({ ...board, name, description, status, updated_at: time }), changed: true };
       });
     },
-    boardPreview(boardId, userId, principal) {
-      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision, userId), 'DEFERRED');
+    /** `onSpent(millisecondes)` : ce que la préparation a coûté ; rien si l’aperçu était prêt. */
+    boardPreview(boardId, userId, principal, onSpent) {
+      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision, userId, onSpent), 'DEFERRED');
     },
     boardCover(boardId, userId, principal) {
       return transaction(() => {

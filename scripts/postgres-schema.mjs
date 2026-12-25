@@ -36,6 +36,7 @@ const folder = new URL('../server/postgres/schema/', import.meta.url);
  */
 const evolutions = {
   '0002-pods': { service: readFileSync(new URL('../server/postgres/pods.sql', import.meta.url), 'utf8') },
+  '0003-secrets-et-limites': { service: readFileSync(new URL('../server/postgres/shared.sql', import.meta.url), 'utf8') },
 };
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,

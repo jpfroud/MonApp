@@ -1,20 +1,24 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { besideDatabase } from './database.mjs';
+import { createProcessKeys } from './process-keys.mjs';
 
 const keyBytes = 32;
 
 /**
  * L’adresse d’un lien visiteur se recalcule pour la personne qui possède le tableau, sans être gardée dans la base.
- * La clé vit à côté de la base, dans un fichier que les sauvegardes n’emportent pas : une copie de la base ne donne aucun lien.
+ * La clé vient des clés communes (`secret`, process-keys.mjs) ou, pour un pod seul, d’un fichier à côté de la base que les sauvegardes
+ * n’emportent pas : une copie de la base ne donne aucun lien.
  * Sans clé lisible, les liens restent valables ; leur adresse ne peut simplement plus être redonnée.
  */
-export function createVisitorLinkKey(dbPath) {
-  const path = besideDatabase(dbPath, 'visitor-link-key');
+export function createVisitorLinkKey(dbPath, secret) {
+  const shared = secret?.shared ? createProcessKeys(secret)('visitor-links') : null;
+  let path = null;
+  try { path = besideDatabase(dbPath, 'visitor-link-key'); } catch (error) { if (!shared) throw error; /* Des clés communes se passent de dossier. */ }
   let key = dbPath === ':memory:' ? randomBytes(keyBytes) : null;
 
   function read() {
-    if (key) return key;
+    if (key || !path) return key;
     try {
       const saved = readFileSync(path);
       if (saved.length === keyBytes) key = saved;
@@ -36,13 +40,13 @@ export function createVisitorLinkKey(dbPath) {
 
   return {
     issue(linkId) {
-      const secret = create();
-      return secret ? derive(secret, linkId) : randomBytes(keyBytes).toString('base64url');
+      const signing = shared ?? create();
+      return signing ? derive(signing, linkId) : randomBytes(keyBytes).toString('base64url');
     },
-    /** À comparer à l’empreinte gardée avant de la rendre : le lien peut dater d’une autre clé. */
-    recall(linkId) {
-      const secret = read();
-      return secret ? derive(secret, linkId) : null;
+    /** L’adresse que `matches` reconnaît à l’empreinte gardée : le lien peut dater d’une autre clé. */
+    recall(linkId, matches = () => true) {
+      const known = [...shared ? [shared, ...shared.accepted] : [], secret?.formerLinkKey, read()].filter(Boolean);
+      return known.map(item => derive(item, linkId)).find(matches) ?? null;
     },
   };
 }

@@ -1,18 +1,19 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
+import { createOidcFlows } from './oidc-flows.mjs';
 import { emailAddress, RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 
 export const oidcCallbackPath = '/api/auth/oidc/callback';
 const flowCookieName = '__Host-monapp-oidc';
 const flowLifetime = 5 * 60 * 1000;
-const maxPending = 1024;
+/** Pour toute l’installation, tous pods confondus : le matin, des milliers de personnes passent en même temps chez leur fournisseur. */
+const maxPending = 4096;
 const verificationClockToleranceSeconds = 30;
 const opaquePattern = /^[A-Za-z0-9_-]{43}$/;
 const random = () => randomBytes(32).toString('base64url');
-const digest = (token) => createHash('sha256').update(token).digest('hex');
 const unavailable = () => new RequestError(503, 'oidc_unavailable', 'La connexion au fournisseur est indisponible.');
 const verificationUnavailable = () => new RequestError(403, 'oidc_verification_unavailable', 'La vérification de votre identité d’organisation n’a pas pu être confirmée.');
 const failureLocation = '/?oidc=error';
@@ -103,9 +104,10 @@ function flowCookie(token, age) {
   return `${flowCookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 }
 
-export function createOidc(config, auth, store) {
-  const pending = new Map();
-  if (!config) return { enabled: false, cleanup() {}, cancel() {}, endSessions() {} };
+/** `state` : ce que tous les pods gardent ensemble (postgres/shared.mjs). */
+export function createOidc(config, auth, store, state) {
+  if (!config) return { enabled: false, async cleanup() {}, async cancel() {}, async endSessions() {} };
+  const flows = createOidcFlows(state, { now: config.now, most: maxPending });
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
   });
@@ -156,10 +158,10 @@ export function createOidc(config, auth, store) {
     return provider;
   }
 
-  function forget(request) {
-    const value = incomingCookie(request);
-    if (value) pending.delete(digest(value));
-    return Boolean(value);
+  async function forget(request) {
+    const handle = incomingCookie(request);
+    if (handle) await flows.forget(handle);
+    return Boolean(handle);
   }
 
   function clearCookie(response) { response.appendHeader('Set-Cookie', flowCookie('', 0)); }
@@ -183,12 +185,9 @@ export function createOidc(config, auth, store) {
     if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnecte-toi avant de changer de mode de connexion.');
   }
 
-  function cleanup(time = config.now()) {
-    for (const [key, entry] of pending) if (entry.expiresAt <= time) pending.delete(key);
-  }
-
   const service = {
-    enabled: true, cleanup,
+    enabled: true,
+    cleanup: flows.sweep,
     verificationOwner({ userId, sessionHash, expiresAt }) {
       const required = { status: 'verification-required', freshUntil: null };
       const proof = store.sessionOidcProof(userId, sessionHash);
@@ -208,17 +207,19 @@ export function createOidc(config, auth, store) {
       const session = auth.readSession(request);
       return Boolean(session && store.oidcLinked(config.issuer, session.user.id));
     },
-    cancel(request, response) {
-      if (forget(request)) clearCookie(response);
+    async cancel(request, response) {
+      if (!incomingCookie(request)) return;
+      clearCookie(response);
+      // Ce qui précède a réussi. Sans son témoin, une connexion commencée ne sert plus à personne et s’efface d’elle-même.
+      await forget(request).catch(error => console.error('MonApp oidc cleanup:', error.code ?? error.name));
     },
-    endSessions(hashes) {
-      if (!hashes.length) return;
-      const ended = new Set(hashes);
-      for (const [key, entry] of pending) if (entry.session && ended.has(entry.session.hash)) pending.delete(key);
+    /** Fait le ménage aussitôt. La sûreté n’en dépend pas : lier ou vérifier une identité relit la session dans la base. */
+    async endSessions(hashes) {
+      if (hashes.length) await flows.endSessions(hashes);
     },
     async start(request, response, mode, password, challenge) {
       if (!ownOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
-      auth.throttleOidc(request, { local: mode === 'link' || mode === 'assure' });
+      await auth.throttleOidc(request, { local: mode === 'link' || mode === 'assure' });
       let session = null;
       let subject = null;
       if (mode === 'link') {
@@ -234,15 +235,13 @@ export function createOidc(config, auth, store) {
       const configured = await discovery();
       const verifier = client.randomPKCECodeVerifier();
       const pkceChallenge = await client.calculatePKCECodeChallenge(verifier);
+      if (challenge && !await challenge.current()) throw expiredLogin();
+      await forget(request);
       if (session && !activeSession(session)) throw linkSessionRequired();
       if (mode === 'verify' && store.oidcSubject(config.issuer, session.user.id) !== subject) throw verificationUnavailable();
       if (!session) requireSignedOut(request);
 
       const time = config.now();
-      cleanup(time);
-      if (challenge && !challenge.current()) throw expiredLogin();
-      forget(request);
-      if (pending.size >= maxPending) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessaie plus tard.');
       const state = random();
       const nonce = random();
       const handle = random();
@@ -251,34 +250,30 @@ export function createOidc(config, auth, store) {
         code_challenge: pkceChallenge, code_challenge_method: 'S256', state, nonce,
         ...(session || challenge ? { prompt: 'login', max_age: '0' } : {}),
       });
-      const expiresAt = challenge?.entry.expiresAt ?? time + flowLifetime;
-      pending.set(digest(handle), { mode, state, nonce, verifier, session, subject, startedAt: time, expiresAt, claimed: false,
-        ...(challenge && { identity: challenge.entry.identity, accountId: challenge.accountId }) });
+      const expiresAt = challenge?.expiresAt ?? time + flowLifetime;
+      const begun = await flows.begin(handle, { mode, state, nonce, verifier, subject, startedAt: time,
+        ...(session && { session: { hash: session.hash, user: { id: session.user.id } } }),
+        ...(challenge && { identity: challenge.identity, accountId: challenge.accountId }) }, expiresAt);
+      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessaie plus tard.');
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
     },
     async finishLogin(request, response, action, input) {
       if (!config.autoLogin || !expectedHost(request)) throw expiredLogin();
       const handle = incomingCookie(request);
-      const key = handle && digest(handle);
-      const entry = key && pending.get(key);
+      const flow = handle ? await flows.read(handle) : undefined;
+      const entry = flow?.entry;
       const completing = action === 'complete-login';
       const cancel = action === 'cancel';
       if (!entry || entry.mode !== (completing ? 'complete' : 'association')
         || (!completing && (typeof input.associationId !== 'string' || entry.associationId !== input.associationId))) {
         throw expiredLogin();
       }
-      const current = () => pending.get(key) === entry && entry.expiresAt > config.now();
-      function dispose() {
-        if (pending.get(key) !== entry) return;
-        pending.delete(key);
-        clearCookie(response);
-      }
-      if (cancel) { dispose(); return { ok: true }; }
-      if (entry.claimed) throw expiredLogin();
-      entry.claimed = true;
+      const current = () => flows.current(handle, flow);
+      async function dispose() { if (await flows.finish(handle, flow)) clearCookie(response); }
+      if (cancel) { await dispose(); return { ok: true }; }
+      if (flow.claimed || !await flows.claim(handle, flow)) throw expiredLogin();
       try {
-        if (!current()) throw expiredLogin();
         requireSignedOut(request);
         const confirmation = completing ? undefined : {
           accountId: entry.accountId, email: input.email, password: input.password, current,
@@ -287,36 +282,37 @@ export function createOidc(config, auth, store) {
           ? { associationRequired: true, accountId: entry.accountId }
           : await auth.completeOidcLogin(request, response, entry.identity, confirmation);
         if (!result.associationRequired) return result;
-        if (!completing || !current() || !result.accountId) throw expiredLogin();
+        if (!completing || !await current() || !result.accountId) throw expiredLogin();
         // A provider can report an address without vouching for it. In this case prove control
         // of the same provider account again before inviting the person to enter a local password.
         if (!entry.identity.emailVerified && !entry.accountId) {
-          return await service.start(request, response, 'assure', undefined, { entry, current, accountId: result.accountId });
+          return await service.start(request, response, 'assure', undefined, { identity: entry.identity, expiresAt: flow.expiresAt, current, accountId: result.accountId });
         }
         const associationId = random();
-        pending.set(key, { mode: 'association', identity: entry.identity, expiresAt: entry.expiresAt,
-          accountId: result.accountId, associationId, attempts: 0 });
+        if (!await flows.advance(handle, flow, { mode: 'association', identity: entry.identity, accountId: result.accountId, associationId })) throw expiredLogin();
         return { associationRequired: true, associationId, provider: config.issuer,
           displayName: entry.identity.name, address: entry.identity.email };
       } catch (error) {
         if (!completing && error instanceof RequestError && error.status === 401) {
-          if (!current() || ++entry.attempts >= 3) throw expiredLogin();
-          pending.set(key, { ...entry, claimed: false });
+          const attempts = flow.attempts + 1;
+          if (attempts >= 3 || !await flows.advance(handle, flow, entry, attempts)) throw expiredLogin();
           throw new RequestError(401, 'invalid_credentials', 'Vérifiez votre adresse et votre mot de passe Canevif.');
         }
         throw error;
       } finally {
-        dispose();
+        // Prise par cette demande, elle ne resservira pas, même si la base ne répond plus.
+        await dispose().catch(() => {});
       }
     },
-    completeVerification(request, response) {
+    async completeVerification(request, response) {
       const session = verificationSession(request);
       const handle = incomingCookie(request);
-      const key = handle ? digest(handle) : null;
-      const entry = key && pending.get(key);
-      if (entry?.mode !== 'verify' || !entry.proof || entry.expiresAt <= config.now()
+      const flow = handle ? await flows.read(handle) : undefined;
+      const entry = flow?.entry;
+      if (entry?.mode !== 'verify' || !entry.proof
         || entry.session.hash !== session.hash || entry.session.user.id !== session.user.id) throw verificationUnavailable();
-      pending.delete(key);
+      // Retirée avant de servir : deux demandes, même sur deux pods, ne renouvellent pas deux fois.
+      if (!await flows.finish(handle, flow)) throw verificationUnavailable();
       clearCookie(response);
       const rotated = auth.completeOidcVerification(request, response, session, entry.proof);
       if (!rotated) throw verificationUnavailable();
@@ -328,12 +324,23 @@ export function createOidc(config, auth, store) {
       const states = url.searchParams.getAll('state');
       const handle = incomingCookie(request);
       if (!handle || states.length !== 1 || !opaquePattern.test(states[0])) return fail();
-      const key = digest(handle);
-      const entry = pending.get(key);
-      if (!entry || entry.claimed || entry.state !== states[0]) return fail();
-      entry.claimed = true;
+      const flow = await flows.read(handle).catch(() => undefined);
+      const entry = flow?.entry;
+      if (!entry || flow.claimed || entry.state !== states[0] || !await flows.claim(handle, flow).catch(() => false)) return fail();
+      /** Dernière étape : retirée avant de servir, donc jamais deux fois. */
+      let settled = false; // Terminée ou passée à la suite : plus rien à retirer.
+      const finish = async () => {
+        const mine = await flows.finish(handle, flow);
+        settled = true;
+        if (mine) clearCookie(response);
+        return mine;
+      };
+      const advance = async next => {
+        const mine = await flows.advance(handle, flow, next);
+        settled = true;
+        return mine;
+      };
       try {
-        if (entry.expiresAt <= config.now()) return fail();
         const codes = url.searchParams.getAll('code');
         if (codes.length !== 1 || !codes[0] || url.searchParams.has('error') || url.searchParams.getAll('iss').length > 1) return fail();
         const configured = await discovery();
@@ -346,18 +353,18 @@ export function createOidc(config, auth, store) {
         const verifiedAt = config.now();
         if (iss !== config.issuer || typeof sub !== 'string' || !/^[\x20-\x7e]{1,255}$/.test(sub)
           || (Array.isArray(aud) && aud.length > 1 && azp !== config.clientId)
-          || (azp !== undefined && azp !== config.clientId)
-          || pending.get(key) !== entry || entry.expiresAt <= verifiedAt) return fail();
+          || (azp !== undefined && azp !== config.clientId)) return fail();
+        // Annulée ou expirée pendant l’échange, `advance` et `finish` la refusent : rien ne se fait avant leur réponse.
 
         if (entry.mode === 'assure') {
           if (!Number.isSafeInteger(authTime) || authTime < Math.floor(entry.startedAt / 1000) - verificationClockToleranceSeconds
             || authTime > Math.floor(verifiedAt / 1000) + verificationClockToleranceSeconds || entry.identity.subject !== sub
             || auth.readSession(request)) return fail();
-          pending.set(key, { mode: 'complete', identity: entry.identity, accountId: entry.accountId, expiresAt: entry.expiresAt });
-          return { location: '/?oidc=complete' };
+          return await advance({ mode: 'complete', identity: entry.identity, accountId: entry.accountId })
+            ? { location: '/?oidc=complete' } : fail();
         }
         if (entry.mode === 'verify') {
-          const { session, subject, startedAt, expiresAt } = entry;
+          const { session, subject, startedAt } = entry;
           const earliest = Math.floor(startedAt / 1000) - verificationClockToleranceSeconds;
           const latest = Math.floor(verifiedAt / 1000) + verificationClockToleranceSeconds;
           if (!Number.isSafeInteger(authTime) || authTime < earliest || authTime > latest
@@ -367,14 +374,13 @@ export function createOidc(config, auth, store) {
           const cookieSession = auth.readSession(request);
           if (cookieSession && cookieSession.hash !== session.hash) return fail();
           // The Lax flow cookie survives this redirect. The Strict session is rotated by the same-origin POST.
-          pending.set(key, { mode: 'verify', session, expiresAt, proof: {
+          return await advance({ mode: 'verify', session, proof: {
             issuer: iss, verifiedAt, authTime, profileFingerprint, subjectFingerprint,
-          } });
-          return { location: '/?oidc=verify' };
+          } }) ? { location: '/?oidc=verify' } : fail();
         }
         if (entry.mode === 'link') {
           const { hash, user } = entry.session;
-          if (!store.linkOidcIdentity(iss, sub, hash, user.id)) return fail();
+          if (!await finish() || !store.linkOidcIdentity(iss, sub, hash, user.id)) return fail();
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();
@@ -388,22 +394,19 @@ export function createOidc(config, auth, store) {
             const info = await client.fetchUserInfo(configured, tokens.access_token, sub);
             claims = { name: claims.name ?? info.name, email: info.email, email_verified: info.email_verified };
           }
-          if (pending.get(key) !== entry || entry.expiresAt <= config.now()) return fail();
           // Resolve the account on the same origin. The Strict session cookie may be absent on the callback.
-          pending.set(key, { mode: 'complete', expiresAt: entry.expiresAt, identity: loginProfile(iss, sub, verifiedAt, claims) });
-          return { location: '/?oidc=complete' };
+          return await advance({ mode: 'complete', identity: loginProfile(iss, sub, verifiedAt, claims) })
+            ? { location: '/?oidc=complete' } : fail();
         }
         const user = store.oidcUser(iss, sub);
-        if (!user) return fail();
+        if (!user || !await finish()) return fail();
         const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, verifiedAt });
         return { location: '/', previous };
       } catch {
         return fail();
       } finally {
-        if (pending.get(key) === entry) {
-          pending.delete(key);
-          clearCookie(response);
-        }
+        // Encore à cette étape : la connexion n’a pas abouti, et ne se rejoue pas. Base injoignable : elle reste prise jusqu’à son expiration.
+        if (!settled) await finish().catch(() => {});
       }
     },
   };

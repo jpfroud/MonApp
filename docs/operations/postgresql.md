@@ -86,7 +86,7 @@ postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monap
 | `ca` | Autorité du certificat. Le certificat et le nom d’hôte sont toujours vérifiés |
 | `tls=off` | Liaison en clair, à écrire en toutes lettres |
 | `socket` | Dossier d’une prise locale, sans réseau |
-| `files` | Dossier de la clé des liens visiteurs, qui n’entre pas dans la base |
+| `files` | Dossier de la clé des liens visiteurs, qui n’entre pas dans la base. Facultatif avec les clés communes |
 
 ## Les postes
 
@@ -96,9 +96,49 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 |---|---|
 | `MONAPP_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
 
-- **Connexions à prévoir** : le nombre de postes plus une par pod, et quelques-unes pour l’exploitation. Avec plusieurs pods, jusqu’à six de plus par pod pour les baux et les annonces : seize pods à quatre postes en demandent 176.
+- **Connexions à prévoir** par pod : le nombre de postes, plus une, plus quatre pour les limites et les connexions d’entreprise en cours (une seule au calme). Et quelques-unes pour l’exploitation. Avec plusieurs pods, jusqu’à six de plus par pod pour les baux et les annonces : seize pods à quatre postes en demandent 240.
 - **Mémoire** : environ 100 Mo de plus par poste, mesurés sur une base vide. Le pod du modèle OpenShift, à 2 Gio, les contient.
 - **Démarrage** : le service attend ses postes avant de répondre, une à deux secondes de plus.
+
+## Les clés communes
+
+**Un seul pod n’en a pas besoin**, sous Windows et avec Compose non plus : il tire son secret au démarrage et garde la clé des liens visiteurs dans `files`. Plusieurs pods doivent relire ce que signe un autre : ils lisent les mêmes clés dans un Secret monté, et refusent de démarrer sans elles.
+
+| Réglage | Sens |
+|---|---|
+| `MONAPP_KEYS` | Dossier où le Secret est monté, en chemin absolu. Sans ce réglage, chaque processus a ses propres clés |
+
+| Clé du Secret | Contenu |
+|---|---|
+| `current` | Obligatoire. 64 caractères hexadécimaux : `openssl rand -hex 32` |
+| `accepted` | Seulement pendant une rotation : l’autre clé, relue mais jamais employée pour signer |
+| `visitor-link-key` | Facultatif : l’ancien fichier du même nom, tel quel, quand un pod seul passe aux clés communes. Sans lui, les anciens liens s’ouvrent toujours, mais leur adresse ne se réaffiche plus |
+
+Monter le Secret entier, sans `subPath`, lisible par le seul compte de Canevif. Une clé absente ou mal formée arrête le démarrage ; le message la nomme sans jamais montrer sa valeur. Créer le Secret :
+
+```bash
+umask 077
+cles=$(mktemp -d)
+openssl rand -hex 32 > "$cles/current"
+# Passage d’un pod seul aux clés communes : reprendre aussi son ancien fichier.
+# oc cp monapp-…:/var/lib/monapp/visitor-link-key "$cles/visitor-link-key"
+oc create secret generic canevif-cles --from-file="$cles"
+rm -r "$cles"
+```
+
+**Garder une copie de ce Secret à part des sauvegardes de la base**, comme un mot de passe : avec les deux, on recalcule l’adresse des liens visiteurs.
+
+**Changer de clé sans coupure**, en trois redémarrages progressifs, chacun terminé avant le suivant :
+
+1. mettre la nouvelle clé dans `accepted` : tous les pods sauront la relire ;
+2. échanger les deux : la nouvelle signe, l’ancienne se relit encore ;
+3. retirer `accepted`. Les liens visiteurs émis sous l’ancienne clé s’ouvrent toujours ; leur adresse ne se réaffiche plus.
+
+Pendant l’étape 2, les pods de l’ancienne et de la nouvelle clé comptent les essais à part : une limite peut compter double, le temps du redémarrage. **Clé divulguée** : passer directement à une nouvelle clé, sans `accepted`, puis révoquer les liens visiteurs. Une clé changée ne ferme aucun lien.
+
+### Ce que les pods comptent ensemble
+
+Essais de mot de passe, connexions d’entreprise, recherches, visites, lectures lourdes : ces limites et les connexions SSO commencées sont dans deux tables de la base, `cv_limits` et `cv_oidc_flows`. Elles ne contiennent que des empreintes et un contenu chiffré, se vident d’elles-mêmes, et repartent vides si PostgreSQL s’arrête brutalement ou se restaure : une personne en train de se connecter recommence.
 
 ## Sauvegarder et restaurer
 

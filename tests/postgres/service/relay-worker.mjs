@@ -5,9 +5,10 @@ import { parentPort, workerData } from 'node:worker_threads';
 const { from, to, delay = 0 } = workerData;
 const pairs = new Set();
 const held = new Set(); // Côté base d’une liaison dont seul le client est parti : PostgreSQL ne l’apprend pas.
-const state = { open: true, marker: undefined, deliver: true, cuts: 0 };
+const state = { open: true, mute: false, marker: undefined, deliver: true, cuts: 0 };
 const server = createServer(client => {
   if (!state.open) return client.destroy();
+  // Une base muette : la liaison s’ouvre ou reste ouverte, et plus rien ne répond.
   const base = connect(to);
   const pair = [client, base];
   pairs.add(pair);
@@ -30,7 +31,7 @@ const server = createServer(client => {
     if (late.length) setImmediate(flush);
   };
   base.on('data', chunk => {
-    if (silent) return;
+    if (silent || state.mute) return;
     if (!delay) return client.write(chunk);
     // setTimeout arrondit à la milliseconde supérieure : l’attente active garde le délai demandé, sur un cœur à part.
     late.push({ chunk, until: performance.now() + delay });
