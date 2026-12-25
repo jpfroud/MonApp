@@ -146,3 +146,10 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - Lien en lecture : une page de résultats rouverte pendant un vote se referme en 4 secondes ; un vote sans voix qui finit pendant une saisie ne propose pas de bouton. Ouverte par le menu, la page garde un vote supprimé jusqu’à sa fermeture.
 - Qui rejoint pendant la seconde où l’on termine peut ne pas être compté.
 - La vidéo ne montre qu’un animateur seul : ce que voient les autres vient de la documentation publique.
+
+### Vote, fenêtres et corrections du lot 79 (25 décembre)
+
+- **Serveur** : 3 603 essais réussis, 58 ignorés d’origine, 5 échecs qui sont les écarts connus de `tests/postgres/ecarts.mjs`.
+- **Chromium** : 221 fichiers de parcours, 1 107 réussis, 2 échecs. Une molette sans fin repoussait l’invitation au vote : la molette ne compte plus comme un geste. Un essai de post-it en série lisait une position pendant le glissement de la vue : il attend maintenant que la note soit posée.
+- **Firefox et WebKit** : neuf fichiers voisins, 111 réussis par moteur ; le parcours de vote, 16 sur 16 sur chacun des trois moteurs.
+- La suite complète sous Firefox et WebKit reste à la CI.

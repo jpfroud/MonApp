@@ -290,7 +290,8 @@ test('at the edge of the view, Tab slides the board by what the next note needs,
     await expect(field).toBeFocused();
     // Aucun recul vers le centre : la note suivante est toujours à droite de la précédente, ou collée au bord.
     await expect.poll(async () => { const next = await place(); return next.x >= before.x - 2 && next.x + board.note.w <= 1440 && Math.abs(next.y - start.y) <= 1; }).toBe(true);
-    before = await place();
+    // La vue glisse encore : la position ne compte qu’une fois la note posée.
+    await expect.poll(async () => { const last = before; before = await place(); return before.x === last.x && before.y === last.y; }, { intervals: [120] }).toBe(true);
   }
   // La série a bien dépassé le bord : sept notes de 190 px partent du tiers gauche.
   expect(before.x).toBeGreaterThan(1100);

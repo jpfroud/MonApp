@@ -9,7 +9,8 @@ if (typeof window !== 'undefined') {
   const gesture = () => { last = performance.now(); };
   window.addEventListener('pointerdown', () => { held = true; gesture(); }, true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { held = false; gesture(); }, true);
-  for (const type of ['keydown', 'wheel']) window.addEventListener(type, gesture, { capture: true, passive: true });
+  // La molette ne compte pas : une fenêtre ouverte n’en avale rien.
+  window.addEventListener('keydown', gesture, true);
 }
 
 export const writing = () => writesInField(document.activeElement);
