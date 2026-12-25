@@ -118,7 +118,14 @@ Deux relectures indépendantes en lecture seule, code et sécurité, puis une se
 
 - **Un bail par pod, un numéro par tableau**, plutôt qu’un bail de 5 s à renouveler pour chaque tableau : une ligne à écrire toutes les 1,5 s, quel que soit le nombre de tableaux.
 - **Les étapes après le socle se rangent dans `cv_steps`**, et non dans `cv_schema` : la version précédente refuse toute étape inconnue de `cv_schema` et ne servirait plus la base.
+- **L’étape `0002` est gelée dès ce commit** : les essais du paquet de préversion refusent une étape qui ne l’est pas. Tout changement passera par une étape de plus.
 - **Un tableau ouvert ailleurs répond 503** en attendant le relais de D4. Qui n’a pas le droit de le lire reçoit 404, comme avant.
+
+## Contrôles
+
+- Suite complète sur PostgreSQL : 3 657 essais, 3 587 réussis, 58 ignorés, 5 écarts attendus. Les 7 autres échecs avaient une seule cause, l’étape `0002` pas encore gelée ; elle l’est depuis, et ces essais passent.
+- Parcours touchés (votes, commentaires, versions, reconnexion, quiz) sous Chromium, Firefox et WebKit : 79 réussis, aucun échec.
+- Types, construction, recherche de secrets : bons.
 
 ## Limites
 
@@ -129,6 +136,5 @@ Deux relectures indépendantes en lecture seule, code et sécurité, puis une se
 - `migrate` exige toujours que rien ne serve la base. Une mise à jour sans coupure (D7, D8) demande une forme « ajout seulement, service en marche ».
 - Pendant l’arrêt d’un pod, 28 s au plus, les tâches de fond qu’il tenait attendent.
 - Les réactions déjà signalées d’un commentaire (`comment-places.mjs`) et les couvertures rétablies restent en mémoire dans chaque pod.
-- L’étape `0002` n’est **pas gelée** : lancer `node scripts/postgres-schema.mjs --freeze` juste avant de publier la version.
 - Un ancien `migrate` lancé après coup rend au compte de l’application le droit d’écrire dans `cv_steps` ; la nouvelle version refuse alors de démarrer jusqu’à son propre `migrate`.
 - Aucun essai sur un vrai cluster.

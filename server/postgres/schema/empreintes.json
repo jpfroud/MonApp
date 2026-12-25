@@ -1,6 +1,8 @@
 {
  "0001-socle.sql": "b88d181408374a0dcc631419c74cf57aa0a2dee96085e59485db67a736a6047d",
  "0001-socle.sqlite.json": "3871e8c7d2f3afa630ffa95f72943e981997a7eeeba17f8ca774f6c2cefa538c",
+ "0002-pods.sql": "d7caa7088aec3d6a90a542e7f1b9a65a818a1afd468d37308702e8bcc7a446b1",
+ "0002-pods.sqlite.json": "c1392de8cc20a9b3dc2853b9e1febcc471b27931e8a0cd0e721162ae3d72b41a",
  "application-administration.sql": "82812a861fc29de0b71e5d31b0b805fc80d671a29ce6c87389951e19e38ec38c",
  "application-administration.sqlite.json": "7b3028366c74b185b0bccefd755bc2aee802060d9789ff77b3241a2a7dcf6dd1",
  "facilitator-lock-v3.sql": "804a40ffa843bf3ee40e3799cb3895bb71491dd25497b59d8488ce3c8e887da9",
