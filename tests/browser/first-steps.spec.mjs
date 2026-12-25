@@ -480,7 +480,8 @@ test('the guide is not offered during a vote or a presentation, and starting it 
   await expect(entry).toHaveCount(0);
   await page.keyboard.press('Escape');
   await button(page, 'Terminer').click();
-  // Seule à voter, elle n’a personne à attendre : un clic suffit.
+  // Seule à voter, elle n’a personne à attendre, mais le total serait son choix : la question prévient.
+  await button(page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }), 'Terminer').click();
   await expect(page.getByRole('dialog', { name: 'Résultats des votes', exact: true })).toBeVisible();
 
   await page.goto(page.url());
