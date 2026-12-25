@@ -6,12 +6,13 @@
 import { sealedName } from '../../../server/former-name.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createSite } from 'node:http';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, docker, note, sticky } from './banc.mjs';
+import { call, docker, handOut, note, sticky, stillOpen } from './banc.mjs';
 
 const [files, oldFiles, mode] = process.argv.slice(2);
 if (!files || !oldFiles) throw new Error('Usage : script-kubernetes.mjs <dossier> <dossier plus ancien> [pods]');
@@ -46,14 +47,44 @@ const opening = setInterval(() => {
   }).on('error', error => { note('port', error.code); doorNode = undefined; }).listen(port, '127.0.0.1');
 }, 1500);
 
-const play = (folder, args, input = '') => new Promise(resolve => {
-  const child = spawn('pwsh', ['-NoProfile', '-File', join(folder, 'canevif-kubernetes.ps1'), ...args, ...several ? ['-PlusieursPods'] : []], { cwd: folder, env: { ...process.env, XDG_DATA_HOME: join(work, 'profil') } });
+const play = (folder, args, input = '') => run(folder, [join(folder, 'canevif-kubernetes.ps1'), ...args, ...several ? ['-PlusieursPods'] : []], input);
+const run = (folder, args, input = '', env = {}) => new Promise(resolve => {
+  const child = spawn('pwsh', ['-NoProfile', '-File', ...args], { cwd: folder, env: { ...process.env, XDG_DATA_HOME: join(work, 'profil'), ...env } });
   let text = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { text += part; });
   child.stdin.end(input);
   child.on('close', status => resolve({ status, text }));
 });
 const base = `https://localhost:${port}`;
+
+/**
+ * Le bloc que le guide fait coller, tel quel sauf trois écarts : l’adresse des fichiers, servis d’ici, le nom du programme PowerShell et la barre des chemins.
+ * À un pod, la dernière ligne est celle du tableau du guide.
+ */
+const spoiled = { zip: false };
+const site = createSite((request, response) => {
+  const name = request.url.split('/').at(-1);
+  if (!readdirSync(files).includes(name)) { response.writeHead(404).end(); return; }
+  const content = readFileSync(join(files, name));
+  if (spoiled.zip && name.endsWith('.zip')) content[content.length >> 1] ^= 1;
+  response.end(content);
+});
+await new Promise(resolve => site.listen(0, '127.0.0.1', resolve));
+const home = join(work, 'dossier personnel');
+function paste() {
+  mkdirSync(home, { recursive: true });
+  mkdirSync(join(work, 'bin'), { recursive: true });
+  // « powershell » n’existe pas sous Linux : le même script, par pwsh, sans l’option propre à Windows.
+  writeFileSync(join(work, 'bin/powershell'), '#!/bin/bash\nshift 3\nexec pwsh -NoProfile -File "${1//\\\\//}" "${@:2}"\n');
+  chmodSync(join(work, 'bin/powershell'), 0o755);
+  const guide = readFileSync(join(files, 'GUIDE-ESSAI-BASCULE.md'), 'utf8');
+  const [, block] = /```powershell\n(& \{\n[\s\S]+?\n\}\n)```/u.exec(guide) ?? [];
+  if (!block) throw new Error('Le guide n’a pas de bloc unique à coller.');
+  const link = /https:\/\/github\.com\/[^"$]+\/download\//u;
+  if (!link.test(block) || !block.includes('.\\canevif-kubernetes.ps1 -PlusieursPods\n')) throw new Error('Le bloc du guide n’est pas celui attendu.');
+  writeFileSync(join(work, 'colle.ps1'), block.replace(link, `http://127.0.0.1:${site.address().port}/`).replace(' -PlusieursPods', several ? ' -PlusieursPods' : ''));
+  return run(home, [join(work, 'colle.ps1')], '', { HOME: home, PATH: `${join(work, 'bin')}:${process.env.PATH}` });
+}
 const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
 let headers;
 const enter = async path => {
@@ -78,17 +109,36 @@ async function during(action) {
   return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus`, refused };
 }
 const calm = ({ refused }) => !several || passage || refused === 0;
-const reconnected = async () => !passage || await enter('/api/auth/login') === 200;
+/** Au changement de nom, toute session d’avant est fermée : y compris, après un retour, celle qu’avait ouverte la même version. */
+const left = [];
+const reconnected = async () => {
+  if (!passage) return true;
+  left.push(headers);
+  for (const former of left) if ((await call(base, 'GET', '/api/boards', { headers: former })).status === 200) { note('session d’avant', 'encore ouverte'); return false; }
+  return await enter('/api/auth/login') === 200;
+};
+/** Jetons et liens visiteurs donnés par chaque version : tous marchent encore dans celle qui sert. */
+const given = [];
+const open = async when => { const seen = []; for (const one of given) seen.push(await stillOpen(base, one)); check(`${when} : jetons et liens visiteurs d’avant ouvrent encore`, seen.every(text => !text), seen.join('\n')); };
 
 try {
   const first = await play(older, several ? [] : ['-Port', String(port)]);
   check('version ancienne installée, base vide', first.status === 0 && first.text.includes('Canevif est prêt') && serves(oldFiles), first.text);
   check('compte créé', await enter('/api/auth/register') === 201);
   const kept = [await board('Avant la mise à jour')];
+  given.push(await handOut(base, headers, kept[0].id));
   const before = added();
-  const updated = await during(() => play(current, []));
+  spoiled.zip = true;
+  const refused = await paste();
+  check('bloc du guide, ZIP abîmé : refusé, rien n’a changé', refused.status !== 0 && refused.text.includes('Fichier incomplet') && !existsSync(join(home, `canevif-${short(files)}`)) && serves(oldFiles) && await intact(kept), refused.text);
+  spoiled.zip = false;
+  const updated = await during(paste);
   kept.push(...updated.made);
-  check(`mise à jour (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await reconnected() && await intact(kept), updated.text + updated.said);
+  check(`mise à jour par le bloc du guide (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await reconnected() && await intact(kept), updated.text + updated.said);
+  await open('mise à jour');
+  // Sur un autre tableau : un nouveau lien remplacerait celui d’avant.
+  kept.push(await board('Depuis la mise à jour'));
+  given.push(await handOut(base, headers, kept.at(-1).id));
   const administration = await play(current, ['-Administrateur', person.email]);
   check('administration générale confiée', administration.status === 0, administration.text);
   const again = await play(current, []);
@@ -96,9 +146,11 @@ try {
   const back = await during(() => play(current, ['-Retour']));
   kept.push(...back.made);
   check(`retour (${back.said}) : l’ancienne sert, données d’aujourd’hui`, back.status === 0 && serves(oldFiles) && calm(back) && await reconnected() && await intact(kept), back.text + back.said);
+  await open('retour');
   const forth = await during(() => play(current, ['-Retour']));
   kept.push(...forth.made);
   check(`et de nouveau la nouvelle (${forth.said})`, forth.status === 0 && serves(files) && calm(forth) && await reconnected() && await intact(kept), forth.text + forth.said);
+  await open('nouvelle mise à jour');
   if (several) {
     const shown = await during(() => play(current, ['-Demonstration'], '\n\n'));
     kept.push(...shown.made);
@@ -112,6 +164,7 @@ try {
 } finally {
   clearInterval(opening);
   door?.close();
+  site.close();
   kube('delete', 'namespace', space, '--ignore-not-found', '--wait=false');
   rmSync(work, { recursive: true, force: true });
 }

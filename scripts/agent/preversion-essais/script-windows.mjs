@@ -13,7 +13,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, docker, note, remove, sticky } from './banc.mjs';
+import { call, docker, handOut, note, remove, sticky, stillOpen } from './banc.mjs';
 
 const [files, mode, oldFiles] = process.argv.slice(2);
 if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises', 'versions'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
@@ -288,15 +288,21 @@ try {
     const added = () => docker('exec', 'canevif-app-postgres-1', 'psql', '-qAt', 'canevif', '-c', "SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? list('cv_steps') : 'aucune';
     play(older, []);
     const before = await works('De la version d’avant');
+    const given = [await handOut(secure, before.who.headers, before.board)];
+    const open = async when => { const seen = []; for (const one of given) seen.push(await stillOpen(secure, one)); check(`${when} : jetons et liens visiteurs d’avant ouvrent encore`, seen.every(text => !text), seen.join('\n')); };
     const from = stages(), few = added();
     const updated = play(current, []);
     const to = stages();
     check(`mise à jour : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
+    await open('mise à jour');
     const after = await works('De la nouvelle version');
+    given.push(await handOut(secure, after.who.headers, after.board));
     const back = play(current, ['-Retour']);
     if (from === to) check('retour, étapes ajoutées comprises : l’ancienne sert, données d’aujourd’hui', back.status === 0 && served() === image(older) && await finds(after), back.text);
     else check('retour, schéma plus récent : refusé clairement, la nouvelle sert, rien de perdu', back.status === 1 && back.text.includes('inconnue de cette version') && served() === image(current) && await finds(before) && await finds(after) && stages() === to && tidy(), back.text);
+    if (from === to) await open('retour');
     const again = play(current, []);
+    await open('nouvelle mise à jour');
     check('  … et se met encore à jour', again.status === 0 && await finds(after) && tidy(), again.text);
   } else if (mode === 'remises') {
     const bad = another('2222222', true);

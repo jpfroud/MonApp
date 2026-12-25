@@ -225,3 +225,17 @@ export const call = (base, method, path, { headers = {}, body, host = 'localhost
   sent.on('error', reject);
   sent.end(body && JSON.stringify(body));
 });
+
+/** Un jeton de lecture et un lien visiteur donnés aujourd’hui : `works` dit plus tard, sous une autre version, s’ils ouvrent encore ce tableau. */
+export async function handOut(base, headers, board) {
+  const token = await call(base, 'POST', `/api/boards/${board}/read-grants`, { headers, body: { label: 'Suivi', lifetime: '24h' } });
+  const link = await call(base, 'POST', `/api/boards/${board}/visitor-link`, { headers, body: { durationHours: 24, role: 'contribute' } });
+  if (token.status !== 201 || link.status !== 201) throw new Error(`Jeton ou lien refusé : ${answer(token)} ; ${answer(link)}`);
+  return { board, token: token.body.token, link: link.body.token };
+}
+export async function stillOpen(base, { board, token, link }) {
+  const read = await call(base, 'GET', `/api/v1/boards/${board}`, { headers: { Authorization: `Bearer ${token}` } });
+  const entered = await call(base, 'POST', '/api/visitors/redeem', { body: { token: link } });
+  const seen = await call(base, 'GET', '/api/visitors/board', { headers: { Cookie: entered.cookies.map(line => line.split(';')[0]).join('; ') } });
+  return read.status === 200 && entered.status === 200 && seen.status === 200 ? '' : `jeton ${answer(read)} ; lien ${answer(entered)} ; tableau du visiteur ${answer(seen)}`;
+}

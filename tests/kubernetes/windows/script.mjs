@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createSite } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
@@ -256,4 +257,47 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   assert.equal(back.code, 0, back.output);
   assert.deepEqual([cluster().pose.version, cluster().pose.famille], [a, formerName]);
   assert.ok(!calls().some(call => /persistentvolumeclaim|secret/u.test(call.join(' ')) && call.includes('delete')));
+});
+
+test('le bloc unique du guide vérifie le ZIP, le décompresse et lance la mise à jour', { timeout: 120_000 }, async () => {
+  const guides = ['guide-preversion-suivante.md', 'guide-preversion.md'].map(name => join(repository, 'docs/operations', name));
+  const guide = readFileSync(guides.find(existsSync), 'utf8').replaceAll('\r\n', '\n');
+  const [, block] = /```powershell\n(& \{\n[\s\S]+?\n\}\n)```/u.exec(guide);
+  const shell = process.env.POWERSHELL ?? 'pwsh', home = join(root, 'chez moi'), source = join(root, 'source');
+  mkdirSync(home); mkdirSync(source);
+  const run = (name, text) => new Promise(resolve => {
+    // Avec sa marque d’ordre des octets : Windows PowerShell 5.1 lirait mal les accents d’un fichier sans elle. Collé, le texte n’en a pas besoin.
+    writeFileSync(join(root, name), `\uFEFF${text}`);
+    const child = spawn(shell, ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', join(root, name)], { cwd: home, env: { ...process.env, PATH: bin + delimiter + process.env.PATH } });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { output += part; });
+    child.on('close', code => resolve({ code, output }));
+  });
+  // Sous Linux, « powershell » n’existe pas : même script, par pwsh.
+  if (!windows) writeFileSync(join(bin, 'powershell'), '#!/bin/bash\nshift 3\nexec pwsh -NoProfile -File "${1//\\\\//}" "${@:2}"\n', { mode: 0o755 });
+  writeFileSync(join(source, 'canevif-kubernetes.ps1'), "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'lance.txt'), ($args -join ' '))\n");
+  const packed = await run('paquet.ps1', `Compress-Archive -Path '${join(source, '*')}' -DestinationPath '${join(root, 'paquet.zip')}'`);
+  assert.equal(packed.code, 0, packed.output);
+  const zip = readFileSync(join(root, 'paquet.zip')), sum = createHash('sha256').update(zip).digest('hex');
+  let spoiled = true;
+  const site = createSite((request, response) => {
+    if (request.url === '/recette-canevif-aaaaaaa/SHA256-TELECHARGEMENTS.txt') response.end(`${sum}  canevif-essai-aaaaaaa.zip\n${'0'.repeat(64)}  GUIDE-ESSAI-BASCULE.md\n`);
+    else if (request.url === '/recette-canevif-aaaaaaa/canevif-essai-aaaaaaa.zip') response.end(spoiled ? Buffer.concat([zip, Buffer.from('x')]) : zip);
+    else response.writeHead(404).end();
+  });
+  await new Promise(resolve => site.listen(0, '127.0.0.1', resolve));
+  try {
+    const link = 'https://github.com/jpfroud/MonApp/releases/download/';
+    assert.ok(block.includes(link) && block.includes('Join-Path $HOME '), 'le bloc a changé : adapter cet essai');
+    const pasted = block.replace(link, `http://127.0.0.1:${site.address().port}/`).replace('Join-Path $HOME ', `Join-Path '${home}' `).replaceAll('@COURT@', 'aaaaaaa');
+    const refused = await run('colle.ps1', pasted);
+    assert.match(refused.output, /Fichier incomplet/u);
+    assert.ok(!existsSync(join(home, 'canevif-aaaaaaa')), 'un ZIP abîmé ne se décompresse pas');
+    spoiled = false;
+    for (let twice = 0; twice < 2; twice += 1) {
+      const done = await run('colle.ps1', pasted);
+      assert.equal(done.code, 0, done.output);
+      assert.equal(readFileSync(join(home, 'canevif-aaaaaaa', 'lance.txt'), 'utf8'), '-PlusieursPods');
+    }
+  } finally { await new Promise(resolve => { site.close(resolve); site.closeAllConnections(); }); }
 });
