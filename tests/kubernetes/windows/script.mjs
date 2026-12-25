@@ -223,8 +223,10 @@ test('plusieurs pods : une installation à part, le schéma avant les pods, la v
 test('une installation à l’ancien nom : données copiées une fois, échec sans perte, retour, coupure en pleine copie', async () => {
   const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
   const place = () => cluster().espaces.canevif;
+  // Le port ne s’ouvre qu’une fois Canevif posé ; sinon le script l’attend 30 s à chaque lancement.
+  const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
   assert.equal((await install('aaaaaaa')).code, 0);
-  await listen(); // Canevif répond : sans lui, le script l’attend une minute à chaque étape sous Windows.
+  await opening;
   // Telle que la laisse une version d’avant la onzième.
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
@@ -271,8 +273,9 @@ test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods
   assert.equal(none.code, 1);
   assert.match(none.output, /n'est pas installé/u);
 
+  const opening = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
   assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
-  await listen();
+  await opening;
   const done = await play('aaaaaaa', '-MettreAJour');
   assert.equal(done.code, 0, done.output);
   assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
@@ -297,8 +300,9 @@ test('la commande à coller du guide met à jour l’installation à plusieurs p
   publication.clear();
   publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
   publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
+  const opening = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
   assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
-  await listen();
+  await opening;
   const place = join(root, 'colle'), sums = 'recette-canevif-bbbbbbb/SHA256-TELECHARGEMENTS.txt', good = publication.files[sums];
   // Sa marque d’ordre des octets : Windows PowerShell 5.1 lirait mal un fichier sans elle. Collée, la commande n’en a pas besoin.
   writeFileSync(join(root, 'aaaaaaa', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication, 'bbbbbbb', place)}\n`);

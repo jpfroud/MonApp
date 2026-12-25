@@ -310,7 +310,15 @@ jobs:
       - run: node --test tests/kubernetes/windows/script.mjs
         env:
           POWERSHELL: pwsh
-      # canevif.ps1, de la même façon.
+  docker-windows:
+    # canevif.ps1, de la même façon. À part : les deux suites à la suite dépassaient la durée permise.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-canevif
       - run: node --test tests/windows/canevif.mjs
         env:
           POWERSHELL: powershell
@@ -320,14 +328,14 @@ jobs:
   gate:
     name: CI Success
     if: ${{ always() }}
-    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container, kubernetes, kubernetes-windows]
+    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container, kubernetes, kubernetes-windows, docker-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container kubernetes kubernetes-windows
+      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container kubernetes kubernetes-windows docker-windows
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
