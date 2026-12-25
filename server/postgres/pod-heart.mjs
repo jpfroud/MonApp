@@ -274,6 +274,13 @@ port.on('message', async message => {
     return;
   }
   if (message.check) { check(); return; }
+  if (message.peers) {
+    const mine = pod;
+    // Sans numéro, la liste serait vide sans être vraie.
+    if (mine === undefined) { say({ rank: message.rank, busy: true }); return; }
+    mail.query('SELECT name, address, port FROM cv_pods WHERE number <> $1 AND expires > clock_timestamp()', [mine]).then(peers => say(pod === mine ? { rank: message.rank, peers } : { rank: message.rank, busy: true }), error => { report(error); say({ rank: message.rank, busy: true }); });
+    return;
+  }
   jobs.push(message);
   pump();
 });

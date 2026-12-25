@@ -105,7 +105,9 @@ test('un Canevif posé autrement n’est ni mis à jour, ni ramené, ni retiré'
 
 test('première installation coupée : la même commande la reprend, sans sauvegarde impossible', async () => {
   change({ couper: `aaaaaaa-${port}` });
-  assert.notEqual((await install('aaaaaaa')).code, 0);
+  const cut = await install('aaaaaaa');
+  assert.notEqual(cut.code, 0);
+  assert.ok(cluster().pose, cut.output);
   assert.equal(state().servi, '');
   change({ sauvegardeRatee: true });
   await listen();
@@ -121,7 +123,8 @@ test('mise à jour, retour coupé puis repris, version refusée, retrait', async
   const [a, b, c] = Object.keys(versions).map(version => `${version}-${port}`);
   // Le port ne s’ouvre qu’une fois Canevif posé, comme le fait Docker Desktop.
   const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
-  assert.equal((await install('aaaaaaa')).code, 0);
+  const fresh = await install('aaaaaaa');
+  assert.equal(fresh.code, 0, fresh.output);
   await opening;
   // Sans sauvegarde, rien ne change.
   change({ sauvegardeRatee: true });

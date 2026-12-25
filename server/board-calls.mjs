@@ -881,6 +881,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       privateTransitions.clear();
       for (const call of calls.values()) end(call);
     },
+    /** Un appel est en cours dans cette salle : il ne survit pas à un changement de pod (pod-relay.mjs). */
+    holds: room => calls.has(callKey(room)),
     ...(createGroupAdmissions && {
       beginPrivateTransition,
       commitPrivateTransition(handle, revalidateAndCommit) {

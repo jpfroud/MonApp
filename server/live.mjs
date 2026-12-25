@@ -73,6 +73,8 @@ const supposedWriteTime = 60;
 /** Écritures seules d’une page dans la file, celle qui part comprise : une seule peut durer une demi-seconde, et le tableau les joue de toute façon une à une. */
 const waitingApart = 2;
 /** Messages d’une page gardés derrière ses écritures : bien plus qu’un curseur pendant la plus longue attente de la base. */
+/** Temps laissé aux écritures en cours avant de céder un tableau à un autre pod. */
+const releaseLimit = 5000;
 const inboxLimit = { messages: 6000, bytes: 8 * 1024 * 1024 };
 const laserBurst = 2;
 const operationInterval = 12;
@@ -177,7 +179,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store }), pods) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store }), pods, relay = () => undefined, rightsEpoch = () => 0) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -379,7 +381,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function deliveryOpen(client) {
-    return !client.closed && !client.accessRevoked && client.socket.readyState === WebSocket.OPEN;
+    if (client.closed || client.accessRevoked || client.adrift || client.socket.readyState !== WebSocket.OPEN) return false;
+    if (!pods || pods.alive()) return true;
+    // Un pod isolé de la base ne sait plus qui a encore le droit de lire. La page aura manqué ceci : elle recommence, même si le bail revient.
+    client.adrift = true;
+    queueMicrotask(() => disconnect(client, 'Board moved', 1012, false));
+    return false;
   }
 
   function canDeliver(client) {
@@ -624,6 +631,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function disconnect(client, reason, code = 1008, editingDeparture = true) {
+    if (client.adrift) [reason, code] = ['Board moved', 1012];
     detach(client, editingDeparture);
     if (client.socket.readyState === WebSocket.OPEN) client.socket.close(code, reason);
   }
@@ -1251,6 +1259,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messages = 0;
     }
     if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    // Le tableau part vers un autre pod : sans accusé, la page renverra ce geste là-bas.
+    if (client.room.moving) return;
     if (!client.inbox) return receive(client, raw, binary);
     client.inboxBytes += raw.length;
     if (client.inbox.length >= inboxLimit.messages || client.inboxBytes > inboxLimit.bytes) return disconnect(client, 'Message limit exceeded');
@@ -1884,6 +1894,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function closeBoard(boardId) {
     scenes.delete(boardId);
     for (const client of [...rooms.get(boardId)?.clients ?? []]) disconnect(client, 'Board moved', 1012, false);
+  }
+  /** Avant de céder un tableau (pod-relay.mjs) : ce qui est reçu s’enregistre et part avec ses accusés, puis chaque page se reconnecte. */
+  async function releaseBoard(boardId, until = Infinity) {
+    const room = rooms.get(boardId);
+    if (!room) return;
+    room.moving = true;
+    pushWrites(room, true);
+    const busy = () => room.writes.length || room.writing || room.alone || [...room.clients].some(({ saving: count, inbox }) => count || inbox);
+    // Au-delà, une écriture sans accusé n’est pas perdue : la page la renvoie, et son reçu évite de la refaire.
+    for (const limit = Math.min(until, performance.now() + releaseLimit); busy() && performance.now() < limit;) await new Promise(resolve => setTimeout(resolve, 5));
+    flushOperations(room);
+    closeBoard(boardId);
   }
   pods?.onLost(boards => boards.forEach(closeBoard));
   // Un autre pod a pu y écrire entre-temps : rien de ce que ce processus gardait de lui ne vaut plus, postes compris.
@@ -2569,17 +2591,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       };
     })();
     // Session, accès et contenu se lisent ensemble, sans écriture du tableau ni du fil principal entre deux (board-desks.mjs).
-    let known;
+    let known, epoch;
     const { id: accountId } = session.user;
     opening.set(accountId, (opening.get(accountId) ?? 0) + 1);
     const asked = () => {
       if (closing || socket.destroyed) throw new URIError('closed'); // Refus sans suite : plus personne n’écoute.
       known = scenes.get(boardId);
+      epoch = rightsEpoch();
       return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision };
     };
-    const finish = (error, opened) => {
+    const forgetOpening = () => {
       if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
       else opening.delete(accountId);
+    };
+    const finish = (error, opened) => {
+      forgetOpening();
       if (error) return refuseUpgrade(socket, error);
       if (closing || socket.destroyed) return socket.destroy();
       if (opened.ended) return rejectUpgrade(socket, 401, 'Unauthorized');
@@ -2595,32 +2621,40 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       catch (failure) { socket.destroy(); throw failure; }
     };
     if (!pods) return openBoard(boardId, asked, finish);
-    enterBoard(boardId, session, ssoPrincipal).then(({ leave, lease }) => openBoard(boardId, asked, (error, opened) => {
-      try {
-        // Le bail a pu passer, et même revenir, pendant la lecture : ce qui a été lu ne vaut alors plus rien.
-        if (!error && !opened.ended && (lease === undefined || pods.lease(boardId) !== lease)) finish(movedBoard());
-        else finish(error, opened);
-      } finally { leave(); }
-    }), finish).catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
+    let answered = false;
+    const once = (error, opened) => { answered = true; finish(error, opened); };
+    relay().connect(boardId, request, socket, head, {
+      // Le droit de lire se vérifie d’abord : à qui ne l’a pas, rien ne dit que le tableau est ouvert ailleurs, ni même qu’il existe.
+      person: () => session.user.id,
+      allowed: () => store.stillReadable([boardId], session.user.id, ssoPrincipal).has(boardId),
+      stranger: () => openBoard(boardId, asked, (error, opened) => once(error || opened.ended ? error : movedBoard(), opened)),
+      here(leave) {
+        const lease = pods.lease(boardId);
+        let reads = 0;
+        const read = () => openBoard(boardId, asked, (error, opened) => {
+          // Un droit a été retiré quelque part pendant la lecture : cette page n’entre qu’avec ceux de maintenant.
+          if (!error && rightsEpoch() !== epoch) {
+            if (++reads < 5) return read();
+            error = movedBoard();
+          }
+          try {
+            // Le bail a pu passer, et même revenir, pendant la lecture : ce qui a été lu ne vaut alors plus rien.
+            if (!error && !opened.ended && (lease === undefined || pods.lease(boardId) !== lease || relay().leaves(boardId))) once(movedBoard());
+            else once(error, opened);
+          } finally { leave(); }
+        });
+        read();
+      },
+    }).then(carried => { if (carried && !answered) forgetOpening(); }, error => { if (!answered) once(error); })
+      .catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
   }
   const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
-  /**
-   * Prend le tableau pour ce pod avant de le lire, et le garde tant que sa salle est ouverte. Le droit de lire se vérifie d’abord : à qui ne
-   * l’a pas, rien ne dit que le tableau est ouvert ailleurs, ni même qu’il existe. D4 relaiera la connexion au lieu de la refuser.
-   */
-  async function enterBoard(boardId, session, principal) {
-    if (!store.stillReadable([boardId], session.user.id, principal).has(boardId)) return { leave() {} };
-    const { held, leave } = await pods.enter(boardId);
-    if (!held) throw movedBoard();
-    return { leave, lease: pods.lease(boardId) };
-  }
-
   /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
   const connectionsOf = accountId => (connectedUsers.get(accountId)?.size ?? 0) + (opening.get(accountId) ?? 0);
   function refuseUpgrade(socket, error) {
+    if (error.code === 'board_moving' || error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
-    if (error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
     console.error('MonApp live upgrade:', error.code ?? error.name);
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
@@ -2660,7 +2694,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
     websocket.once('close', () => leave(client));
     websocket.on('pong', () => { client.lastSeen = Date.now(); });
-    websocket.on('message', (raw, binary) => intake(client, raw, binary));
+    websocket.on('message', pods ? (raw, binary) => pods.guard(boardId, () => intake(client, raw, binary)) : (raw, binary) => intake(client, raw, binary));
     if (ssoLease) setSsoLease(client, ssoLease);
     sendSnapshot(client, snapshot, opening);
     sendCursorChatPolicy(client);
@@ -2923,6 +2957,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
     leadWrites,
+    /** Les pages des salles de ce pod, relayées comprises, avec les droits que chacune croit avoir. */
+    pages: () => [...rooms.values()].flatMap(({ clients }) => [...clients]).map(({ boardId, session, role, draftScope, animator, ssoPrincipal }) =>
+      ({ boardId, userId: session.user.id, sessionHash: session.hash, role, draftScope, animator, principal: ssoPrincipal })),
+    /** Ses pages se reconnectent (1012), sans rien enregistrer ici. */
+    closeBoard,
+    /** Pour le relais entre pods (pod-relay.mjs). */
+    rooms: {
+      release: releaseBoard,
+      people: boardId => boardId === undefined ? [...rooms.values()].reduce((total, { clients }) => total + clients.size, 0) : rooms.get(boardId)?.clients.size ?? 0,
+      /** Rien n’y vit qu’en mémoire : présentation, sous-groupes, appel. Une manche privée attend aussi sa fin. */
+      movable: boardId => { const room = rooms.get(boardId); return !room || !(room.sharedPresentation || room.breakoutSession || room.privateRoundActive || calls?.holds(room)); },
+    },
     publishStickyReactions(boardId, objectId, createdRevision) {
       for (const client of rooms.get(boardId)?.clients ?? []) {
         if (client.stickyReactionObject === objectId) notifyStickyReactions(client);
