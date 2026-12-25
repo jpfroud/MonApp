@@ -46,11 +46,16 @@ test('a fingerprint never changes once it was committed', t => {
 });
 
 test('a database of another version is refused, and a contract brings those it needs', () => {
-  const [socle] = migrations.map(name => ({ name, digest: step(name).digest }));
-  requireInstalled([socle]);
+  const all = migrations.map(name => ({ name, digest: step(name).digest }));
+  const [socle, ...later] = all;
+  assert.deepEqual(requireInstalled(all), all);
+  assert.throws(() => requireInstalled([socle]), /n’est pas à jour \(0002-pods/u);
   assert.throws(() => requireInstalled([]), { code: 'postgres_schema_incompatible' });
-  assert.throws(() => requireInstalled([{ ...socle, digest: 'autre' }]), { code: 'postgres_schema_incompatible' });
-  assert.throws(() => requireInstalled([socle, { name: '0099-plus-tard', digest: 'x' }]), /inconnue de cette version/u);
+  assert.throws(() => requireInstalled([{ ...socle, digest: 'autre' }, ...later]), { code: 'postgres_schema_incompatible' });
+  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x' }]), /inconnue de cette version/u);
+  // Une étape plus récente qui n’a fait qu’ajouter laisse servir cette version ; une étape qui retire dit laquelle il faut connaître.
+  assert.deepEqual(requireInstalled([...all, { name: '0099-plus-tard', digest: 'x', needs: '0001-socle' }]), all);
+  assert.throws(() => requireInstalled([...all, { name: '0099-plus-tard', digest: 'x', needs: '0098-retrait' }]), /inconnue de cette version/u);
   assert.deepEqual(plan(['application-administration']), [...migrations, 'workspace-administration', 'visitor-options', 'space-openings', 'application-administration']);
   assert.throws(() => plan(['inconnu']), /Contrat inconnu/u);
 });

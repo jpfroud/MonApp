@@ -5,14 +5,14 @@
  * Les transactions du stockage passent par round-trips.mjs. Le pont des essais (tests/postgres/sqlite.mjs) hérite de cette classe :
  * la suite du produit éprouve donc ce fichier. Les membres précédés de « _ » lui sont réservés.
  */
-import { databaseTaken } from './codes.mjs';
+import { databaseTaken, isLeaseLost } from './codes.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
 import { translate } from './dialect.mjs';
 import { announced } from './foresight.mjs';
-import { footprintsOf, requireInstalled, witness } from './frozen.mjs';
+import { footprintsOf, inOrder, installedSql, requireInstalled, witness } from './frozen.mjs';
 import { call, tell } from './line.mjs';
 import { postgresLocation } from './location.mjs';
-import { certainRefusal, invalidState, linkLost, sqliteError } from './refusals.mjs';
+import { certainRefusal, invalidState, leaseLost, linkLost, sqliteError } from './refusals.mjs';
 import { RoundTrips } from './round-trips.mjs';
 import { bound, decodeJson, StatementSync, statementsOf } from './statements.mjs';
 
@@ -22,6 +22,8 @@ const writerLock = { name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' };
 /** Un tableau écrit avec les autres, mais jamais avec ce qui n’est pas un tableau : droits, comptes et sessions restent immobiles tant qu’il écrit. */
 const sharedLock = { name: 'cv_share', text: 'SELECT pg_advisory_xact_lock_shared(1)' };
 const boardLock = boardId => ({ name: 'cv_board', text: 'SELECT pg_advisory_xact_lock(4, hashtext($1))', values: [boardId] });
+const refusedByBase = ({ postgres }) => postgres === undefined || certainRefusal(postgres);
+const newsStep = ([pod, kind, subject, detail]) => ({ name: 'cv_news', text: 'INSERT INTO cv_news (pod, kind, subject, detail) VALUES ($1, $2, $3, $4)', values: [String(pod), kind, subject, detail] });
 /** Millisecondes ; moins que les délais du fil annexe (worker.mjs, line.mjs), pour qu’un refus reste un refus. */
 const deskPatience = 20_000;
 const plainRow = value => Object.assign(Object.create(null), value);
@@ -33,7 +35,7 @@ export class PostgresDatabase {
   _readOnly = false; _queryOnly = false; _foreignKeys = true; _timeout = 0; _synchronous = 2; _journal = 'wal';
   _transaction = false; _writer = false; _marks = []; _refused = false; _begun = false;
   _changes = 0; _own = 0; _names = new Map(); _link;
-  _slot = 0; _board;
+  _slot = 0; _desk = false; _board; _news = [];
   _layer = this._grouping() ? new RoundTrips(this._engine()) : undefined;
 
   /** Appelé avant toute écriture qui prend le verrou unique (board-desks.mjs). */
@@ -43,9 +45,48 @@ export class PostgresDatabase {
     this._board = boardId;
     try { return work(); } finally { this._board = undefined; }
   }
+  /**
+   * Plusieurs pods (pods.mjs) : { pod(), lease(boardId), board() }. Toute transaction qui écrit fait vérifier par PostgreSQL, juste après ses
+   * verrous et sans aller-retour de plus, que ce pod vit et, si un tableau est nommé, qu’il lui appartient encore. Sans `fence`, rien ne part.
+   */
+  fence;
+  _fence() {
+    const { fence } = this;
+    if (!fence) return [];
+    const pod = fence.pod();
+    if (pod === undefined) throw leaseLost(true);
+    const board = this._board ?? fence.board?.();
+    const lease = board === undefined ? null : fence.lease(board);
+    if (lease === undefined) throw leaseLost(false);
+    return [{ name: 'cv_fence', text: 'SELECT cv_fenced($1, $2, $3)', values: [String(pod), board ?? null, lease === null ? null : String(lease)] }];
+  }
+  /** Le même contrôle, dans un texte envoyé d’un bloc. */
+  _fenceText() {
+    return this._fence().map(({ values: [pod, board, lease] }) => `; SELECT cv_fenced(${BigInt(pod)}, ${board === null ? 'NULL' : `'${board.replaceAll("'", "''")}'`}, ${lease === null ? 'NULL' : BigInt(lease)})`).join('');
+  }
+  /**
+   * Une annonce aux autres pods, enregistrée avec la transaction en cours, ou seule hors transaction : elle existe si et seulement si le
+   * changement existe. Un pod seul n’annonce rien.
+   */
+  tellPods(kind, subject = null, detail = null) {
+    const pod = this.fence?.pod();
+    if (!this.fence) return;
+    if (pod === undefined) throw leaseLost(true);
+    if (kind.length > 40 || subject?.length > 200 || detail?.length > 1000) throw new RangeError(`Annonce trop longue : ${kind.slice(0, 40)}`);
+    this._news.push([pod, kind, subject, detail]);
+    if (!this._transaction) this._spread();
+  }
+  /** Appelé une fois les annonces enregistrées : les autres pods les liront sans attendre leur prochaine relecture. */
+  onNews;
+  _spread() {
+    const news = this._news;
+    this._news = [];
+    if (news.length) { this._run(news.map(newsStep), undefined, true); this.onNews?.(); }
+  }
   /** Le verrou unique, ou la part de verrou d’un seul tableau. Un rejeu simple prend toujours le premier (_control). */
   _locks() { return this._board === undefined ? [writerLock] : [sharedLock, boardLock(this._board)]; }
-  get _counted() { return { name: 'cv_write', text: `UPDATE cv_meta SET writes = writes + 1 WHERE slot = ${this._slot}` }; }
+  /** cv_meta : seize compteurs par pod. Un pod revenu d’une coupure a pu changer de siège. */
+  get _counted() { return { name: 'cv_write', text: 'UPDATE cv_meta SET writes = writes + 1 WHERE slot = $1', values: [String(16 * (this.fence?.seat ?? 0) + this._slot)] }; }
 
   get isOpen() { return this._open; }
   get isTransaction() { this._ready(); return this._transaction; }
@@ -96,7 +137,7 @@ export class PostgresDatabase {
   }
   _settings(reading) {
     // Un poste attend les autres postes du même processus, jamais une personne : il peut attendre plus longtemps que le fil principal.
-    return `SET lock_timeout = ${this._slot ? deskPatience : Math.max(this._leastWait(), this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
+    return `SET lock_timeout = ${this._desk ? deskPatience : Math.max(this._leastWait(), this._timeout)}; SET default_transaction_read_only = ${reading ? 'on' : 'off'};
       SELECT set_config('cv.temps', '${this._temps.length ? `,${this._temps.join(',')},` : ''}', false)`;
   }
 
@@ -107,7 +148,8 @@ export class PostgresDatabase {
       if (this._transaction) throw sqliteError(1, 'cannot start a transaction within a transaction');
       const immediate = second === 'immediate' || second === 'exclusive';
       if (immediate) this.beforeWrite?.();
-      try { this._script(immediate ? `BEGIN; ${writerLock.text}` : 'BEGIN ISOLATION LEVEL REPEATABLE READ', undefined, true); }
+      const fence = immediate ? this._fenceText() : '';
+      try { this._script(immediate ? `BEGIN; ${writerLock.text}${fence}` : 'BEGIN ISOLATION LEVEL REPEATABLE READ', undefined, true); }
       catch (error) { if (error.code !== linkLost) this._script('ROLLBACK'); throw error; }
       this._refresh();
       this._marks = [this._mark('', second)];
@@ -118,7 +160,7 @@ export class PostgresDatabase {
     if (first === 'savepoint') {
       if (!this._transaction) { this._control(['begin']); this._marks[0].implicit = second; }
       this._script(`SAVEPOINT sp_${second}`);
-      this._marks.push(this._mark(second));
+      this._marks.push(Object.assign(this._mark(second), { news: this._news.length }));
       this._shadowed(`SAVEPOINT ${second}`);
       return;
     }
@@ -127,7 +169,7 @@ export class PostgresDatabase {
       const { name, at } = this._marked(words);
       this._script(`${back ? 'ROLLBACK TO' : 'RELEASE'} sp_${name}`);
       this._shadowed(`${back ? 'ROLLBACK TO' : 'RELEASE'} ${name}`);
-      if (back) this._restore(this._marks[at]);
+      if (back) { this._restore(this._marks[at]); this._unlocked(at); }
       this._marks.length = back ? at + 1 : at;
       if (!back && this._marks.length === 1 && this._marks[0].implicit) this._control(['commit']);
       return;
@@ -135,7 +177,11 @@ export class PostgresDatabase {
     if (!this._transaction) throw sqliteError(1, `cannot ${first === 'rollback' ? 'rollback' : 'commit'} - no transaction is active`);
     const undo = first === 'rollback';
     // Un COMMIT refusé annule tout dans PostgreSQL ; dans SQLite, la transaction reste ouverte et attend un ROLLBACK.
-    try { if (!this._refused) this._script(undo ? 'ROLLBACK' : 'COMMIT'); }
+    if (!undo && !this._refused && this._news.length) this._run(this._news.map(newsStep));
+    try {
+      if (!this._refused) this._script(undo ? 'ROLLBACK' : 'COMMIT');
+      if (!undo) this._newsSent = this._news.length > 0;
+    }
     catch (error) {
       if (!undo) { this._refused = true; throw error; }
       if (error.code !== linkLost) throw error; // Une connexion perdue a déjà tout annulé.
@@ -153,10 +199,18 @@ export class PostgresDatabase {
     this._shadowed(done ? 'COMMIT' : 'ROLLBACK');
     if (!done) this._restore(mark);
     else { if (this._writer) this._own++; this._committed(mark); }
-    this._transaction = this._writer = this._refused = false;
+    this._transaction = this._writer = this._refused = this._fenced = false;
     this._link = undefined;
     this._marks = [];
+    const sent = this._newsSent;
+    this._newsSent = false;
+    if (done && !sent) return this._spread(); // Une transaction qui n’a rien écrit ne les a pas portées.
+    this._news = [];
+    if (done) this.onNews?.();
   }
+  _newsSent = false;
+  /** Le bail a été vérifié sous les verrous de cette transaction, qu’elle garde jusqu’à sa fin. */
+  _fenced = false;
 
   /** Joue des étapes ; dans une transaction, un point de reprise tient lieu de l’annulation d’une seule instruction. */
   _steps(steps, write) {
@@ -164,7 +218,7 @@ export class PostgresDatabase {
     steps = [...this._prelude(text, write), ...steps];
     if (!this._transaction) {
       if (write) this.beforeWrite?.();
-      const results = this._run(write ? [writerLock, this._counted, ...steps] : steps, text);
+      const results = this._run(write ? [writerLock, ...this._fence(), this._counted, ...steps] : steps, text);
       if (write) this._own++;
       return results.at(-1);
     }
@@ -172,12 +226,12 @@ export class PostgresDatabase {
     const release = { name: 'cv_release', text: 'RELEASE cv_i' };
     const first = write && !this._writer && !(this._readOnly || this._queryOnly);
     try {
-      const results = this._run([...first ? [save, writerLock, this._counted, release] : [], save, ...steps, release], text);
+      const results = this._run([...first ? [save, writerLock, ...this._fence(), this._counted, release] : [], save, ...steps, release], text);
       if (first) this._writer = true;
       return results.at(-2);
     } catch (error) {
       if (error.code === linkLost) throw error;
-      if (first && ![5, 517].includes(error.errcode)) this._writer = true;
+      if (first && !isLeaseLost(error) && ![5, 517].includes(error.errcode)) this._writer = true;
       this._script('ROLLBACK TO cv_i; RELEASE cv_i');
       throw error;
     }
@@ -306,7 +360,8 @@ export class PostgresDatabase {
       exclusive: true,
       ending: ({ rank, last }) => rank !== undefined && rank === last,
       // Une erreur sans code PostgreSQL vient d’ici, avant tout envoi.
-      refused: ({ code, postgres }) => code !== linkLost && (postgres === undefined || certainRefusal(postgres)),
+      // Un bail perdu l’est pour toute la transaction : aucun rejeu, et rien de ce qui suit ne part.
+      refused: error => error.code !== linkLost && !isLeaseLost(error) && refusedByBase(error),
       send: (steps, about) => this._sendTogether(steps, about),
       leave: steps => { if (this._begun) this._tell('script', { id: this._id, link: this._link, text: steps.map(step => step.text).join(';') }); this._begun = false; },
       ended: done => this._ended(done),
@@ -330,12 +385,18 @@ export class PostgresDatabase {
     const fresh = !this._transaction || steps[0].kind === 'open';
     const sent = [];
     let set = false;
+    let fenced = this._fenced;
+    const locks = () => { const taken = [...this._locks(), ...fenced ? [] : this._fence()]; fenced = true; return taken; };
     const places = steps.map(step => {
-      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push(...this._locks()); this._begun = true; }
+      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push(...locks()); this._begun = true; }
+      else if (step.kind === 'close') {
+        if (step.text === 'COMMIT') { sent.push(...this._news.map(newsStep)); this._newsSent = this._news.length > 0; }
+        sent.push({ text: step.text });
+      }
       else if (step.text) sent.push({ text: step.text });
       else {
         if (!set) { sent.push(...this._prelude(step.compiled.text, true)); set = true; }
-        if (step.compiled.write && !this._writer) { sent.push(...this._locks(), this._counted); this._writer = true; }
+        if (step.compiled.write && !this._writer) { sent.push(...locks(), this._counted); this._writer = true; }
         // Seule une instruction partie sans autre peut être refusée sans perdre la transaction.
         if (alone) sent.push({ name: 'cv_save', text: 'SAVEPOINT cv_i' });
         sent.push(step.compiled);
@@ -352,12 +413,19 @@ export class PostgresDatabase {
       throw error;
     }
     if (steps.at(-1).kind === 'close') this._begun = false;
+    this._fenced = fenced;
     return steps.map((step, index) => {
       const { rows, count } = results[places[index]];
       const write = step.compiled?.write;
       if (write) this._changes += count;
       return { rows, columns: step.compiled?.columns, changes: write ? count : 0 };
     });
+  }
+  /** Revenir à un point de reprise rend les verrous pris après lui et oublie ses annonces : entre pods, la prochaine écriture reprend les verrous et revérifie son bail. */
+  _unlocked(at) {
+    if (!this.fence) return;
+    this._writer = this._fenced = false;
+    this._news.length = this._marks[at].news;
   }
   /** Points de reprise d’une transaction groupée ; le témoin les suit aussitôt. */
   _checkpoint({ words }) {
@@ -367,14 +435,15 @@ export class PostgresDatabase {
     if (first === 'savepoint') {
       const name = words[1];
       this._shadowed(`SAVEPOINT ${name}`);
-      this._marks.push(this._mark(name));
+      this._marks.push(Object.assign(this._mark(name), { news: this._news.length }));
       this._layer.savepoint(name, { kind: 'mark', text: `SAVEPOINT sp_${name}` });
       return;
     }
     const { name, at } = this._marked(words);
     this._shadowed(`${back ? 'ROLLBACK TO' : 'RELEASE'} ${name}`);
     this._marks.length = back ? at + 1 : at;
-    if (back) this._layer.rollbackTo(name, { kind: 'mark', text: `ROLLBACK TO sp_${name}` });
+    // D’abord le retour, qui peut envoyer ce qui attendait encore : les verrous pris à ce moment-là se perdent avec lui.
+    if (back) { this._layer.rollbackTo(name, { kind: 'mark', text: `ROLLBACK TO sp_${name}` }); this._unlocked(at); }
     else this._layer.release(name, { kind: 'mark', text: `RELEASE sp_${name}` });
   }
   /** Le pont des essais joue sans groupement une base encore vide. */
@@ -419,28 +488,30 @@ export class PostgresDatabase {
 
 /**
  * Une base de service, au schéma figé. `serves` : prendre le verrou d’unique processus qui sert, ou `{ epoch, slot }` pour une connexion
- * de plus du processus qui le tient (postgres/desk-worker.mjs).
+ * de plus du processus qui le tient (desk-worker.mjs). Avec `fence`, ce verrou se partage entre pods, et chaque écriture vérifie son bail.
  */
 export class ServedDatabase extends PostgresDatabase {
   #witness; #location; #installed;
-  constructor(address, { readOnly = false, serves = false } = {}) {
+  constructor(address, { readOnly = false, serves = false, fence } = {}) {
     super();
     this.#location = postgresLocation(address);
     this._readOnly = readOnly;
     this._id = `c${++ids}`;
-    this._call('open', { id: this._id, location: this.#location });
+    this._call('open', { id: this._id, location: this.#location, pods: Boolean(fence) });
+    this.fence = fence;
     try {
       this._open = true;
       this.#requireModestAccount();
-      const [{ rows }] = this._run([{ text: 'SELECT name, digest FROM cv_schema ORDER BY rank' }]);
-      const installed = rows.map(([name, digest]) => ({ name, digest }));
-      requireInstalled(installed);
-      this.#installed = installed.map(({ name }) => name);
+      const steps = [{ text: installedSql.kept }];
+      if (this._run([{ text: installedSql.hasLater }])[0].rows[0][0]) steps.push({ text: installedSql.later });
+      const found = this._run(steps).flatMap(({ rows }) => rows.map(([name, digest, needs]) => ({ name, digest, needs })));
+      this.#installed = requireInstalled(inOrder(found)).map(({ name }) => name);
       this.#witness = witness(this.#installed);
       this._shadow = this.#witness.shadow;
       if (serves) this.epoch = this._call('serve', { id: this._id, epoch: serves.epoch });
+      this._desk = Boolean(serves.slot);
       this._slot = serves.slot ?? 0;
-      if (!readOnly) requireWhole(installed.map(({ name }) => name), this._run([{ text: shapeSql }])[0].rows);
+      if (!readOnly) requireWhole(this.#installed, this._run([{ text: shapeSql }])[0].rows);
       this._settle();
     } catch (error) {
       this._open = false;
@@ -457,7 +528,8 @@ export class ServedDatabase extends PostgresDatabase {
         OR p.rolname LIKE 'pg\\_%' AND p.rolname NOT IN ('pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats', 'pg_stat_scan_tables', 'pg_use_reserved_connections'))
         AND pg_has_role(p.oid, 'MEMBER'))
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND (has_table_privilege(c.oid, 'TRUNCATE, TRIGGER')
-        OR c.relname = 'cv_schema' AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE')))
+        OR c.relname IN ('cv_schema', 'cv_steps') AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE')))
+      OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(c.oid, 'UPDATE') END)
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(c.relowner, 'MEMBER'))
       FROM pg_roles r WHERE r.rolname = current_user` }]);
     if (powerful) throw Object.assign(new Error('Le compte PostgreSQL de l’application a des droits d’administration. Utiliser le compte réservé au service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });

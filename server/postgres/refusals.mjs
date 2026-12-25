@@ -1,5 +1,5 @@
 /** Les erreurs de PostgreSQL, dites comme SQLite les dirait, et le tri entre un refus certain et un sort inconnu. */
-import { databaseLinkLost } from './codes.mjs';
+import { boardLeaseLost, databaseLinkLost, podLeaseLost } from './codes.mjs';
 
 const primaries = { 1: 'SQL logic error', 5: 'database is locked', 8: 'attempt to write a readonly database', 14: 'unable to open database file',
   19: 'constraint failed', 25: 'column index out of range', 26: 'file is not a database' };
@@ -13,6 +13,8 @@ export const linkLost = databaseLinkLost;
 export function lostLink(reason) {
   return Object.assign(new Error(`Liaison avec PostgreSQL perdue : ${reason}`), { code: linkLost });
 }
+
+export const leaseLost = whole => Object.assign(new Error(whole ? 'Ce pod n’est plus reconnu : il n’écrit plus.' : 'Ce tableau n’appartient plus à ce pod.'), { code: whole ? podLeaseLost : boardLeaseLost });
 
 /**
  * Refus certains : PostgreSQL a répondu, l’instruction n’a rien laissé, et le travail peut se rejouer.
@@ -48,6 +50,7 @@ export function translated(error, statement) {
     if (code === '23503') return sqliteError(787, 'FOREIGN KEY constraint failed');
     if (code === '23514') return sqliteError(275, `CHECK constraint failed: ${constraint}`);
     if (code === '23502') return sqliteError(1299, `NOT NULL constraint failed: ${table}.${column}`);
+    if (code === 'CV003' || code === 'CV004') return leaseLost(code === 'CV004');
     if (code === 'CV002') return sqliteError(3091, message);
     if (code === '55P03') return sqliteError(5);
     if (code === '40001') return sqliteError(517, 'database is locked');

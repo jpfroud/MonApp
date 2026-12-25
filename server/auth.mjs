@@ -211,12 +211,13 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
       response.setHeader('Set-Cookie', cookie(request, '', 0));
       return hash;
     },
-    cleanup() {
+    /** `stored` : effacer aussi, dans la base, les sessions échues ; un seul pod le fait. */
+    cleanup({ stored = true } = {}) {
       const time = Date.now();
       for (const [key, bucket] of attempts) {
         if (bucket.until <= time) attempts.delete(key);
       }
-      store.deleteExpiredSessions();
+      if (stored) store.deleteExpiredSessions();
     },
   };
 }

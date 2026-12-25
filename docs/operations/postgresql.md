@@ -93,7 +93,7 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 |---|---|
 | `MONAPP_BOARD_DESKS` | Nombre de postes, de 0 à 8. Sans réglage : le nombre de cœurs moins un, entre 2 et 4. `0` revient à une seule connexion, comme avant les postes |
 
-- **Connexions à prévoir** : le nombre de postes plus une par pod, et quelques-unes pour l’exploitation.
+- **Connexions à prévoir** : le nombre de postes plus une par pod, et quelques-unes pour l’exploitation. Avec plusieurs pods, jusqu’à six de plus par pod pour les baux et les annonces : seize pods à quatre postes en demandent 176.
 - **Mémoire** : environ 100 Mo de plus par poste, mesurés sur une base vide. Le pod du modèle OpenShift, à 2 Gio, les contient.
 - **Démarrage** : le service attend ses postes avant de répondre, une à deux secondes de plus.
 
@@ -218,5 +218,7 @@ node scripts/postgres-schema.mjs --freeze  # gèle ce qui est écrit, avant de p
 
 - **Le socle et les neuf contrats sont gelés** depuis le 25 décembre 2026 : leurs empreintes sont dans `server/postgres/schema/empreintes.json`. La suite du produit refuse qu’un de ces fichiers change.
 - **Pour faire évoluer le schéma** : le déclarer dans `server/store.mjs` comme avant, écrire le SQL qui y mène dans `evolutions` de `scripts/postgres-schema.mjs`, sous le nom `0002-…`, ajouter ce nom à `migrations` dans `server/postgres/frozen.mjs`, puis lancer `--write`. L’outil refuse si l’étape ne mène pas exactement au schéma déclaré.
+- **Ce que seul PostgreSQL connaît** (tables et fonctions `cv_…`) s’écrit dans le champ `service` de l’étape, comme `server/postgres/pods.sql` pour `0002-pods`.
+- **Les étapes d’après le socle se notent dans `cv_steps`**, pas dans `cv_schema` : la version précédente les ignore et sert encore la base. La colonne `needs` nomme la plus ancienne étape qu’une version doit connaître ; une étape qui ne fait qu’ajouter garde `0001-socle`.
 - Une étape ajoute des tables, des index, des déclencheurs et des colonnes, ou remplace un déclencheur. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
 - `tests/postgres/run.sh <essai>` joue un essai sur un PostgreSQL jetable, avec la version 16 installée sur le poste.
