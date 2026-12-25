@@ -1982,11 +1982,10 @@ export function createMonAppServer({
       nativeArchiveTransfers.set(user.id, response);
       let zip;
       try {
-        // Des sous-groupes peuvent être en cours dans un tableau ouvert ailleurs : ce pod n’en sait rien, donc il ne le rend pas (étape D6).
-        const away = podRelay ? await podRelay.away([...store.stillReadable(boardIds, user.id, principal)]) : [];
-        const busy = id => away.includes(id) || live.hasActiveBreakout(id);
+        // Des sous-groupes ouverts dans un autre pod se lisent en base ; la dernière lecture voit ceux qui ont commencé pendant la préparation.
+        const busy = id => live.hasActiveBreakout(id);
         zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
-        if (zip && desks.parallel) store.requireNativeArchiveBatch(boardIds, principal, busy);
+        if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
       } catch (error) { nativeArchiveTransfers.delete(user.id); throw error; }
       if (!zip || response.destroyed) return nativeArchiveTransfers.delete(user.id);
       const deadline = setTimeout(() => response.destroy(), 30_000);

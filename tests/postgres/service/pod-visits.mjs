@@ -20,7 +20,7 @@ export function call(server, path, { method = 'GET', cookie, body, headers: more
         const chunks = [];
         for await (const chunk of response) chunks.push(chunk);
         const text = Buffer.concat(chunks).toString();
-        resolve({ status: response.statusCode, data: text ? JSON.parse(text) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0], headers: response.headers });
+        resolve({ status: response.statusCode, data: text && /json/u.test(response.headers['content-type']) ? JSON.parse(text) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0], headers: response.headers });
       } catch (error) { reject(error); }
     });
     asked.once('error', reject);

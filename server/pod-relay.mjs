@@ -711,16 +711,6 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
         there: owner => request[relayedFrom] ? Promise.reject(moving()) : tunnel(owner, board, request, socket, head, guest !== undefined, right?.()),
       });
     },
-    /** Ceux de ces tableaux qui sont ouverts dans un autre pod, ou dont personne ne sait rien. */
-    async away(boards) {
-      const found = [];
-      for (const board of boards) {
-        const { held, unknown, leave } = await pods.enter(board);
-        leave?.();
-        if (!held && !unknown) found.push(board);
-      }
-      return found;
-    },
     /**
      * Ce que ce pod porte : `right`, au nom de qui, tel que `standing` l’attend (store.mjs), `{ guest }` pour une visite, ou undefined s’il ne se vérifie pas ; `waits()`, des
      * octets y attendent la page ; `cut()`, l’arrêter net. Le pod du tableau ne voit plus ces octets : c’est à celui-ci d’en répondre (pod-rights.mjs).
