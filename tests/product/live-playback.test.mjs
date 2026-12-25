@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDelay, createDelays, createTrack } from '../../src/live-playback/track.ts';
 import { revealedPoints } from '../../src/live-playback/laser.ts';
+import { fluidity } from '../browser/fluidity.mjs';
 
 const between = (from, to, share) => from + (to - from) * share;
 /** Suite reproductible : la gigue de chaque essai est la même à chaque passage. */
@@ -142,4 +143,27 @@ test('une heure ancienne au milieu d’un geste ne fait pas rejouer la suite au 
   for (let time = 3500; time <= 4500; time += 42) { track.push(time, time, time + 20); track.step(time + 20); }
   const shown = track.step(4500);
   assert.ok(shown > 4400, String(shown));
+});
+
+/** Une main qui va et vient, vue 112 ms plus tard ; ses places partent toutes les 50 ms à partir de `phase`. `stall` : durée d’un arrêt de l’écran, au milieu de chaque trajet. */
+function swept(phase, stall = 0) {
+  const place = time => { const gone = .4 * Math.max(0, Math.min(time, 4000)) % 800; return gone < 400 ? gone : 800 - gone; };
+  const hand = Array.from({ length: 501 }, (_, index) => [index * 8, place(index * 8), 0]);
+  const frames = Array.from({ length: 270 }, (_, index) => {
+    const time = index * 1000 / 60 - 112;
+    const since = (time + 250) % 500;
+    const seen = since < stall ? time - since : time;
+    const sent = Math.floor((seen - phase) / 50) * 50 + phase;
+    return [index * 1000 / 60, place(sent) + (place(sent + 50) - place(sent)) * (seen - sent) / 50, 0];
+  });
+  return fluidity(frames, hand);
+}
+
+test('la mesure ne prend pas un demi-tour pour un à-coup, mais voit un arrêt entre deux', () => {
+  for (let phase = 0; phase < 50; phase += 5) {
+    const { uneven, spread, stopped } = swept(phase);
+    assert.ok(uneven < 0.05 && spread < 1.1 && stopped === 0, `envois décalés de ${phase} ms : ${uneven}, ${spread}, ${stopped}`);
+    const stalled = swept(phase, 50);
+    assert.ok(stalled.spread > 4 && stalled.stopped > 0, `arrêts non vus à ${phase} ms : ${stalled.spread}, ${stalled.stopped}`);
+  }
 });

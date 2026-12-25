@@ -132,29 +132,54 @@ function handAt(hand, time) {
   return [before[1] + (after[1] - before[1]) * share, before[2] + (after[2] - before[2]) * share];
 }
 
+/** Les places partent toutes les 50 ms ; s’y ajoutent une image et l’erreur sur le retard. */
+const turnMargin = 75;
+
+/** Heures où la main repart d’un coup en arrière. Deux relevés de part et d’autre peuvent être à la même place : elle ne compte pas. */
+function turnsBack(hand) {
+  const turns = [];
+  let last;
+  for (let index = 1; index < hand.length; index++) {
+    const [[before, x, y], [, nextX, nextY]] = [hand[index - 1], hand[index]];
+    const step = [nextX - x, nextY - y];
+    if (Math.hypot(...step) < 1e-6) continue;
+    if (last && last[0] * step[0] + last[1] * step[1] < 0) turns.push(before);
+    last = step;
+  }
+  return turns;
+}
+
 /**
- * Régularité et retard d’un mouvement à vitesse constante, hors début et fin.
+ * Régularité et retard d’un mouvement à vitesse constante, hors début et fin, et hors demi-tours : entre une place envoyée juste avant
+ * et une juste après, le trait droit est presque immobile pendant trois images. Selon l’instant des envois, un rejeu parfait semblait s’arrêter.
  * `uneven` : écart moyen de vitesse d’une image à la suivante, en part de la vitesse. `spread` : rapport entre images rapides et lentes.
  * `lag` : retard, en ms, qui rapproche le mieux ce qui se voit de la main ; `off` : ce qui les sépare encore, en pixels.
  */
 export function fluidity(frames, hand, { settle = 500, steps = 24 } = {}) {
   const [from, until] = [hand[0][0] + settle, hand.at(-1)[0] - 50];
   const shown = frames.filter(([time, x]) => time >= from && time <= until && Number.isFinite(x));
-  const speeds = [];
-  const distances = [];
-  for (let index = 1; index < shown.length; index++) {
-    const [[before, x, y], [time, nextX, nextY]] = [shown[index - 1], shown[index]];
-    if (time - before < 1) continue;
-    distances.push(Math.hypot(nextX - x, nextY - y));
-    speeds.push(distances.at(-1) / (time - before));
-  }
-  const average = mean(speeds);
   let best = { off: Infinity, lag: 0 };
   for (let lag = 0; lag <= 500; lag += 2) {
     const off = mean(shown.map(([time, x, y]) => { const [handX, handY] = handAt(hand, time - lag); return Math.hypot(handX - x, handY - y); }));
     if (off < best.off) best = { off, lag };
   }
-  return { images: shown.length, uneven: rounded(mean(speeds.slice(1).map((speed, index) => Math.abs(speed - speeds[index]))) / average),
+  const turns = turnsBack(hand).map(time => time + best.lag);
+  const speeds = [];
+  const changes = [];
+  const distances = [];
+  let last;
+  for (let index = 1; index < shown.length; index++) {
+    const [[before, x, y], [time, nextX, nextY]] = [shown[index - 1], shown[index]];
+    if (time - before < 1) continue;
+    distances.push(Math.hypot(nextX - x, nextY - y));
+    if (turns.some(turn => time > turn - turnMargin && before < turn + turnMargin)) { last = undefined; continue; }
+    const speed = distances.at(-1) / (time - before);
+    speeds.push(speed);
+    if (last !== undefined) changes.push(Math.abs(speed - last));
+    last = speed;
+  }
+  const average = mean(speeds);
+  return { images: shown.length, uneven: rounded(mean(changes) / average),
     spread: rounded(quantile(speeds, .95) / Math.max(1e-3, quantile(speeds, .05))), stopped: rounded(speeds.filter(speed => speed < average / 10).length / speeds.length),
     lag: best.lag, off: rounded(best.off), pixels: distances.slice(20, 20 + steps).map(Math.round).join(' ') };
 }
