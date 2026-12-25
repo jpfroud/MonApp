@@ -104,12 +104,18 @@ function Ecrire-Etat($etat) {
 }
 function Dossier-De([string]$nom) { return Join-Path (Join-Path $racine $nom) 'installation' }
 
+# Sans Get-FileHash : Windows PowerShell 5.1 ne le trouve pas toujours quand il est lancé depuis PowerShell 7.
+function Empreinte([string]$chemin) {
+  $calcul = [System.Security.Cryptography.SHA256]::Create()
+  $flux = [IO.File]::OpenRead($chemin)
+  try { return [BitConverter]::ToString($calcul.ComputeHash($flux)).Replace('-', '').ToLowerInvariant() } finally { $flux.Dispose(); $calcul.Dispose() }
+}
 function Verifier-Fichiers {
   $liste = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') | Where-Object { $_ -match "^[0-9a-f]{64}  ($([regex]::Escape($archive))|kubernetes/.+)`$" })
   if ($liste.Count -lt 2) { throw 'Le dossier du ZIP est incomplet. Le décompresser de nouveau.' }
   foreach ($ligne in $liste) {
     $nom = $ligne.Substring(66)
-    if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $nom) -Algorithm SHA256).Hash -ne $ligne.Substring(0, 64)) { throw "Le fichier $nom a changé. Télécharger de nouveau le ZIP." }
+    if ((Empreinte (Join-Path $PSScriptRoot $nom)) -ne $ligne.Substring(0, 64)) { throw "Le fichier $nom a changé. Télécharger de nouveau le ZIP." }
   }
   return @($liste | ForEach-Object { $_.Substring(66) } | Where-Object { $_ -like 'kubernetes/*' })
 }
