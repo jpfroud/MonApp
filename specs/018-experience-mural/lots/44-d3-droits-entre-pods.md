@@ -58,7 +58,7 @@
 
 **Ces essais échouent bien quand la garantie manque.** J’ai retiré tour à tour la vérification de la personne, l’attente de la réponse, la revue des pages, le silence sans bail, la relecture d’une ouverture, le renvoi de l’annonce et l’annonce des avis : au moins un essai a échoué chaque fois. Deux de ces retraits passaient d’abord inaperçus ; ils ont maintenant un essai qui ne dépend plus du hasard.
 
-@@CHARGE@@
+**Pas encore concluante** : à refaire sans rien lancer à côté. Accusé, médiane 108 à 111 ms avant, 108 à 120 ms après ; 95e centile 146 à 226 ms avant, 177 à 302 ms après.
 
 ## Avec le relais (D4)
 
@@ -77,7 +77,8 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - **Deuxième** : retraits de l’annuaire sans attente ; adresse non normalisée ; liste lue pendant un retrait ; copies liées ; ménage pris pour un retrait ; retrait pendant l’arrêt.
 - **Troisième** : retour de connexion OIDC coupé à tort ; archive groupée refaite pour rien. Corrigés, avec un essai chacun.
 - **Quatrième**, sur le branchement avec D4 : octets en file d’une page fermée ; octets gardés par le pod d’entrée ; échéance de la preuve d’identité et liste des personnes à l’ouverture. Corrigés ; chaque protection retirée fait échouer un essai, sauf les deux dernières, relues sans essai propre.
-- **Cinquième et sixième**, sur ces corrections : pod d’entrée figé, page qui demande elle-même la fin, lecture coupée pour rien. Corrigés, relus, plus rien d’important. **Le raccord avec les visites de D6, fait ensuite, n’a pas eu de relecture indépendante** ; ses essais passent.
+- **Cinquième et sixième**, sur ces corrections : pod d’entrée figé, page qui demande elle-même la fin, lecture coupée pour rien. Corrigés, relus, plus rien d’important. 
+- **Septième**, sur le raccord avec les visites de D6 : la file d’une visite qui ferme elle-même, ou fermée par la relance d’un poste, partait encore. Corrigé avec un essai, sans nouvelle relecture.
 
 ## Décisions prises en autonomie
 
@@ -95,6 +96,8 @@ Relecture de sécurité indépendante en lecture seule, puis deux passages sur l
 - Avec la connexion d’organisation, la revue relit chaque page une à une.
 - La réponse à une écriture, déjà partie du pod du tableau quand le retrait arrive, peut encore passer par le pod d’entrée : quelques millisecondes, le temps du trajet. La couper ferait perdre sa réponse à une personne qui quitte elle-même un tableau.
 - Un pod isolé de la base coupe toutes les pages, y compris celles qu’il ne fait que porter.
+- **À un seul pod, rien ne change** : la suite d’un envoi commencé avant le retrait peut encore arriver, 30 s au plus pour une page, jusqu’au bout pour un téléchargement. Mesuré sur la huitième préversion ; à décider à part.
+- Un lien visiteur qui passe de la contribution à la lecture ne coupe pas une réponse déjà en route.
 - Une réponse lente sans compte connu (contenu intégré, jeton `/api/v1`, participant) ou sans tableau déclaré se coupe à tout retrait : la page redemande.
 - Un rôle abaissé, de l’édition à la lecture, ne coupe pas un envoi déjà en route : la personne garde le droit de lire.
 - Demandes d’un tableau relayées à son pod : D4. Appels et visites : D6. Aucun essai sur un vrai cluster.

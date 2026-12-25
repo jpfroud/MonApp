@@ -393,3 +393,41 @@ test('a slow visitor keeps its connection while a wide update leaves, within one
   f.advance('Fin');
   await cut;
 });
+
+test('with several pods, whatever still waits for a visitor is dropped when its connection ends, whoever ends it', async t => {
+  const linkId = randomUUID();
+  const boardId = randomUUID();
+  let ended = false;
+  const live = createVisitorLive({ origin, allowsHost: () => true, limit() {}, alive: () => true,
+    readStates: clients => clients.map(() => ended ? null : { boardId, revision: 0, writable: false, contribution: false, scope: 'lecture', expiresAt: Date.now() + 60_000 }) });
+  const app = createServer();
+  const raw = [];
+  app.on('upgrade', (request, socket, head) => { raw.push(socket); void live.upgrade(request, socket, head, new URL(request.url, origin), { board: boardId, current: () => true, hold: () => () => {} }); });
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const sockets = [];
+  t.after(async () => { live.close(); for (const ws of sockets) ws.terminate(); await new Promise(resolve => app.close(resolve)); });
+  async function stuck() {
+    const ws = new WebSocket(`ws://127.0.0.1:${app.address().port}`, { origin, headers: { Host: new URL(origin).host, Cookie: '__Host-monapp_visitor=' + randomBytes(32).toString('base64url') } });
+    sockets.push(ws);
+    ws.on('error', () => {});
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'join', linkId }));
+    await once(ws, 'message');
+    ws.pause();
+    const socket = raw.at(-1);
+    // Le système absorbe plusieurs mégaoctets en local : on remplit la liaison jusqu’à ce que des octets restent chez nous.
+    while (!socket.writableLength) { socket.write(Buffer.from([0x89, 0])); if (!socket.writableLength) socket.write(Buffer.concat(Array(8000).fill(Buffer.from([0x89, 0])))); await new Promise(setImmediate); }
+    return { ws, socket };
+  }
+  const moved = await stuck();
+  live.restartConnections();
+  assert.equal(moved.socket.destroyed, true, 'relance du service');
+  const leaving = await stuck();
+  leaving.ws.close(1000);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(leaving.socket.destroyed, false);
+  ended = true;
+  live.review();
+  assert.equal(leaving.socket.destroyed, true, 'visite retirée alors que la page se fermait');
+});

@@ -130,8 +130,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
 
   /** Une page qui ne répond pas à la fermeture perd sa liaison après une seconde. */
   function leave({ socket }, code, reason, backlog = socket.bufferedAmount > 0) {
-    // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part (pod-rights.mjs).
+    // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part (pod-rights.mjs). Une page qui a elle-même
+    // demandé la fin lirait encore la sienne pendant 30 s.
     if (alive && backlog) return socket.terminate();
+    if (socket.readyState !== WebSocket.OPEN) return;
     socket.close(code, reason);
     const deadline = setTimeout(() => socket.terminate(), 1_000).unref();
     socket.once('close', () => clearTimeout(deadline));
@@ -139,16 +141,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
 
   function end(client) {
     forget(client);
-    if (client.socket.readyState !== WebSocket.OPEN) return;
     const backlog = client.socket.bufferedAmount > 0;
-    send(client, '{"type":"ended"}');
+    if (client.socket.readyState === WebSocket.OPEN && !(alive && backlog)) send(client, '{"type":"ended"}');
     leave(client, 1008, 'Visitor access ended', backlog);
   }
 
   /** Le droit du lien a changé : la page se relie aussitôt, avec la continuité et la présence qui vont avec le nouveau. */
   function renew(client) {
     forget(client);
-    if (client.socket.readyState !== WebSocket.OPEN) return;
+    if (client.socket.readyState !== WebSocket.OPEN) return leave(client);
     const time = Date.now();
     for (const [sessionHash, { until }] of renewals) if (until <= time) renewals.delete(sessionHash);
     renewals.set(client.sessionHash, { count: (renewals.get(client.sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
@@ -508,7 +509,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     restartConnections() {
       for (const client of [...clients]) {
         forget(client);
-        client.socket.close(1012, 'Service restart');
+        if (alive) leave(client, 1012, 'Service restart');
+        else client.socket.close(1012, 'Service restart');
       }
     },
     close() {

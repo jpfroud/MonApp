@@ -189,7 +189,7 @@ async function withdrawal(t, f, { board, owner, guest, act, stays = false }) {
 }
 
 describe('droits entre pods', { concurrency: 2 }, () => {
-  test('chaque retrait fait sur un pod ferme ce que l’autre tient, avant sa réponse', options, async t => {
+  test('chaque retrait fait sur un pod ferme ce que l’autre tient, avant sa réponse', { timeout: 240_000 }, async t => {
     const f = await scene(t, { contracts: ['application-administration'] });
     const { a, b, sql } = f;
     const times = [];
