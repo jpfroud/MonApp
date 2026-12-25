@@ -1222,6 +1222,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     requireWritable(sessionHash, linkPin, scopePin) {
       return transaction(() => writableSession(sessionHash, linkPin, scopePin).id, 'DEFERRED');
     },
+    /** Le tableau d’une visite en cours, sans rien exiger de plus que sa session, ou undefined : dit seulement quel pod doit répondre, et vérifier le reste. */
+    placeOf(sessionHash) { return transaction(() => activeSession(sessionHash, null, now())?.id, 'DEFERRED'); },
     /** Le tableau de cette visite : dit derrière quels gestes passe ce qu’elle demande. L’écriture revérifie tout, dans sa transaction. */
     boardOf(sessionHash, linkPin) {
       if (!linkPin) throw accessUnavailable();

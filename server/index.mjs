@@ -108,6 +108,7 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
+import { createPodEcho } from './pod-echo.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
 import { createBoardReads } from './board-reads.mjs';
@@ -253,14 +254,11 @@ function segment(value) {
 }
 
 /**
- * À plusieurs pods, ce qui dépend encore de l’état gardé en mémoire par un seul (lot 44, étape D6) : visites, public d’une activité. Refusé plutôt que
- * servi à moitié : un autre pod ne sait ni si des sous-groupes sont en cours, ni ce qu’une présentation cache. Ouvrir ou quitter une visite n’en dépend pas.
+ * À plusieurs pods, ce qu’une visite demande à son tableau se sert dans le pod qui le tient : lui seul sait quels sous-groupes sont en cours et ce qu’une
+ * présentation cache. Ouvrir ou quitter une visite, et le public d’une activité, ne dépendent que de la base : chaque pod y répond.
  */
-function waitsForPods(request) {
-  const { pathname } = requestUrl(request);
-  return /^\/api\/(?:visitors|audience)\//u.test(pathname) && pathname !== '/api/visitors/redeem' && !(request.method === 'DELETE' && pathname === '/api/visitors/session');
-}
-const waitForPods = () => Object.assign(new RequestError(503, 'visits_unavailable', 'Une erreur est survenue.'), { retryAfter: 60 });
+const linkedCopyPath = /^\/api\/boards\/[^/]+\/synced-copies\/([^/]+)$/u;
+const visitedPath = /^\/api\/visitors\/(?:board|notes|voting|presentation|comments|live)(?:\/|$)/u;
 
 async function readJson(request, optional = false, maximum = bodyLimit, transfer = false) {
   const contentLength = request.headers['content-length'];
@@ -594,10 +592,14 @@ export function createMonAppServer({
     presence: visitorPresence,
     audience: visitorAudience,
   }) : null;
+  pods?.onLost(boards => { for (const boardId of boards) visitorLive?.moveBoard(boardId); });
+  pods?.onTaken(boardId => visitorLive?.boardArrived(boardId));
+  const podEcho = createPodEcho({ pods, store, live, desks });
   const startDiscovery = () => runOrganizationDiscoverySchedule({ ...store.discoverySchedule, claim: () => tends() ? store.discoverySchedule.claim() : undefined }, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
     onClassification: ({ boardId, label }) => {
       live.broadcast(boardId, { type: 'board-classification-changed', label });
+      podEcho.board(boardId, 'classification');
       visitorLive?.invalidate();
     },
   });
@@ -1282,7 +1284,10 @@ export function createMonAppServer({
         const name = profileInput(await readJson(request, false, 1024));
         requirePrincipalSession(request, principal);
         const { user: renamed, changed, boardIds } = store.accountProfile.rename(user.id, hash, name);
-        if (changed) live.renameAccount(user.id, name, boardIds);
+        if (changed) {
+          live.renameAccount(user.id, name, boardIds);
+          podEcho.renamed(user.id);
+        }
         return json(response, 200, { user: renamed });
       }
       return failNotFound();
@@ -1332,6 +1337,7 @@ export function createMonAppServer({
         visitorsChanged() {
           visitorLive?.invalidate();
           live.refreshVisitorLinks();
+          podEcho.space(undefined, 'links');
         },
         spaceChanged: people => { for (const id of people) live.publishOrganizationChange(id); },
       });
@@ -1513,6 +1519,7 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         const { policy, boardIds } = store.organizationFilePolicy.change(organizationId, principal, input);
         for (const boardId of boardIds) live.broadcast(boardId, { type: 'attachments-changed' });
+        if (boardIds.length) podEcho.space(organizationId, 'files');
         return json(response, 200, { policy });
       }
       if (section === 'color-palette') {
@@ -1537,6 +1544,7 @@ export function createMonAppServer({
         if (options.revision !== input.expectedRevision) {
           visitorLive?.invalidate();
           live.refreshVisitorLinks(organizationId);
+          podEcho.space(organizationId, 'links');
         }
         return json(response, 200, { options });
       }
@@ -1554,6 +1562,7 @@ export function createMonAppServer({
         if (policy.version !== input.expectedVersion) {
           visitorLive?.invalidate();
           live.refreshVisitorLinks(organizationId);
+          podEcho.space(organizationId, 'links');
         }
         return json(response, 200, { policy });
       }
@@ -1643,6 +1652,7 @@ export function createMonAppServer({
             : store.classifications.discard(organizationId, user.id, input.expectedVersion, principal);
           if (result.publishedChanged) {
             live.refreshClassifications(organizationId);
+            podEcho.space(organizationId, 'classification');
             visitorLive?.invalidate();
           }
           return json(response, 200, { state: result.state });
@@ -1778,6 +1788,7 @@ export function createMonAppServer({
         if (notifications.length) live.publishNotifications(notifications, boardId);
         live.broadcast(boardId, { type: 'board-space-changed', spaceId: destinationId, organizationId });
       }
+      if (moved.length) podEcho.space(organizationId, 'space');
       visitorLive?.invalidate();
       for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
       return json(response, 200, { ok: true });
@@ -3770,22 +3781,59 @@ export function createMonAppServer({
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !leaving && !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
+  /** Le tableau d’une visite en cours et cette visite ; undefined sinon, et la demande reçoit ici le refus ordinaire. */
+  function visitPlace(request) {
+    if (!visitorOrigin || !visitedPath.test(requestUrl(request).pathname)) return undefined;
+    const guest = visitorSessionHash(request);
+    const board = guest ? store.visitorLinks.placeOf(guest) : undefined;
+    return board && { board, open: true, guest };
+  }
+  /**
+   * Le tableau d’une demande, dans ce pod comme dans celui qui la reçoit. Changer une grille depuis sa copie liée n’écrit que l’origine : la demande
+   * va donc à son pod, seul à pouvoir publier ce changement dans l’ordre. `shown` : le tableau nommé, dont le droit de lire se vérifie d’abord.
+   */
+  function boardPlace(request) {
+    const target = podBoard(request);
+    if (!target) return visitPlace(request);
+    const { pathname, searchParams } = requestUrl(request);
+    const [, copy] = request.method === 'PATCH' && searchParams.get('view') === 'table' && linkedCopyPath.exec(pathname) || [];
+    let copyId;
+    try { copyId = copy && identifier(segment(copy)); } catch { return target; }
+    const origin = copyId && store.syncedCopies.sourceOf(target.board, copyId);
+    return origin ? { ...target, board: origin, shown: target.board } : target;
+  }
+  /** Ouvre la liaison d’une visite dans le pod de son tableau. */
+  function visitUpgrade(request, socket, head, url) {
+    const target = pods && visitPlace(request);
+    if (!target) return visitorLive.upgrade(request, socket, head, url);
+    const { board } = target;
+    const refused = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
+    return podRelay.connect(board, request, socket, head, {
+      guest: true, person: () => visitPlace(request)?.guest, allowed: () => true,
+      stranger: () => visitorLive.upgrade(request, socket, head, url, { board, current: () => false, hold: () => {} }),
+      async here(leave) {
+        const lease = pods.lease(board);
+        const current = () => lease !== undefined && pods.lease(board) === lease && !podRelay.leaves(board);
+        try { await pods.guard(board, () => visitorLive.upgrade(request, socket, head, url, { board, current, hold: () => pods.hold(board) })); }
+        finally { leave(); }
+      },
+    }).catch(error => { if (error.code !== 'board_moving') throw error; refused(); });
+  }
   /** Plusieurs pods : la demande d’un tableau se sert dans le pod qui le tient (pod-relay.mjs). */
   function serveRequest(request, response) {
-    const target = pods && podBoard(request);
-    if (!target) {
-      if (pods && waitsForPods(request)) throw waitForPods();
-      return route(request, response);
-    }
+    const target = pods && boardPlace(request);
+    if (!target) return route(request, response);
+    if (target.guest) return podRelay.request(target, request, response, { answer: () => route(request, response), person: () => visitPlace(request)?.guest });
     let session;
     return podRelay.request(target, request, response, {
-      answer: () => route(request, response),
+      // Une route qui écrit avant de vérifier le droit échoue ici faute de bail : à qui n’a pas ce droit, le même refus que dans le pod du tableau.
+      answer: () => Promise.resolve(route(request, response)).catch(error => { throw boardRequests.told(error, target.shown ?? target.board, session?.user.id); }),
       person() {
         if (target.note) try { return allowsBoardNoteGrants?.(request) ? delegatedNoteBearer(request) : undefined; } catch { return undefined; }
         session = auth.readSession(request);
         return session?.user.id;
       },
-      allowed: () => target.note ? store.boardNoteGrants.counted(delegatedNoteBearer(request), target.board) !== null : store.stillReadable([target.board], session.user.id, organizationMemberPrincipal(request, session.user, session.hash)).has(target.board),
+      allowed: () => target.note ? store.boardNoteGrants.counted(delegatedNoteBearer(request), target.board) !== null : store.stillReadable([target.shown ?? target.board], session.user.id, organizationMemberPrincipal(request, session.user, session.hash)).has(target.shown ?? target.board),
     });
   }
   const accept = (request, response) => {
@@ -3848,8 +3896,7 @@ export function createMonAppServer({
     }
     try {
       const url = requestUrl(request);
-      if (pods && waitsForPods(request)) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
-      if (visitorLive && url.pathname === '/api/visitors/live') void visitorLive.upgrade(request, socket, head, url).catch(() => socket.destroy());
+      if (visitorLive && url.pathname === '/api/visitors/live') void visitUpgrade(request, socket, head, url).catch(() => socket.destroy());
       else live.upgrade(request, socket, head, url);
     } catch (error) {
       console.error('MonApp WebSocket:', error.code ?? error.name);
@@ -3859,7 +3906,10 @@ export function createMonAppServer({
   server.on('upgrade', acceptUpgrade);
   if (pods) {
     const key = createProcessKeys(storeRules.processSecret)('pod-relay');
-    podRelay = createPodRelay({ pods, ...podSetting, keys: [key, ...key.accepted], clientAddress: ingress.clientAddress, serve: accept, upgrade: acceptUpgrade, rooms: live.rooms, limits: podLimits });
+    // Les visites d’un tableau partent et se comptent avec ses pages.
+    const rooms = visitorLive ? { ...live.rooms, people: boardId => live.rooms.people(boardId) + visitorLive.people(boardId),
+      async release(boardId, until) { await live.rooms.release(boardId, until); visitorLive.moveBoard(boardId); } } : live.rooms;
+    podRelay = createPodRelay({ pods, ...podSetting, keys: [key, ...key.accepted], clientAddress: ingress.clientAddress, serve: accept, upgrade: acceptUpgrade, place: boardPlace, rooms, limits: podLimits });
   }
 
   /**

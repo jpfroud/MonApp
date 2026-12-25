@@ -36,6 +36,11 @@ export function createAccountProfile(db, { transaction, requireCurrentSession, m
         return { user: { id, name, email }, changed: name !== previous, boardIds: boards.all(userId).map(({ board_id }) => board_id) };
       });
     },
+    /** Le nom d’une personne et ses tableaux, pour ses pages déjà ouvertes dans un autre pod (pod-echo.mjs). */
+    called(userId) {
+      const row = account.get(userId);
+      return row && { name: row.name, boardIds: boards.all(userId).map(({ board_id }) => board_id) };
+    },
     requirePassword(userId) {
       if (managed(userId)) throw directory();
       if (!byPassword(account.get(userId))) {

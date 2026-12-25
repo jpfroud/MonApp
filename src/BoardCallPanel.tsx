@@ -98,6 +98,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
   const controller = useRef<BoardCallMedia | null>(null);
   const current = useRef<CallRoster | null>(null);
   const groupAttempt = useRef<symbol | null>(null);
+  const endedAt = useRef(-Infinity);
   const cameraTiles = useRef(new Map<Element, string>());
   const cameraObserver = useRef<IntersectionObserver | null>(null);
   const lease = useRef({ timer: 0, deadline: 0, origin: null as number | null });
@@ -273,7 +274,12 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
         if (message.turn) controller.current?.applyTurn(message.turn);
         renewLease(message.leaseStamp);
         break;
-      case 'call-ended': reset(t('L’appel est terminé.')); break;
+      case 'call-ended':
+        // Déjà quitté : le message affiché dit pourquoi.
+        if (!current.current) break;
+        endedAt.current = performance.now();
+        reset(t('L’appel est terminé.'));
+        break;
       case 'call-error': {
         const active = current.current;
         if (message.code.startsWith('call_screen_')) {
@@ -295,7 +301,10 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
 
   useLayoutEffect(() => {
     if (connected && (status.available || status.pending)) return;
-    if (current.current) reset(t('L’appel est terminé.'));
+    // Quand le tableau change de serveur, la fin de l’appel arrive souvent juste avant la coupure : personne n’a raccroché.
+    const cut = !connected && (current.current !== null || performance.now() - endedAt.current < 2000);
+    if (cut) reset(t('L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.'));
+    else if (current.current) reset(t('L’appel est terminé.'));
     else setJoining(false);
   }, [connected, reset, status.available, status.pending]);
 
