@@ -61,6 +61,8 @@ cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,rend
 if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs server/phrase.mjs docs/operations/ia-installation.md "$package"; fi
 # Un commit d’avant le lot 44 n’a pas PostgreSQL.
 if [ -f openshift/render-postgres.mjs ]; then cp --parents openshift/render-postgres.mjs openshift/postgres/* server/postgres/location.mjs docs/operations/postgresql.md "$package"; fi
+# Un commit d’avant l’étape D7 du lot 44 n’a pas ce module, que partagent les rendus.
+if [ -f openshift/rendering.mjs ]; then cp --parents openshift/rendering.mjs "$package"; fi
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 if [ -f scripts/windows/canevif.ps1 ]; then
   cp compose.https.yaml "$package"

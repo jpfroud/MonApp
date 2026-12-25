@@ -129,9 +129,10 @@ function Ecrire-Fichier([string]$chemin, [string]$texte) {
 # L'état : « actuelle » et « avant » nomment un dossier d'installation, ou « ancien » pour celle d'avant PostgreSQL. « encours » : une mise à jour
 # ou un retour commencé, à reprendre s'il a été coupé ; « archive » : la copie prise avant lui, gardée jusqu'à sa fin. Écrit d'un seul geste.
 # Dossier de la dernière installation, d'après Docker : son étiquette le nomme même si le fichier d'état est perdu.
+# Celle de PostgreSQL, qui lit ses fichiers dans ce dossier : Compose garde le conteneur de Canevif, étiquette comprise, si rien ne change pour lui.
 function Dossier-Connu {
-  if (-not (Conteneur-Existe "$projet-monapp-1")) { return '' }
-  $etiquettes = Docker-Lancer @('inspect', '--format', '{{json .Config.Labels}}', "$projet-monapp-1") | ConvertFrom-Json
+  if (-not (Conteneur-Existe "$projet-postgres-1")) { return '' }
+  $etiquettes = Docker-Lancer @('inspect', '--format', '{{json .Config.Labels}}', "$projet-postgres-1") | ConvertFrom-Json
   $lieu = $etiquettes.PSObject.Properties['com.docker.compose.project.working_dir']
   if (-not $lieu -or "$($lieu.Value)" -notmatch '([^\\/]+)[\\/]?$') { return '' }
   $nom = $Matches[1]

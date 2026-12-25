@@ -247,7 +247,10 @@ try {
     rmSync(stateFile);
     const number = copies().length;
     const lost = play(current, []);
-    check('état perdu : la base est copiée, puis reprise, réglages compris', lost.status === 0 && copies().length === number + 1 && lost.text.includes('https://pc-essai:8443') && await finds(served2), lost.text);
+    const more = copies().length - number;
+    // Les comptes de l’essai entrent par localhost.
+    const home = play(current, ['-Reseau', 'localhost']);
+    check('état perdu : la base est copiée, puis reprise, réglages compris', lost.status === 0 && more === 1 && home.status === 0 && lost.text.includes('https://pc-essai:8443') && await finds(served2), lost.text);
     writeFileSync(stateFile, '');
     const empty = play(current, []);
     check('état vidé par une coupure de courant : le script dit quoi faire', empty.status === 1 && empty.text.includes('illisible') && await finds(served2), empty.text);
