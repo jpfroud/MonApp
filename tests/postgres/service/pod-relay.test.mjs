@@ -10,7 +10,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { before, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { account, connectBoard, request } from '../../product/support.mjs';
-import { holder, page, serve, stored, workshop } from './pod-servers.mjs';
+import { holder, keyFolder, page, serve, stored, workshop } from './pod-servers.mjs';
 import { query, serviceBase, until } from './support.mjs';
 
 const options = { timeout: 120_000 };
@@ -124,6 +124,28 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     // Le port public ignore la marque du relais.
     const marked = await fetch(`${a.url}/api/boards/${board}`, { headers: { 'x-canevif-relay': JSON.stringify({ client: '192.0.2.1' }) } });
     assert.equal(marked.status, 401);
+  });
+
+  test('un pod dont la clé diffère ne démarre pas, et le dit sans rien en montrer ; une rotation passe pod par pod', options, async t => {
+    const base = await serviceBase(t);
+    const [old, next, other] = Array.from({ length: 3 }, () => randomBytes(32).toString('hex'));
+    const pod = (name, current, accepted) => serve(t, base.address(), name, { MONAPP_KEYS: keyFolder(current, accepted) });
+    let latest = await pod('pod-a', old);
+    const differs = async starting => assert.rejects(starting, error => {
+      assert.match(error.message, /MONAPP_KEYS : ce pod n’a pas la même clé que pod-[a-z0-9]+\./u);
+      for (const secret of [old, next, other]) assert.ok(!error.message.includes(secret.slice(0, 12)));
+      return true;
+    });
+    // Une autre clé ; la nouvelle clé sans avoir commencé par la faire relire.
+    await Promise.all([differs(pod('pod-x', other)), differs(pod('pod-y', next, old))]);
+    // Les trois passages prévus, un pod à la fois, chacun avec les pods du passage d’avant.
+    for (const [index, [current, accepted]] of [[old, next], [next, old], [next]].entries()) {
+      const arrived = await pod(`pod-${index}`, current, accepted);
+      latest.child.kill('SIGTERM');
+      assert.equal((await once(latest.child, 'exit'))[0], 0, latest.child.said);
+      latest = arrived;
+    }
+    await differs(pod('pod-z', old));
   });
 
   test('un corps joint à une lecture ne déborde pas sur la demande d’une autre personne', options, async t => {

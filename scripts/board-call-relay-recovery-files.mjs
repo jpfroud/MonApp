@@ -4,7 +4,7 @@ import {
   readSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import { relayConfigForPod } from '../openshift/group-call-init.mjs';
+import { relayConfigForPod } from '../kubernetes/components/appels/group-call-init.mjs';
 
 const configLimit = 64 * 1024;
 const credentialNames = ['api-key', 'api-secret'];

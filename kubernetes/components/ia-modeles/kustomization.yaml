@@ -1,0 +1,20 @@
+# Plusieurs modèles : ConfigMap modeles-ia, clé models.json, et leurs clés dans le Secret canevif-ai, sous /run/secrets/canevif-ai/. Remplace components/ia.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: monapp
+                env: [{ name: MONAPP_AI_MODELS_FILE, value: /run/config/canevif-ai-models/models.json }]
+                volumeMounts:
+                  - { name: canevif-ai, mountPath: /run/secrets/canevif-ai, readOnly: true }
+                  - { name: canevif-ai-models, mountPath: /run/config/canevif-ai-models, readOnly: true }
+            volumes:
+              - { name: canevif-ai, secret: { secretName: canevif-ai, optional: false, defaultMode: 0440 } }
+              - { name: canevif-ai-models, configMap: { name: modeles-ia, optional: false, defaultMode: 0444, items: [{ key: models.json, path: models.json }] } }

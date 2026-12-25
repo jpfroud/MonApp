@@ -3,21 +3,33 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocket } from 'ws';
+import { createProcessKeys, processSecret } from '../../../server/process-keys.mjs';
 import { account, connectBoard, request } from '../../product/support.mjs';
 import { query, relay, root, serviceBase, until } from './support.mjs';
 
 let doors = 4200 + process.pid % 1000 * 20;
-/** La même pour tous les pods d’un essai, jamais écrite. */
-const key = randomBytes(32);
+/** Un dossier de clés, effacé à la fin. */
+export function keyFolder(current, accepted) {
+  const folder = mkdtempSync(join(tmpdir(), 'canevif-cles-'));
+  for (const [name, value] of Object.entries({ current, accepted })) if (value) writeFileSync(join(folder, name), value, { mode: 0o600 });
+  process.once('exit', () => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+/** Les mêmes clés pour tous les pods d’un essai, tirées au sort. */
+const keys = keyFolder(randomBytes(32).toString('hex'));
+const key = createProcessKeys(processSecret({ MONAPP_KEYS: keys }))('pod-relay');
 const keyName = createHash('sha256').update('canevif:relais:v1\0').update(key).digest('hex').slice(0, 16);
 
 export async function serve(t, address, name, { limits, ...env } = {}) {
   const door = name && ++doors;
   const child = spawn(process.execPath, [limits ? 'tests/postgres/service/pod-server.mjs' : 'server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_BOARD_DESKS: '2',
-      ...name && { MONAPP_POD_PORT: String(door), MONAPP_POD_RELAY_KEY: key.toString('hex'), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });
+      ...name && { MONAPP_POD_PORT: String(door), MONAPP_KEYS: keys, MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { child.said += text; });

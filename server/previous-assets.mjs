@@ -1,6 +1,6 @@
 /**
  * Pendant une mise à jour, une page ouverte sous la version d’avant demande encore ses propres fichiers. Leur nom porte leur empreinte : ils ne
- * se confondent jamais avec ceux de cette version. Une copie du dossier `dist` d’avant, propre à ce pod, suffit donc (openshift/render-pods.mjs).
+ * se confondent jamais avec ceux de cette version. Une copie du dossier `dist` d’avant, propre à ce pod, suffit donc (kubernetes/components/version-precedente).
  * Seuls ses fichiers `/assets/` se servent : ni son HTML, ni son service worker, qui rendraient l’ancienne application à une page neuve.
  */
 import { statSync } from 'node:fs';

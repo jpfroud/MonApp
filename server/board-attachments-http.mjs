@@ -93,7 +93,7 @@ export function readAttachmentBytes(request, length) {
 }
 
 export function finishAttachmentTransfer(response, release) {
-  const timeout = setTimeout(() => response.destroy(), transferTimeout).unref();
+  const timeout = setTimeout(() => { response.destroy(); finish(); }, transferTimeout).unref();
   function finish() {
     clearTimeout(timeout);
     response.off('close', finish);
@@ -102,6 +102,7 @@ export function finishAttachmentTransfer(response, release) {
   }
   response.once('close', finish);
   response.once('finish', finish);
+  if (response.destroyed) finish(); // Partie pendant une attente : « close » est déjà passé et ne reviendra pas.
   return finish;
 }
 

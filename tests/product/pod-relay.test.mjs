@@ -70,16 +70,16 @@ test('les réponses de deux tableaux ne s’enregistrent jamais ensemble', async
 });
 
 /** Un pod sans base : il tient les tableaux de `mine`, `owner` dit où sont les autres. */
-async function pod(t, name, { mine = [], owner, keys, serve = () => {}, cede = () => true }) {
+async function pod(t, name, { mine = [], owner, keys, others, limits, serve = () => {}, cede = () => true }) {
   const held = new Set(mine);
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
-  const pods = { name, lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
+  const pods = { name, others, lease: id => held.has(id) ? 1 : undefined, hold: () => () => {}, boards: () => [...held], guard: (_, work) => work(),
     enter: async id => held.has(id) ? { held: true, leave: () => {} } : { held: false, owner: owner() }, cede: async id => { held.delete(id); return cede(id); } };
   const rooms = { people: () => 0, movable: () => true, release: async () => {} };
-  const relay = createPodRelay({ pods, address: '127.0.0.1', port, keys, clientAddress: () => '192.0.2.1', serve, upgrade: () => {}, rooms, limits: { settle: 1500 } });
+  const relay = createPodRelay({ pods, address: '127.0.0.1', port, keys, clientAddress: () => '192.0.2.1', serve, upgrade: () => {}, rooms, limits: { settle: 1500, ...limits } });
   await relay.listen();
   t.after(() => relay.close());
   return { relay, port };
@@ -180,4 +180,24 @@ test('l’autre pod disparaît au milieu d’un envoi : la connexion de la page 
   assert.equal((await ask('POST', Buffer.alloc(8 * 1024 * 1024)))[0], 503);
   assert.deepEqual(outcomes, ['board_moving']);
   assert.deepEqual(await ask('GET'), [200, 'suivante']);
+});
+
+test('un pod en service muet ne passe pas pour avoir la même clé : on redemande, puis on refuse en le nommant', async t => {
+  const keys = [randomBytes(32)];
+  const mute = net.createServer(socket => { socket.on('error', () => {}); }).listen(0, '127.0.0.1');
+  await once(mute, 'listening');
+  t.after(() => mute.close());
+  const far = await pod(t, 'pod-a', { keys });
+  const asleep = { name: 'pod-m', address: '127.0.0.1', port: mute.address().port };
+  let list = () => [asleep];
+  const near = await pod(t, 'pod-b', { keys, others: async () => list(), limits: { connect: 300, agree: 2000 } });
+  await assert.rejects(near.relay.agree(), error => error.code === 'shared_keys_unchecked' && error.message.includes('pod-m'));
+  // La base ne répond pas : rien n’est su non plus.
+  list = () => undefined;
+  await assert.rejects(near.relay.agree(), { code: 'shared_keys_unchecked' });
+  // Il se réveille avec la bonne clé.
+  let turn = 0;
+  list = () => turn++ ? [{ name: 'pod-a', address: '127.0.0.1', port: far.port }] : [asleep];
+  await near.relay.agree();
+  assert.ok(turn > 1);
 });

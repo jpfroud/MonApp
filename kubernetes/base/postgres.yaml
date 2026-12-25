@@ -1,0 +1,120 @@
+# PostgreSQL, dans son pod et son volume. Canevif et la sauvegarde le joignent, personne d’autre.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monapp-postgres
+  labels: { app.kubernetes.io/name: monapp-postgres }
+spec:
+  accessModes: [ReadWriteOnce]
+  volumeMode: Filesystem
+  resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monapp-postgres
+  labels: { app.kubernetes.io/name: monapp-postgres }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: monapp-postgres }
+  ports: [{ name: postgres, port: 5432, targetPort: postgres, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monapp-postgres
+  labels: { app.kubernetes.io/name: monapp-postgres }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: monapp-postgres }
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: monapp } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: monapp-postgres-sauvegarde } }
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+# Un StatefulSet ne lance jamais deux pods à la fois : deux PostgreSQL sur un même volume l’abîmeraient.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: monapp-postgres
+  labels: { app.kubernetes.io/name: monapp-postgres }
+spec:
+  replicas: 1
+  serviceName: monapp-postgres
+  selector:
+    matchLabels: { app.kubernetes.io/name: monapp-postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: monapp-postgres }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 0
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+          imagePullPolicy: IfNotPresent
+          # L’image exige un mot de passe d’administration : un tirage oublié aussitôt, puisque ce compte n’entre que de l’intérieur du pod.
+          command: [container-entrypoint, bash, -c, 'POSTGRESQL_ADMIN_PASSWORD=$(openssl rand -hex 32) exec run-postgresql']
+          ports: [{ name: postgres, containerPort: 5432, protocol: TCP }]
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 500m, memory: 2Gi }
+            limits: { cpu: '2', memory: 2Gi }
+          # Sans lui, PostgreSQL attendrait à l’arrêt que Canevif se déconnecte.
+          lifecycle: { preStop: { exec: { command: [pg_ctl, stop, -D, /var/lib/pgsql/data/userdata, -m, fast, -t, '75'] } } }
+          # Une reprise après coupure brutale peut durer : dix minutes avant d’abandonner. La sonde de vie ne juge que l’écoute, pas la charge.
+          startupProbe:
+            exec: { command: &pret [pg_isready, -q, -h, 127.0.0.1, -U, canevif, -d, canevif] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            exec: { command: *pret }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: { port: postgres }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - { name: home, mountPath: /var/lib/pgsql }
+            - { name: data, mountPath: /var/lib/pgsql/data }
+            - { name: run, mountPath: /run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+            - { name: shm, mountPath: /dev/shm }
+            - { name: accounts, mountPath: /run/canevif-postgres/accounts, readOnly: true }
+            - { name: tls, mountPath: /run/canevif-postgres/tls, readOnly: true }
+            - { name: config, mountPath: /opt/app-root/src/postgresql-cfg, readOnly: true }
+            - { name: start, mountPath: /opt/app-root/src/postgresql-start, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: monapp-postgres } }
+        - { name: home, emptyDir: { sizeLimit: 64Mi } }
+        - { name: run, emptyDir: { sizeLimit: 64Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+        - { name: shm, emptyDir: { medium: Memory, sizeLimit: 256Mi } }
+        - name: accounts
+          secret:
+            secretName: canevif-base
+            optional: false
+            defaultMode: 0440
+            items: [{ key: owner-password, path: owner-password }, { key: service-password, path: service-password }, { key: backup-password, path: backup-password }]
+        - { name: tls, secret: { secretName: monapp-postgres-tls, optional: false, defaultMode: 0440, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }] } }
+        - { name: config, configMap: { name: monapp-postgres, defaultMode: 0444, items: [{ key: canevif.conf, path: canevif.conf }, { key: canevif.hba, path: canevif.hba }] } }
+        - { name: start, configMap: { name: monapp-postgres, defaultMode: 0444, items: [{ key: comptes.sh, path: canevif.sh }] } }

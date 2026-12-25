@@ -1,0 +1,50 @@
+# OpenShift : oc apply -k kubernetes/overlays/openshift. Seules les différences avec la base sont ici.
+# Garder ce dossier intact : l’image, l’adresse et les options se choisissent dans une copie de ../../exemple. Guide : ../../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base, route.yaml, autorite.yaml]
+components: [../../components/adresse]
+configMapGenerator:
+  - { name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://canevif.example.test', MONAPP_VISITOR_LINKS=1, MONAPP_VISITOR_CONTRIBUTION=1] }
+patches:
+  # Le projet choisit les identités : en écrire une ferait refuser le pod.
+  - target: { kind: Deployment, name: monapp }
+    patch: |
+      - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
+      - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
+      - { op: remove, path: /spec/template/spec/securityContext/fsGroup }
+  - target: { kind: StatefulSet, name: monapp-postgres }
+    patch: |
+      - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
+      - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
+      - { op: remove, path: /spec/template/spec/securityContext/fsGroup }
+  - target: { kind: Job, name: canevif-cles }
+    patch: |
+      - { op: remove, path: /spec/template/spec/securityContext/runAsUser }
+      - { op: remove, path: /spec/template/spec/securityContext/runAsGroup }
+      - { op: remove, path: /spec/template/spec/securityContext/fsGroup }
+  - target: { kind: CronJob, name: monapp-postgres-sauvegarde }
+    patch: |
+      - { op: remove, path: /spec/jobTemplate/spec/template/spec/securityContext/runAsUser }
+      - { op: remove, path: /spec/jobTemplate/spec/template/spec/securityContext/runAsGroup }
+      - { op: remove, path: /spec/jobTemplate/spec/template/spec/securityContext/fsGroup }
+  # Le certificat de la base et son autorité viennent du cluster, qui les renouvelle : le Job ne fabrique que les mots de passe.
+  - patch: |
+      apiVersion: v1
+      kind: Service
+      metadata: { name: monapp-postgres, annotations: { service.beta.openshift.io/serving-cert-secret-name: monapp-postgres-tls } }
+  - patch: |
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-cles }
+      spec: { template: { spec: { containers: [{ name: cles, env: [{ name: CANEVIF_CERTIFICAT, value: cluster }] }] } } }
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: monapp-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }
+  - patch: |
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: { name: monapp-postgres-sauvegarde }
+      spec: { jobTemplate: { spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: monapp-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } } } }

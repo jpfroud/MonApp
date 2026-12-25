@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { createVisitorRateLimits, visitorLinkOrigin } from '../../server/visitor-links.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://boards.example.test:8443';
@@ -404,7 +405,7 @@ test('concurrent identical visitor comment requests publish one comment and one 
   } finally { db.close(); }
 });
 
-test('visitor links require explicit secure ingress and enforce a separate bounded rate window', () => {
+test('visitor links require explicit secure ingress and enforce a separate bounded rate window', async () => {
   assert.equal(visitorLinkOrigin({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
   assert.equal(visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
   for (const value of [undefined, origin.replace('https:', 'http:'), `${origin}/a`, `${origin}#`]) {
@@ -412,13 +413,13 @@ test('visitor links require explicit secure ingress and enforce a separate bound
   }
   assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
   let time = 1000;
-  const rate = createVisitorRateLimits({ now: () => time });
-  for (let attempt = 0; attempt < 12; attempt++) rate('issue', 'owner-a');
-  for (let attempt = 0; attempt < 150; attempt++) assert.throws(() => rate('issue', 'owner-a'), { status: 429 });
-  rate('redeem', 'owner-a');
-  rate('issue', 'owner-b');
+  const rate = createVisitorRateLimits(memoryLimits(() => time), 'essai');
+  for (let attempt = 0; attempt < 12; attempt++) await rate('issue', 'owner-a');
+  for (let attempt = 0; attempt < 150; attempt++) await assert.rejects(rate('issue', 'owner-a'), { status: 429 });
+  await rate('redeem', 'owner-a');
+  await rate('issue', 'owner-b');
   time += 60_000;
-  rate('issue', 'owner-a');
+  await rate('issue', 'owner-a');
 });
 
 test('disabled visitor routes do not change registered readers or board metadata', { timeout: 15_000 }, async t => {

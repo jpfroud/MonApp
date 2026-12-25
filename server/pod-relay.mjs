@@ -30,6 +30,10 @@ export const relayLimits = {
   /** Muet plus de ce temps, on le quitte même s’il les tient : le chemin est coupé. Un fil principal attend parfois sa base 30 s. */
   lost: 35_000,
   probe: 1000,
+  /** Avant de refuser de démarrer pour une clé différente : plus long qu’un bail. */
+  stranger: 6000,
+  /** Savoir si tous les autres pods ont la même clé : plus long que le plus long silence permis à un pod en service (45 s). */
+  agree: 60_000,
   /** Le propriétaire connu d’un tableau, avant de le redemander. */
   owner: 3000,
   /** Liaisons en direct transportées par ce pod, et reçues par ce pod. */
@@ -255,6 +259,44 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       outgoing.end();
     });
   }
+  /** Ce pod et cet autre ont-ils une clé commune, dans les deux sens ? Rend undefined s’il ne répond pas. */
+  function agrees(owner) {
+    return new Promise(resolve => {
+      const outgoing = call(owner, { method: 'GET', path: '/alive', agent: false, headers: { [mark]: JSON.stringify({ people: 0, leaving: true }) } });
+      const late = setTimeout(() => outgoing.destroy(), 2 * limits.connect);
+      outgoing.on('response', response => { response.resume(); resolve(named.has(response.headers[mark])); });
+      outgoing.on('error', error => resolve(/^(?:EPROTO$|ERR_SSL_)/u.test(error.code) ? false : undefined));
+      outgoing.on('close', () => { clearTimeout(late); resolve(undefined); });
+      outgoing.end();
+    });
+  }
+  /**
+   * Un pod dont la clé diffère ne relirait rien de ce que signent les autres, et ne pourrait rien leur porter : il ne démarre pas. Un pod muet se
+   * redemande tant qu’il est inscrit : il attend peut-être sa base, ou n’écoute pas encore.
+   */
+  async function agree() {
+    const strangers = new Map(); // Pod → depuis quand sa clé diffère.
+    const known = new Set();
+    let silent = [];
+    for (const limit = performance.now() + limits.agree; performance.now() < limit; await pause(500)) {
+      const others = await pods.others();
+      if (!others) continue;
+      const listed = others.map(owner => ({ owner, id: `${owner.name} ${owner.address} ${owner.port}` })).filter(({ id }) => !known.has(id));
+      const answers = await Promise.all(listed.map(({ owner }) => agrees(owner)));
+      silent = [];
+      for (const [index, { id, owner: { name } }] of listed.entries()) {
+        if (answers[index] !== false) strangers.delete(id);
+        if (answers[index]) known.add(id);
+        else if (answers[index] === undefined) silent.push(name);
+        else if (!strangers.has(id)) strangers.set(id, performance.now());
+        // Un pod mort garde son adresse quelques secondes, et une autre machine a pu la reprendre : on n’en est sûr qu’après la fin de son bail.
+        else if (performance.now() - strangers.get(id) > limits.stranger) throw Object.assign(new Error(`MONAPP_KEYS : ce pod n’a pas la même clé que ${name}. Donner le même Secret à tous les pods, ou suivre le changement de clé : docs/operations/postgresql.md.`), { code: 'shared_keys_differ' });
+      }
+      if (listed.every((_, index) => answers[index])) return;
+    }
+    throw Object.assign(new Error(`MONAPP_KEYS : impossible de vérifier que les autres pods ont la même clé${silent.length ? ` ; sans réponse sur le port interne : ${silent.join(', ')}` : ''}.`), { code: 'shared_keys_unchecked' });
+  }
+
   /** Un pod muet garde ses tableaux tant que son bail court. Un seul encore à lui suffit : les autres le sont aussi. */
   async function doubt(peer) {
     for (const board of new Set([...peer.tunnels, ...peer.requests].map(item => item.board))) {
@@ -460,7 +502,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     if (request.url === '/alive' && request.method === 'GET') {
       const { people, leaving: going } = said(request) ?? {};
       callers.set(callerOf(request), { at: performance.now(), people: Number.isSafeInteger(people) && people >= 0 ? people : 0, leaving: going === true });
-      response.writeHead(204);
+      response.writeHead(204, { [mark]: first });
       return response.end();
     }
     if (!accept(request)) return elsewhere(response);
@@ -538,6 +580,8 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
   const balance = setInterval(lighten, limits.balance).unref();
 
   return {
+    /** À appeler une fois le port interne ouvert : deux pods qui arrivent ensemble se voient ainsi forcément. */
+    agree,
     /** Ouvre le port interne. Une panne d’écoute arrête le démarrage. */
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, address, () => { server.off('error', reject); server.on('error', error => report('listen', error)); resolve(); }); }),
     /** `answer()` : la réponse ordinaire, ici. Toute écriture y exige que le tableau soit à ce pod. */

@@ -1,0 +1,24 @@
+# Retire la sauvegarde de nuit, par exemple si l’organisation sauvegarde déjà le volume de la base.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: { name: monapp-postgres-sauvegarde }
+      $patch: delete
+  - patch: |
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: monapp-postgres-sauvegarde }
+      $patch: delete
+  - patch: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: { name: monapp-postgres-sauvegarde }
+      $patch: delete
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: { name: monapp-postgres-sauvegarde }
+      $patch: delete
