@@ -138,6 +138,7 @@ Relecture de sécurité indépendante : aucun bloquant ; trois constats importan
 - Suite complète sur PostgreSQL, état fusionné avec D7 et le lot 77 : 3 682 essais, 3 619 réussis, 58 ignorés, 5 écarts attendus, aucun autre échec. Rejoués après les dernières corrections de relecture : les essais du service, ceux du schéma et du paquet de préversion.
 - Parcours touchés (votes, commentaires, versions, reconnexion, quiz) sous Chromium, Firefox et WebKit : 79 réussis, aucun échec.
 - Types, construction, recherche de secrets : bons.
+- CI de `61554b3e` : un essai de `pods-live` a échoué. Cause très probable : deux essais créaient les comptes PostgreSQL au même instant. L’ancien script échoue 38 fois sur 40 dans ce cas, le nouveau jamais. Le rapport des essais nomme désormais l’essai fautif d’un groupe.
 
 ## Limites
 
