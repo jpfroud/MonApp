@@ -462,7 +462,7 @@ import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNat
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
-import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyAppearancePatch } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
@@ -2572,7 +2572,7 @@ interface HistoryEntry {
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
 type ConversionTarget = { id: string; type: ConversionObject['type'] };
-type ConversionDestination = { type: ConversionObject['type']; look?: ConversionLook };
+type ConversionDestination = { type: ConversionObject['type']; look?: ConversionLook; noteFormat?: StickyFormat };
 type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionDestination;
   /** La personne accepte de perdre les réactions du post-it. */
   dropReactions?: boolean };
@@ -2930,6 +2930,7 @@ interface SyncState {
   /** Changer de type vers toutes les formes, et pour plusieurs objets. */
   objectConversionLooks: boolean;
   conversionTextSize: boolean;
+  conversionNoteFormats: boolean;
   /** Textes jusqu’à 256 : un serveur plus ancien refuse au-delà de 128 sur un nœud et sur un texte à taille d’origine. */
   largeText: boolean;
   frameAppearance: boolean;
@@ -5183,7 +5184,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, conversionTextSize: false, largeText: false,
+    objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, conversionTextSize: false, conversionNoteFormats: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
@@ -7317,6 +7318,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.noteConversionReleases = data.noteConversionReleases === true;
             state.objectConversionLooks = data.objectConversionLooks === true;
             state.conversionTextSize = data.conversionTextSize === true;
+            state.conversionNoteFormats = data.conversionNoteFormats === true;
             if (!state.objectConversionLooks) {
               // Un serveur revenu en arrière les refuserait : elles retiendraient les étapes précédentes.
               setUndoHistory(entries => entries.filter(entry => !entry.objectConversion?.looks));
@@ -11444,13 +11446,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, sendWorkshopCopy, sync]);
 
   const [reactionLoss, setReactionLoss] = useState<{ targets: ConversionTarget[]; destination: ConversionDestination; tags: number }>();
-  /** Un objet, ou plusieurs qui changent de type ensemble et reviennent en une seule annulation. */
   /** Un post-it « Auto » garde, en changeant de type, la taille que son texte montre. */
   function keptTextSize(note: BoardObject, target: BoardObject['type'], look?: ConversionLook) {
     const textSize = canvasModule.convertedTextSize(note, { type: target, ...look }, sync.richTextFormats.get(note.id));
     return textSize !== undefined && { textSize };
   }
 
+  /** Un objet, ou plusieurs qui changent de type ensemble et reviennent en une seule annulation. */
   const convertObjects = useCallback(async (targets: readonly ConversionTarget[], options: ConversionOptions) => {
     const { direction, history, destination } = options;
     const saved = history?.objectConversion;
@@ -11492,6 +11494,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (attempt && (attempt.inputs[0].draftScope !== scope || attempt.inputs.length !== plan.length
       || attempt.inputs.some((input, index) => input.currentObject.id !== plan[index].id || input.currentObject.type !== plan[index].type || input.target !== plan[index].target)
       || attempt.options.destination?.look?.shape !== destination?.look?.shape || attempt.options.destination?.look?.figure !== destination?.look?.figure
+      || attempt.options.destination?.noteFormat !== destination?.noteFormat
       || attempt.options.history !== history || attempt.options.direction !== direction)) {
       setNotice(t('Confirmez d’abord la dernière conversion.'));
       return;
@@ -11512,6 +11515,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         inputs.push({ requestId: crypto.randomUUID(), draftScope: scope, observedRevision: sync.revision, currentObject: currentObject as ConversionObject,
           currentFormat: sync.richTextFormats.get(id) ?? null, target, ...(previousId && { previousId }),
           ...(sync.conversionTextSize && !previousId && target !== 'sticky' && keptTextSize(currentObject, target, destination?.look)),
+          ...(sync.conversionNoteFormats && !previousId && target === 'sticky' && destination?.noteFormat && { noteFormat: destination.noteFormat }),
           ...(sync.objectConversionLooks && { look: !previousId && isConversionShapeType(target) ? destination?.look ?? null : null }),
           ...(sync.noteConversionReleases && type === 'sticky' && direction !== 'undo'
             && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) });
@@ -16974,6 +16978,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ...(patch.text !== undefined ? { expectedText: selectedSource.text ?? null } : {}),
         ...(hasCardDates(patch) ? { expectedCardDates: cardDates(selectedSource) } : {}) }));
     }
+    if (isMindMapNode(selected) && Object.keys(patch).every(field => field === 'w' || field === 'h')) {
+      // Une taille saisie s’arrête au texte du nœud, comme un coin tiré.
+      const { w = selected.w, h = selected.h } = patch;
+      return enqueue(newOperation({ kind: 'update', objectId: selected.id, patch: canvasModule.resizedMindMapNode(selected, sync.richTextFormats.get(selected.id), { w, h }) }));
+    }
     if (selected.type === 'table' && tableUnits(selected.id).length && Object.keys(patch).every(field => ['x', 'y', 'w', 'h'].includes(field))) {
       const { w = selected.w, h = selected.h } = patch;
       if (w === selected.w && h === selected.h) return placeArea(selected, patch);
@@ -20129,7 +20138,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       void convertObjects([object as ConversionTarget], { destination });
     };
     return [
-      ...(object.type !== 'sticky' && offered('sticky') ? [noteType(convert)] : []),
+      ...(object.type !== 'sticky' && offered('sticky') ? noteTypes(convert) : []),
       ...(object.type === 'text' ? [{ ...paragraphType(() => {}), checked: true }]
         : offered('text') && (object.type === 'sticky' || sync.objectShapeParagraphs) ? [paragraphType(convert)] : []),
       ...(supportsShapeConversion(object) ? shapeTypes(convert) : []),
@@ -20137,7 +20146,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   type Convert = (destination: ConversionDestination) => void;
-  const noteType = (convert: Convert): BarChoice => ({ label: t('Post-it'), icon: noteIcon('rectangle'), group: writtenTypes, run: () => convert({ type: 'sticky' }) });
+  const stickyFormats = ([['square', t('Post-it carré'), 1, 1], ['rectangle', t('Post-it rectangulaire'), 5, 3], ['round', t('Post-it rond'), 1, 1]] as const)
+    .map(([format, label, w, h]) => ({ format, label, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h) }));
+  /** Les trois formats du post-it ; un serveur qui ne les annonce pas garde les dimensions de l’objet. */
+  const noteTypes = (convert: Convert): BarChoice[] => sync.conversionNoteFormats && sync.stickyAppearance
+    ? stickyFormats.map(({ format, label, icon }) => ({ label, icon, group: writtenTypes, run: () => convert({ type: 'sticky', noteFormat: format }) }))
+    : [{ label: t('Post-it'), icon: noteIcon('rectangle'), group: writtenTypes, run: () => convert({ type: 'sticky' }) }];
   const paragraphType = (convert: Convert): BarChoice => ({ label: t('Paragraphe'), icon: <Type size={22} aria-hidden="true"/>, group: writtenTypes, run: () => convert({ type: 'text' }) });
   /** Toutes les formes du panneau ; un serveur qui ne les annonce pas n’en connaît que deux. */
   const shapeTypes = (convert: Convert): BarChoice[] => shapeGroups.flatMap(({ label: group, values }) =>
@@ -20162,7 +20176,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
     const all = (type: BoardObject['type']) => objects.every(object => object.type === type);
     const written = [
-      ...(formats.length ? formats : able && offered('sticky') ? [noteType(convert)] : []),
+      ...(formats.length ? formats : able && offered('sticky') ? noteTypes(convert) : []),
       ...(all('text') ? [{ ...paragraphType(() => {}), checked: true }] : able && offered('text') ? [paragraphType(convert)] : []),
     ];
     if (shapes) {
@@ -20175,10 +20189,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function stickyFormatChoices(notes: readonly BoardObject[], gridManaged: boolean, apply: (patches: StickyAppearancePatch[]) => void): BarChoice[] {
-    return ([['square', t('Post-it carré'), 1, 1], ['rectangle', t('Post-it rectangulaire'), 5, 3], ['round', t('Post-it rond'), 1, 1]] as const).map(([format, label, w, h]) => {
+    return stickyFormats.map(({ format, label, icon }) => {
       const checked = notes.every(note => stickyFormat(note) === format);
       const patches = notes.map(note => stickyFormat(note) === format ? { shape: note.shape ?? 'rounded-rectangle' } : stickyFormatPatch(note, format));
-      return { label, group: writtenTypes, checked, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
+      return { label, group: writtenTypes, checked, icon,
         disabled: gridManaged && patches.some(patch => 'w' in patch), run: () => { if (!checked) apply(patches); } };
     });
   }
@@ -23320,7 +23334,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
       </PropertyDisclosure>
       <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning} title={t('Disposition et position')}>
         {(isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning) && arrangement}
-        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update(isSticky && field === 'w' ? { w: value, h: object.h * value / object.w } : isSticky && field === 'h' ? { w: object.w * value / object.h, h: value } : { [field]: value }); }}/></label>)}</div></fieldset>
+        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update(field === 'w' || field === 'h' ? sizedPatch(object, field, value) : { [field]: value }); }}/></label>)}</div></fieldset>
         {(compactFrame || foldStickyParent) && frameParent}
       </PropertyDisclosure>
     </form>}

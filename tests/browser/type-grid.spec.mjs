@@ -38,7 +38,7 @@ test('un titre devient n’importe quelle forme depuis la grille, puis un post-i
   await openTypes(page);
   await expect(button(page.getByRole('group', { name: 'Changer la forme', exact: true }), 'Nuage')).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: test.info().outputPath('types-forme.png') });
-  await choice(page, 'Post-it').click();
+  await choice(page, 'Post-it carré').click();
   await expect.poll(async () => (await scene())[0].type).toBe('sticky');
   expect((await scene())[0].figure).toBeUndefined();
   await page.keyboard.press('Control+z');

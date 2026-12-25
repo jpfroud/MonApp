@@ -57,7 +57,7 @@ test('annuler un changement de type refusé ne bloque pas les étapes précéden
   await canvas.press('Shift+ArrowDown');
   await expect.poll(async () => (await scene()).objects[0].y).toBe(-10);
   await page.getByRole('button', { name: 'Changer de type', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: 'Post-it', exact: true }).or(page.getByRole('menuitem', { name: 'Post-it', exact: true })).click();
+  await page.getByRole('menuitemradio', { name: 'Post-it carré', exact: true }).or(page.getByRole('menuitem', { name: 'Post-it carré', exact: true })).click();
   await expect.poll(async () => (await scene()).objects[0].type).toBe('sticky');
 
   const { user } = await (await page.request.get('/api/auth/me')).json();

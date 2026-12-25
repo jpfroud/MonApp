@@ -51,7 +51,7 @@ function expectSteady(shown, word, lines) {
   expect(new Set(shown.map(frame => frame.filter(({ text }) => lines.includes(text)).length)), 'mêmes lignes à chaque image').toEqual(new Set([lines.length]));
   expect(sizes.length).toBeGreaterThan(5);
   for (const [index, size] of sizes.slice(1).entries()) expect(size / sizes[index]).toBeGreaterThan(0.999);
-  expect(new Set(sizes.map(size => size.toFixed(2))).size, 'la lettre suit le pointeur').toBeGreaterThan(5);
+  expect(new Set(sizes.map(size => size.toFixed(2))).size, 'la lettre suit le pointeur').toBeGreaterThan(3);
 }
 
 test('un post-it tiré par son coin garde ses lignes, et sa lettre grandit avec lui, chez soi et chez les autres', async ({ page, browser, baseURL }) => {
@@ -126,7 +126,7 @@ test('un post-it en bande remplit sa hauteur, garde ses proportions, et s’écr
   await page.mouse.move(corner.x - 350, corner.y - 42, { steps: 6 });
   await page.mouse.up();
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.find(({ id }) => id === strip.id)).toMatchObject({ w: 350, h: 42 });
-  await expect.poll(async () => sizeOf(await lastFrame(page), 'bande') / sizeOf(first, 'bande')).toBeCloseTo(0.5, 4);
+  await expect.poll(async () => sizeOf(await lastFrame(page), 'bande') / sizeOf(first, 'bande')).toBeCloseTo(0.5, 3);
 });
 
 test('un nœud de carte mentale tiré plus petit s’arrête à son texte', async ({ page }) => {

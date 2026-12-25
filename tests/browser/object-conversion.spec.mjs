@@ -23,14 +23,17 @@ async function convertTo(page, name, input) {
 const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
 
 async function expectTypes(page, names) {
-  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it') ? 'le texte' : 'la note');
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'la note');
   await openTypes(page, 'keyboard');
-  for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
+  for (const name of ['Post-it carré', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
   }
   await page.keyboard.press('Escape');
   await expect(typeTrigger(page)).toHaveAttribute('aria-expanded', 'false');
 }
+
+/** Le format choisi dans le menu : un carré du petit côté d’un post-it neuf, l’objet étant moins haut. */
+const squareNote = { shape: 'rounded-rectangle', w: 160, h: 160 };
 
 test('a paragraph becomes a sticky in place with its styling and conversation intact', async ({ browser, baseURL, page }) => {
   const memberContext = await browser.newContext({ baseURL });
@@ -72,9 +75,9 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     const [memberView, ownerView] = await Promise.all([open(member), open(page)]);
     await memberView.canvas.click({ position: memberView.point });
     const toolbar = member.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-    await convertTo(member, 'Post-it');
+    await convertTo(member, 'Post-it carré');
     await expect(button(toolbar, 'Déplacer la note')).toBeVisible();
-    const sticky = { ...before.objects[0], type: 'sticky', textColor: object.color, fill: '#fff1a5' };
+    const sticky = { ...before.objects[0], type: 'sticky', textColor: object.color, fill: '#fff1a5', ...squareNote };
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     expect((await scene()).revision).toBe(before.revision + 1);
     expect((await readArchive()).textFormats).toEqual([{ objectId: object.id, format }]);
@@ -98,7 +101,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     await undo.click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await shownAs(member, 'le texte');
-    await convertTo(member, 'Post-it', 'keyboard');
+    await convertTo(member, 'Post-it carré', 'keyboard');
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     expect((await readArchive()).textFormats).toEqual([{ objectId: object.id, format }]);
   } finally { await memberContext.close(); }
@@ -125,13 +128,13 @@ test('a sticky becomes a paragraph from the object bar and history restores its 
   const point = { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
   await canvas.click({ position: point });
   await convertTo(page, 'Paragraphe');
-  await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
+  await expectTypes(page, ['Post-it carré', 'Rectangle', 'Ellipse']);
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
   await expectTypes(page, ['Paragraphe', 'Rectangle', 'Ellipse']);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-  await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
+  await expectTypes(page, ['Post-it carré', 'Rectangle', 'Ellipse']);
   await expect.poll(async () => (await scene()).objects).toEqual([paragraph]);
   await canvas.focus();
   await page.keyboard.press('Control+d');
@@ -162,8 +165,7 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     const before = await scene();
     const { color, stroke, strokeWidth, fill, shape, ...label } = before.objects[0];
     const converted = target === 'sticky'
-      ? { ...before.objects[0], type: 'sticky', textAlign: 'left', fill: '#fff1a5', stroke: color,
-        ...(type === 'ellipse' && { shape: 'ellipse' }) }
+      ? { ...before.objects[0], type: 'sticky', textAlign: 'left', fill: '#fff1a5', stroke: color, ...squareNote }
       : { ...label, type: 'text', fontSize: object.fontSize ?? 17, textColor: object.textColor ?? '#29263d' };
     const archive = async () => {
       const request = await page.request.get(path + '/native-archive', { headers });
@@ -176,15 +178,15 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     const bounds = await canvas.boundingBox();
     const point = { x: bounds.width / 2 + object.x + object.w / 2, y: bounds.height / 2 + object.y + object.h / 2 };
     await canvas.click({ position: point });
-    await expectTypes(page, ['Post-it', 'Paragraphe']);
-    await convertTo(page, target === 'sticky' ? 'Post-it' : 'Paragraphe', type === 'rect' ? 'click' : 'keyboard');
-    await expectTypes(page, [target === 'sticky' ? 'Paragraphe' : 'Post-it', 'Rectangle', 'Ellipse']);
+    await expectTypes(page, ['Post-it carré', 'Paragraphe']);
+    await convertTo(page, target === 'sticky' ? 'Post-it carré' : 'Paragraphe', type === 'rect' ? 'click' : 'keyboard');
+    await expectTypes(page, [target === 'sticky' ? 'Paragraphe' : 'Post-it carré', 'Rectangle', 'Ellipse']);
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
     expect((await scene()).revision).toBe(before.revision + 1);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
-    await expectTypes(page, ['Post-it', 'Paragraphe']);
+    await expectTypes(page, ['Post-it carré', 'Paragraphe']);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
@@ -223,8 +225,8 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     expect(tags).toEqual(source === 'sticky' ? [] : undefined);
     const expected = source === 'sticky'
       ? { ...kept, type: 'ellipse', shape: 'ellipse', fill: color, stroke: '#25244614', strokeWidth: 1, textAlign: 'center',
-        // Le texte garde en nombre la taille que le post-it « Auto » montrait.
-        fontSize: 23 }
+        // Le texte garde en nombre la taille que le post-it « Auto » montrait, à un ajustement près selon les polices du moteur.
+        fontSize: 0 }
       : { ...kept, type: 'rect', shape: 'rectangle', textColor: color };
 
     await page.goto(`/?board=${board.id}`);
@@ -235,17 +237,22 @@ for (const [source, target] of [['text', 'rect'], ['sticky', 'ellipse']]) {
     await canvas.click({ position: point });
     await openTypes(page);
     const chooser = page.getByRole('menu', { name: 'Changer de type', exact: true });
-    for (const name of [source === 'text' ? 'Post-it' : 'Paragraphe', 'Rectangle', 'Ellipse']) {
+    for (const name of [source === 'text' ? 'Post-it carré' : 'Paragraphe', 'Rectangle', 'Ellipse']) {
       await expect(chooser.getByRole('menuitem', { name, exact: true })).toBeVisible();
     }
     await chooser.getByRole('menuitem', { name: target === 'rect' ? 'Rectangle' : 'Ellipse', exact: true }).click();
-    await expectTypes(page, ['Post-it', 'Paragraphe']);
+    await expectTypes(page, ['Post-it carré', 'Paragraphe']);
+    if (source === 'sticky') {
+      await expect.poll(async () => (await scene()).objects[0].fontSize ?? 0).toBeGreaterThan(17);
+      expected.fontSize = (await scene()).objects[0].fontSize;
+      expect(expected.fontSize).toBeLessThanOrEqual(23);
+    }
     await expect.poll(async () => (await scene()).objects).toEqual([expected]);
     const archive = async () => (await page.request.get(path + '/native-archive', { headers })).json();
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
-    await expectTypes(page, [source === 'text' ? 'Post-it' : 'Paragraphe', 'Rectangle', 'Ellipse']);
+    await expectTypes(page, [source === 'text' ? 'Post-it carré' : 'Paragraphe', 'Rectangle', 'Ellipse']);
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([expected]);

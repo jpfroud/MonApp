@@ -26,9 +26,9 @@ async function convertTo(page, name, input) {
 const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
 
 async function expectTypes(page, names) {
-  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it') ? 'le texte' : 'la note');
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'la note');
   await openTypes(page, 'keyboard');
-  for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
+  for (const name of ['Post-it carré', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
   }
   await page.keyboard.press('Escape');
@@ -73,7 +73,7 @@ test('a lost conversion receipt can be confirmed after the type changes, includi
     await run();
     const offset = index * 3;
     await expect.poll(() => statuses.length).toBe(offset + 2);
-    await expectTypes(page, index === 1 ? ['Post-it', 'Paragraphe'] : ['Post-it', 'Rectangle', 'Ellipse']);
+    await expectTypes(page, index === 1 ? ['Post-it carré', 'Paragraphe'] : ['Post-it carré', 'Rectangle', 'Ellipse']);
     const committed = await scene();
     expect(committed.revision).toBe(before.revision + index + 1);
     if (index === 1) expect(committed.objects).toEqual(before.objects);
@@ -89,7 +89,7 @@ test('a lost conversion receipt can be confirmed after the type changes, includi
     if (index) expect(requests[offset].previousId).toBe(requests[offset - 1].requestId);
     expect(await scene()).toEqual(committed);
   }
-  await convertTo(page, 'Post-it');
+  await convertTo(page, 'Post-it carré');
   await expect.poll(async () => (await scene()).objects[0].type).toBe('sticky');
 });
 
@@ -116,7 +116,7 @@ test('a conversion receipt from a replaced socket needs explicit confirmation on
   });
   try {
     await open();
-    await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
+    await expectTypes(page, ['Post-it carré', 'Rectangle', 'Ellipse']);
     await firstSocket.close({ code: 4001, reason: 'Changement de connexion' });
     await expect.poll(() => scopes).toHaveLength(2);
     expect(scopes[1]).toBe(scopes[0]);
@@ -151,10 +151,10 @@ test('withdrawing edit access discards a pending conversion and a new lease cann
     await expect(typeTrigger(page)).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
     await grant('editor');
-    await expectTypes(page, ['Post-it', 'Rectangle', 'Ellipse']);
+    await expectTypes(page, ['Post-it carré', 'Rectangle', 'Ellipse']);
     await expect(confirm).toHaveCount(0);
     await expect(undo).toBeDisabled();
-    await convertTo(page, 'Post-it');
+    await convertTo(page, 'Post-it carré');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 2);
     expect(requests).toHaveLength(3);
     expect(requests[2].requestId).not.toBe(requests[0].requestId);

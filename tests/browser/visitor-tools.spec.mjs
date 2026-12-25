@@ -472,13 +472,13 @@ test('a new area adopts the notes it covers, and undoing it leaves them where th
 });
 
 test('a note keeps the size the guest gave the last one, by the handles or from the bar, one saved step each', async ({ browser }) => {
-  const first = sticky('Modèle', -300, -80);
+  const first = sticky('Modèle', -300, -80, { w: 200 });
   await visit(browser, { objects: [first] }, async ({ guest, writes, objects, panel, stage }) => {
     const model = async () => (await objects()).find(({ id }) => id === first.id);
     await stage.click(-220, 0);
-    // Les poignées s’attrapent un peu au-delà du bord : à l’est seule la largeur change, au nord-ouest le coin suit.
+    // Les poignées s’attrapent un peu au-delà du bord : le coin suit, et le post-it garde ses proportions.
     // La page ne retient une taille qu’une fois le geste accepté : chaque réponse est attendue avant la suite.
-    for (const [from, to, saved] of [[[-136, 0], [-96, 0], { x: -300, y: -80, w: 200, h: 160 }], [[-304, -84], [-344, -124], { x: -340, y: -120, w: 240, h: 200 }]]) {
+    for (const [from, to, saved] of [[[-96, 84], [-46, 124], { x: -300, y: -80, w: 250, h: 200 }], [[-304, -84], [-354, -124], { x: -350, y: -120, w: 300, h: 240 }]]) {
       const answered = guest.waitForResponse(response => response.url().endsWith(visitorNotesPath));
       await stage.drag(from, to);
       await expect.poll(model).toMatchObject(saved);
@@ -488,7 +488,7 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     await stage.dblclick(300, 200);
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.press('Escape');
-    await expect.poll(async () => (await objects()).find(({ id }) => id !== first.id)).toMatchObject({ w: 240, h: 200, x: 180, y: 100 });
+    await expect.poll(async () => (await objects()).find(({ id }) => id !== first.id)).toMatchObject({ w: 300, h: 240, x: 150, y: 80 });
     await guest.keyboard.press('Control+z');
     await expect.poll(async () => (await objects()).length).toBe(1);
 
@@ -498,7 +498,7 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     const sizes = guest.getByRole('menu', { name: 'Redimensionner', exact: true });
     await sizes.getByText('Grand', { exact: true }).click();
     // La taille garde le format : ce post-it plus large que haut reste un rectangle.
-    await expect.poll(model).toMatchObject({ x: -340, y: -120, w: 400, h: 240, color: '#fff1a5' });
+    await expect.poll(model).toMatchObject({ x: -350, y: -120, w: 400, h: 240, color: '#fff1a5' });
     await button(guest, 'Redimensionner').click();
     const count = writes.length;
     // Choisir la taille déjà en place n’écrit rien.
@@ -512,7 +512,7 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     await guest.keyboard.press('Escape');
     await guest.keyboard.press('Control+z');
     await guest.keyboard.press('Control+z');
-    await expect.poll(model).toMatchObject({ w: 240, h: 200 });
+    await expect.poll(model).toMatchObject({ w: 300, h: 240 });
   });
 });
 

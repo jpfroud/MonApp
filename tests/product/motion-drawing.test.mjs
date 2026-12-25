@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { scaledSelection } from '../../src/selection-scale.ts';
+import { scaledSelection, stretchedSelection } from '../../src/selection-scale.ts';
 import { turnedSelection } from '../../src/turn-selection.ts';
 import { gestureMotion } from '../../src/motions/gesture-motion.ts';
 import { createMotionSender } from '../../src/motions/motion-sender.ts';
@@ -56,6 +56,18 @@ test('scaling and turning a selection paint exactly what the author sees, once',
   const turn = gestureMotion(before, turned, { kind: 'turn', ids: ['a', 'b', 't'], center: { x: 300, y: 50 }, angle: 30 });
   assert.deepEqual(painted(before, turn).positions, turned);
   assert.equal(painted(turned, turn).moved.size, 0);
+});
+
+test('a stretched selection paints for the others what the author sees, by a corner or a side', () => {
+  const before = byId([note('a', 0, { type: 'rect', w: 100, h: 100 }), note('b', 300, { type: 'ellipse', w: 100, h: 50 })]);
+  const frame = { x: 0, y: 0, w: 400, h: 100 };
+  for (const [handle, end] of [['se', { x: 800, y: 50 }], ['w', { x: -400, y: 0 }]]) {
+    const stretched = with_(before, stretchedSelection([...before.values()], handle, end, frame));
+    const motion = gestureMotion(before, stretched, { kind: 'stretch', ids: ['a', 'b'], handle, end, frame });
+    assert.equal(motion.kind, 'stretch');
+    assert.deepEqual(painted(before, motion).positions, stretched);
+    assert.equal(painted(stretched, motion).moved.size, 0);
+  }
 });
 
 test('a resized or rotated object takes its place, and what this person holds keeps its own', () => {

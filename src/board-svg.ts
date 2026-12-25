@@ -215,7 +215,7 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const baseline = box.y + layout.offset + layout.baseline;
   const spans = layout.lines.map((line, index) =>
     `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
-  return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
+  return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip({ ...box, x: object.x, w: object.w })}">${spans}</text>`;
 }
 
 /** Le tracé d’une icône, à sa place dans le cadre de l’objet ; recadrée, seule la partie gardée paraît. */

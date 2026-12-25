@@ -1,6 +1,7 @@
 import { normalizeEditableLabelFormat } from './board-rich-text.mjs';
 import { figureShapes, shownFigure } from './drawing-looks.mjs';
 import { isChosenTextSize } from './text-size.mjs';
+import { newStickySide, stickyRectangleRatio } from './sticky-look.mjs';
 import { boardObjectInput, identifier, invalid, isShapeKind, requireRecord } from './validation.mjs';
 
 export function isConversionShapeType(type) {
@@ -84,6 +85,14 @@ export function formatAsShape(object, target, look) {
     ...(object.tags !== undefined && { tags: [] }) };
 }
 
+const noteFormats = ['square', 'rectangle', 'round'];
+
+/** Format choisi à l’arrivée : son petit côté est celui de l’objet, ou celui d’un post-it neuf quand l’objet est une bande mince. */
+export function noteFormatStyle({ w, h }, format) {
+  const side = Math.min(1e6 / stickyRectangleRatio, Math.max(16, Math.min(w, h), Math.min(newStickySide, Math.max(w, h))));
+  return { shape: format === 'round' ? 'ellipse' : 'rounded-rectangle', w: format === 'rectangle' ? side * stickyRectangleRatio : side, h: side };
+}
+
 /** Ce qu’un post-it accepte de perdre en changeant de type ; sans cette liste, la conversion est refusée comme avant. */
 const noteReleases = ['tags', 'reactions'];
 
@@ -115,8 +124,8 @@ export function objectConversionBatchInput(value) {
 }
 
 export function objectConversionInput(value) {
-  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize } = requireRecord(value);
-  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined) + (look !== undefined) + (textSize !== undefined)
+  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize, noteFormat } = requireRecord(value);
+  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined) + (look !== undefined) + (textSize !== undefined) + (noteFormat !== undefined)
     || releases !== undefined && (!Array.isArray(releases) || !releases.length || new Set(releases).size !== releases.length
       || !releases.every(release => noteReleases.includes(release)))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || previousId === requestId) {
@@ -132,8 +141,11 @@ export function objectConversionInput(value) {
   if (textSize !== undefined && (object.type !== 'sticky' || object.fontSize !== undefined || previousId !== undefined || !isChosenTextSize(textSize))) {
     throw invalid('La taille du texte est invalide.');
   }
+  if (noteFormat !== undefined && (target !== 'sticky' || previousId !== undefined || !noteFormats.includes(noteFormat))) {
+    throw invalid('Le format du post-it est invalide.');
+  }
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true, highlights: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,
     ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }),
-    ...(look !== undefined && { look: conversionLook(look, target) }), ...(textSize !== undefined && { textSize }) };
+    ...(look !== undefined && { look: conversionLook(look, target) }), ...(textSize !== undefined && { textSize }), ...(noteFormat !== undefined && { noteFormat }) };
 }

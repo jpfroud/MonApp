@@ -97,7 +97,7 @@ import { strokeCutChanged } from './stroke-cut.mjs';
 import { isHoldTarget } from './hold-target.mjs';
 import { boardHoldsSql, heldObjectSql, objectHoldGuard } from './object-holds.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
-  paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
+  noteFormatStyle, paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
@@ -4318,7 +4318,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function convertObject(boardId, userId, objectId, input, principal) {
-    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize } = input;
+    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look, textSize, noteFormat } = input;
     const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
     if (privateWorkshop.isActive(boardId)) {
       throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
@@ -4385,6 +4385,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else if (shapeConversion) style = shapeNoteStyle(original);
     else style = paragraphNoteStyle(original);
     if (textSize !== undefined) style = { ...style, fontSize: textSize };
+    if (noteFormat !== undefined) style = { ...style, ...noteFormatStyle(original, noteFormat) };
     const patch = { type: target, ...style };
     const next = { ...original, ...patch };
     const inverseStyle = {};

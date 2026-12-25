@@ -24,8 +24,9 @@ const sideLimit = 1e6;
 /** Commun à tous les tableaux : une salle rouverte ne reprend pas le numéro d’un geste qu’une page montre encore. */
 let sequence = 0;
 const idPattern = /^[\w-]{1,128}$/u;
-/** Nombres attendus par nature de geste : place commune, rotation (milieu, angle), échelle (coin, place voulue, cadre). */
-const sizes = { at: 2, turn: 3, scale: 7 };
+/** Nombres attendus par nature de geste : place commune, rotation (milieu, angle), échelle ou étirement (coin ou côté, place voulue, cadre). */
+const sizes = { at: 2, turn: 3, scale: 7, stretch: 7 };
+const gripCounts = { scale: 4, stretch: 8 };
 
 const within = (value, limit) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
 const tenth = value => Math.round(value * 10) / 10;
@@ -48,8 +49,8 @@ function motionOf(kind, values, count) {
     return valid ? [...values] : undefined;
   }
   if (!Object.hasOwn(sizes, kind) || values.length !== sizes[kind] || !values.every(value => within(value, coordinateLimit))) return undefined;
-  if (kind === 'turn' && Math.abs(values[2]) > 360 || kind === 'scale' && ![0, 1, 2, 3].includes(values[0])) return undefined;
-  if (kind === 'scale' && !(values[5] >= 0 && values[6] >= 0 && values[5] + values[6] >= 1)) return undefined;
+  if (kind === 'turn' && Math.abs(values[2]) > 360 || gripCounts[kind] && !(Number.isInteger(values[0]) && values[0] >= 0 && values[0] < gripCounts[kind])) return undefined;
+  if (gripCounts[kind] && !(values[5] >= 0 && values[6] >= 0 && values[5] + values[6] >= 1)) return undefined;
   return kind === 'turn' ? [values[0], values[1], tenth(values[2])] : kind === 'at' ? values.map(tenth) : [...values];
 }
 

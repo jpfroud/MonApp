@@ -162,7 +162,8 @@ import { scaledAreaContent, scaledAreaMembers } from './area-scale';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
-import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
+import { boxCorner, diagonalEnd, scaledFromMiddle, scaledSelection, stretchedSelection, stretchesFreely, type ScaledPlace, type SelectionHandle,
+  type SelectionSide } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
 import SpacingSliders, { placeSpacingSliders, type SpacingBoxes, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
@@ -506,7 +507,8 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   }
   context.save();
   context.beginPath();
-  context.rect(left, top, layout.width, layout.height);
+  // Une police dont l’espacement varie avec la taille peut déborder un peu de sa ligne : la marge du post-it l’accueille.
+  context.rect(object.x, top, object.w, layout.height);
   context.clip();
   context.font = `${layout.italic} ${layout.weight} ${layout.size}px ${stickyTextFont}`;
   context.textAlign = layout.align;
@@ -1828,7 +1830,7 @@ export const privateDrawing: PrivateDrawing = {
   textHeight: object => fittedTextHeight(object),
 };
 
-export { convertedTextSize, fittedMindMapNode, fittedTextHeight, shapeLabelOverflows, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
+export { convertedTextSize, fittedMindMapNode, resizedMindMapNode, fittedTextHeight, shapeLabelOverflows, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -1870,10 +1872,12 @@ export function panelObjectSize(kind: PanelObjectKind | 'grid') {
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
 /** Objets d’une sélection qui s’agrandissent d’un bloc, et leur cadre. `stickyRevision` : des post-it libres seulement, que le serveur confirme en un seul changement. */
+/** Coin ou côté tiré. `free` : la sélection s’étire, `keepProportions` disant si Maj la retient. */
+type SelectionPull = SelectionScale & { handle: SelectionHandle | SelectionSide; free: boolean };
 type SelectionScale = { ids: readonly string[]; objects: BoardObject[]; frame: FrameBounds; stickyRevision?: number };
 /** Écart voulu, ou calculé depuis les bandes en place au moment où le réglage s’applique. */
 type SpacingChange = number | ((bands: readonly SpacingBand[]) => number);
-type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: SelectionScale & { handle: SelectionHandle };
+type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: SelectionPull;
   keepProportions?: boolean; textRevision?: number };
 const resizeCursor: Record<ResizeHandle, string> = {
   nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize',
@@ -2904,8 +2908,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
       }
     } else if (action?.kind === 'resize' && action.selection) {
-      const { objects, frame, handle } = action.selection;
-      const places = scaledSelection(objects, handle, action.end, frame);
+      const { objects } = action.selection;
+      const places = pulledPlaces(action.selection, action.end, action.keepProportions);
       for (const object of objects) if (positions.has(object.id)) positions.set(object.id, { ...object, ...places.get(object.id) });
     } else if (action?.kind === 'resize') {
       const object = positions.get(action.object.id);
@@ -2981,8 +2985,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return distance(action.start, action.end) * viewport.current.zoom > 3 ? gestureMotion(before, after, { kind: 'move', ids: action.ids }) : undefined;
       }
       if (action.kind === 'resize' && action.selection) {
-        const { objects, handle, frame } = action.selection;
-        return gestureMotion(before, after, { kind: 'scale', ids: objects.map(({ id }) => id), handle, end: action.end, frame });
+        const { objects, handle, frame, free } = action.selection;
+        const ids = objects.map(({ id }) => id);
+        return gestureMotion(before, after, free ? { kind: 'stretch', ids, handle, end: action.keepProportions ? diagonalEnd(frame, handle, action.end) : action.end, frame }
+          : { kind: 'scale', ids, handle: handle as SelectionHandle, end: action.end, frame });
       }
       if (action.kind === 'turn') return gestureMotion(before, after, { kind: 'turn', ids: action.selection.ids, center: action.center, angle: action.angle });
       return gestureMotion(before, after, { kind: 'places', main: action.kind === 'resize' || action.kind === 'rotate-shape' ? action.object.id : undefined });
@@ -3532,7 +3538,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (group) {
       drawGroupOutline(context, { ...toScreen(group, camera), width: group.width * camera.zoom, height: group.height * camera.zoom },
-        !sketch && showScaleHandles);
+        !sketch && showScaleHandles, showScaleHandles && stretchesFreely(action?.kind === 'resize' && action.selection ? action.selection.objects : scalableSelection()?.objects ?? []));
     }
     if (!sketch && (action?.kind === 'turn' ? action.moved : !action)) {
       const target = action?.kind === 'turn' ? undefined : touched.current ? turnTarget() : undefined;
@@ -8181,6 +8187,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (target && (touching ? touchesRotationGrip(target.box, camera, screen) : rotationCornerAt(target.box, camera, screen) !== undefined)) return target;
   }
 
+  /** Places d’une sélection tirée par un coin ou un côté, chaque texte tenant dans la sienne. */
+  function pulledPlaces({ objects, frame, handle, free }: SelectionPull, end: Vector, keepProportions?: boolean) {
+    if (!free) return scaledSelection(objects, handle as SelectionHandle, end, frame);
+    return stretchedSelection(objects, handle, keepProportions ? diagonalEnd(frame, handle, end) : end, frame, (object, place): ScaledPlace => {
+      const format = current.current.richTextFormats?.get(object.id);
+      const next = { ...object, ...place };
+      if (object.type === 'text') return { ...place, ...growText(next, fittedTextHeight(next, format)) };
+      if (!isMindMapNode(object)) return place;
+      const size = resizedMindMapNode(next, format, place);
+      return { ...place, ...size, x: place.x - (handle.includes('w') ? size.w - place.w : 0), y: place.y - (handle.includes('n') ? size.h - place.h : 0) };
+    });
+  }
+
   function selectionScaleCurrent(selection: SelectionScale) {
     const { canEdit, tool, prototypeLink, notePlacement } = current.current;
     if (!canEdit || tool !== 'select' || prototypeLink || notePlacement) return false;
@@ -8454,8 +8473,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const padding = groupOutlinePadding / zoom;
       const frame = { x: whole.x - padding, y: whole.y - padding, w: whole.w + 2 * padding, h: whole.h + 2 * padding };
       const handle = (Object.keys(oppositeCorner) as Corner[]).find(corner => distance(boxCorner(frame, corner), point) <= (touched.current ? 20 : 10) / zoom);
-      return handle && { object: selection.objects[0], handle, anchor: boxCorner(whole, oppositeCorner[handle]), grip: boxCorner(whole, handle),
-        selection: { ...selection, handle } };
+      const free = stretchesFreely(selection.objects);
+      if (handle) return { object: selection.objects[0], handle, anchor: boxCorner(whole, oppositeCorner[handle]), grip: boxCorner(whole, handle),
+        selection: { ...selection, handle, free }, ...(free && { keepProportions: shift }) };
+      if (!free) return;
+      const [right, bottom, middle, center] = [frame.x + frame.w, frame.y + frame.h, frame.x + frame.w / 2, frame.y + frame.h / 2];
+      const reach = (touched.current ? 20 : 9) / zoom;
+      // Un côté se tire par sa prise du milieu : ailleurs sur le cadre, on entoure ou on déplace encore des objets.
+      const side = ([['w', frame.x, center], ['e', right, center], ['n', middle, frame.y], ['s', middle, bottom]] as const)
+        .find(([, x, y]) => distance({ x, y }, point) <= reach)?.[0];
+      if (!side || (side === 'w' || side === 'e' ? whole.w : whole.h) <= 0) return;
+      const start = { x: side === 'w' ? whole.x : whole.x + whole.w, y: side === 'n' ? whole.y : whole.y + whole.h };
+      return { object: selection.objects[0], handle: side, anchor: start, grip: start, selection: { ...selection, handle: side, free } };
     }
     if (selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
@@ -8610,7 +8639,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function changeResizeModifier(shift: boolean) {
     const action = interaction.current;
     if (action?.kind !== 'resize' || action.keepProportions === undefined) return;
-    const keep = keepsProportions(action.object, shift);
+    const keep = action.selection ? shift : keepsProportions(action.object, shift);
     if (action.keepProportions === keep) return;
     action.keepProportions = keep;
     requestDraw();
@@ -9789,7 +9818,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       action.end = snapGridPoint(point, action.snap.spacing);
     } else if (action.kind === 'resize') {
       const { handle, start, grip, spacing, object } = action;
-      if (action.keepProportions !== undefined) action.keepProportions = keepsProportions(object, event.shiftKey);
+      if (action.keepProportions !== undefined) action.keepProportions = action.selection ? event.shiftKey : keepsProportions(object, event.shiftKey);
       const rotated = !action.selection && shapeRotationDegrees(object) !== 0;
       const dx = !rotated && (handle === 'n' || handle === 's') ? 0 : point.x - start.x;
       const dy = !rotated && (handle === 'w' || handle === 'e') ? 0 : point.y - start.y;
@@ -10273,7 +10302,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (selection) {
         const latest = scalableSelection(selection.ids);
         if (!sameScale(selection, latest, released.since)) return current.current.onInteractionError?.(t('La sélection a changé pendant le redimensionnement. Réessayez.'));
-        if (action.end !== action.grip) scaleSelection(latest, scaledSelection(latest.objects, selection.handle, action.end, selection.frame));
+        if (action.end !== action.grip) scaleSelection(latest, pulledPlaces({ ...selection, objects: latest.objects }, action.end, action.keepProportions));
         return;
       }
       const object = objectsById.current.get(action.object.id);
@@ -10424,7 +10453,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       current.current.onMoveFinished?.();
       return;
     }
-    if (objects.every(({ id, w, h }) => places.get(id)!.w === w && places.get(id)!.h === h)) return;
+    if (objects.every(({ id, x, y, w, h }) => places.get(id)!.x === x && places.get(id)!.y === y && places.get(id)!.w === w && places.get(id)!.h === h)) return;
     if (observedRevision === undefined) return scaleSeparately(places);
     sendPlaces(places, () => { current.current.onOperations?.(objects.map((object): BoardOperation => {
       const place = places.get(object.id)!;

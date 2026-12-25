@@ -232,7 +232,7 @@ test('a note turned into a shape stays in the plan, and in the plan of the other
   await canvas.click({ position: { x: box.width / 2, y: box.height / 2 + 50 } });
   const objectBar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const stored = async () => (await (await page.request.get(board.path)).json()).objects.find(({ id }) => id === idea.id).type;
-  for (const [name, type, shownAs] of [['Rectangle', 'rect', 'la forme'], ['Post-it', 'sticky', 'la note']]) {
+  for (const [name, type, shownAs] of [['Rectangle', 'rect', 'la forme'], ['Post-it carré', 'sticky', 'la note']]) {
     await button(objectBar, 'Changer de type').click();
     await objectBar.getByRole('menuitem', { name, exact: true }).click();
     await expect.poll(stored).toBe(type);

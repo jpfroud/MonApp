@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scaledFromMiddle, scaledSelection, selectionBounds } from '../../src/selection-scale.ts';
+import { diagonalEnd, scaledFromMiddle, scaledSelection, selectionBounds, stretchedSelection, stretchesFreely } from '../../src/selection-scale.ts';
 import { writeTableStyle } from '../../src/table-style.ts';
 
 const note = (id, x, y, w = 160, h = 160) => ({ id, type: 'sticky', x, y, w, h });
@@ -119,14 +119,68 @@ test('a hand-shaped connector keeps its drawing: shares stay, distances follow t
   assert.equal(scaled([from, to, { ...line, handRoute: { from: .2 } }]), undefined);
 });
 
-test('cards and tables, which have no automatic size, keep their letter in proportion', () => {
-  const card = { id: 'card', type: 'card', x: 0, y: 0, w: 240, h: 120 }, table = { id: 'table', type: 'table', x: 300, y: 0, w: 300, h: 160, fontSize: 24 };
-  const third = scaledFromMiddle([card, table], 1 / 3), first = scaledFromMiddle([card, table], 1);
-  assert.equal(third.get('card').fontSize, first.get('card').fontSize / 3 > 8 ? first.get('card').fontSize / 3 : 8);
-  assert.equal(third.get('table').fontSize, 8);
-  assert.equal(scaledFromMiddle([card, table], 2).get('table').fontSize, 48);
-  assert.equal(scaledFromMiddle([card, table], 100).get('table').fontSize, 256, 'the largest letter allowed');
+test('a hand-shaped line stretches each of its distances along its own axis', () => {
+  const line = { id: 'line', type: 'connector', x: 0, y: 0, w: 200, h: 100, points: [{ x: 0, y: 0 }, { x: 200, y: 100 }], handRoute: { axis: 'x', turns: [[0, 100], [1, 60]] } };
+  assert.deepEqual(stretchedSelection([line, { ...note('b', 0, 100, 200, 100), type: 'rect' }], 'e', { x: 100, y: 0 }).get('line').handRoute.turns, [[0, 50], [1, 60]]);
+});
+
+test('cards, tables and mind-map nodes, which have no automatic size, keep their letter in proportion', () => {
+  const card = { id: 'card', type: 'card', x: 0, y: 0, w: 240, h: 120, fontSize: 32 }, table = { id: 'table', type: 'table', x: 300, y: 0, w: 300, h: 160, fontSize: 24 };
+  const node = { id: 'node', type: 'rect', x: 0, y: 200, w: 160, h: 60, text: 'Une idée', mindMapParentId: null };
+  const objects = [card, table, node];
+  const half = scaledFromMiddle(objects, 1 / 2);
+  assert.deepEqual([half.get('card').fontSize, half.get('table').fontSize, half.get('node').fontSize], [16, 12, 8.5]);
+  assert.equal(scaledFromMiddle(objects, 2).get('table').fontSize, 48);
+  // La plus petite lettre arrête toute la sélection : ses mots tiennent, et l’aller-retour revient au départ.
+  const least = scaledFromMiddle([card, table], 1 / 10);
+  assert.deepEqual([least.get('table').fontSize, least.get('table').w], [8, 100]);
+  const back = scaledFromMiddle([card, table].map(object => ({ ...object, ...least.get(object.id) })), 3).get('table');
+  assert.ok(Math.abs(back.fontSize - 24) < 1e-9 && Math.abs(back.w - 300) < 1e-9);
+  assert.equal(scaledFromMiddle([card, table], 100).get('card').fontSize, 256, 'the largest letter allowed');
   // Un post-it « Auto » n’enregistre jamais de taille ; une forme garde la sienne.
   assert.equal(scaledFromMiddle([note('a', 0, 0), card], 2).get('a').fontSize, undefined);
   assert.equal(scaledFromMiddle([{ ...note('r', 0, 0), type: 'rect', fontSize: 20 }, card], 2).get('r').fontSize, undefined);
+});
+
+const box = (id, x, y, extra = {}) => ({ id, type: 'rect', x, y, w: 100, h: 100, ...extra });
+
+test('shapes stretch freely by a corner or a side, their gaps with them', () => {
+  const shapes = [box('a', 0, 0, { fontSize: 28 }), box('b', 150, 0), box('c', 0, 150), box('d', 150, 150)];
+  assert.equal(stretchesFreely(shapes), true);
+  const wide = stretchedSelection(shapes, 'se', { x: 750, y: 125 });
+  assert.deepEqual([wide.get('a'), wide.get('d')], [{ x: 0, y: 0, w: 300, h: 50 }, { x: 450, y: 75, w: 300, h: 50 }]);
+  assert.deepEqual(stretchedSelection(shapes, 'w', { x: -250, y: 900 }).get('d'), { x: 50, y: 150, w: 200, h: 100 }, 'a side leaves the other size alone');
+  // Avec Maj, le pointeur ramené sur la diagonale rend la même place que l’échelle.
+  const kept = diagonalEnd(selectionBounds(shapes), 'se', { x: 700, y: 300 });
+  assert.deepEqual(kept, { x: 500, y: 500 });
+  assert.deepEqual(stretchedSelection(shapes, 'se', kept).get('b'), scaledSelection(shapes, 'se', kept).get('b'));
+  // Au-delà des limites aussi, Maj garde les proportions.
+  const flat = [box('a', 0, 0, { h: 40 }), box('b', 150, 0, { h: 40 })];
+  for (const end of [{ x: -900, y: -900 }, { x: 5e7, y: 9e6 }]) {
+    const { w, h } = stretchedSelection(flat, 'se', diagonalEnd(selectionBounds(flat), 'se', end)).get('a');
+    assert.ok(Math.abs(w / h - 100 / 40) < 1e-6, `${w} × ${h}`);
+  }
+  // Rien ne disparaît ni ne se retourne quand le pointeur passe de l’autre côté.
+  for (const place of stretchedSelection(shapes, 'nw', { x: 9000, y: 9000 }).values()) assert.ok(place.w >= 16 && place.h >= 16);
+});
+
+test('one sticky note keeps the whole selection in proportion; an image or a turned object keeps only its own', () => {
+  assert.equal(stretchesFreely([box('a', 0, 0), note('n', 200, 0)]), false);
+  assert.equal(stretchesFreely([box('a', 0, 0)]), false);
+  const image = { ...box('i', 0, 0), type: 'image' }, turned = box('t', 200, 0, { shape: 'rectangle', rotation: 30, rotationActive: true });
+  assert.equal(stretchesFreely([image, { ...image, id: 'j', x: 300 }]), false);
+  const places = stretchedSelection([image, turned, box('b', 400, 0)], 'e', { x: 1000, y: 0 });
+  assert.deepEqual([places.get('i'), places.get('t'), places.get('b')],
+    [{ x: 50, y: 0, w: 100, h: 100 }, { x: 450, y: 0, w: 100, h: 100 }, { x: 800, y: 0, w: 200, h: 100 }]);
+});
+
+test('texts and lines follow the stretch, each by its own rule', () => {
+  const text = { ...box('t', 0, 0), type: 'text', fontSize: 20 };
+  const line = { ...box('l', 200, 0), type: 'line', points: [{ x: 0, y: 100 }, { x: 100, y: 0 }] };
+  const flat = { ...box('f', 0, 100, { h: 0 }), type: 'pen', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] };
+  const side = stretchedSelection([text, line, flat], 'e', { x: 600, y: 0 });
+  assert.equal(side.get('t').fontSize, undefined, 'a side only gives a text longer lines');
+  assert.deepEqual(side.get('l').points, [{ x: 0, y: 100 }, { x: 200, y: 0 }]);
+  assert.deepEqual([side.get('f').w, side.get('f').h], [200, 0]);
+  assert.equal(stretchedSelection([text, line], 'se', { x: 900, y: 200 }).get('t').fontSize, 40);
 });

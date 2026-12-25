@@ -115,9 +115,9 @@ test('objects of every kind scale together as one drawing, undone in one step', 
   await canvas.press('Control+Shift+z');
   await expectObjects(page, board, larger);
 
-  // Un texte ne passe jamais sous 8 : le plus petit des deux arrête toute la sélection.
+  // Aucune lettre ne passe sous 8 : la plus petite, celle du tableau (15, agrandie à 22,5), arrête toute la sélection.
   await pullCorner(page, canvas, { x: 300, y: 250 }, -580, -430);
-  const smallest = larger.slice(0, -1).map(scaledFrom(-300, -200, 8 / 30));
+  const smallest = larger.slice(0, -1).map(scaledFrom(-300, -200, 8 / 22.5));
   await expectObjects(page, board, [...smallest, link]);
 });
 

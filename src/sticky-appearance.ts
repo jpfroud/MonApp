@@ -8,9 +8,9 @@ export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape
 
 export const stickySizeOptions = [['small', t('Petit')], ['medium', t('Moyen')], ['large', t('Grand')], ['original', t('Taille par défaut')]] satisfies [StickySize, string][];
 
-/** Un post-it naît carré et jaune ; le rectangle garde la même hauteur et s’élargit nettement. */
 /** Petit côté sur lequel le texte automatique et les étiquettes se composent avant de prendre l’échelle de la note. */
 export const stickyUnitSide = newStickySide;
+/** Un post-it naît carré et jaune ; le rectangle garde la même hauteur et s’élargit nettement. */
 export const defaultStickyDimensions = { w: newStickySide, h: newStickySide };
 export const defaultStickyColor = '#fff1a5';
 
@@ -57,4 +57,11 @@ export function stickyBorderEnabled(object: Pick<BoardObject, 'stroke' | 'stroke
 
 export function stickyBorderInk(object: Pick<BoardObject, 'stroke' | 'strokeWidth'>) {
   return object.stroke ?? (stickyBorderEnabled(object) ? '#534761' : '#25244614');
+}
+
+/** Largeur ou hauteur saisie : un post-it change l’autre côté avec elle, sans qu’aucun passe sous 16. */
+export function sizedPatch(object: BoardObject, field: 'w' | 'h', value: number): Partial<Pick<BoardObject, 'w' | 'h'>> {
+  if (object.type !== 'sticky' || !(object.w > 0) || !(object.h > 0)) return { [field]: value };
+  const scale = Math.min(1e6 / Math.max(object.w, object.h), Math.max(16 / Math.min(object.w, object.h), value / object[field]));
+  return { w: object.w * scale, h: object.h * scale };
 }

@@ -322,6 +322,8 @@ export function shapeLabelOverflows(object: BoardObject, format?: BoardLabelText
  */
 export function convertedTextSize(note: BoardObject, change: Pick<BoardObject, 'type' | 'shape' | 'figure'>, format?: BoardLabelTextFormat) {
   if (note.type !== 'sticky' || note.fontSize !== undefined || !note.text?.trim()) return;
+  // Un libellé écrit hors de sa forme garde la taille ordinaire de ces libellés.
+  if (change.type !== 'text' && !centersShapeLabel({ ...note, shape: undefined, ...change })) return;
   const shown = stickyLabelFontSize(note, format);
   const smallest = Math.max(minimumTextSize, shown * 0.6);
   for (let fontSize = Math.min(maximumTextSize, Math.round(shown)); fontSize >= smallest; fontSize -= 1) {

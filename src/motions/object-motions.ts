@@ -1,6 +1,6 @@
 import type { BoardObject, Point } from '../model';
 import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
-import { scaledSelection, type SelectionHandle } from '../selection-scale.ts';
+import { scaledSelection, stretchedSelection, type SelectionHandle, type SelectionSide } from '../selection-scale.ts';
 import { isConnectionLine } from '../connection-line.ts';
 import { canShapeConnector } from '../shape-connector.ts';
 import { isRoute, routedLine, sameRouteShape } from './route-motion.ts';
@@ -12,17 +12,18 @@ export type MotionPlace = [number, number, number, number, number, number | null
 /**
  * Mouvement commun à tous les objets d’un geste, ou place de chacun quand ils sont peu nombreux.
  * `at` : place du premier objet, les autres suivent. `turn` : milieu et angle. `scale` : coin tiré, place voulue, cadre du départ.
+ * `stretch` : comme `scale`, sans garder les proportions, par un coin ou un côté.
  * `route` : tracé d’un seul connecteur, façonné à la main.
  */
-export type MotionShape = { kind: 'at' | 'turn' | 'scale' | 'route'; values: number[] } | { kind: 'places'; values: MotionPlace[] };
+export type MotionShape = { kind: 'at' | 'turn' | 'scale' | 'stretch' | 'route'; values: number[] } | { kind: 'places'; values: MotionPlace[] };
 /** `from` : place du premier objet au départ, sans laquelle un mouvement déjà enregistré s’appliquerait deux fois. */
 export type Motion = { ids: string[]; from: number[] } & MotionShape;
 /** `at` : heure du geste, dite par un serveur récent. */
 type StartedMotion = Motion & { id: number; key: number; at?: number };
 export type MotionFrame = { started: StartedMotion[]; moved: [id: number, values: MotionShape['values'], at?: number][]; ended: number[]; reset?: boolean };
 
-const handles: readonly SelectionHandle[] = ['nw', 'ne', 'se', 'sw'];
-export const scaleValues = (handle: SelectionHandle, end: Point, { x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
+const handles = ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'] as const;
+export const scaleValues = (handle: SelectionHandle | SelectionSide, end: Point, { x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
   [handles.indexOf(handle), end.x, end.y, x, y, w, h];
 export const motionOrigin = (object: BoardObject) => [object.x, object.y, object.w, object.h, shapeRotationDegrees(object)];
 export const motionPlace = (object: BoardObject, before: BoardObject): MotionPlace =>
@@ -34,7 +35,7 @@ const silence = 9000;
 /** Dernier bout de chemin d’un objet lâché, puis le temps laissé pour le finir. */
 const landing = 45;
 const longestLanding = 500;
-const lengths = { at: 2, turn: 3, scale: 7 };
+const lengths = { at: 2, turn: 3, scale: 7, stretch: 7 };
 const lines = new Set(['pen', 'line', 'arrow', 'connector']);
 
 /** Une suite qui n’a pas la forme de son geste s’ignore. */
@@ -197,7 +198,8 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
         const objects = ids.flatMap(id => positions.get(id) ?? []);
         const [x, y, w, h] = values.slice(3);
         const places = shown.kind === 'turn' ? turnedSelection(objects, { x: values[0], y: values[1] }, values[2])
-          : scaledSelection(objects, handles[values[0]], { x: values[1], y: values[2] }, { x, y, w, h });
+          : shown.kind === 'stretch' ? stretchedSelection(objects, handles[values[0]], { x: values[1], y: values[2] }, { x, y, w, h })
+          : scaledSelection(objects, handles[values[0]] as SelectionHandle, { x: values[1], y: values[2] }, { x, y, w, h });
         for (const object of objects) {
           if (mine.has(object.id)) continue;
           const next = { ...object, ...places.get(object.id) };

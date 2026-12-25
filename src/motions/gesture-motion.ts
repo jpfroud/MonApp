@@ -1,11 +1,12 @@
 import type { BoardObject, Point } from '../model';
 import { motionIdLimit, motionPlaceLimit } from '../../server/motion-limits.mjs';
 import { gestureChanges } from '../held-gestures.ts';
-import type { SelectionHandle } from '../selection-scale.ts';
+import type { SelectionHandle, SelectionSide } from '../selection-scale.ts';
 import { motionOrigin, motionPlace, motionRoots, scaleValues, type Motion, type MotionShape } from './object-motions.ts';
 
 type Gesture = { kind: 'move'; ids: readonly string[] }
   | { kind: 'scale'; ids: readonly string[]; handle: SelectionHandle; end: Point; frame: { x: number; y: number; w: number; h: number } }
+  | { kind: 'stretch'; ids: readonly string[]; handle: SelectionHandle | SelectionSide; end: Point; frame: { x: number; y: number; w: number; h: number } }
   | { kind: 'turn'; ids: readonly string[]; center: Point; angle: number }
   /** `main` : l’objet tiré, montré seul quand trop d’autres le suivent. */
   | { kind: 'places'; main?: string };
@@ -34,5 +35,5 @@ export function gestureMotion(before: ReadonlyMap<string, BoardObject>, after: R
     return motion(ids, { kind: 'at', values: [x, y] });
   }
   return motion(ids, gesture.kind === 'turn' ? { kind: 'turn', values: [gesture.center.x, gesture.center.y, gesture.angle] }
-    : { kind: 'scale', values: scaleValues(gesture.handle, gesture.end, gesture.frame) });
+    : { kind: gesture.kind, values: scaleValues(gesture.handle, gesture.end, gesture.frame) });
 }

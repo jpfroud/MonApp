@@ -122,7 +122,7 @@ test('the type list stays open with fresh choices while a slow conversion ends',
   await expect(typeChoice(page, 'Ellipse')).toBeVisible();
   server.release();
   // La forme n’a plus « Ellipse » parmi ses autres types, mais « Post-it ».
-  await expect(typeChoice(page, 'Post-it')).toBeVisible();
+  await expect(typeChoice(page, 'Post-it carré')).toBeVisible();
   await expect(typeChoice(page, 'Ellipse')).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
@@ -137,7 +137,7 @@ test('the other types of a shape are reached and chosen with the keyboard alone'
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  const sticky = typeChoice(page, 'Post-it'), paragraph = typeChoice(page, 'Paragraphe');
+  const sticky = typeChoice(page, 'Post-it carré'), paragraph = typeChoice(page, 'Paragraphe');
   const focused = locator => locator.evaluate(element => element === document.activeElement);
   // Les autres types précèdent les formes : on y remonte depuis la forme actuelle.
   const reach = async (locator, key = 'Shift+Tab') => {
@@ -145,7 +145,8 @@ test('the other types of a shape are reached and chosen with the keyboard alone'
     await expect(locator).toBeFocused();
   };
   await reach(sticky);
-  await page.keyboard.press('ArrowRight');
+  // Carré, rectangulaire, rond, puis le paragraphe.
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowRight');
   await expect(paragraph).toBeFocused();
   await reach(page.getByRole('group', { name: 'Changer la forme', exact: true }).getByRole('button').last(), 'Tab');
   // Après le dernier choix, le panneau se ferme et rend le clavier à son bouton.
@@ -167,7 +168,7 @@ test('another type chosen before a color is confirmed waits, then converts the s
   await button(page.getByRole('group', { name: 'Couleur de remplissage', exact: true }), 'Appliquer la couleur Menthe').press('Enter');
   await expect.poll(async () => (await read())[0].fill).toBe('#bde9e1');
   await button(page, 'Changer de type').press('Enter');
-  await typeChoice(page, 'Post-it').press('Enter');
+  await typeChoice(page, 'Post-it carré').press('Enter');
   await expect(button(page, 'Changer de type')).toHaveAttribute('aria-expanded', 'false');
   server.release();
   await expect.poll(async () => (await read())[0].type).toBe('sticky');

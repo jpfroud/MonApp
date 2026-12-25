@@ -311,7 +311,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
       ...(client.noteConversionReleases && { noteConversionReleases: true }),
-      ...(client.objectConversionLooks && { objectConversionLooks: true, conversionTextSize: true }),
+      ...(client.objectConversionLooks && { objectConversionLooks: true, conversionTextSize: true, conversionNoteFormats: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: extras.workshopTools }),

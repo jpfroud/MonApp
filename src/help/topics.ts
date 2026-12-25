@@ -166,6 +166,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.'),
           t('Sélectionnez-la et tapez pour écrire dedans.'),
           t('« Changer de type » la remplace par une autre forme, un paragraphe ou un post-it, sans perdre le texte ; plusieurs objets choisis changent ensemble. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.'),
+          t('Plusieurs formes choisies s’étirent ensemble, par un coin ou par le milieu d’un côté : `Maj` garde les proportions. Un post-it parmi elles les garde toujours.'),
         ] },
       ],
       see: ['fleches', 'carte-mentale'],

@@ -711,6 +711,25 @@ test('an automatic note keeps in numbers the text size it showed, and history gi
   assert.equal((await f.convert(f.owner, intent(await f.scene(), chosen, null, { target: 'text', look: null, textSize: 41 }))).status, 400);
 });
 
+test('an object becomes a square, rectangular or round note, and history gives its size back', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, true, true, true, true, looksCapability);
+  assert.equal(owner.snapshot.conversionNoteFormats, true);
+  const { object: shape } = await f.add(owner, { type: 'rect', shape: 'rounded-rectangle', w: 400, h: 200 });
+  for (const [noteFormat, expected] of [['square', { shape: 'rounded-rectangle', w: 200, h: 200 }], ['round', { shape: 'ellipse', w: 200, h: 200 }],
+    ['rectangle', { shape: 'rounded-rectangle', w: 200 * (5 / 3), h: 200 }]]) {
+    const made = await appliedConversion(f, f.owner, intent(await f.scene(), shape, null, { target: 'sticky', look: null, noteFormat }));
+    const changed = byId(await f.scene(), shape.id);
+    assert.deepEqual({ shape: changed.shape, w: changed.w, h: changed.h }, expected);
+    await appliedConversion(f, f.owner, intent(await f.scene(), changed, null, { target: 'rect', look: null, previousId: made.requestId }));
+    assert.deepEqual(byId(await f.scene(), shape.id), shape);
+  }
+  const seen = await f.scene();
+  for (const changes of [{ noteFormat: 'star' }, { noteFormat: 'square', target: 'text' }, { noteFormat: 'square', previousId: randomUUID() }]) {
+    assert.equal((await f.convert(f.owner, intent(seen, shape, null, { target: 'sticky', look: null, ...changes }))).status, 400, JSON.stringify(changes));
+  }
+});
+
 test('a connected object keeps its connector when it changes type', async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);

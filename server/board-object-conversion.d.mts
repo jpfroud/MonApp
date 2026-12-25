@@ -9,6 +9,8 @@ export type BoardObjectConversionInput = {
   /** Ce que le post-it peut perdre : ses étiquettes, rendues par l’annulation, et ses réactions, perdues. */
   releases?: ('tags' | 'reactions')[];
   textSize?: number;
+  /** Format du post-it d’arrivée ; sans lui, il garde les dimensions de l’objet. */
+  noteFormat?: 'square' | 'rectangle' | 'round';
   /** Forme d’arrivée, ou `null` ; présent, il ouvre la conversion à toutes les formes. */
   look?: ConversionLook | null;
 };

@@ -101,7 +101,7 @@ export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly P
 export const groupOutlinePadding = 5;
 
 /** Contour en pointillé qui réunit plusieurs objets sélectionnés, avec une poignée par coin quand la sélection se redimensionne. */
-export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Box, handles: boolean) {
+export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Box, handles: boolean, sides = false) {
   const [left, top] = [x - groupOutlinePadding, y - groupOutlinePadding];
   const [right, bottom] = [x + width + groupOutlinePadding, y + height + groupOutlinePadding];
   context.save();
@@ -113,7 +113,9 @@ export function drawGroupOutline(context: CanvasRenderingContext2D, { x, y, widt
   if (handles) {
     context.setLineDash([]);
     context.fillStyle = '#fff';
-    for (const [cornerX, cornerY] of [[left, top], [right, top], [right, bottom], [left, bottom]]) {
+    const [middle, center] = [(left + right) / 2, (top + bottom) / 2];
+    for (const [cornerX, cornerY] of [[left, top], [right, top], [right, bottom], [left, bottom],
+      ...(sides ? [[left, center], [right, center], [middle, top], [middle, bottom]] : [])]) {
       context.beginPath();
       context.roundRect(cornerX - 4, cornerY - 4, 8, 8, 2);
       context.fill();

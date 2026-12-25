@@ -225,12 +225,13 @@ test('moves are read strictly', () => {
   const read = (input, bytes = 100) => motionInput(input, bytes);
   const base = { key: 1, ids: ['a', 'b'], from: [0, 0, 10, 10, 0], kind: 'at', values: [1.26, 2] };
   assert.deepEqual(read(base).values, [1.3, 2]);
+  assert.deepEqual(read({ ...base, kind: 'stretch', values: [7, 0, 0, 0, 0, 1, 1] }).values, [7, 0, 0, 0, 0, 1, 1]);
   assert.deepEqual(read({}), {});
   assert.deepEqual(read({ key: 4 }), { key: 4 });
   const place = [0, 0, 10, 10, 0, null];
   for (const wrong of [{ key: -1 }, { key: 'x' }, { ids: [] }, { ids: ['a', 'a'] }, { ids: ['a b'] }, { ids: 'ab' }, { from: [1] }, { from: [0, 0, 1, 1, NaN] },
     { values: [1] }, { values: [1, 1e9] }, { values: ['1', 2] }, { kind: 'constructor', values: [] }, { kind: 'turn', values: [0, 0, 500] },
-    { kind: 'scale', values: [7, 0, 0, 0, 0, 1, 1] }, { kind: 'places', values: [place] }, { kind: 'places', values: [place, [0, 0, 1, 1, 0, -2]] },
+    { kind: 'scale', values: [7, 0, 0, 0, 0, 1, 1] }, { kind: 'stretch', values: [8, 0, 0, 0, 0, 1, 1] }, { kind: 'places', values: [place] }, { kind: 'places', values: [place, [0, 0, 1, 1, 0, -2]] },
     { kind: 'places', values: [place, [0, 0, 1, 1, 0, 0.01]] }, { kind: 'scale', values: [0, 0, 0, 0, 0, 0, 0] }, { kind: 'scale', values: [0, 0, 0, 0, 0, -5, 9] },
     { ids: Array.from({ length: motionIdLimit + 1 }, (_, index) => `n${index}`) }]) {
     assert.equal(read({ ...base, ...wrong }), undefined, JSON.stringify(wrong).slice(0, 80));

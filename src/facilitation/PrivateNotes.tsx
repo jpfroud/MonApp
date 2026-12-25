@@ -28,8 +28,9 @@ type Box = Pick<PrivateNote, 'x' | 'y' | 'w' | 'h'>;
 export const privateObjects = (notes: readonly PrivateNote[] = [], outlines: readonly PrivateOutline[] = []): BoardObject[] => [
   ...outlines.map((outline, index): BoardObject => ({ ...outline, id: `private-outline:${index}`, type: 'rect', fill: '#dfe6ec', stroke: '#7a8b99' })),
   ...notes.map(asObject)];
-function resized(note: Box, [sx, sy]: readonly [number, number], dx: number, dy: number): Box {
-  const clamp = (value: number) => Math.round(Math.min(privateNoteLimits.maxSide, Math.max(40, value)));
+/** L’aperçu garde les proportions exactes, donc les mêmes lignes ; seule la taille enregistrée est entière. */
+function resized(note: Box, [sx, sy]: readonly [number, number], dx: number, dy: number, whole: boolean): Box {
+  const clamp = (value: number) => (whole ? Math.round : Number)(Math.min(privateNoteLimits.maxSide, Math.max(40, value)));
   // Comme sur le tableau, un post-it garde ses proportions.
   const scale = Math.min(privateNoteLimits.maxSide / Math.max(note.w, note.h),
     Math.max((note.w + dx * sx) / note.w, (note.h + dy * sy) / note.h, 40 / Math.min(note.w, note.h)));
@@ -116,7 +117,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
     (isTraced(note) ? event.target as Element : root.current)?.setPointerCapture(event.pointerId);
     gesture.current = { pointer: event.pointerId, from: { x: event.clientX, y: event.clientY }, box: note, corner, end, moved: false, wasSelected };
   }
-  function target(event: ReactPointerEvent<HTMLElement>) {
+  function target(event: ReactPointerEvent<HTMLElement>, dropped = false) {
     const { current } = gesture;
     if (!current || current.pointer !== event.pointerId) return;
     const dx = event.clientX - current.from.x;
@@ -126,13 +127,13 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
     const scale = Number(getComputedStyle(event.currentTarget).getPropertyValue('--canvas-zoom')) || 1;
     if (current.end !== undefined) return movedEnd(current.box, current.end, dx / scale, dy / scale);
     if (current.corner && note.object) return resizedObject(current.box, current.corner, dx / scale, dy / scale);
-    return current.corner ? resized(current.box, current.corner, dx / scale, dy / scale)
+    return current.corner ? resized(current.box, current.corner, dx / scale, dy / scale, dropped)
       : { x: current.box.x + dx / scale, y: current.box.y + dy / scale };
   }
   function up(event: ReactPointerEvent<HTMLElement>) {
     const { current } = gesture;
     if (!current || current.pointer !== event.pointerId) return;
-    const next = target(event);
+    const next = target(event, true);
     gesture.current = undefined;
     setMoving(undefined);
     if (next) mode.change(note.id, next);
