@@ -131,7 +131,7 @@ test('the paste window drives by keyboard, keeps the board shortcuts out and clo
   // Sans colonnes, les post-it viennent d’abord et le tableau en dernier.
   await expect(format(page, 'Coller en post-it')).toBeFocused();
   await expect(chooser.getByRole('listitem')).toHaveCount(4);
-  await page.keyboard.press('End');
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowRight');
   await expect(format(page, 'Coller en tableau')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(format(page, 'Coller en un paragraphe')).toBeFocused();

@@ -44,6 +44,15 @@ Ajoutés après la réponse du pilotage : `use-pasting-point.ts` et `unaimed-pla
 
 Relecture par `enterprise-security-reviewer` : aucun bloquant. Corrigés : annuler après `Tab` vidait la note d’avant ; note privée ouverte au-delà d’un canevas borné ; `Ctrl+A` pendant un vote ou un déplacement.
 
+## Essais
+
+- Neuf fichiers touchés, dernière version, trois moteurs : Chromium 72 réussis ; Firefox 68, 4 non joués ; WebKit 69, 3 non joués. Un essai de `external-board-paste`, mal écrit, a été corrigé puis rejoué dans les trois.
+- Voisins du collage, sous Chromium : 37 fichiers, 413 réussis.
+- Avant ces ajouts, 21 fichiers sous trois moteurs : 13 échecs sous WebKit, machine chargée ; les sept fichiers concernés, rejoués avec deux essais à la fois, donnent 80 réussis, aucun échec.
+- Suite produit : 3 738 réussis, 58 non joués, 5 écarts que le script range parmi les attendus (différences entre SQLite et PostgreSQL).
+- Sans essai propre : note privée au bord d’un canevas borné ; `Ctrl+A` pendant un vote ou un déplacement.
+- À la main : les cinq parcours ; invitation au vote chez deux visiteurs et chez un membre entré en cours de vote ; mode privé lancé au milieu d’une frappe, sans lettre perdue.
+
 ## Décisions prises en autonomie
 
 - `Ctrl+A` vise aussi le tableau depuis les volets, dont « Personnes », qui retiennent les autres raccourcis. Un champ garde son propre « Tout sélectionner ».
