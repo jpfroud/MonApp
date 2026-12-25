@@ -2,6 +2,8 @@
 
 Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
 
+**Cette version part d’une base vide** : créez d’abord votre compte, l’ancien n’y est pas.
+
 **Il vous faut :**
 
 - un ordinateur et l’adresse de Canevif ;
@@ -94,7 +96,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-neuf essais ; les étapes 30 à 39 sont les nouveautés.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne quarante-cinq essais ; les étapes 40 à 45 sont les nouveautés.
 
 ## À décider par vous
 
@@ -105,8 +107,8 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 | Option | Ce qu’elle apporte | À savoir | Conseil |
 |---|---|---|---|
 | Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image seule, permis par défaut dans le modèle OpenShift, à votre demande du 24 décembre. Rien ne s’ouvre avant la création d’un lien. Un lien se transmet. | Garder pour la recette |
-| Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, `63cd282` et les versions d’avant refusent de démarrer en mode roulant. [Détail](../operations/administration-avancee.md) | Après la recette |
-| Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette sur OpenShift ; déjà installée sous Windows par `canevif.ps1` |
+| Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, elle ne s’enlève pas. [Détail](../operations/administration-avancee.md) | Après la recette |
+| Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Une fois installée, elle ne s’enlève pas. [Détail](../operations/administration-generale.md) | Après la recette sur OpenShift ; déjà installée sous Windows par les deux scripts |
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
 | Inscription par mot de passe | Allumée d’origine ; on peut la fermer | À fermer quand la connexion d’entreprise fonctionne. | Fermer à ce moment-là |
 | Vider un post-it avec ses réactions | Aujourd’hui, « Vider le contenu » garde les réactions. Cette option les retire aussi, et `Ctrl+Z` les rend. | Change la base. [Fiche](../../specs/001-tableau-collaboratif/sticky-clear.md) | Attendre |
@@ -180,7 +182,7 @@ Ces risques restent après les protections. La dernière colonne vous appartient
 
 Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une machine d’essai. Personne n’a encore vérifié :
 
-- un vrai **OpenShift** : installation, sauvegarde et retour arrière. La **mise à jour sans interruption** a été mesurée avec deux conteneurs sur une machine d’essai ; elle reste à vérifier sur votre cluster, avec le [petit essai du guide](../operations/guide-preversion.md#mesurer-linterruption) ;
+- un vrai **OpenShift** : installation, sauvegarde et retour arrière. À un seul pod, une mise à jour coupe le service jusqu’à une demi-minute. La **mise à jour sans interruption** demande plusieurs pods : mesurée sur un Kubernetes d’essai, elle reste à vérifier sur votre cluster ([plusieurs pods](../operations/plusieurs-pods.md)) ;
 - un vrai **téléphone**, une tablette ou un stylet ;
 - le vrai **Safari** et un clavier de Mac ;
 - un **lecteur d’écran** : seules des vérifications automatiques ont été faites ;

@@ -228,7 +228,9 @@ test('l’état non contrôlé dit d’abord ce qui manque, avec la CI de son pr
   assert.match(ready.guide, /^# Essayer Canevif sur PostgreSQL$/mu);
   state.revision = commit;
   const former = prepare();
-  assert.match(former.guide, /^# Essayer la nouvelle interface de Canevif$/mu);
+  const own = readFileSync(new URL('../../docs/operations/guide-preversion.md', import.meta.url), 'utf8').split('\n')[0];
+  assert.equal(former.guide.split('\n')[0], own);
+  assert.doesNotMatch(former.guide, /Version non contrôlée/u);
   assert.match(execFileSync('unzip', ['-l', join(former.out, `canevif-essai-${commit.slice(0, 7)}.zip`)], { encoding: 'utf8' }), /compose\.postgres\.yaml/u);
   state.revision = head;
   state.passes = [];
