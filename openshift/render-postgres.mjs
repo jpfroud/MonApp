@@ -5,12 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { postgresLocation } from '../server/postgres/location.mjs';
 import { destination } from './render-ai.mjs';
+import { clusterNames, named, podsOf } from './rendering.mjs';
 
-// Tout dernier rendu de la chaîne, après celui de l’IA, et le seul obligatoire : le modèle attend ici l’adresse de sa base PostgreSQL. Par défaut la base vit dans son propre pod et
+// Après le rendu de l’IA, et le seul obligatoire : le modèle attend ici l’adresse de sa base PostgreSQL. Par défaut la base vit dans son propre pod et
 // son propre volume, joignable par Canevif seul ; avec --host, c’est une base que l’organisation fournit déjà. Guide : docs/operations/postgresql.md.
 const image = 'quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457';
 const name = 'monapp-postgres';
-const labels = { 'app.kubernetes.io/name': name };
+const labels = named(name);
+const backup = 'monapp-postgres-sauvegarde';
 const dnsName = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/u;
 const account = /^[a-z_][a-z0-9_-]{0,62}$/u;
 const quantity = /^[1-9]\d{0,5}(?:Mi|Gi|Ti)$/u;
@@ -22,7 +24,7 @@ const hardened = { privileged: false, allowPrivilegeEscalation: false, readOnlyR
 const secret = (volume, secretName, keys) => ({ name: volume, secret: { secretName, optional: false, defaultMode: 0o440, items: keys.map(key => ({ key, path: key })) } });
 
 export function renderPostgres(resources, { secretName, storageClass, dataSize = '20Gi', memory = '2Gi', postgresImage = image,
-  host, port = '5432', database = 'canevif', serviceUser = 'canevif', ownerUser = 'canevif_proprietaire', authorityConfigMap, egressTo } = {}) {
+  backup: backups = true, backupSize = '20Gi', backupSchedule = '17 2 * * *', backupDays = '14', host, port = '5432', database = 'canevif', serviceUser = 'canevif', ownerUser = 'canevif_proprietaire', authorityConfigMap, egressTo } = {}) {
   requireShape(resources?.kind === 'List' && Array.isArray(resources.items), 'Liste issue du modèle OpenShift Canevif requise.');
   const rendered = structuredClone(resources);
   const deployments = rendered.items.filter(({ kind }) => kind === 'Deployment');
@@ -41,6 +43,7 @@ export function renderPostgres(resources, { secretName, storageClass, dataSize =
   if (own) {
     requireShape(typeof storageClass === 'string' && dnsName.test(storageClass), 'Indiquez --storage-class, ou --host pour une base existante.');
     requireShape(quantity.test(dataSize) && quantity.test(memory), 'Tailles attendues sous la forme 20Gi.');
+    requireShape(quantity.test(backupSize) && /^[1-9]\d{0,2}$/u.test(backupDays) && /^[\d*,/-]+(?: [\d*,/-]+){4}$/u.test(backupSchedule), 'Sauvegarde : --backup-size 20Gi, --backup-days 14 et --backup-schedule "17 2 * * *".');
     requireShape(/^[a-z0-9][a-z0-9./:_-]+@sha256:[a-f0-9]{64}$/u.test(postgresImage), 'L’image de PostgreSQL doit être figée par son empreinte.');
     requireShape(!authorityConfigMap && egressTo === undefined && port === '5432' && database === 'canevif' && serviceUser === 'canevif' && ownerUser === 'canevif_proprietaire',
       'Le port, la base, les comptes, l’autorité et la règle de sortie ne se choisissent qu’avec --host.');
@@ -79,12 +82,47 @@ export function renderPostgres(resources, { secretName, storageClass, dataSize =
   requireShape(own || !closed.length || egressTo, 'La règle de sortie du manifeste couperait la base : ajoutez --egress-to, par exemple 10.0.0.8/32:5432.');
   requireShape(own || closed.length || !egressTo, '--egress-to complète une règle de sortie ; ce manifeste n’en a pas.');
   for (const { spec } of closed) spec.egress.push(own ? { to: [{ podSelector: { matchLabels: labels } }], ports: [{ protocol: 'TCP', port: 5432 }] } : destination(egressTo));
-  if (own) rendered.items.push(...ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage })
-    .map(item => ({ ...item, metadata: { ...item.metadata, ...(namespace && { namespace }), labels } })));
+  const added = own ? ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage, backups }) : [];
+  if (own && backups) added.push(...dailyBackup({ secretName, storageClass, backupSize, backupSchedule, backupDays, postgresImage }));
+  rendered.items.push(...added.map(item => ({ ...item, metadata: { labels, ...item.metadata, ...(namespace && { namespace }) } })));
   return rendered;
 }
 
-function ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage }) {
+/** Une archive par nuit, relue avant d’être annoncée, dans son propre volume. Elle reste dans le cluster : la copier ailleurs revient à l’exploitation. */
+function dailyBackup({ secretName, storageClass, backupSize, backupSchedule, backupDays, postgresImage }) {
+  const metadata = { name: backup, labels: named(backup) };
+  return [
+    { apiVersion: 'v1', kind: 'ConfigMap', metadata, data: { 'sauvegarder.sh': file('sauvegarder.sh') } },
+    { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata,
+      spec: { accessModes: ['ReadWriteOnce'], volumeMode: 'Filesystem', storageClassName: storageClass, resources: { requests: { storage: backupSize } } } },
+    // Ce pod lit toute la base : personne n’y entre, et il ne joint qu’elle.
+    { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata, spec: { ...podsOf(backup), policyTypes: ['Ingress', 'Egress'], ingress: [],
+      egress: [clusterNames, { to: [podsOf(name)], ports: [{ protocol: 'TCP', port: 5432 }] }] } },
+    { apiVersion: 'batch/v1', kind: 'CronJob', metadata, spec: {
+      schedule: backupSchedule, timeZone: 'Etc/UTC', concurrencyPolicy: 'Forbid', startingDeadlineSeconds: 3600, successfulJobsHistoryLimit: 3, failedJobsHistoryLimit: 3,
+      jobTemplate: { spec: { backoffLimit: 2, activeDeadlineSeconds: 7200, template: { metadata: { labels: named(backup) }, spec: {
+        automountServiceAccountToken: false, enableServiceLinks: false, restartPolicy: 'Never',
+        securityContext: { runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' }, fsGroupChangePolicy: 'OnRootMismatch' },
+        containers: [{
+          name: 'sauvegarde', image: postgresImage, imagePullPolicy: 'IfNotPresent',
+          // La règle réseau n’admet un pod neuf qu’après quelques secondes : sans attente, chaque nouvel essai repartirait d’un pod neuf, refusé de même.
+          command: ['bash', '-c', 'for _ in {1..30}; do pg_isready -q && break; sleep 2; done; PGPASSWORD=$(cat /run/secrets/canevif-schema/owner-password) exec bash /outils/sauvegarder.sh'],
+          env: [{ name: 'CANEVIF_PROJET', valueFrom: { fieldRef: { fieldPath: 'metadata.namespace' } } }, { name: 'PGHOST', value: `${name}.$(CANEVIF_PROJET).svc` },
+            { name: 'PGUSER', value: 'canevif_proprietaire' }, { name: 'PGSSLMODE', value: 'verify-full' }, { name: 'PGSSLROOTCERT', value: '/run/config/canevif-postgres/ca.crt' },
+            { name: 'CANEVIF_SAUVEGARDES_JOURS', value: backupDays }],
+          securityContext: hardened, resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } },
+          volumeMounts: [{ name: 'sauvegardes', mountPath: '/sauvegardes' }, { name: 'tmp', mountPath: '/tmp' }, { name: 'outils', mountPath: '/outils', readOnly: true },
+            { name: 'canevif-schema', mountPath: '/run/secrets/canevif-schema', readOnly: true }, { name: 'canevif-postgres-ca', mountPath: '/run/config/canevif-postgres', readOnly: true }],
+        }],
+        volumes: [{ name: 'sauvegardes', persistentVolumeClaim: { claimName: backup } }, { name: 'tmp', emptyDir: { sizeLimit: '64Mi' } },
+          { name: 'outils', configMap: { name: backup, defaultMode: 0o444 } }, secret('canevif-schema', secretName, ['owner-password']),
+          { name: 'canevif-postgres-ca', configMap: { name: `${name}-ca`, optional: false, defaultMode: 0o444, items: [{ key: 'service-ca.crt', path: 'ca.crt' }] } }],
+      } } } },
+    } },
+  ];
+}
+
+function ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage, backups }) {
   const data = { 'canevif.conf': file('canevif.conf'), 'canevif.hba': file('canevif.hba'), 'comptes.sh': file('comptes.sh') };
   const ready = ['pg_isready', '-q', '-h', '127.0.0.1', '-U', 'canevif', '-d', 'canevif'];
   const source = '/opt/app-root/src';
@@ -96,10 +134,10 @@ function ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage
       spec: { accessModes: ['ReadWriteOnce'], volumeMode: 'Filesystem', storageClassName: storageClass, resources: { requests: { storage: dataSize } } } },
     { apiVersion: 'v1', kind: 'Service', metadata: { name, annotations: { 'service.beta.openshift.io/serving-cert-secret-name': `${name}-tls` } },
       spec: { type: 'ClusterIP', selector: labels, ports: [{ name: 'postgres', port: 5432, targetPort: 'postgres', protocol: 'TCP' }] } },
-    // Canevif seul entre ; la base n’appelle personne.
+    // Canevif et la sauvegarde entrent ; la base n’appelle personne.
     { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: { name },
       spec: { podSelector: { matchLabels: labels }, policyTypes: ['Ingress', 'Egress'], egress: [],
-        ingress: [{ from: [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'monapp' } } }], ports: [{ protocol: 'TCP', port: 5432 }] }] } },
+        ingress: [{ from: [podsOf('monapp'), ...(backups ? [podsOf(backup)] : [])], ports: [{ protocol: 'TCP', port: 5432 }] }] } },
     // Un StatefulSet ne lance jamais deux pods à la fois : deux PostgreSQL sur un même volume l’abîmeraient.
     { apiVersion: 'apps/v1', kind: 'StatefulSet', metadata: { name }, spec: { replicas: 1, serviceName: name, selector: { matchLabels: labels }, template: {
       metadata: { labels, annotations: { 'canevif/reglages': createHash('sha256').update(JSON.stringify(data)).digest('hex') } },
@@ -139,10 +177,11 @@ function ownDatabase({ secretName, storageClass, dataSize, memory, postgresImage
 }
 
 const options = { 'secret-name': 'secretName', 'storage-class': 'storageClass', 'data-size': 'dataSize', memory: 'memory', image: 'postgresImage', host: 'host', port: 'port',
-  database: 'database', 'service-user': 'serviceUser', 'owner-user': 'ownerUser', 'ca-config-map': 'authorityConfigMap', 'egress-to': 'egressTo' };
+  database: 'database', 'service-user': 'serviceUser', 'owner-user': 'ownerUser', 'ca-config-map': 'authorityConfigMap', 'egress-to': 'egressTo',
+  'backup-size': 'backupSize', 'backup-schedule': 'backupSchedule', 'backup-days': 'backupDays' };
 
 async function main() {
-  const { values, tokens } = parseArgs({ tokens: true, options: Object.fromEntries(Object.keys(options).map(option => [option, { type: 'string' }])) });
+  const { values, tokens } = parseArgs({ tokens: true, options: { ...Object.fromEntries(Object.keys(options).map(option => [option, { type: 'string' }])), 'without-backup': { type: 'boolean' } } });
   requireShape(new Set(tokens.map(token => token.name)).size === tokens.length, 'Les options doivent être uniques.');
   const chunks = [];
   let length = 0;
@@ -152,7 +191,7 @@ async function main() {
     chunks.push(chunk);
   }
   const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
-  process.stdout.write(JSON.stringify(renderPostgres(input, Object.fromEntries(Object.entries(values).map(([option, value]) => [options[option], value]))), null, 2) + '\n');
+  process.stdout.write(JSON.stringify(renderPostgres(input, { ...Object.fromEntries(Object.entries(values).filter(([option]) => options[option]).map(([option, value]) => [options[option], value])), backup: !values['without-backup'] }), null, 2) + '\n');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

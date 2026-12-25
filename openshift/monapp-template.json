@@ -238,7 +238,7 @@
                 },
                 "readinessProbe": {
                   "httpGet": {
-                    "path": "/api/health",
+                    "path": "/api/ready",
                     "port": "http",
                     "scheme": "HTTP",
                     "httpHeaders": [

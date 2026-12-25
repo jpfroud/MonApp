@@ -38,6 +38,8 @@ export function createCommentDrafts() {
       return () => { listeners.delete(listener); };
     },
     resume,
+    /** Un texte écrit, même jamais envoyé : il ne vit que dans cette page. */
+    typed: () => sending > 0 || waiting.length > 0 || [...drafts.values()].some(({ text }) => text.trim()),
     /** Un envoi en cours ou sans réponse, une modification commencée : fermer la page les perdrait. */
     atRisk: () => sending > 0 || waiting.length > 0 || [...drafts.values()].some(({ attempt, original }) => attempt || original !== undefined),
     /** Le texte part avec son envoi, qui finit par `settle` ou `restore`. */
@@ -65,6 +67,8 @@ const kept = new Map<string, CommentDrafts>();
 let owner: string | undefined;
 let warned = false;
 
+/** Pour qui propose de recharger la page. */
+export const commentsTyped = () => [...kept.values()].some(drafts => drafts.typed());
 const commentsAtRisk = () => [...kept.values()].some(drafts => drafts.atRisk());
 
 function holdUnload(event: BeforeUnloadEvent) {

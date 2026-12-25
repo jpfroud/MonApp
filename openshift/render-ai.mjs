@@ -41,6 +41,7 @@ export function renderAi(resources, { baseUrl, model, label: shownName, secretNa
   const pod = deployments[0].spec.template.spec;
   const app = pod.containers?.find(({ name }) => name === 'monapp');
   requireShape(app && Array.isArray(app.env) && Array.isArray(pod.volumes), 'Le conteneur monapp du modèle est requis.');
+  requireShape(!app.env.some(({ name }) => name === 'MONAPP_POD_PORT'), 'L’IA se rend avant la base et les pods.');
   requireShape(!app.env.some(({ name }) => name.startsWith('MONAPP_AI_')), 'L’IA est déjà rendue dans ce manifeste.');
   requireShape(secretName === undefined || typeof secretName === 'string' && dnsName.test(secretName), 'Nom de Secret invalide.');
   requireShape(!secretName || !pod.volumes.some(volume => volume.secret?.secretName === secretName), 'Un Secret distinct de ceux du SSO et des appels est requis.');

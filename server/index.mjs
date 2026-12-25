@@ -116,6 +116,7 @@ import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
+import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
 import { newProcessSecret } from './process-keys.mjs';
 import { withPageLanguage } from './board-words.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
@@ -325,7 +326,7 @@ async function fileInfo(path) {
   }
 }
 
-async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies } = {}) {
+async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies, previousRoot } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
@@ -333,6 +334,11 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
   let path = resolve(root, `.${pathname}`);
   if (path !== root && !path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) return failNotFound();
   let info = await fileInfo(path);
+  if (!info && previousRoot) {
+    const previous = previousAsset(previousRoot, pathname);
+    const found = previous && await fileInfo(previous);
+    if (found) [path, info] = [previous, found];
+  }
   if (!info && (!extname(pathname) || request.headers.accept?.includes('text/html'))) {
     path = resolve(root, 'index.html');
     info = await fileInfo(path);
@@ -356,7 +362,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
 }
 
 export function createMonAppServer({
-  dbPath = configuredDatabase(), staticDir = defaultStaticDir,
+  dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.MONAPP_PREVIOUS_STATIC,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https,
@@ -544,6 +550,7 @@ export function createMonAppServer({
     try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
+  const previousRoot = previousStaticRoot(previousStaticDir);
   const limitVisitors = visitorOrigin ? createVisitorRateLimits({ reads: 1200 }) : null;
   const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
@@ -785,7 +792,7 @@ export function createMonAppServer({
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
       response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
-      return serveStatic(request, response, url, staticRoot, memberPage, { defaultLanguage, secureCookies });
+      return serveStatic(request, response, url, staticRoot, memberPage, { defaultLanguage, secureCookies, previousRoot });
     }
     if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
       const { location, previous } = ingress.allowsHost(request)
@@ -3700,6 +3707,7 @@ export function createMonAppServer({
     return failNotFound();
   }
 
+  let leaving = false;
   let draining = false;
   const revealTurns = new Map();
   /** Une part de révélation à la fois par tableau : demandées ensemble, elles se suivraient sans laisser passer le reste du travail. */
@@ -3719,7 +3727,7 @@ export function createMonAppServer({
   }
   const responses = new Set();
   const handlers = new Set();
-  const ready = () => !draining && !closing && store.isDatabaseReady();
+  const ready = () => !leaving && !draining && !closing && store.isDatabaseReady();
   const server = (https ? https.createServer : createServer)((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
@@ -3731,6 +3739,7 @@ export function createMonAppServer({
       response.setHeader('Retry-After', '1');
       return json(response, 503, { ok: false, code: 'service_draining' });
     }
+    if (leaving) response.setHeader('Connection', 'close');
     responses.add(response);
     const finished = () => responses.delete(response);
     response.once('finish', finished);
@@ -3780,6 +3789,16 @@ export function createMonAppServer({
       socket.destroy();
     }
   });
+
+  /**
+   * À plusieurs pods, avant `drain`. Le Service et la Route n’envoient plus de connexion ici, mais celles déjà ouvertes portent encore des demandes :
+   * chacune est servie une dernière fois et l’apprend par sa réponse, au lieu de recevoir un refus.
+   */
+  async function leave() {
+    leaving = true;
+    for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
 
   async function drain() {
     draining = true;
@@ -3846,7 +3865,7 @@ export function createMonAppServer({
     }
     return closing;
   }
-  return { server, close, ready, drain, desksReady: desks.ready };
+  return { server, close, ready, leave, drain, desksReady: desks.ready };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -3870,6 +3889,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const forced = setTimeout(() => process.exit(1), 28000).unref();
     let drained = false;
     try {
+      if (process.env.MONAPP_POD_PORT) await app.leave();
       await app.drain();
       drained = true;
     } finally {

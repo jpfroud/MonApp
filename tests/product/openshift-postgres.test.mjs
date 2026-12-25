@@ -53,7 +53,33 @@ test('PostgreSQL vit dans son propre pod, joignable par Canevif seul, et chaque 
   assert.ok(postgres.startupProbe && postgres.readinessProbe && postgres.livenessProbe && postgres.lifecycle.preStop);
   assert.notEqual(find(result, 'PersistentVolumeClaim', 'monapp-postgres'), undefined);
   assert.deepEqual(find(result, 'NetworkPolicy', 'monapp-postgres').spec, { podSelector: { matchLabels: spec.template.metadata.labels }, policyTypes: ['Ingress', 'Egress'], egress: [],
-    ingress: [{ from: [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'monapp' } } }], ports: [{ protocol: 'TCP', port: 5432 }] }] });
+    ingress: [{ from: ['monapp', 'monapp-postgres-sauvegarde'].map(name => ({ podSelector: { matchLabels: { 'app.kubernetes.io/name': name } } })), ports: [{ protocol: 'TCP', port: 5432 }] }] });
+});
+
+test('une sauvegarde chaque nuit, dans son propre volume, par un pod où personne n’entre', () => {
+  const name = 'monapp-postgres-sauvegarde';
+  const result = renderPostgres(base(), { ...own, backupSize: '40Gi', backupDays: '30' });
+  const { schedule, concurrencyPolicy, jobTemplate } = find(result, 'CronJob', name).spec;
+  assert.deepEqual([schedule, concurrencyPolicy], ['17 2 * * *', 'Forbid']);
+  const { metadata, spec } = jobTemplate.spec.template;
+  const [container] = spec.containers;
+  assert.deepEqual(metadata.labels, { 'app.kubernetes.io/name': name });
+  assert.equal(container.image, find(result, 'StatefulSet', 'monapp-postgres').spec.template.spec.containers[0].image);
+  assert.deepEqual(mounted(container, spec), ['owner-password']);
+  assert.ok(!JSON.stringify(container.env).includes('PASSWORD'), 'le mot de passe se lit dans son fichier');
+  assert.equal(container.env.find(entry => entry.name === 'PGSSLMODE').value, 'verify-full');
+  assert.equal(container.env.find(entry => entry.name === 'CANEVIF_SAUVEGARDES_JOURS').value, '30');
+  assert.equal(spec.volumes.find(({ persistentVolumeClaim }) => persistentVolumeClaim).persistentVolumeClaim.claimName, name);
+  assert.equal(find(result, 'PersistentVolumeClaim', name).spec.resources.requests.storage, '40Gi');
+  assert.match(find(result, 'ConfigMap', name).data['sauvegarder.sh'], /pg_restore --file=\/dev\/null/u);
+  const policy = find(result, 'NetworkPolicy', name).spec;
+  assert.deepEqual([policy.podSelector.matchLabels, policy.policyTypes, policy.ingress], [metadata.labels, ['Ingress', 'Egress'], []]);
+  assert.deepEqual(policy.egress.at(-1), { to: [{ podSelector: { matchLabels: { 'app.kubernetes.io/name': 'monapp-postgres' } } }], ports: [{ protocol: 'TCP', port: 5432 }] });
+
+  const without = renderPostgres(base(), { ...own, backup: false });
+  assert.deepEqual(without.items.filter(item => item.metadata.name === name), []);
+  assert.equal(find(without, 'NetworkPolicy', 'monapp-postgres').spec.ingress[0].from.length, 1);
+  for (const wrong of [{ backupSize: '20' }, { backupDays: '0' }, { backupSchedule: '@daily' }]) assert.throws(() => renderPostgres(base(), { ...own, ...wrong }), /Sauvegarde/u);
 });
 
 test('une base de l’organisation : aucun PostgreSQL déployé, ses noms et son autorité repris', () => {
