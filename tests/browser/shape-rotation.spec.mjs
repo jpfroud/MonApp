@@ -58,19 +58,26 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
     x: frame.x + (transform.a * x + transform.c * y + transform.e) * transform.ratio,
     y: frame.y + (transform.b * x + transform.d * y + transform.f) * transform.ratio,
   });
-  const handle = bodyPoint(note.x + note.w, note.y + note.h / 2);
-  const destination = bodyPoint(note.x + note.w + 42, note.y + note.h / 2);
+  // Un post-it ne se redimensionne que par ses coins, proportions gardées : aucun côté n’a de prise.
+  const side = bodyPoint(note.x + note.w, note.y + note.h / 2);
+  await page.mouse.move(side.x, side.y);
+  await expect(surface).not.toHaveCSS('cursor', /-resize/u);
+  const grown = { w: note.w + 52, h: note.h + 28 };
+  const handle = bodyPoint(note.x + note.w, note.y + note.h);
+  const destination = bodyPoint(note.x + grown.w, note.y + grown.h);
   await page.mouse.move(handle.x, handle.y);
-  await expect(surface).toHaveCSS('cursor', 'nwse-resize');
+  await expect(surface).toHaveCSS('cursor', 'ns-resize');
   await page.mouse.down();
   await page.mouse.move(destination.x, destination.y, { steps: 4 });
   await page.mouse.up();
-  await expect.poll(async () => (await readNote()).w).toBeCloseTo(note.w + 42, 0);
+  await expect.poll(async () => (await readNote()).w).toBeCloseTo(grown.w, 0);
   const resized = await readNote();
-  expect(resized).toMatchObject({ rotation: 60, rotationActive: true, h: note.h, stickySketch: note.stickySketch, text: edited.text });
-  const oppositeEdge = object => rotateShapePoint(object, { x: object.x, y: object.y + object.h / 2 });
-  expect(oppositeEdge(resized).x).toBeCloseTo(oppositeEdge(rotated).x, 3);
-  expect(oppositeEdge(resized).y).toBeCloseTo(oppositeEdge(rotated).y, 3);
+  expect(resized).toMatchObject({ rotation: 60, rotationActive: true, stickySketch: note.stickySketch, text: edited.text });
+  expect(resized.h).toBeCloseTo(grown.h, 0);
+  expect(resized.w / resized.h).toBeCloseTo(note.w / note.h, 2);
+  const oppositeCorner = object => rotateShapePoint(object, { x: object.x, y: object.y });
+  expect(oppositeCorner(resized).x).toBeCloseTo(oppositeCorner(rotated).x, 3);
+  expect(oppositeCorner(resized).y).toBeCloseTo(oppositeCorner(rotated).y, 3);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(readNote).toEqual(edited);
 

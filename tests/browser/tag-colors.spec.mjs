@@ -238,12 +238,14 @@ test('survoler une étiquette montre son nom entier sans ouvrir le post-it', asy
 
   await hoverTags(page, long, 40);
   await expect(hovered(page)).toHaveText(['Entretiens avec les clients']);
-  // De puce en puce, la bulle suit ; « +3 » donne les autres noms, avec leurs couleurs.
+  // De puce en puce, la bulle suit, avec leurs couleurs ; « +2 » donne les autres noms.
   await hoverTags(page, many, 30);
   await expect(hovered(page)).toHaveText(['Urgent']);
   await hoverTags(page, many, 80);
-  await expect(hovered(page)).toHaveText(['Client', 'Recherche utilisateur', 'Idée']);
+  await expect(hovered(page)).toHaveText(['Client']);
   await expect(hovered(page).first()).toHaveCSS('background-color', 'rgb(47, 102, 232)');
+  await hoverTags(page, many, 122);
+  await expect(hovered(page)).toHaveText(['Recherche utilisateur', 'Idée']);
   await hoverTags(page, plain, 40);
   await expect(hovered(page)).toHaveText(['Atelier', 'Mardi']);
   await expect(button(page, 'Étiquettes du post-it')).toHaveCount(0);

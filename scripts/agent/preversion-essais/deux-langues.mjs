@@ -99,13 +99,24 @@ await bench({ first: image, out, names: ['Camille Martin', 'Ana Stone'], secure:
   await button(ana, 'Start voting').waitFor({ timeout: 8000 });
   await english(ana, '08-vote-annonce-en');
   await button(ana, 'Start voting').click();
+  // L'animatrice est invitée comme les autres. Sa voix reste sur l'objet une fois la page des résultats fermée, chez les deux.
+  await button(camille, 'Commencer à voter').click();
+  const mark = page => page.locator('[data-testid="canvas-vote-mark"]');
+  await camille.mouse.click(...await point(camille, -105, -65)); // « Budget 2027 », que la vue ait bougé ou non.
+  await mark(camille).first().waitFor({ timeout: 8000 });
   await english(ana, '08-vote-en');
   await shot(camille, '08-vote-fr');
   await button(camille.getByRole('region', { name: 'Vote en cours', exact: true }), 'Terminer').click();
-  await button(camille.getByRole('dialog'), 'Terminer').last().click();
-  await camille.waitForTimeout(1000);
+  // Ana n'a pas voté : la question est posée.
+  await button(camille.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }), 'Terminer').click();
+  const results = [[camille, camille.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer'], [ana, ana.getByRole('dialog', { name: 'Voting session results', exact: true }), 'Close']];
+  for (const [, page] of results) await page.waitFor({ timeout: 8000 });
   await shot(camille, '09-vote-fini-fr');
   await english(ana, '09-vote-fini-en');
+  for (const [page, dialog, close] of results) { await button(dialog, close).click(); await mark(page).first().waitFor({ timeout: 8000 }); }
+  check('page des résultats fermée : la voix reste, chez les deux', await mark(camille).count() === 1 && await mark(ana).count() === 1);
+  await shot(camille, '09-voix-gardees-fr');
+  await english(ana, '09-voix-gardees-en');
   await camille.keyboard.press('Escape'); await ana.keyboard.press('Escape');
 
   // 4. Un refus du serveur se lit dans la langue de la personne ; le clavier retrouve sa place après Échap.
