@@ -156,4 +156,13 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 - *Gel du schéma.* La suite relit l’historique Git : une empreinte enregistrée ne peut plus changer. Le paquet d’une préversion se refuse si une étape n’est pas gelée.
 - *Bouton.* Il refuse de publier une version PostgreSQL avec le guide de la huitième.
 
-**Reste connu.** La limite vaut par connexion, pas par compte, comme avant ce lot. Une liste JSON comparée à un texte ne répond pas comme SQLite ; aucune requête ne le fait. Rien n’a été joué sous un vrai Windows.
+**Troisième relecture, script Windows seul.** Corrigés, avec leur essai, sauf mention contraire :
+
+- Une copie notée par un essai interrompu pouvait remplacer la base sans question, si la nouvelle version servait déjà.
+- Après une coupure, une relance aussitôt refusée laissait Canevif arrêté.
+- Depuis l’ancienne version, un essai raté laissait la base de réserve illisible.
+- Fichier d’état perdu : l’installation en place se retrouve par Docker, réglages compris.
+- `-Retour -AvantPostgreSQL` rouvre l’ancienne installation après plusieurs mises à jour.
+- Sans essai propre : réglages non repris de nouveau listés, conteneur étranger nommé `canevif-https` refusé, clé de l’IA introuvable signalée avant tout arrêt, image de la version d’avant vérifiée avant un retour.
+
+**Reste connu.** Si une nouvelle version répond, mais que Docker la dit en échec après quatre minutes, ce qu’on y a écrit part avec la base mise de côté, dont le nom s’affiche. La limite vaut par connexion, pas par compte, comme avant ce lot. Une liste JSON comparée à un texte ne répond pas comme SQLite ; aucune requête ne le fait. Rien n’a été joué sous un vrai Windows.
