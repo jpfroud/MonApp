@@ -75,6 +75,16 @@ Sous WebKit, il se dessinait environ 40 % aussi souvent que leur curseur. **Prod
 
 Aucun gain quand 128 px ne tombent pas sur des pixels entiers (zoom du navigateur à 110 %), ni quand deux curseurs sont dans des coins opposés. Le gain sur un poste avec carte graphique n’est pas mesuré.
 
+### 7. Une seule barre de défilement
+
+Retour du propriétaire : la fenêtre « Modèles » montrait trois barres, et défilait vers une grande zone blanche. **Cause** : l’annonce pour lecteurs d’écran, en fin de liste, était placée hors de la zone qui défile ; elle se posait sous tous les modèles et allongeait la fenêtre. Nos essais masquaient les barres.
+
+- **Modèles, réglages du tableau, actions** : titre et recherche fixes, la fenêtre ne défile plus. Les rayons n’ont une barre que s’ils ne tiennent pas (à partir de 1366 × 768 et moins haut).
+- **Même cause ailleurs**, corrigée : boîte de réception, atelier, volets d’outils, propriétés, commentaires, volet IA, Kanban, notes de présentation.
+- **Écran bas (780 px et moins)** : les listes d’une fenêtre se déplient, la fenêtre seule défile.
+- **Essai général** (`window-scrollbars`) : ouvre chaque commande du tableau, l’accueil, le compte et l’administration, barres visibles, en 1920 × 910, 1366 × 768 et 1093 × 614 (zoom 125 %). 61 fenêtres et panneaux du tableau. Sans la correction, il relève 33 défauts.
+- **Exceptions** : un champ de texte et la grille de l’éditeur de tableau gardent leur barre. **Supposé** pour la grille : dépliée, sa barre horizontale sortirait de l’écran.
+
 ## Décisions prises en autonomie
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
