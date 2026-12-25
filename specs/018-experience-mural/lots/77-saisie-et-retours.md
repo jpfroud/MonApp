@@ -22,6 +22,8 @@ Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y
 
 **Vue suivie qui semblait s’arrêter** (`live-fluidity`, passe 51713159012, « 7 7 1 0 1 7 6 »). **Essai.** Ni arrêt de la machine, ni effet du changement de taille : la main d’essai fait demi-tour toutes les secondes et la vue part toutes les 50 ms. Quand un demi-tour tombe au milieu de deux envois, leurs places sont presque les mêmes, et le trait droit qui les relie est plat pendant trois images. Un rejeu parfait, calculé, donne alors un rapport de 5 à 400 ; sur 24 gestes réels, presque toutes les images lentes tombent à moins de 60 ms d’un demi-tour. La mesure laisse désormais de côté les 75 ms autour de chacun. Seuils inchangés, et un essai produit vérifie qu’un arrêt de trois images entre deux demi-tours est toujours vu. En contrepartie, un à-coup pendant un demi-tour ne l’est plus.
 
+**Corps lourd entre deux pods** (`pod-relay`, passe 51736268212, « WebSocket message timed out »). **Essai.** Ni lenteur ni retenue d’une page par une autre : la machine était trop rapide. L’essai écrit 150 fois sans attendre ; au-delà de 120 messages dans la seconde, le serveur ferme la page, comme voulu, et l’essai guettait 10 s une réponse qui ne pouvait plus venir. Au calme, l’échec se produit à chaque fois ; sous charge, jamais. L’essai écrit maintenant sous cette limite, délais inchangés, et l’erreur commune dit si la liaison a été fermée, et pourquoi. Le relais n’est pas touché.
+
 ### 2. Vues privées
 
 - **Dernière vue.** Un onglet n’apprenait la déconnexion que si une vue existait déjà. Désormais, ouvrir un tableau crée la place ; sa disparition interdit toute écriture. Une vue écrite au même instant que le départ s’efface aussi.

@@ -507,6 +507,7 @@ export function createBoardSyncedCopies(db) {
     LEFT JOIN board_synced_copy_source_versions material ON material.board_id = original.board_id AND material.id = original.id
       AND material.generation = original.created_revision
     WHERE copy.board_id = @boardId ORDER BY copy.revision, copy.id`);
+  const sources = db.prepare('SELECT DISTINCT source_board_id FROM board_synced_copies WHERE board_id = ? AND source_board_id <> board_id');
   const relatedBoards = db.prepare(`WITH changedOrigins AS (
     SELECT copy.source_board_id, copy.source_object_id, copy.source_generation ${activeTargets}
       WHERE copy.board_id = @changedBoardId
@@ -554,6 +555,7 @@ export function createBoardSyncedCopies(db) {
       insert.run(boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId, personalOwnerId, actorId, digest);
     },
     rows(boardId, userId) { return activeRows.all({ boardId, userId }); },
+    sources(boardId) { return sources.all(boardId).map(row => row.source_board_id); },
     relatedBoards(changedBoardId, activeBoards) { return relatedBoards.all({ changedBoardId, activeBoards: JSON.stringify(activeBoards) }); },
     sourcePayload(boardId, id, generation) { return visibleSourcePayload.get(boardId, id, generation)?.payload; },
     sourceOf(boardId, id) { return source.get(boardId, id)?.boardId; },

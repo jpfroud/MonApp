@@ -23,6 +23,7 @@ import { organizationVisitorOptionsInput } from './organization-visitor-options.
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
+import { asking, reads, visits } from './asker.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
@@ -112,6 +113,7 @@ import { createPodEcho } from './pod-echo.mjs';
 import { createVisitPlaces } from './visit-places.mjs';
 import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
+import { createPodRights } from './pod-rights.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
@@ -500,7 +502,7 @@ export function createMonAppServer({
     organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
-  let desks, live, podRelay;
+  let desks, live, podRelay, podRights;
   // Le média d’un appel de groupe et ses admissions vivent dans un seul processus (lot 44, étape D6).
   if (podSetting && groupAdapter) throw Object.assign(new Error('MONAPP_POD_PORT : les appels de groupe ne servent pas encore à plusieurs pods.'), { code: 'pods_refused' });
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
@@ -551,9 +553,9 @@ export function createMonAppServer({
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
-  const readBoard = createBoardReads({ store, desks });
+  const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
@@ -593,7 +595,9 @@ export function createMonAppServer({
     canWatchComments: store.visitorLinks.canWatchComments,
     presence: visitorPresence,
     audience: visitorAudience,
+    alive: pods?.alive,
   }) : null;
+  podRights = pods && createPodRights({ pods, store, desks, live, visitorLive, endSessions, carried: () => podRelay?.carried() ?? [] });
   pods?.onLost(boards => { for (const boardId of boards) visitorLive?.moveBoard(boardId); });
   pods?.onTaken(boardId => visitorLive?.boardArrived(boardId));
   const podEcho = createPodEcho({ pods, store, live, desks });
@@ -1031,6 +1035,7 @@ export function createMonAppServer({
         const sessionHash = visitorSessionHash(request);
         const version = visitorBoardVersion(url);
         const linkId = visitorLinkPin(request);
+        visits(() => Boolean(store.visitorLinks.liveStates([{ sessionHash, linkId }])[0]));
         const channel = visitorProjectionChannel(request);
         const caps = { freeText: visitorFreeTextCapability(request), basicShapes: visitorBasicShapesCapability(request),
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
@@ -1105,6 +1110,7 @@ export function createMonAppServer({
         const scope = visitorScopePin(request);
         const address = ingress.clientAddress(request);
         const sessionHash = visitorSessionHash(request);
+        visits(() => Boolean(store.visitorLinks.liveStates([{ sessionHash, linkId }])[0]));
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
           await limitVisitors('voting', address);
@@ -1966,6 +1972,7 @@ export function createMonAppServer({
       if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) throw nativeArchiveBatchForbidden();
       const boardIds = nativeArchiveBatchInput(await readJson(request, false, 2048));
       requirePrincipalSession(request, principal);
+      reads(boardIds, principal);
       if (boardIds.some(id => store.organizations.isBoardGuest(id, user.id))) throw guestForbidden();
       if (request.aborted || response.destroyed) return;
       if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
@@ -2017,6 +2024,7 @@ export function createMonAppServer({
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
+    if (method === 'GET' || method === 'HEAD' || section === 'voting') reads([boardId], organizationMemberPrincipal(request, user, hash));
     if (store.organizations.isBoardGuest(boardId, user.id) && !guestMay(method, section, itemId)) throw guestForbidden();
 
     switch (section) {
@@ -2264,6 +2272,7 @@ export function createMonAppServer({
         return json(response, 200, { board, changed });
       }
       case 'synced-copies': {
+        if (podRights && method === 'GET') reads([boardId, ...store.syncedCopies.readableSources(boardId, user.id, organizationMemberPrincipal(request, user, hash))], organizationMemberPrincipal(request, user, hash));
         const writesPresentation = itemId && method === 'PUT' && url.searchParams.get('view') === 'table-presentation';
         if (itemId ? !writesPresentation && method !== 'GET' && (method !== 'PATCH' || !url.search)
           : url.search || (method !== 'GET' && method !== 'POST')) break;
@@ -2867,6 +2876,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'ai_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
+        reads([boardId], principal);
         await signedIn(heavyReads.take(user.id));
         return answerBoardAi({ request, response, feature: itemId, boardId, assistant, boardAi: store.boardAi, principal, readJson, requirePrincipalSession });
       }
@@ -3828,7 +3838,7 @@ export function createMonAppServer({
     const { board, guest } = target;
     const refused = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
     return podRelay.connect(board, request, socket, head, {
-      guest, person: () => visitPlace(request)?.guest, allowed: () => true,
+      guest, person: () => visitPlace(request)?.guest, right: () => ({ guest }), allowed: () => true,
       stranger: () => visitorLive.upgrade(request, socket, head, url, elsewhere),
       async here(leave) {
         const lease = pods.lease(board);
@@ -3840,18 +3850,23 @@ export function createMonAppServer({
   }
   /** Plusieurs pods : la demande d’un tableau se sert dans le pod qui le tient (pod-relay.mjs). */
   function serveRequest(request, response) {
+    // Chaque écriture de cette demande exige que la personne reconnue par `auth` le soit encore (asker.mjs). Portée ailleurs, elle le vérifie là-bas.
+    const play = (work = async () => route(request, response)) => podRights ? podRights.serving(response, work) : asking(work);
     const target = pods && boardPlace(request);
-    if (!target) return route(request, response);
-    if (target.guest) return podRelay.request(target, request, response, { answer: () => route(request, response), person: () => visitPlace(request)?.guest });
+    if (!target) return play();
+    if (target.guest) return podRelay.request(target, request, response, { answer: () => play(), person: () => visitPlace(request)?.guest, right: () => ({ guest: target.guest }) });
     let session;
     return podRelay.request(target, request, response, {
       // Une route qui écrit avant de vérifier le droit échoue ici faute de bail : à qui n’a pas ce droit, le même refus que dans le pod du tableau.
-      answer: () => Promise.resolve(route(request, response)).catch(error => { throw boardRequests.told(error, target.shown ?? target.board, session?.user.id); }),
+      answer: () => play(async () => { try { return await route(request, response); } catch (error) { throw boardRequests.told(error, target.shown ?? target.board, session?.user.id); } }),
       person() {
         if (target.note) try { return allowsBoardNoteGrants?.(request) ? delegatedNoteBearer(request) : undefined; } catch { return undefined; }
         session = auth.readSession(request);
         return session?.user.id;
       },
+      // Une copie liée montre aussi d’autres tableaux, et un jeton n’a pas de session : ce qui se porte alors se coupe à tout retrait.
+      right: () => target.note || !session || /synced/iu.test(request.url) ? undefined
+        : { boardId: target.shown ?? target.board, userId: session.user.id, sessionHash: session.hash, principal: organizationMemberPrincipal(request, session.user, session.hash) },
       allowed: () => target.note ? store.boardNoteGrants.counted(delegatedNoteBearer(request), target.board) !== null : store.stillReadable([target.shown ?? target.board], session.user.id, organizationMemberPrincipal(request, session.user, session.hash)).has(target.shown ?? target.board),
     });
   }
@@ -3987,6 +4002,7 @@ export function createMonAppServer({
       visitorPresence?.close();
       visitorAudience?.close();
       live.close();
+      podRights?.close();
       const deskShutdown = desks.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();

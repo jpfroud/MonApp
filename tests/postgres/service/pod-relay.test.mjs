@@ -215,6 +215,8 @@ describe('relais entre pods', { concurrency: 4 }, () => {
         if (answer.type === 'error') { assert.equal(answer.code, 'rate_limited'); await pause(300); }
         else if (answer.type === 'op') break;
       }
+      // Une machine rapide dépasserait 120 messages dans la seconde : le serveur fermerait cette page.
+      await pause(12);
     }
     await third.next(({ op }) => op?.id === last.id, 10_000);
     const whole = await request(b.url, `/api/boards/${board}`, { cookie: people[1].cookie });

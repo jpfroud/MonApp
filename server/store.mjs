@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { asker, goneError, unasked } from './asker.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
 import { announcedTo, openDatabase, openScratchDatabase, runTransaction, transactionState } from './database.mjs';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
@@ -685,6 +686,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   const db = openDatabase(dbPath, { serves: desk ?? true, fence });
+  if ('asker' in db) db.asker = { now: asker, gone: goneError };
   const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
@@ -820,6 +822,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Chaque demande commence par elle : l’état du compte dans l’annuaire vient dans le même aller-retour.
     openSession: `SELECT u.id, u.name, u.email, s.expires_at, EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = u.id AND d.active = 0) AS retired
       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
+    openSessions: `SELECT s.token_hash, s.user_id FROM sessions s WHERE s.token_hash IN (SELECT value FROM json_each(?)) AND s.expires_at > ?
+      AND NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = s.user_id AND d.active = 0)`,
     sessionUser: 'SELECT u.id, u.name, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?',
     currentSession: `${sessionProjection} WHERE s.user_id = ? AND s.token_hash = ? AND s.expires_at > ?`,
     insertSessionOidcProof: `INSERT INTO session_oidc_proofs
@@ -854,6 +858,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardRightsByUser: `SELECT ${boardColumns.map(column => `b.${column}`).join(', ')}, m.role, s.draft_scope, l.organization_id, l.space_id FROM boards b ${boardMemberJoins}
       LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
       WHERE b.id = ? AND m.user_id = ? AND ${activeBoardAccess}`,
+    accessTogether: `SELECT m.board_id, m.user_id, m.role, s.draft_scope FROM boards b ${boardMemberJoins}
+      LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
+      WHERE b.id IN (SELECT value FROM json_each(?)) AND m.user_id IN (SELECT value FROM json_each(?)) AND ${activeBoardAccess}`,
     boardRevision: 'SELECT revision FROM boards WHERE id = ?',
     linkedCopySourcesByUser: `SELECT b.id, b.owner_id, b.revision, m.role, l.organization_id
       FROM json_each(?) source CROSS JOIN boards b ON b.id = source.value ${boardMemberJoins}
@@ -1047,7 +1054,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function transaction(work, mode) {
     // Une lecture d’ensemble a déjà ouvert l’instantané ; une écriture n’y a pas sa place et y échoue.
     if (mode === 'DEFERRED' && together()?.open) return work();
-    flushCanvasWritesBeforeTransaction?.(mode);
+    if (flushCanvasWritesBeforeTransaction) unasked(() => flushCanvasWritesBeforeTransaction(mode)); // Ces gestes sont ceux d’autres personnes.
     // Ce que ce travail tient en mémoire vit dans transactionState : une base distante peut le jouer deux fois.
     let recorded;
     const result = runTransaction(db, () => {
@@ -1088,13 +1095,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  function commitActivityRequests(requests) {
-    return transaction(() => {
+  /** `asked` : les demandes HTTP que ces écritures servent. */
+  function commitActivityRequests(requests, asked) {
+    return unasked(() => transaction(() => {
       activityBatch().open = true;
       return independentWrites(requests);
-    });
+    }), asked);
   }
 
+  /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
+  const stillReadable = (boardIds, userId, principal) => transaction(() => new Set(boardIds.filter(id => {
+    const board = access(id, userId);
+    return board && organizationSsoDecision(board.organization_id, userId, principal)?.allowed !== false;
+  })), 'DEFERRED');
   function access(boardId, userId) {
     return statement.boardByUser.get(boardId, userId) ?? null;
   }
@@ -3094,6 +3107,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
   const notifications = createNotifications(db, {
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
+    tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
   objectThreads = createObjectThreads(db, {
@@ -7897,6 +7911,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           };
         });
       },
+      /** Les tableaux d’où viennent les copies de celui-ci, parmi ceux que cette personne lit. */
+      readableSources(boardId, userId, principal) {
+        return [...stillReadable(boardSyncedCopies.sources(boardId), userId, principal)];
+      },
       /** Le tableau d’origine d’une copie liée : son pod reçoit ce qui l’écrit. Ne dit rien des droits, que `editTable` contrôle. */
       sourceOf: (boardId, copyId) => boardSyncedCopies.sourceOf(boardId, copyId),
       relatedBoards(changedBoardId, activeBoards) {
@@ -8519,18 +8537,36 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
       }
     }, 'DEFERRED'),
-    /** Cette personne a un droit sur ce tableau, connexion de l’organisation à part. */
-    reaches: (boardId, userId) => transaction(() => Boolean(access(boardId, userId)), 'DEFERRED'),
     /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
-    stillReadable: (boardIds, userId, principal) => transaction(() => new Set(boardIds.filter(id => {
-      const board = access(id, userId);
-      return board && organizationSsoDecision(board.organization_id, userId, principal)?.allowed !== false;
-    })), 'DEFERRED'),
+    /** Cette personne peut atteindre ce tableau : board-requests.mjs. */
+    reaches: (boardId, userId) => transaction(() => Boolean(access(boardId, userId)), 'DEFERRED'),
+    stillReadable,
     /** Numéro de service sous lequel d’autres connexions peuvent seconder celle-ci ; undefined pour un fichier SQLite. */
     serviceEpoch: () => db.epoch,
     /** Annonce aux autres pods, enregistrée avec la transaction en cours (pod-news.mjs) ; sans effet quand un seul pod sert. */
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
     onPodNews(listener) { if ('onNews' in db) db.onNews = listener; },
+    /** `listener(token)` : un retrait de droit vient de s’enregistrer ; les autres pods vivants doivent le confirmer (pod-rights.mjs). */
+    onRights(listener) { if ('onRights' in db) db.onRights = listener; },
+    otherPods: () => db.otherPods(),
+    /**
+     * Ce que valent encore ces pages ouvertes, lu d’un trait : { open: sessions encore valables, access: { tableau: { compte: [rôle, brouillons] } }, barred }.
+     * `barred` : rang des pages que la connexion de leur organisation n’admet plus.
+     */
+    standing: pages => transaction(() => {
+      const every = name => JSON.stringify([...new Set(pages.map(page => page[name]))]);
+      const open = statement.openSessions.all(every('sessionHash'), Date.now()).filter(row => applicationRules.suspendedAt(row.user_id) === null).map(row => row.token_hash);
+      const access = {};
+      for (const { board_id: boardId, user_id: userId, role, draft_scope: scope } of statement.accessTogether.all(every('boardId'), every('userId'))) {
+        (access[boardId] ??= {})[userId] = [role, scope];
+      }
+      const barred = [];
+      if (organizationSsoGate) for (const [index, { boardId, userId, principal }] of pages.entries()) {
+        const board = access[boardId]?.[userId] && statement.boardRightsByUser.get(boardId, userId);
+        if (board && organizationSsoDecision(board.organization_id, userId, principal)?.allowed === false) barred.push(index);
+      }
+      return { open, access, barred };
+    }, 'DEFERRED'),
     onDatabaseWrite(listener) { if ('beforeWrite' in db) db.beforeWrite = listener; },
     forgetObjects: boardId => { objectSnapshots.delete(boardId); },
     recallPassages: passages => objectThreads.recall(passages),
@@ -8539,7 +8575,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     motionVerdicts: (boardId, streams) => liveVerdicts(boardId, streams, motionTargets(boardId, streams.flatMap(({ ids }) => ids))),
     commitCanvasOperations(requests) {
       if (requests.length < 1 || requests.length > canvasCommitLimit) throw new RangeError(`1–${canvasCommitLimit} canvas operations expected`);
-      return transaction(() => {
+      return unasked(() => transaction(() => {
         // Chaque geste vérifie toujours sa session, son accès et son étendue. L’heure et la révision, communes à l’envoi, ne se relisent pas.
         const time = Date.now();
         const revisions = new Map();
@@ -8570,7 +8606,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }));
         for (const [boardId, [revision, time]] of touched) statement.updateRevision.run(revision, time, boardId);
         return outcomes;
-      });
+      }));
     },
     /** Une de ces écritures rend-elle à une forme sa taille de texte automatique ? */
     resetsShapeTextSize(boardId, operations) {

@@ -83,11 +83,13 @@ export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   });
   const open = once(socket, 'open');
   socket.on('error', () => {});
+  let ended = '';
+  socket.on('close', (code, reason) => { ended = ` : liaison fermée, ${code} ${reason}`; });
   /** Prochain message reçu après cet appel. */
   const fresh = (predicate, timeout = 4000) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       events.off('message', receive);
-      reject(new Error('WebSocket message timed out'));
+      reject(new Error(`WebSocket message timed out${ended}`));
     }, timeout);
     function receive(message) {
       if (!predicate(message)) return;

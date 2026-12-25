@@ -521,6 +521,18 @@ test('un poste refuse de seconder un service qui a changé de main, et le servic
   await served;
 });
 
+test('un poste qui finit de s’ouvrir après la fermeture se referme, et ne retient pas le processus', { timeout: 30_000 }, async t => {
+  const database = await servedDatabase();
+  const store = createStore(database.path);
+  t.after(async () => { store.close(); await database.close(); });
+  const ports = () => process.getActiveResourcesInfo().filter(name => name === 'MessagePort').length;
+  const before = ports();
+  const desks = createBoardDesks({ store, dbPath: database.path, options: deskOptions([{}, {}, undefined, {}]), count: 1, onLost() {}, report() {} });
+  assert.ok(ports() > before);
+  await desks.close();
+  assert.ok(await until(() => ports() <= before));
+});
+
 test('un poste tombé se remplace, son travail revient en erreur et les suivants aboutissent', { timeout: 60_000 }, async t => {
   const database = await servedDatabase();
   const store = createStore(database.path);

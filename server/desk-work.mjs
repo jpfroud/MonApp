@@ -1,7 +1,8 @@
 /** Ce qu’un poste sait faire (board-desks.mjs), le même travail dans un autre fil ou sur place, et le passage des erreurs d’un fil à l’autre. */
+import { askedBy } from './asker.mjs';
 import { readFor } from './board-reads.mjs';
 import { withPageLanguage } from './board-words.mjs';
-import { databaseLinkLost, databaseTaken } from './database.mjs';
+import { databaseLinkLost, databaseTaken, isLeaseLost } from './database.mjs';
 import { readOpenings, readSessions } from './live-opening.mjs';
 import { Phrase } from './phrase.mjs';
 import { RequestError } from './validation.mjs';
@@ -13,8 +14,8 @@ const commands = new Set(['applyMemberOperation', 'applyOperation', 'applyDiagra
   'applyStickyFormattingBatch', 'applyMindMapStyleBatch', 'applyConnectionStyleBatch', 'applyConnectedShapeBatch', 'applyOperationBatch',
   'changeIndependentTableCopy', 'changeIndependentTableCopyGroup']);
 /**
- * Demandes HTTP d’un membre (board-requests.mjs). Une session ne se ferme que depuis le fil principal, qui attend la fin du travail en cours :
- * la relire avant l’écriture suffit donc. Les droits se relisent, eux, dans la transaction.
+ * Demandes HTTP d’un membre (board-requests.mjs). Une session peut se fermer sur un autre pod : PostgreSQL la relit sous les verrous de
+ * l’écriture (`askedBy`), comme les droits. La lire avant donne seulement un refus plus tôt.
  */
 const requests = {
   createComment: (store, boardId, userId, ...rest) => store.createComment(boardId, userId, ...rest),
@@ -66,7 +67,12 @@ export const deskWork = {
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
-    return withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)));
+    try { return askedBy(member, () => withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)))); }
+    catch (error) {
+      // Le bail peut manquer avant même que les droits soient lus : à qui n’en a pas, rien ne dit que ce tableau existe.
+      if (isLeaseLost(error) && !store.access(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
+      throw error;
+    }
   },
   /** Sans poste, le tableau de la visite n’est pas toujours connu d’avance : l’écriture le trouve elle-même. */
   visit(store, boardId, name, ...input) {
@@ -91,6 +97,7 @@ export const deskWork = {
   workshop: (store, boardId, kind, kept) => store.withinBoard(boardId, () => kind ? store.liveWorkshops.write(boardId, kind, kept) : store.liveWorkshops.touch(boardId)),
   openings: readOpenings,
   sessions: readSessions,
+  standing: (store, _name, pages) => store.standing(pages),
   reading: readFor,
 };
 
