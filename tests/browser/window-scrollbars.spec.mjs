@@ -18,7 +18,9 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 /** Défauts de ce qui est ouvert, à chaque taille. */
 async function defects(page, where) {
   const found = [];
-  for (const [width, height] of sizes) {
+  // Seul Chromium montre ses barres ici ; ailleurs, l’écran le plus serré suffit, car chaque taille y redessine lentement le tableau.
+  const screens = page.context().browser().browserType().name() === 'chromium' ? sizes : sizes.slice(-1);
+  for (const [width, height] of screens) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     for (const line of await page.evaluate(doubleScrolls)) found.push(`${where} (${width} × ${height}) : ${line}`);
@@ -57,7 +59,7 @@ test('aucune fenêtre ouverte par une commande du tableau n’a deux ascenseurs'
   const filters = palette.getByRole('group', { name: 'Catégories d’actions', exact: true }).getByRole('button');
   for (let index = 0; index < await filters.count(); index++) {
     await filters.nth(index).click();
-    for (const name of await palette.locator('.command-list button:not([aria-disabled])').evaluateAll(list => list.map(item => item.getAttribute('aria-label')))) names.add(name);
+    for (const name of await palette.evaluate(dialog => [...dialog.querySelectorAll('.command-list button:not([aria-disabled])')].map(item => item.getAttribute('aria-label')))) names.add(name);
   }
   expect(names.size).toBeGreaterThan(40);
   const found = await defects(page, 'Actions');
@@ -109,7 +111,7 @@ test('ni l’accueil, ni le compte, ni l’administration n’ont deux ascenseur
   }
   await page.goto('/');
   await button(page, 'Mon compte').click();
-  const commands = await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem').evaluateAll(items => items.map(item => item.textContent.trim()));
+  const commands = await page.getByRole('menu', { name: 'Mon compte', exact: true }).evaluate(menu => [...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent.trim()));
   await page.keyboard.press('Escape');
   for (const name of commands.filter(value => !/déconnecter/iu.test(value))) {
     await page.goto('/');

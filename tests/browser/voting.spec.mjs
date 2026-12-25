@@ -299,7 +299,8 @@ test('a vote limited to a selection is replayed, shows the totals of a single vo
     await button(bar(member), 'Reprendre').click();
     await expect(mark(member, offline)).toHaveText('1');
 
-    await expect(bar(owner)).toContainText('1 votant');
+    // Le serveur compte les personnes présentes : celle qui vient de recharger est de retour.
+    await expect(bar(owner)).toContainText('1 votant · 3 personnes votent encore');
     await button(bar(owner), 'Terminer').click();
     const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
     await expect(closing).toContainText('2 autres personnes ont encore des votes à placer.');

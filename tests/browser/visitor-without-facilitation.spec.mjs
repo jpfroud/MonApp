@@ -205,11 +205,17 @@ test('a reading guest loses the previous totals while a vote is open, then gets 
     await voting({ action: 'vote', id, expectedVersion: 0, votes: [notes[1].id] });
     await expect(marks).toHaveCount(0);
     // Une lecture en échec passager n’arrête pas les suivantes.
-    const history = '**/api/visitors/voting/history';
-    let refused = 0;
-    await guest.route(history, route => { refused++; return route.fulfill({ status: 503, json: { error: 'Indisponible' } }); });
-    await expect.poll(() => refused, { timeout: 15_000 }).toBeGreaterThan(0);
-    await guest.unroute(history);
+    // La panne se joue dans la page : WebKit n’intercepte pas cette lecture.
+    await guest.evaluate(() => {
+      window.refused = 0;
+      const real = window.fetch;
+      window.fetch = (...input) => {
+        if (window.refused || !String(input[0]?.url ?? input[0]).endsWith('/voting/history')) return real(...input);
+        window.refused++;
+        return Promise.resolve(new Response('{"error":"Indisponible"}', { status: 503, headers: { 'Content-Type': 'application/json' } }));
+      };
+    });
+    await expect.poll(() => guest.evaluate(() => window.refused), { timeout: 15_000 }).toBe(1);
     await guest.waitForResponse(response => response.url().endsWith('/voting/history') && response.ok(), { timeout: 15_000 });
     // Rien du vote ouvert n’est arrivé, ni son nom.
     await expect(guest.locator('body')).not.toContainText('Second');
