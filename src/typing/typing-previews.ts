@@ -1,16 +1,20 @@
 import type { BoardObject } from '../model';
 import type { TableCell } from '../table-style';
 import type { VisitorAnimal } from '../visitor/identity';
+import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { typingLabelFormat, typingStyle, type TypingStyle } from '../../server/typing-format.mjs';
 
 /** Texte qu’une autre personne tape, tel qu’il arrive. Il ne modifie jamais l’objet : le tableau le peint par-dessus. */
-export type TypingPreview = { id: string; userId: string; name: string; animal?: VisitorAnimal; color: string; objectId: string; cell?: TableCell; text: string };
+export type TypingPreview = { id: string; userId: string; name: string; animal?: VisitorAnimal; color: string; objectId: string; cell?: TableCell; text: string;
+  /** Sa mise en forme ; `null` s’il n’en a pas. Absente d’une page ou d’un serveur d’avant. */
+  format?: TypingStyle | null };
 export type TypingFrame = { updates: TypingPreview[]; removed: string[]; reset?: boolean };
 /** Ce que le canevas peint : les aperçus de chaque objet, le plus récent en dernier. */
 export type TypingOverlay = { byObject: ReadonlyMap<string, readonly TypingPreview[]>; repaint?: () => void };
 /** `base` et `changed` restent sur l’appareil : le texte de l’objet à l’ouverture du champ, et s’il a changé depuis. */
-export type TypingPlace = { objectId: string; cell?: TableCell; text: string; base?: string; changed?: boolean };
+export type TypingPlace = { objectId: string; cell?: TableCell; text: string; format?: BoardLabelTextFormat | null; base?: string; changed?: boolean };
 /** La liaison ouverte de cette page. Sans texte, le champ est toujours ouvert ; sans objet, il se ferme. */
-export type TypingChannel = { waiting: number; post: (message: { epoch: string; objectId?: string; cell?: TableCell; text?: string }) => void };
+export type TypingChannel = { waiting: number; post: (message: { epoch: string; objectId?: string; cell?: TableCell; text?: string; format?: TypingStyle | null }) => void };
 export type TypingControl = { overlay: TypingOverlay; write: (place: TypingPlace) => void; finish: () => void };
 
 const interval = 250;
@@ -69,6 +73,23 @@ export function createTypingOverlay() {
 
 /** Un même objet et un même aperçu rendent le même résultat : la mise en page se calcule une fois. */
 const written = new WeakMap<TypingPreview, { source: BoardObject; object: BoardObject }>();
+const formats = new WeakMap<TypingPreview, BoardLabelTextFormat | null>();
+/** La mise en forme d’un aperçu, prête à peindre. */
+export function writtenFormat(preview: TypingPreview) {
+  let format = formats.get(preview);
+  if (format === undefined) formats.set(preview, format = typingLabelFormat(preview.format ?? null, preview.text));
+  return format;
+}
+const same = new WeakMap<TypingPreview, { saved: BoardLabelTextFormat | undefined; keeps: boolean }>();
+/** Vrai quand cette personne n’a encore changé ni un style, ni une liste. Une page d’avant n’en dit rien. */
+export function keepsFormat(preview: TypingPreview, saved: BoardLabelTextFormat | undefined) {
+  if (preview.format === undefined) return true;
+  const known = same.get(preview);
+  if (known && known.saved === saved) return known.keeps;
+  const keeps = JSON.stringify(typingStyle(saved ?? null, preview.text)) === JSON.stringify(preview.format);
+  same.set(preview, { saved, keeps });
+  return keeps;
+}
 export function writtenObject(source: BoardObject, preview: TypingPreview, write: () => BoardObject) {
   const known = written.get(preview);
   if (known?.source === source) return known.object;
@@ -105,7 +126,7 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
   let finishTimer = 0;
 
   const open = () => epoch ? connection() : undefined;
-  const post = (message: Partial<TypingPlace> = {}) => { if (epoch) open()?.post({ epoch, ...message }); };
+  const post = (message: Omit<Parameters<TypingChannel['post']>[0], 'epoch'> = {}) => { if (epoch) open()?.post({ epoch, ...message }); };
   function stop() {
     window.clearTimeout(sendTimer);
     // Un champ déjà fermé n’attendait plus que la réponse du serveur : il ne se montrera plus.
@@ -128,8 +149,8 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
     }
     sentAt = performance.now();
     shown = true;
-    const { objectId, cell, text } = place;
-    post({ objectId, ...(cell && { cell }), text });
+    const { objectId, cell, text } = place, format = typingStyle(place.format, text);
+    post({ objectId, ...(cell && { cell }), text, ...(format !== undefined && { format }) });
     if (!signalTimer) signalTimer = window.setInterval(signal, signalInterval);
   }
   /** Une pause pour réfléchir n’efface rien : le champ est toujours ouvert. */
@@ -143,7 +164,7 @@ export function createTypingSender({ connection, hidden, awaits, resumes = false
       const reopened = finishTimer !== 0;
       window.clearTimeout(finishTimer);
       finishTimer = 0;
-      if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
+      if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text && place.format === next.format) return;
       if (privateRound) sealed.add(next.objectId);
       else if (reopened && released && place) sealed.delete(place.objectId);
       // Un texte changé par une autre personne change aussi sa base : seule la frappe de celle-ci compte.

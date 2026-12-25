@@ -193,6 +193,7 @@ test('a guest scales an existing stroke with its frame, and never redraws it', a
     ['point retiré', { ...larger, points: [{ x: 0, y: 0 }, { x: 30, y: 0 }] }],
     ['point ajouté', { ...larger, points: [...larger.points, { x: 30, y: 0 }] }],
     ['tracé effacé', { ...larger, points: null }],
+    ['trait réduit à rien, pour l’agrandir ensuite avec un autre tracé', { w: 1e-7, h: 0, points: [{ x: 0, y: 0 }, { x: 9e-8, y: 0 }, { x: 1e-7, y: 0 }] }],
   ]) await refused(async () => guest.edit([await update(stroke, patch)]), 'visitor_edit_refused', label);
   const { history } = await accepted(guest.edit([await update(stroke, larger)]));
   assert.partialDeepStrictEqual(await saved(), larger);

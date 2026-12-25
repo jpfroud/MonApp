@@ -102,6 +102,42 @@ for (const [name, object] of [
   } finally { await context.close(); }
 });
 
+for (const [name, object] of [
+  ['un post-it', { type: 'sticky', color: '#fff1aa', text: 'Idees' }],
+  ['une forme', { type: 'rect', color: '#20243a', text: 'Idees' }],
+]) test(`le gras écrit dans ${name} se voit pendant la frappe, et l’enregistrement ne change rien`, async ({ page, browser }) => {
+  const { context, errors, other, cursors, picture, steady, seen, gone, text, write, finish, received } = await together(page, browser, object);
+  try {
+    await cursors(false);
+    await other.mouse.move(5, 5);
+    await write();
+    await page.keyboard.type(' et');
+    await seen('Idees et');
+    const plain = await steady();
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.type(' fortes');
+    await expect.poll(() => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1))
+      .toMatchObject({ text: 'Idees et fortes', format: { runs: [{ start: 8, end: 15, bold: true }] } });
+    const during = await steady();
+    expect(during).not.toBe(plain);
+    await finish();
+    await expect.poll(text).toBe('Idees et fortes');
+    await gone();
+    await expect.poll(picture).toBe(during);
+    // Changer seulement le style d’un texte déjà écrit se voit aussi.
+    await write();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+u');
+    await expect.poll(() => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1)?.format?.runs?.every(({ underline }) => underline)).toBe(true);
+    await expect.poll(picture).not.toBe(during);
+    const underlined = await steady();
+    await finish();
+    await gone();
+    await expect.poll(picture).toBe(underlined);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('le nom de la personne qui écrit se montre dès l’ouverture du champ, et reste pendant une pause', async ({ page, browser }) => {
   const { context, other, steady, picture, updates, write, gone } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Idees' }, { role: 'viewer' });
   try {

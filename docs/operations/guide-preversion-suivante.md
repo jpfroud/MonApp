@@ -455,7 +455,7 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 - **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.
 - **Votes vus par un lien en lecture seule** *(nouveau)* : ils suivent avec 4 secondes de retard, et une page de résultats rouverte se referme quand un autre vote commence.
 - **Fin d’un vote** *(nouveau)* : une personne qui entre dans le vote à la seconde où il se termine peut ne pas être comptée.
-- **Voix et images exportées** *(nouveau)* : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau.
+- **Voix et images exportées** *(nouveau)* : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau. L’aide de Mural ne dit pas s’il les y montre.
 - **Outil Commentaire pendant les groupes** : il reste grisé.
 - **Post-it déjà étirés en bande** *(nouveau)* : ils gardent leur forme, et leur texte paraît plus grand qu’avant. Dans un grand post-it, un long texte peut paraître environ 5 % plus petit. Rien n’est modifié dans vos données.
 - **Post-it et formes choisis ensemble** *(nouveau)* : la sélection garde ses proportions. C’est notre supposition ; l’aide de Mural n’en dit rien.
@@ -493,12 +493,12 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Visiteur** : pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**, pas de modèles, pas de panneau qui réunit tous les commentaires.
 - **SVG importé** : il devient une image, nette jusqu’à 400 % à sa taille de pose.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
-- **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
+- **Frappe dans une case de tableau** : le texte d’un collègue y paraît sans sa mise en forme ; elle arrive quand il a fini.
 - **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
-- **PDF** *(nouveau)* : le texte se cherche et se copie, sauf celui qu’un autre objet recouvre et les alphabets hors latin, grec et cyrillique, qui restent dans l’image.
+- **PDF** *(nouveau)* : le texte se cherche et se copie, sauf celui qu’un autre objet recouvre ou qui dépasse de son cadre, et les alphabets autres que latin, grec et cyrillique : ceux-là restent dans l’image.
 
 ## Taille d’une installation
 

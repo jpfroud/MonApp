@@ -31,12 +31,12 @@ export function useVisitorSearch({ available, objects, formats, background, sele
   const [page, setPage] = useState(1);
   const field = useRef<HTMLInputElement>(null);
   const open = opened && available;
-  const scene = useMemo(() => open ? searchScene({ objects, linkedCopyIds: noCopies, syncedCopies: noSources, textFormats: formats, background }) : undefined,
+  const scene = useMemo(() => open ? searchScene({ objects: objects.filter(object => object.opacity !== 0), linkedCopyIds: noCopies, syncedCopies: noSources, textFormats: formats, background }) : undefined,
     [background, formats, objects, open]);
   const searching = isSearching(search);
   const found = useMemo(() => !scene ? [] : searching ? findObjects(scene, search, textQuery(search, false), undefined, objectLabel) : scene.objects,
     [scene, search, searching]);
-  const matches = useMemo(() => open && searching ? found.filter(object => object.opacity !== 0).map(({ id }) => id) : [], [found, open, searching]);
+  const matches = useMemo(() => open && searching ? found.map(({ id }) => id) : [], [found, open, searching]);
   const matchIds = useMemo(() => matches.length ? new Set(matches) : undefined, [matches]);
   const count = Math.max(1, Math.ceil(found.length / pageSize));
   const current = Math.min(page, count);

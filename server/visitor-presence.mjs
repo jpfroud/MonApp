@@ -620,8 +620,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       if (!board) return settled;
       const streams = new Map();
       for (const stream of suspended(boardId) ? [] : shown) {
-        const { id, userId, name, animal, color, objectId, cell, text } = stream;
-        const message = JSON.stringify({ type: 'visitor-typing', id, person: animal ? userId : board.byUser.get(userId) ?? null, name: withoutAddress(name), ...(animal && { animal }), color, objectId, ...(cell && { cell }), text });
+        const { id, userId, name, animal, color, objectId, cell, text, format } = stream;
+        const message = JSON.stringify({ type: 'visitor-typing', id, person: animal ? userId : board.byUser.get(userId) ?? null, name: withoutAddress(name), ...(animal && { animal }), color, objectId, ...(cell && { cell }), text, ...(format !== undefined && { format }) });
         const bytes = Buffer.byteLength(message) + 1;
         if (bytes <= typingBytes) streams.set(id, { stream, message, bytes });
       }

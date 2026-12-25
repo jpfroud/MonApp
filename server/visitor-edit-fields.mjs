@@ -54,6 +54,9 @@ export function scalesStroke({ type, w, h, points }, patch) {
   const next = patch.points;
   if (type !== 'pen' || !Array.isArray(points) || !Array.isArray(next) || next.length !== points.length || !(patch.w >= 0) || !(patch.h >= 0)) return false;
   const [across, down] = [w > 0 ? patch.w / w : 1, h > 0 ? patch.h / h : 1];
-  const slack = 1e-6 * Math.max(1, patch.w, patch.h);
-  return points.every(({ x, y }, index) => Math.abs(next[index].x - x * across) <= slack && Math.abs(next[index].y - y * down) <= slack);
+  // Réduit à presque rien, un trait perdrait son tracé, et l’agrandir permettrait d’en écrire un autre.
+  if (w > 0 && patch.w < Math.min(w, 0.01) || h > 0 && patch.h < Math.min(h, 0.01)) return false;
+  const [slackX, slackY] = [[w, patch.w], [h, patch.h]].map(sides => 1e-6 * Math.min(...sides.filter(side => side > 0), 1));
+  return points.every(({ x, y }, index) => Math.abs(next[index].x - x * across) <= slackX * Math.max(1, across)
+    && Math.abs(next[index].y - y * down) <= slackY * Math.max(1, down));
 }

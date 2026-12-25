@@ -62,7 +62,7 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
-import { hidesTexts, recordTexts, textBox, textInside, type PageText } from './pdf-text';
+import { coverBudget, hidesTexts, labelCovers, recordTexts, textBox, textInside, type PageText } from './pdf-text';
 import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon, wholeIconPlace } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
@@ -149,7 +149,7 @@ import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import { markedName } from './visitor/visitor-names.ts';
 import { drawTypingMark } from './typing/draw-typing-mark';
-import { writtenObject, type TypingPreview } from './typing/typing-previews';
+import { keepsFormat, writtenFormat, writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
 import { isHighlightShortcut, toggledHighlight } from './text-highlight';
@@ -1169,8 +1169,14 @@ function withoutCellText(object: BoardObject, { row, column }: TableCell) {
   return table;
 }
 
-/** L’objet tel que le montre la frappe d’une autre personne, sans mise en forme. Rien si elle n’a encore rien changé. */
-function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?: readonly TypingPreview[]): BoardObject | undefined {
+/** Mise en forme de la frappe la plus récente. */
+function typedPreviewFormat(object: BoardObject, typed?: readonly TypingPreview[]) {
+  const preview = typed?.[typed.length - 1];
+  return preview?.format && isEditableRichTextLabelType(object.type, true) ? writtenFormat(preview) ?? undefined : undefined;
+}
+
+/** L’objet tel que le montre la frappe d’une autre personne. Rien si elle n’a encore rien changé. */
+function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?: readonly TypingPreview[], saved?: BoardLabelTextFormat): BoardObject | undefined {
   const preview = typed?.[typed.length - 1];
   if (!preview || Boolean(preview.cell) !== (object.type === 'table')) return;
   if (preview.cell) {
@@ -1180,11 +1186,12 @@ function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?
     return writtenObject(object, preview, () => ({ ...object, text: `${writtenPrefix('table')}${JSON.stringify(rows.map((cells, index) => index === row
       ? cells.map((text, position) => position === column ? preview.text : text) : cells))}` }));
   }
-  if (fieldText(object) === preview.text) return;
+  if (fieldText(object) === preview.text && (!isEditableRichTextLabelType(object.type, true) || keepsFormat(preview, saved))) return;
   return writtenObject(object, preview, () => {
     const next = { ...object, text: preview.text };
-    if (isMindMapNode(next)) return { ...next, ...resizedMindMapBox(objects, next, fittedMindMapNode(next, null, next)) };
-    return object.type === 'text' ? { ...next, ...growText(next, fittedTextHeight(next)) } : next;
+    const format = typedPreviewFormat(object, typed);
+    if (isMindMapNode(next)) return { ...next, ...resizedMindMapBox(objects, next, fittedMindMapNode(next, format, next)) };
+    return object.type === 'text' ? { ...next, ...growText(next, fittedTextHeight(next, format)) } : next;
   });
 }
 
@@ -2465,8 +2472,9 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
 
 /** Ce que chaque objet du tableau peut cacher aux objets d’avant, dans l’ordre du dessin. */
 function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>, backgrounds?: ReadonlyMap<string, string>) {
+  const budget = coverBudget();
   return lanesLast(orderObjects([...objects]), lanes).map(object => ({ id: object.id,
-    hides: hidesTexts(object, exportedObjectBounds(object, indexed, lanes), backgrounds?.has(object.id)) }));
+    hides: hidesTexts(object, exportedObjectBounds(object, indexed, lanes), budget, backgrounds?.has(object.id)) }));
 }
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
@@ -2514,7 +2522,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const recorded = textsApart ? recordTexts(context, bounds, scale) : undefined;
   const above = recorded ? textCovers(objects, indexed, lanes, textBackgrounds) : [];
   const ranks = new Map(above.map(({ id }, rank) => [id, rank]));
-  const texts: PageText[] = [];
+  let texts: PageText[] = [];
   // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
   const areas = paintedAreas(objects);
   for (const object of lanesLast(orderObjects(visible), lanes)) {
@@ -2525,6 +2533,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
     if (table) drawExportedTable(context, table, paperUnderName(object, areas, page), object.opacity);
     for (const text of recorded?.take() ?? []) {
+      if (lineObject(object)) texts = texts.filter(covered => !labelCovers(text)(covered));
       if (!textInside(text, bounds)) continue;
       const box = textBox(text), rank = ranks.get(object.id) ?? -1;
       if (!above.some(({ hides }, index) => index > rank && hides?.(box))) texts.push(text);
@@ -3218,8 +3227,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const paintObject = (target: CanvasRenderingContext2D, placed: BoardObject, object: BoardObject, zoom: number, alpha: number) => {
       const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
       const copy = syncedCopies?.get(placed.id);
-      const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id));
-      const format = labelDraft ? labelDraft.format : typed ? undefined
+      const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id), richTextFormats?.get(object.id));
+      const format = labelDraft ? labelDraft.format : typed ? typedPreviewFormat(object, typingPreviews?.get(placed.id))
         : copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
       const shown = labelDraft ? labelDraft.object : typed ?? object;
       const written = editingId === object.id && !labelDraft;
@@ -7610,7 +7619,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     editing.current = next;
     setEdit(next);
-    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
