@@ -704,6 +704,8 @@ test('un vote effacé quitte les écrans malgré une lecture refusée, une coupu
     id = randomUUID();
     await change({ action: 'start', id, name: 'Troisième tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
     await expect(mark(visitor, home)).toHaveCount(0, { timeout: 1500 });
+    // Clos avant d’avoir été vu, un vote n’ouvre pas sa page de résultats : voir `finished`.
+    for (const view of [member, visitor]) await expect(bar(view).or(invitation(view)).first()).toBeVisible();
     await change({ action: 'close', id });
     for (const view of [member, visitor]) await closePage(view);
     // Le dernier vote effacé, le précédent reprend sa place : plus aucun ne doit rester pour la suite.
