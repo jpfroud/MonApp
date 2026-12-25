@@ -58,10 +58,10 @@ Chaque fois : aucune page n’a reçu la présentation sans sa pause, aucun curs
 
 | | Avant | Après |
 |---|---|---|
-| Changer d’étape, reçu par tous, médiane | 4,3 à 4,6 ms | 5,3 à 6 ms |
-| Changer d’étape, 95e centile | 6 à 6,1 ms | 6,8 à 8,7 ms |
-| Changer de groupe, médiane | 32 ms | 33 ms |
-| Entrer, 95e centile | 7,8 à 9,9 ms | 8,7 à 10 ms |
+| Changer d’étape, reçu par tous, médiane | 4,3 à 4,6 ms | 5,3 à 6,6 ms |
+| Changer d’étape, 95e centile | 6 à 6,1 ms | 6,8 à 8,9 ms |
+| Changer de groupe, médiane | 32 ms | 33 à 34 ms |
+| Entrer, 95e centile | 7,8 à 9,9 ms | 8,4 à 10 ms |
 
 ## Relectures
 

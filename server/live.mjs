@@ -650,6 +650,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   /** `returns` : la page n’a pas voulu partir et se reconnecte ; sa place dans l’atelier l’attend. */
   function detach(client, editingDeparture = true, returns = false) {
+    // Une page ancienne ne dit pas son nom d’onglet : rien ne la reconnaîtrait à son retour.
+    if (!client.tab) returns = false;
     if (client.closed) return;
     client.closed = true;
     visitorComments?.forget(client);
