@@ -22,7 +22,9 @@ const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${
 const plain = 'http://localhost:4173', secure = 'https://localhost:8443';
 const plugins = '/usr/libexec/docker/cli-plugins';
 const work = mkdtempSync(join(tmpdir(), 'canevif-windows-'));
-const blocks = [...readFileSync(join(files, 'GUIDE-ESSAI-BASCULE.md'), 'utf8').matchAll(/```powershell\n([\s\S]+?)```/gu)].map(([, block]) => block);
+const blocks = [...readFileSync(join(files, 'GUIDE-ESSAI-BASCULE.md'), 'utf8').matchAll(/```powershell\n([\s\S]+?)```/gu)].map(([, block]) => block)
+  // Ceux de Kubernetes se jouent à part : tests/kubernetes/windows/script.mjs.
+  .filter(block => !block.includes('canevif-kubernetes.ps1'));
 const ready = async base => { for (let tries = 0; tries < 80; tries += 1) { try { if ((await call(base, 'GET', '/api/ready')).status === 200) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
 /** Trois écarts avec Windows, et eux seuls : le nom du programme et la barre des chemins, le nom du PC, et la clé tapée au clavier. */
 const linux = text => text.replaceAll('powershell -ExecutionPolicy Bypass -File .\\canevif.ps1', 'pwsh -NoProfile -File ./canevif.ps1').replaceAll('$env:COMPUTERNAME', 'PC-ESSAI').replace(/Read-Host '[^']+'/gu, "'cle-essai-123'");
