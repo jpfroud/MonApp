@@ -180,6 +180,12 @@ test('les connexions de tous les pods tiennent dans celles de PostgreSQL, et cha
   }
 });
 
+test('sur Docker Desktop, l’étape de schéma prépare l’administration générale, à un pod comme à plusieurs', () => {
+  const alone = podOf(every['docker-desktop']).initContainers.find(({ name }) => name === 'schema');
+  const [many] = one(every['docker-desktop-plusieurs-pods'], 'Job', 'monapp-schema').spec.template.spec.containers;
+  for (const { command } of [alone, many]) assert.deepEqual(command.slice(-3), ['migrate', '--contract', 'application-administration']);
+});
+
 test('à plusieurs pods sur Docker Desktop, tous servent le même certificat', () => {
   const objects = every['docker-desktop-plusieurs-pods'];
   assert.equal(setting(appOf(objects), 'MONAPP_HTTPS_CERT_FILE'), '/run/secrets/canevif-https/tls.crt');

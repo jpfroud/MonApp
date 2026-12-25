@@ -22,19 +22,19 @@
 | Épreuve | Plus longue attente, processus sur une machine | Plus longue attente, Kubernetes |
 |---|---|---|
 | Pod ajouté | 0,4 s | 0,5 s |
-| Pod retiré proprement | 0,8 s | 2,5 s |
-| Pod tué | 5,1 s | 7,3 s |
-| Pod figé | 21 s | 21,1 s |
-| Pod isolé | 6,2 s | 22,5 s |
-| Base coupée 2 s, ou redémarrée | 4,7 s | 9,6 à 10,3 s |
-| Mise à jour avec étape de schéma | moins de 1 s | 3,9 s |
-| Retour à la version précédente | moins de 1 s | 3,5 s |
+| Pod retiré proprement | 0,8 s | 2,5 à 3,2 s |
+| Pod tué | 5,1 s | 7,3 à 7,9 s |
+| Pod figé | 21 s | 21,1 à 22,2 s |
+| Pod isolé | 6,2 s | 22,5 à 22,8 s |
+| Base coupée 2 s, ou redémarrée | 4,7 à 6,3 s | 9,6 à 11 s |
+| Mise à jour avec étape de schéma | 0,7 à 1,3 s | 1,1 à 3,9 s |
+| Retour à la version précédente | 0,8 à 1,1 s | 3,1 à 3,5 s |
 
-- **Kubernetes** : 23 433 modifications confirmées dans la passe complète, 0 perdue, 0 doublée. 3 678 tentatives de retour après un retrait, toutes refusées. Rien de privé montré. Aucune demande refusée pendant la mise à jour ni le retour.
+- **Kubernetes** : deux passes complètes, 23 433 puis 23 666 modifications confirmées, 0 perdue, 0 doublée. 3 678 puis 7 320 tentatives de retour après un retrait, toutes refusées. Rien de privé montré. Aucune demande refusée pendant la mise à jour ni le retour.
 - **Ajout automatique** : de 2 à 3 pods prêts en 63 s sous 240 pages de plus, 0 perte.
 - **Retrait d’un droit** : réponse en 0,5 s ; 5 s avec un pod mort ; 15,6 s demandé une fois au pod isolé.
 
-Sur Kubernetes, l’image était celle du dépôt, le refus de démarrer en moins. Les corrections tirées de la revue de sécurité sont venues après ; elles n’ont été rejouées qu’avec des processus.
+La dernière passe sur Kubernetes a servi l’image du code livré, corrections de la revue de sécurité et fin de D6 comprises. L’ajout automatique n’a pas été rejoué avec elle.
 
 ## Capacité
 
@@ -43,7 +43,7 @@ Compter 500 personnes à l’aise par pod. À 1 500, un pod s’effondre (4,2 s 
 ## Défauts trouvés et corrigés
 
 - Une page dont la liaison meurt sans se fermer attendait longtemps. Elle en ouvre une autre après 15 s sans réponse à l’ouverture, ou 20 s de silence avec une modification en attente (`src/live-silence.ts`).
-- **IA** : les limites par heure se comptaient par pod. Elles valent maintenant pour tous ensemble.
+- **IA** : les limites par heure se comptaient par pod. Elles valent maintenant pour tous ensemble, et les droits se relisent après ce comptage, avant tout envoi au modèle. Cette dernière relecture est postérieure à la passe sur Kubernetes ; elle a ses propres essais.
 - **Clés** : un pod à l’adresse locale pouvait se joindre lui-même et croire à la clé de l’autre. L’autre pod donne maintenant son nom ; `0.0.0.0` et `::` sont refusées ; une clé faite d’un motif répété aussi.
 - **Docker Desktop à plusieurs pods** : l’administration générale n’était pas préparée. Elle l’est.
 - **Script Windows** : après un échec du schéma, il rejouait la même étape pour « revenir ».
@@ -66,7 +66,12 @@ tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
 - **Le plafond reste à 16 pods**, dont 5 pour une mise à jour. Le lever change une étape de schéma figée, et les connexions à PostgreSQL limitent avant lui.
 - L’essai sous Windows a son propre espace, `canevif-pods`, et son port, 8445 : il ne touche pas l’installation à un pod.
 - L’interrupteur d’essai `MONAPP_PODS_TRIAL` disparaît. `MONAPP_POD_PORT` suffit à choisir plusieurs pods ; les appels de groupe et les clés manquantes ou différentes empêchent toujours de démarrer.
+- Dans l’essai automatique, un retrait ou une mise à jour a 10 s pour passer, moins que la patience d’une page. Il en prend environ 1 seul sur la machine, et en a pris 8 à côté des navigateurs et d’une construction d’image. Perte, doublon et refus restent à zéro dans tous les cas.
 - Une page patiente 15 s pour s’ouvrir et 20 s en silence. C’est ce délai qui fait les 21 s d’un pod figé ; plus court, il couperait des pages dont la réponse est seulement lente.
+
+## Revue
+
+Revue de sécurité indépendante, en lecture seule, en deux passes : rien de bloquant. Les constats importants sont corrigés ci-dessus. Restent notés : les places du port interne avant authentification, la base fournie à plusieurs pods, et l’accord humain sur les risques, que personne n’a encore donné.
 
 ## Limites
 

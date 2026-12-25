@@ -148,7 +148,8 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const provider = providerFor(feature);
       const chosen = definition.options(options);
       // Un texte à réécrire part entier, et sa nouvelle version doit tenir dans une réponse.
-      const fitted = definition.reads === 'board' ? { shortened: 0 } : definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      const fit = () => definition.reads === 'board' ? { shortened: 0 } : definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      let fitted = fit();
       if (!fitted || definition.whole && fitted.shortened) throw publicFailure('too_long', definition.reads);
       if (!space) {
         // Les tableaux personnels ne prennent jamais toutes les places : la moitié reste aux espaces.
@@ -171,6 +172,13 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const bounded = definition.reads === 'board' ? AbortSignal.timeout(provider.timeoutMs * wholeBoardDelays) : undefined;
       const limit = bounded && signal ? AbortSignal.any([signal, bounded]) : bounded ?? signal;
       await charge(true);
+      // Compter en commun a pu attendre la base : rien ne part sans relire les droits, ni avec un objet supprimé entre-temps.
+      const gone = limits && beforeNext?.();
+      if (gone?.size) {
+        items = items.filter(({ id }) => !gone.has(id));
+        if (!items.length) throw new RequestError(409, 'ai_source_removed', phrase('Ce que l’IA devait lire vient d’être supprimé.'));
+        fitted = fit();
+      }
       const started = now();
       const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length };
       let outcome = 'ok';

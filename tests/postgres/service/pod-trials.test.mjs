@@ -14,6 +14,8 @@ import { folder, node, query, relay, root, serviceBase, until } from './support.
 import { crowd, invite, workshops } from './trial-crowd.mjs';
 
 const editors = 120;
+// Moins que la patience d’une page (15 s, src/live-silence.ts). Seul sur sa machine, l’essai mesure environ 1 s ; à côté d’autres, il en a mis 8.
+const unnoticed = 10_000;
 const options = { timeout: 330_000 };
 
 /** Des pods qu’on ajoute, retire ou malmène ; chacun a sa prise vers la base. `entries` : ceux à qui le Service enverrait une page. */
@@ -156,7 +158,7 @@ describe('épreuves à plusieurs pods', { concurrency: 1 }, () => {
     await pause(3000);
 
     const report = await conclude(t, scene);
-    assert.ok(worst(report, 'pod retiré') < 3000, 'un retrait prévu ne se remarque pas');
+    assert.ok(worst(report, 'pod retiré') < unnoticed, 'un retrait prévu ne se remarque pas');
   });
 
   test('version suivante avec une étape de schéma, puis retour à la précédente, sans arrêter la salle', options, async t => {
@@ -188,6 +190,6 @@ describe('épreuves à plusieurs pods', { concurrency: 1 }, () => {
     await replace('retour');
     const report = await conclude(t, scene);
     const planned = report.phases.map(({ name }) => name).filter(name => name !== 'départ');
-    for (const name of planned) assert.ok(worst(report, name) < 5000, `${name} : ${worst(report, name)} ms`);
+    for (const name of planned) assert.ok(worst(report, name) < unnoticed, `${name} : ${worst(report, name)} ms`);
   });
 });

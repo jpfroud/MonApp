@@ -83,11 +83,11 @@ Sur un Kubernetes jetable d’un seul nœud, avec l’image réelle, pendant que
 | Événement | Plus longue attente d’une confirmation |
 |---|---|
 | Pod ajouté | 0,5 s |
-| Pod retiré proprement | 2,5 s |
-| Pod tué | 7,3 s |
-| Pod figé | 21 s |
-| Pod isolé du réseau | 22,5 s |
-| PostgreSQL redémarré | 10 s |
+| Pod retiré proprement | 3,2 s |
+| Pod tué | 8 s |
+| Pod figé | 22 s |
+| Pod isolé du réseau | 23 s |
+| PostgreSQL redémarré | 11 s |
 | Mise à jour avec étape de schéma, puis retour | 3,9 s, puis 3,5 s ; aucune demande refusée |
 
 Retirer un droit répond en 0,5 s ; en 5 s si un pod vient de mourir ; jusqu’à 16 s demandé à un pod isolé. Le détail : [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md).

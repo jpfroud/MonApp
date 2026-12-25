@@ -251,6 +251,30 @@ test('à plusieurs pods, les limites par heure valent pour tous ensemble', async
   await limited({ MONAPP_AI_TOTAL_PER_HOUR: '2' }, [[0, 'p'], [1, 'q']]);
 });
 
+test('un droit retiré ou un objet supprimé pendant que les pods comptent : rien n’en part vers le modèle', async t => {
+  const llm = await startFakeLlm({ answer: () => '{"groupes":[{"titre":"Nombres","n":[1,2,3]}]}' });
+  t.after(llm.close);
+  const ledger = memoryLedger(() => performance.now());
+  const { take } = ledger;
+  let changed = false;
+  // Le changement arrive pendant l’attente du dernier compteur.
+  ledger.take = async (...args) => { const answer = await take(...args); if (ledger.trips === 3) changed = true; return answer; };
+  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm' }, { log() {}, limits: memoryLimits(() => performance.now(), ledger) });
+  t.after(assistant.close);
+  const run = async beforeNext => {
+    const leave = assistant.enter('p');
+    try { return await assistant.run({ feature: 'themes', options: {}, items, person: 'p', space: 's', board: 'b', beforeNext }); } finally { leave(); }
+  };
+  const closed = Object.assign(new Error('Droit retiré.'), { code: 'forbidden' });
+  await assert.rejects(run(() => { if (changed) throw closed; return new Set(); }), closed);
+  assert.equal(llm.calls.length, 0);
+  assert.ok(changed);
+  await run(() => new Set([items[0].id]));
+  assert.equal(contentsOf(llm.calls[0].body).length, items.length - 1);
+  await assert.rejects(run(() => new Set(items.map(({ id }) => id))), { status: 409, code: 'ai_source_removed' });
+  assert.equal(llm.calls.length, 1);
+});
+
 test('une reprise compte dans la part des tableaux personnels, et relit les droits avant de repartir', async t => {
   const llm = await startFakeLlm({ answer: () => 'hum' });
   t.after(llm.close);
