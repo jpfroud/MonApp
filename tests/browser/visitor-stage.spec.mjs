@@ -106,6 +106,37 @@ test('a cut brings the guest back to the step reached meanwhile, with the timer 
   });
 });
 
+test('a guest stays covered through a cut, a restart and a presenter who never comes back', async ({ browser }) => {
+  const restarted = async (guest, board) => {
+    board.switchServer({});
+    await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+  };
+  for (const role of ['contribute', 'read']) await session(browser, async ({ guest, host, board }) => {
+    await host.present();
+    await button(guest, 'Rejoindre la présentation').click();
+    await host.command('veil', { veiled: true });
+    const veil = guest.locator('.presentation__veil');
+    await expect(veil).toHaveText('Projection en pause.');
+    const seen = await guest.evaluateHandle(() => {
+      const record = { uncovered: 0 };
+      const look = () => { if (!document.querySelector('.canvas-area')?.hasAttribute('data-projection-veiled')) record.uncovered++; };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+      return record;
+    });
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+    await expect(veil).toHaveText('Projection en pause.');
+    // Le serveur redémarre ; cette personne revient seule, et rien ne dit que la pause est levée.
+    await restarted(guest, board);
+    await expect(veil).toHaveText('Présentation interrompue. Quittez-la pour revoir le tableau.');
+    expect((await seen.jsonValue()).uncovered).toBe(0);
+    await button(guest, 'Quitter la présentation').click();
+    await expect(veil).toHaveCount(0);
+    await expect(invitation(guest)).toHaveCount(0);
+  }, { role });
+});
+
 test('reactions and the laser reach a guest, who reacts too', async ({ browser }) => {
   await session(browser, async ({ guest, host }) => {
     const stage = await canvasStage(guest);

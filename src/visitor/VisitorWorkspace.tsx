@@ -722,7 +722,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
-        {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{t('Projection en pause.')}</div>}
+        {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{stage.shown.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         {!presenting && liveTimer()}
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}

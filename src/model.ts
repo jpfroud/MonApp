@@ -154,6 +154,10 @@ export interface SharedPresentation {
   commentsPosting?: true;
   frameIds?: string[];
   outlineTarget?: { id: string; generation: number; sourceRevision: number; kind?: 'text' | 'frame' };
+  lifts?: number;
+  /** Sur cette page seulement (workshopReturn.ts). */
+  interrupted?: true;
+  held?: true;
 }
 
 export interface SharedPresentationOffer {
@@ -622,7 +626,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
@@ -689,7 +693,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'attachments-changed' }
   | { type: 'timeline-milestones-changed'; version: number }
   | { type: 'board-space-changed'; spaceId?: string; organizationId?: string }
-  | { type: 'shared-presentation'; presentation: SharedPresentation | null }
+  | { type: 'shared-presentation'; presentation: SharedPresentation | null; interrupted?: true }
   | { type: 'breakout-state'; session: BreakoutSession | null }
   | { type: 'shared-presentation-offer'; offer: SharedPresentationOffer | null }
   | { type: 'shared-presentation-offer-status'; sessionId: string; pending: boolean }

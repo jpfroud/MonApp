@@ -6,6 +6,7 @@ import { useReactionSender } from '../live-reactions';
 import type { BoardReaction, LiveReactionKind } from '../model';
 import type { VisitorLiveConnection } from '../use-visitor-live';
 import type { VisitorPresentation } from './presence-messages';
+import { nextPresentation } from '../workshopReturn';
 import { t } from '../i18n/text.ts';
 
 const reactionLifetime = 3200;
@@ -25,6 +26,10 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   const [bursts, setBursts] = useState(false);
   const followed = useRef<{ id?: string; ended: () => void }>({ ended });
   useEffect(() => { followed.current = { id: joined, ended }; }, [ended, joined]);
+  /** Ce que dit le serveur, et ce que montre la page : une projection en pause reste couverte tant qu’il ne dit pas qu’elle est levée ou finie. */
+  const announced = useRef<VisitorPresentation | null>(null);
+  const displayed = useRef<VisitorPresentation | null>(null);
+  const show = useCallback((next: VisitorPresentation | null) => { displayed.current = next; setPresentation(next); }, []);
 
   const observe = connection?.observe;
   useEffect(() => {
@@ -35,9 +40,11 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
         case 'visitor-self': return setBursts(message.reactionBursts === true);
         case 'visitor-timer': return setTimer(workshopLiveDeadline(message.timer ?? undefined));
         case 'visitor-presentation': {
-          setPresentation(message.presentation);
+          announced.current = message.presentation;
           const { id } = followed.current;
-          if (!id || id === message.presentation?.id) return;
+          const next = nextPresentation(id, displayed.current, message.presentation, message.ended !== undefined && message.ended === id);
+          show(next);
+          if (!id || id === next?.id) return;
           setJoined(undefined);
           return followed.current.ended();
         }
@@ -57,12 +64,13 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
     return () => {
       stop();
       // Le compte à rebours continue pendant une coupure ; le reste ne se devine pas.
-      setPresentation(null);
+      announced.current = null;
+      show(displayed.current?.veiled && displayed.current.id === followed.current.id ? displayed.current : null);
       setReactions([]);
       overlay.trails = [];
       overlay.repaint?.();
     };
-  }, [observe]);
+  }, [observe, show]);
 
   useEffect(() => {
     if (!reactions.length) return;
@@ -86,5 +94,5 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   return { timer, laser: laser.current, reactions, react, reactionError, shown,
     /** Présentation en cours que cette personne ne suit pas. */
     offered: presentation && !shown ? { ...presentation, dismissed: dismissed === presentation.id } : null,
-    join: () => setJoined(presentation?.id), leave: () => { setJoined(undefined); setDismissed(presentation?.id); }, dismiss: () => setDismissed(presentation?.id) };
+    join: () => setJoined(presentation?.id), leave: () => { setJoined(undefined); setDismissed(presentation?.id); if (presentation?.interrupted || presentation?.held) show(announced.current); }, dismiss: () => setDismissed(presentation?.id) };
 }

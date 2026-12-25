@@ -20,6 +20,7 @@
  */
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
+import { unasked } from './asker.mjs';
 import { deskWork, hearNews, lostWith, receivedError, receivedValue } from './desk-work.mjs';
 
 /** Un poste rend toujours une réponse avant ce délai, plus long que celui de sa liaison ; au-delà, son fil est perdu. */
@@ -62,9 +63,10 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     line.held++;
     const outer = line.urgent;
     line.urgent = [];
-    // Une réponse peut arriver pendant qu’un autre tableau écrit : elle ne se juge pas sur le bail de celui-là.
+    // Une réponse peut arriver pendant qu’un autre tableau écrit : elle ne se juge pas sur le bail de celui-là, ni sur la session
+    // de qui écrivait.
     const answer = () => job.done(error, value, job.stale);
-    try { if (pods) pods.guard(undefined, answer); else answer(); }
+    try { unasked(() => { if (pods) pods.guard(undefined, answer); else answer(); }); }
     catch (thrown) { report(thrown); }
     line.held--;
     line.jobs.unshift(...line.urgent);
@@ -86,7 +88,8 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   }
 
   function handle(desk, { rank: at, value, error, events, ready, failed, lost }) {
-    if (ready) { if (!closed) { desks.add(desk); desk.pause = 1000; desk.opened(true); pump(); } return; }
+    if (ready && closed) return desk.port.postMessage({ close: true }); // Ouvert trop tard : `close` ne l’a pas connu.
+    if (ready) { desks.add(desk); desk.pause = 1000; desk.opened(true); pump(); return; }
     if (failed) { report(receivedError(failed)); void desk.worker.terminate(); return; }
     if (events?.length) try { spread(events, desk); } catch (thrown) { report(thrown); }
     if (lost) return onLost(receivedError(lost));

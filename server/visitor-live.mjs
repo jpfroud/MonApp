@@ -55,7 +55,8 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, presence, audience, places = maximumConnections }) {
+  visitorComments, canWatchComments, presence, audience, places = maximumConnections, alive }) {
+  const living = () => !alive || alive();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -103,7 +104,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   function send(client, message) {
     const { socket } = client;
     const limit = client.wide ? maximumWideBufferedBytes : maximumBufferedBytes;
-    if (socket.readyState !== WebSocket.OPEN || !fits(socket, message, limit)) {
+    if (socket.readyState !== WebSocket.OPEN || !living() || !fits(socket, message, limit)) {
       socket.terminate();
       forget(client);
       return false;
@@ -118,7 +119,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
    */
   function offer(client, message) {
     const { socket } = client;
-    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
+    if (socket.readyState !== WebSocket.OPEN || !living() || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
     if (!client.sending) {
       client.sending = true;
       queueMicrotask(() => { client.sending = false; });
@@ -128,7 +129,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
 
   /** Une page qui ne répond pas à la fermeture perd sa liaison après une seconde. */
-  function leave({ socket }, code, reason) {
+  function leave({ socket }, code, reason, backlog = socket.bufferedAmount > 0) {
+    // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part (pod-rights.mjs). Une page qui a elle-même
+    // demandé la fin lirait encore la sienne pendant 30 s.
+    if (alive && backlog) return socket.terminate();
+    if (socket.readyState !== WebSocket.OPEN) return;
     socket.close(code, reason);
     const deadline = setTimeout(() => socket.terminate(), 1_000).unref();
     socket.once('close', () => clearTimeout(deadline));
@@ -136,15 +141,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
 
   function end(client) {
     forget(client);
-    if (client.socket.readyState !== WebSocket.OPEN) return;
-    send(client, '{"type":"ended"}');
-    leave(client, 1008, 'Visitor access ended');
+    const backlog = client.socket.bufferedAmount > 0;
+    if (client.socket.readyState === WebSocket.OPEN && !(alive && backlog)) send(client, '{"type":"ended"}');
+    leave(client, 1008, 'Visitor access ended', backlog);
   }
 
   /** Le droit du lien a changé : la page se relie aussitôt, avec la continuité et la présence qui vont avec le nouveau. */
   function renew(client) {
     forget(client);
-    if (client.socket.readyState !== WebSocket.OPEN) return;
+    if (client.socket.readyState !== WebSocket.OPEN) return leave(client);
     const time = Date.now();
     for (const [sessionHash, { until }] of renewals) if (until <= time) renewals.delete(sessionHash);
     renewals.set(client.sessionHash, { count: (renewals.get(client.sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
@@ -470,6 +475,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
+    /** Relit aussitôt ce que valent ces visites, et ferme les autres avant de revenir (pod-rights.mjs). */
+    review() {
+      if (closed) return;
+      clearTimeout(timer);
+      refresh();
+    },
     /** Une révélation par parts : les visiteurs relisent le tableau une fois à la fin, et non à chaque part. Rend de quoi reprendre. */
     hold(boardId) {
       held.set(boardId, (held.get(boardId) ?? 0) + 1);
@@ -498,7 +509,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     restartConnections() {
       for (const client of [...clients]) {
         forget(client);
-        client.socket.close(1012, 'Service restart');
+        if (alive) leave(client, 1012, 'Service restart');
+        else client.socket.close(1012, 'Service restart');
       }
     },
     close() {
