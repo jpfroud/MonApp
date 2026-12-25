@@ -15,8 +15,6 @@ import { phrase } from './phrase.mjs';
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
 const voterLimit = 2000;
-// En dessous, l’écran avertit que les totaux peuvent révéler un choix : le nombre de votants doit alors être exact.
-const exactVoterCount = 3;
 const resultEntryLimit = 100;
 const historyLimit = 50;
 const labelLimit = 500;
@@ -139,28 +137,21 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
   }
 
   /**
-   * Votants que retiendra le dépouillement, exacts tant qu’il y en a moins de trois. Au-delà, le nombre est celui des
-   * bulletins déposés : tous les relire à chaque lecture coûterait vingt fois plus à 2 000 votants.
+   * Bulletins déposés, même si leurs objets ont disparu depuis : un nombre qui baisserait à la suppression d’un objet dirait qui l’avait choisi.
+   * Le dépouillement peut donc en retenir moins.
    */
-  function countVoters(boardId, id, reader) {
-    let counted = 0;
-    for (const table of [members, visitors]) {
-      for (const { value } of table.all.iterate(boardId, id)) {
-        if (reader.votes(value).length) counted++;
-        if (counted === exactVoterCount) return members.count.get(boardId, id).voters + visitors.count.get(boardId, id).voters;
-      }
-    }
-    return counted;
-  }
+  const countVoters = (boardId, id) => members.count.get(boardId, id).voters + visitors.count.get(boardId, id).voters;
 
   function activeState(boardId, voter, table) {
     const row = active(boardId);
     if (!row) return null;
     const scope = scopeOf(row);
     const ballot = table.own.get(boardId, row.id, voter(row.id));
-    const reader = createReader(boardId, scope);
-    return { id: row.id, name: row.prompt, ...scope, openedAt: row.opened_at, voters: countVoters(boardId, row.id, reader),
-      mine: { version: ballot?.version ?? 0, votes: ballot ? reader.votes(ballot.value) : [] } };
+    const votes = ballot ? createReader(boardId, scope).votes(ballot.value) : [];
+    const spent = ballot ? JSON.parse(ballot.value).split(' ').filter(Boolean).length : 0;
+    return { id: row.id, name: row.prompt, ...scope, openedAt: row.opened_at, voters: countVoters(boardId, row.id),
+      // `spent` : voix de ce bulletin tel que `remaining` le compte, quand un objet supprimé en a rendu.
+      mine: { version: ballot?.version ?? 0, votes, ...(spent !== votes.length && { spent }) } };
   }
 
   /**
@@ -334,15 +325,6 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       const row = active(boardId);
       return Boolean(row) && ids.some(createReader(boardId, scopeOf(row)).read);
     },
-    /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. À n’employer qu’après un retrait réel. */
-    concerns(boardId, ids) {
-      const row = active(boardId);
-      if (!row) return false;
-      const wanted = new Set(ids);
-      if (scopeOf(row).objectIds?.some(id => wanted.has(id))) return true;
-      return [members, visitors].some(({ all }) => all.all(boardId, row.id).some(({ value }) =>
-        String(JSON.parse(value)).split(' ').some(id => wanted.has(id))));
-    },
     read(boardId, userId, principal) {
       return transaction(() => memberState(requireBoard(boardId, userId, undefined, principal), userId), 'DEFERRED');
     },
@@ -417,6 +399,8 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     visitorHistory: visit => visitedVotes(visit, boardId => ({
       // Sans total ni nombre de votants : comparés au classement, ils diraient combien de voix sont allées à un contenu masqué.
       sessions: history.all(boardId, historyLimit).map(({ id, name, openedAt, closedAt }) => ({ id, name, openedAt, closedAt })),
+      // Un lien en lecture ne reçoit pas le vote en cours : il sait seulement qu’il y en a un, pour ranger les totaux du précédent.
+      ...(active(boardId) && { open: true }),
     })),
     /**
      * Le classement d’un vote terminé, sans le texte des objets : enregistré à la clôture, il montrerait encore ce qui a été effacé ou

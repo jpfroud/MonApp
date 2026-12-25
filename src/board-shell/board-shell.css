@@ -224,7 +224,7 @@
 .panel-header > div { display: flex; align-items: center; gap: 9px; color: #51687b; }
 .panel-header h2 { color: #233442; font-size: 17px; font-weight: 720; letter-spacing: -.015em; }
 .panel-header .icon-button { width: 36px; height: 36px; }
-.panel-body { min-height: 0; padding: 10px 18px 18px; overflow: auto; scrollbar-width: thin; }
+.panel-body { position: relative; min-height: 0; padding: 10px 18px 18px; overflow: auto; scrollbar-width: thin; }
 
 /* Messages du tableau : une seule pile, en bas au centre, au-dessus de la barre de présence. */
 .board-banners {

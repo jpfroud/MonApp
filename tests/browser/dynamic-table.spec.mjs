@@ -383,7 +383,10 @@ test('pendant un vote, le tableau reçoit une voix dans ses deux vues et ne se m
   await button(page, 'Animer').click();
   await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
   await page.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
-  await button(page.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+  const setup = page.getByRole('dialog', { name: 'Lancer un vote', exact: true });
+  await button(setup, 'Un vote de plus').click();
+  await button(setup, 'Lancer le vote').click();
+  await button(page, 'Commencer à voter').click();
   const bar = page.getByRole('region', { name: 'Vote en cours', exact: true });
   await expect(bar).toContainText('votes restants');
   const mark = page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${before.id}"]`);

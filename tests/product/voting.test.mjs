@@ -125,7 +125,7 @@ test('a deleted object gives its votes back and never reaches the results', asyn
   for (const user of [editor, viewer]) await f.voting(user, board, ballot(session.id, ['beta', 'gamma']));
   await f.voting(owner, board, ballot(session.id, ['alpha', 'beta']));
   f.remove(board, 'alpha');
-  assert.deepEqual((await f.voting(owner, board)).data.active.mine, { version: 1, votes: ['beta'] });
+  assert.deepEqual((await f.voting(owner, board)).data.active.mine, { version: 1, votes: ['beta'], spent: 2 });
   assert.deepEqual((await f.voting(owner, board, ballot(session.id, ['beta', 'gamma'], 1))).data.active.mine.votes, ['beta', 'gamma']);
   f.remove(board, 'alpha', 0);
   assert.deepEqual((await f.voting(owner, board)).data.active.mine.votes, ['beta', 'gamma'], 'la restauration ne dépasse pas la limite');
@@ -135,7 +135,7 @@ test('a deleted object gives its votes back and never reaches the results', asyn
   assert.deepEqual(entries.map(entry => [entry.objectId, entry.count]), [['beta', 3]]);
 });
 
-test('the number of voters forgets ballots left without an object, so one or two voters are always announced', async t => {
+test('deleting an object never changes the number of voters, which would tell who had chosen it', async t => {
   const f = await fixture(t);
   const [owner, ...others] = await Promise.all(['Nour', 'Luc', 'Mina', 'Robin', 'Zoé'].map(f.account));
   const board = await f.board(owner);
@@ -147,12 +147,10 @@ test('the number of voters forgets ballots left without an object, so one or two
   for (const [index, user] of others.entries()) await f.voting(user, board, ballot(session.id, [index % 2 ? 'alpha' : 'beta']));
   assert.equal(await voters(), 4);
   f.remove(board, 'alpha');
-  assert.equal(await voters(), 2);
+  assert.equal(await voters(), 4);
   f.remove(board, 'beta');
-  assert.equal(await voters(), 0);
-  // Les autres objets supprimés, ce bulletin est seul : c’est ce que l’écran doit annoncer avant de terminer.
-  assert.equal((await f.voting(owner, board, ballot(session.id, ['gamma']))).data.active.voters, 1);
-  // Trois bulletins comptent à nouveau : plus rien à annoncer, et le nombre affiché est celui des bulletins déposés.
+  assert.equal(await voters(), 4);
+  assert.equal((await f.voting(owner, board, ballot(session.id, ['gamma']))).data.active.voters, 5);
   f.remove(board, 'alpha', 0);
   assert.equal(await voters(), 5);
   f.remove(board, 'alpha');
@@ -433,13 +431,15 @@ test('the number of people still voting counts those present with votes left, wi
   // Supprimer un objet ne dit pas combien de personnes, ni laquelle, avaient voté pour lui.
   f.remove(board, 'beta');
   await new Promise(resolve => setTimeout(resolve, 1_100));
-  assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
+  const spent = (await f.voting(viewer, board)).data.active;
+  assert.equal(spent.remaining, 1);
+  assert.deepEqual(spent.mine, { version: 2, votes: ['alpha'], spent: 2 }, 'la page sait que le serveur la compte comme ayant fini');
   // Elle n’en dit rien non plus quand cette personne rejoue ensuite, ni quand elle retire tout.
   f.object(board, 'gamma');
   await f.voting(viewer, board, ballot(session.id, ['alpha', 'alpha'], 2));
   f.remove(board, 'alpha');
   const again = await f.voting(viewer, board, ballot(session.id, ['gamma'], 3));
-  assert.deepEqual(again.data.active.mine, { version: 4, votes: ['gamma'] });
+  assert.deepEqual(again.data.active.mine, { version: 4, votes: ['gamma'], spent: 2 });
   assert.equal((await f.voting(viewer, board, ballot(session.id, ['gamma'], 3))).data.active.mine.version, 4, 'une réponse perdue se rejoue');
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);

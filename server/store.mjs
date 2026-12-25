@@ -6748,7 +6748,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation)
           || visitorComments.has(boardId, object.id, generation))) throw referenced();
     },
-    voted: (boardId, objectIds) => voting.concerns(boardId, objectIds),
+    inVote: (boardId, objectIds) => voting.covers(boardId, objectIds),
     tables: {
       read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),
       write: (boardId, object, generation, { format, ...layout }) => writeTableCellSidecars(boardId, object, generation, layout, format),

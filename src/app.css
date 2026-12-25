@@ -31,6 +31,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 h1, h2, h3, p { margin: 0; }
 ul { padding: 0; margin: 0; list-style: none; }
 a { color: inherit; }
+/* Hors flux : la zone qui défile autour doit être positionnée, sinon l’annonce se place sous tout son contenu et allonge la fenêtre. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; clip: rect(0,0,0,0); border: 0; }
 .muted { color: var(--muted); }
 
@@ -350,8 +351,11 @@ a { color: inherit; }
 .kanban { display: grid; gap: 10px; min-width: 0; }
 .kanban-search { display: grid; width: min(100%, 350px); gap: 4px; color: var(--muted); font-size: .8rem; }
 .kanban-search input { padding: 7px; border: 1px solid var(--border); border-radius: 7px; }
+.kanban-columns, .kanban-column-content { position: relative; }
 .kanban-columns { display: grid; grid-template-columns: repeat(3, minmax(190px, 1fr)); gap: 10px; overflow-x: auto; }
 .kanban-column { display: grid; grid-template-rows: auto minmax(70px, 1fr) auto; gap: 8px; min-width: 0; max-height: 58dvh; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: #f5f7f9; }
+/* Le volet défile déjà : ses colonnes montrent toutes leurs cartes. */
+.panel-body .kanban-column { max-height: none; }
 .kanban-column header { display: flex; justify-content: space-between; align-items: center; padding: 5px; color: #385361; font-size: .84rem; }
 .kanban-column header span { padding: 2px 6px; border-radius: 10px; background: #e5edf0; font-size: .72rem; }
 .kanban-column-doing { background: #eef5fa; }
@@ -442,7 +446,9 @@ a { color: inherit; }
 .revoke-prompt .button { min-height: 31px; }
 .command-list h3 { margin: 0; color: #5d6f7d; font-size: 12px; font-weight: 650; }
 .command-list h3 { padding: 10px 9px 4px; }
-.command-list { display: grid; max-height: min(48dvh, 350px); gap: 3px; overflow: auto; scrollbar-width: thin; }
+/* Titre, recherche et filtres restent en place : seule la liste défile. */
+.dialog-content:has(> .command-list) { box-sizing: border-box; max-height: calc(100dvh - 26px); grid-template-rows: auto auto auto minmax(0, 1fr); }
+.command-list { position: relative; display: grid; align-content: start; max-height: min(100%, 350px); gap: 3px; overflow: auto; scrollbar-width: thin; }
 .command-list button { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 8px; padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: #3f586d; text-align: left; font-size: 13px; }
 .command-list button:hover, .command-list button.is-active { background: var(--accent-surface); color: var(--accent-strong); }
 kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; background: #f5f8fa; color: #40566b; font-size: 10px; }
@@ -500,5 +506,15 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important;
+  }
+}
+
+/* Écran bas ou zoomé : la fenêtre défile déjà, ses listes s’y déplient au lieu d’ajouter leur propre barre. */
+@media (max-height: 780px) {
+  .dialog :is(.archive-library-list, .account-session-list, .inbox-list, .inbox-groups, .org-chart-relations ul, .office-import-preview ol, .share-members ul,
+    .admin-chosen, .card-table-scroll, .timeline-milestone-list, .departure-boards, .mural-choices, .share-list-lines, .directory-groups-list, .access-request-list,
+    .organization-retention-inventory ul, .classification-level-list, .board-group-grants-list, .excel-import-preview, .workspace-person-list, .workspace-audit-list) {
+    max-block-size: none;
+    max-height: none;
   }
 }

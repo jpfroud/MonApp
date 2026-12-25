@@ -18,7 +18,7 @@
 .tool-panel__header { display: flex; min-height: 50px; flex: none; align-items: center; justify-content: space-between; padding: 8px 8px 0 18px; }
 .tool-panel__header h2 { font-size: 17px; font-weight: 720; letter-spacing: -.015em; }
 .tool-panel__hint { flex: none; padding: 0 18px 12px; color: #566a7b; font-size: 13px; line-height: 1.4; }
-.tool-panel__body { min-height: 0; flex: 0 1 auto; padding: 2px 18px 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.tool-panel__body { position: relative; min-height: 0; flex: 0 1 auto; padding: 2px 18px 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
 .tool-panel__tabs { display: flex; flex: none; padding-inline: 18px; margin-block-end: 12px; box-shadow: inset 0 -1px #e1e8ee; }
 .tool-panel__tabs button { display: grid; min-height: 40px; flex: 1; justify-items: center; align-content: center; gap: 4px; padding: 6px 4px 8px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #566a7b; font-size: 12px; font-weight: 620; }

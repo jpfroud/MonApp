@@ -126,10 +126,11 @@ import RefusedText from './facilitation/RefusedText';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
 import { useVoting } from './facilitation/use-voting';
-import { memberVoting, requestVoting, VotingRequestError, type VotingResults as VotingSessionResults } from './facilitation/voting-api';
+import { useShownVotes, useVoteMarks } from './facilitation/use-shown-votes';
+import { memberVoting } from './facilitation/voting-api';
+import { votedPicture } from './facilitation/voted-picture';
 import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
-import VotingSteps from './facilitation/VotingSteps';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
 import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
@@ -140,7 +141,7 @@ import { scatteredPlace } from './facilitation/scattered-place';
 import { opensEmpty, usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
 import { voteMenuActions } from './facilitation/vote-menu';
-import VotingSetup, { type VotingDraft } from './facilitation/VotingSetup';
+import VotingSetup, { VotingSetupWindow, type VotingDraft } from './facilitation/VotingSetup';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import FacilitatorV3ReleasePanel from './FacilitatorV3ReleasePanel';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
@@ -273,7 +274,7 @@ import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { useUnaimedLanding } from './use-unaimed-landing';
 import { usePastingPoint } from './use-pasting-point';
-import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget, settleInCanvas } from './canvas-bounds';
 import { drawingChoiceFields, withoutHandRoute } from './drawing-choices';
 import { turnedAngle, type TurnedPlace } from './turn-selection';
 import { TurnDialog, turnableObjects, turnLabel } from './TurnDialog';
@@ -5383,6 +5384,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
+  // Le vote lancé d’ici est ouvert : son réglage a fini de servir, même si la réponse tarde ou s’est perdue.
+  useEffect(() => { if (voting.launched) setFacilitation(current => current?.tool === 'voting' ? undefined : current); }, [voting.launched]);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision,
     returnObjects: objects => setHeldImages(held => holdImages(held, objects)) });
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
@@ -5458,50 +5461,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
-  const [votingResults, setVotingResults] = useState<{ id?: string }>();
-  const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
-  const showVotes = ({ id, name, voters, entries }: Pick<VotingSessionResults, 'id' | 'name' | 'voters' | 'entries'>) =>
-    setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });
-  async function showLatestVotes() {
-    const last = voting.state?.last;
-    if (!last) return;
-    try { showVotes((await requestVoting<{ session: VotingSessionResults }>({ ...votingAccess, path: `${votingAccess.path}/${last.id}` }, AbortSignal.timeout(8_000))).session); }
-    catch (failure) { setNotice(errorText(failure)); }
-  }
+  const votes = useShownVotes({ access: accessLost || loggingOut ? null : votingAccess, voting, changes: votingChanges, spread: 120,
+    memory: { storage: 'local', key: `monapp:hidden-votes:${user.id}:${board.id}` }, stayOnBoard: presenting, say: setNotice });
   useEffect(() => {
     votingChanged.current = () => {
       voting.changed();
       setVotingChanges(count => count + 1);
     };
   }, [voting.changed]);
-  // Les totaux affichés, parfois ceux d’un vote plus ancien, partent avec le vote que l’animation efface : ils se vérifient à chaque
-  // signal, et dès leur arrivée car le vote a pu être effacé pendant leur lecture. Une panne retente, un signal plus récent remplace.
-  const shownVotesId = shownVotes?.id;
-  useEffect(() => {
-    if (!shownVotesId) return;
-    const controller = new AbortController();
-    let delay = 1_000;
-    let timer = window.setTimeout(verify, Math.random() * 120);
-    function verify() {
-      requestVoting<unknown>({ ...votingAccess, path: `${votingAccess.path}/${shownVotesId}` }, controller.signal).catch(failure => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof VotingRequestError && [401, 403, 404].includes(failure.status)) setShownVotes(shown => shown?.id === shownVotesId ? undefined : shown);
-        else {
-          timer = window.setTimeout(verify, delay);
-          delay = Math.min(30_000, delay * 2);
-        }
-      });
-    }
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [votingAccess, shownVotesId, votingChanges]);
-  // Un nouveau vote remplace les totaux affichés du précédent.
-  useEffect(() => { if (voting.round?.id) setShownVotes(undefined); }, [voting.round?.id]);
-  const voteMarks = useMemo(() => {
-    if (!voting.joined) return voting.round ? undefined : shownVotes?.counts;
-    const counts = new Map<string, number>();
-    for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
-    return counts;
-  }, [voting.joined, voting.round, voting.mine, shownVotes]);
+  const voteMarks = useVoteMarks(voting, votes.shown?.entries);
   // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
   useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
@@ -16037,8 +16005,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         });
         if (cursorChatPrivate.current) { void holdLocalImages(files, point); return; }
         if (!images.length || !stillCurrent()) return;
-        const { made: placements, show } = landing.land(point, at => placeImageDropBatch(images, at), made => made);
+        const { made, show } = landing.land(point, at => placeImageDropBatch(images, at), all => all);
         const latestBounds = declaredCanvasBoundsRef.current;
+        const placements = latestBounds ? settleInCanvas(made, latestBounds) : made;
         if (latestBounds && placements.some(image => !canvasBoundsContainTarget(latestBounds, image))) {
           setNotice(t('Toutes les images doivent tenir dans le canevas. Déposez-les plus près du centre.'));
           return;
@@ -21241,7 +21210,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ]] },
       { label: t('Atelier'), items: [
         [
-          voting.available && { label: votingTitles.results, run: () => setVotingResults({}) },
+          voting.available && { label: votingTitles.results, run: () => votes.openPage() },
           { label: workshopTitles.vote, run: () => openWorkshop('vote') },
           { label: workshopTitles.activities, run: () => openWorkshop('activities') },
         ],
@@ -21280,7 +21249,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { label: facilitationTitles.private, icon: <VenetianMask size={16}/>, run: () => openFacilitationTool('private', trigger) },
       { label: t('Vote'), icon: <Vote size={16}/>, ...(voting.available ? { submenu: [
         { label: votingTitles.setup, icon: <Vote size={16}/>, run: () => openFacilitationTool('voting', trigger) },
-        { label: votingTitles.results, icon: <ChartColumn size={16}/>, run: () => setVotingResults({}) },
+        ...voteActions(true),
         { label: workshopTitles.vote, icon: <MessageCircle size={16}/>, run: () => openWorkshop('vote') },
       ] } : { run: () => openWorkshop('vote') }) },
       { label: t('Verrouillage'), icon: <Lock size={16}/>, submenu: [
@@ -21293,8 +21262,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** « Vote » de qui n’anime pas : les résultats et les totaux, rien qui lance ou termine. */
-  const voteActions = (): BoardContextAction[] => voteMenuActions({ finished: Boolean(voting.state?.last), open: Boolean(voting.round), shown: Boolean(shownVotes),
-    openResults: () => setVotingResults({}), show: () => void showLatestVotes(), hide: () => { setShownVotes(undefined); voting.dismissEnded(); } });
+  const voteActions = (manages = false): BoardContextAction[] => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown),
+    openResults: () => votes.openPage(), show: () => votes.show(), hide: votes.hide, ...(manages && { title: votingTitles.results, remove: votes.openRemoval }) });
   const readsVotes = !facilitating && voting.available;
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
@@ -21603,7 +21572,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
-        {facilitation && (facilitating || facilitation.live) && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
+        {facilitation?.tool === 'voting' && facilitating && !loggingOut && !accessLost && <VotingSetupWindow title={facilitationTitles.voting} close={() => closeFacilitation(true)}>
+          <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
+              blocked={voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
+              start={round => void voting.perform(round).then(started => {
+                if (!started) return;
+                handlePresence(null);
+                onSelection([]);
+                closeFacilitation(false);
+                focusBoardSurface();
+              })}/>
+        </VotingSetupWindow>}
+        {facilitation && facilitation.tool !== 'voting' && (facilitating || facilitation.live) && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
           align={facilitation.live ? 'center' : compactBoard ? 'end' : 'start'} close={closeFacilitation}>
           {facilitation.tool === 'timer' ? <TimerCard facilitator={facilitating} shared={sync.facilitation} live={workshopTimer} boardId={board.id} accountId={user.id}
             close={() => {
@@ -21613,16 +21593,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             : facilitation.tool === 'private' ? <PrivateSetup mode={privateMode} active={privateRoundActive} canStart={canEdit && status === 'live'}
               blocked={voting.round ? t('Terminez le vote avant de lancer le mode privé.') : undefined}
               started={() => { closeFacilitation(false); focusBoardSurface(); }}/>
-            : facilitation.tool === 'voting' ? <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
-              blocked={voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
-              start={round => void voting.perform(round).then(started => {
-                if (!started) return;
-                handlePresence(null);
-                onSelection([]);
-                setShownVotes(undefined);
-                closeFacilitation(false);
-                focusBoardSurface();
-              })}/>
             : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={toolsDraft ?? workshopTools} busy={Boolean(toolsDraft)} tools={participantTools} change={queueWorkshopTools}
               canSet={facilitating && canEdit && status === 'live'}/> : <p className="field-hint">{t('Ce réglage n’est pas disponible pour le moment.')}</p>
               : <>{boardLockScope ? <LockCard key={boardLockScope} locked={facilitation.tool === 'lock'} read={boardLockObjects} selectedIds={selectedIds}
@@ -21635,7 +21605,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </FacilitationWindow>}
         {barMenu && <BoardContextMenu anchor={barMenu.anchor} align={barMenu.id === 'facilitate' ? 'start' : 'end'} close={closeBarMenu}
           label={{ facilitate: t('Animer'), vote: t('Vote'), help: t('Aide'), account: t('Mon compte'), overflow: t('Plus de commandes') }[barMenu.id]}
-          actions={{ facilitate: facilitateActions, vote: voteActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
+          actions={{ facilitate: facilitateActions, vote: () => voteActions(), help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
       </div>
     </header>
     <main className="work-area" aria-label={presenting ? t('Présentation de {name}', { name: board.name }) : t('Tableau {name}', { name: board.name })}>
@@ -21841,21 +21811,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
-          objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
-          steps={shownVotes && !presenting && <VotingSteps access={votingAccess} current={shownVotes.id} changes={votingChanges} show={showVotes}/>}
-          openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
+          objects={withoutCovered(objects, coveredSteps.hidden)} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
+          openResults={votes.openPage}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
         {privateRoundActive && !loggingOut && !accessLost && !presenting && canEdit && !privateMode.editingId && <PrivateNoteBar mode={privateMode} focusCanvas={focusBoardSurface}/>}
-        {votingResults && !loggingOut && !accessLost && <VotingResults access={votingAccess} changes={votingChanges} initialId={votingResults.id} canManage={facilitating} voteOpen={Boolean(voting.round)}
-          exists={id => Boolean(getProjectedObject(sync, id))} close={() => { setVotingResults(undefined); voting.dismissEnded(); }}
+        {votes.page && !loggingOut && !accessLost && <VotingResults key={votes.page.id ?? ''} access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canManage={facilitating} voteOpen={Boolean(voting.round)}
+          exists={id => Boolean(getProjectedObject(sync, id))} covered={id => coveredSteps.hidden.has(id)} close={votes.closePage}
+          picture={id => votedPicture(canvasModule, withoutCovered(objects, coveredSteps.hidden), id, scene.richTextFormats, tagColors)}
           show={results => {
-            showVotes(results);
-            setVotingResults(undefined);
+            votes.choose(results);
+            votes.closePage();
             command('fit');
           }}
-          locate={id => { setVotingResults(undefined); if (selectAndCenter(id)) setTool('select'); }}
+          locate={id => { votes.closePage(); if (selectAndCenter(id)) setTool('select'); }}
           remove={id => voting.perform({ action: 'delete', id }).then(removed => {
-            if (removed && shownVotes?.id === id) setShownVotes(undefined);
+            if (removed) votes.refresh();
             return removed;
           })}/>}
         {coverAreaMode === 'pick' && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
@@ -22927,7 +22897,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...Object.entries(workshopTitles)
         .map(([section, label]) => ({ icon: 'people' as const, label,
           action: () => openWorkshop(section as WorkshopSection) })),
-      ...(voting.available ? [{ icon: 'people' as const, label: votingTitles.results, action: () => setVotingResults({}) }] : []),
+      ...(voting.available ? [{ icon: 'people' as const, label: votingTitles.results, action: () => votes.openPage() }] : []),
       ...(canGather ? [{ icon: 'people' as const, label: t('Rassembler les participants ici'), words: t('suivre vue'), unavailable: followBlocked ?? (peers.length ? undefined : t('Personne d’autre n’est sur le tableau.')),
         action: () => requestFocus('gather') }] : []),
       ...(facilitating && canComment ? [{ icon: 'spark' as const, label: t('Lancer des confettis'), words: t('feter celebrer'), unavailable: status === 'live' ? undefined : t('Attendez la connexion au tableau.'),

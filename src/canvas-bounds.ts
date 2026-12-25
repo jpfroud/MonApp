@@ -70,6 +70,13 @@ export function canvasAroundContent(objects: readonly BoardObject[], { width, he
   return centered(middle(tight(kept) ?? kept[0]));
 }
 
+/** Ramène dans le canevas ce que les arrondis de calcul en font sortir, d’un écart invisible ; un vrai dépassement reste. */
+export function settleInCanvas<Item extends Rectangle>(items: readonly Item[], bounds: Rectangle): Item[] {
+  const hair = 1e-6;
+  const settle = (value: number, from: number, to: number) => value < from && value > from - hair ? from : value > to - hair && value < to + hair ? to - hair : value;
+  return items.map(item => ({ ...item, x: settle(item.x, bounds.x, bounds.x + bounds.w - item.w), y: settle(item.y, bounds.y, bounds.y + bounds.h - item.h) }));
+}
+
 export function canvasBoundsContainTarget(bounds: Rectangle, target: Rectangle): boolean {
   return canvasBoundsContainPoint(bounds, target) && canvasBoundsContainPoint(bounds, { x: target.x + target.w, y: target.y + target.h });
 }

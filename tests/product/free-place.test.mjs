@@ -3,7 +3,8 @@ import test from 'node:test';
 import { freePlace } from '../../src/free-place.ts';
 import { placeInGrid } from '../../src/actions/create-many.ts';
 import { createUnaimedLanding } from '../../src/use-unaimed-landing.ts';
-import { places } from '../../src/canvas-bounds.ts';
+import { canvasBoundsContainTarget, places, settleInCanvas } from '../../src/canvas-bounds.ts';
+import { placeImageDropBatch } from '../../src/board-files.ts';
 import { unaimedPlace } from '../../src/unaimed-place.ts';
 
 const box = (x, y, w = 100, h = 100) => ({ x, y, w, h });
@@ -90,13 +91,14 @@ test('sous la souris, un contenu ne cache jamais son original ni la copie d’av
   const view = box(-400, -400, 800, 800);
   const wanted = box(-50, -50);
   const aimed = (objects, at = wanted, more = {}) => unaimedPlace(objects, at, { view, aimed: true, ...more });
+  const copied = (objects, at) => aimed(objects, at, { lines: [at] });
   // Une copie de flèche, même toute droite, s’écarte de la première ; les autres traits ne gênent pas.
   for (const line of [box(-50, -50, 200, 120), box(-50, -50, 200, 0), box(-50, -50, 0, 200)]) for (const type of ['arrow', 'line']) {
     const first = { id: 'f', type, text: '', ...line };
     const [shown] = places([first]);
-    const place = aimed([first], shown);
+    const place = copied([first], shown);
     assert.ok(Math.hypot(place.x - shown.x, place.y - shown.y) > 1, type);
-    assert.deepEqual(aimed([{ ...first, w: line.w + 90 }], shown), { x: shown.x, y: shown.y });
+    assert.deepEqual(copied([{ ...first, w: line.w + 90 }], shown), { x: shown.x, y: shown.y });
   }
   // Un objet ou une zone bien plus grands reçoivent la copie, zone comprise ; de même taille, ils l’écartent.
   const area = { id: 'z', type: 'frame', text: '', ...box(-300, -300, 600, 600) };
@@ -106,6 +108,41 @@ test('sous la souris, un contenu ne cache jamais son original ni la copie d’av
   // Vue tout entière dans l’original.
   const huge = box(-900, -900, 1800, 1800);
   assert.ok(!overlaps({ ...huge, ...aimed([{ id: 'r', type: 'rect', text: '', ...huge }], huge) }, huge));
+});
+
+test('des flèches collées ensemble, deux fois sans bouger, ne se cachent pas', () => {
+  const limit = box(-1000, -1000, 2000, 2000);
+  for (const make of ['underMouse', 'unaimed']) {
+    const scene = [];
+    const landing = createUnaimedLanding(() => ({ objects: () => scene, covers: () => [], view: () => limit, limit: () => limit, spacing: () => 0, show: () => {} }));
+    const lay = () => landing.land(landing[make]({ x: 0, y: 0 }), at => [
+      { id: 'a', type: 'arrow', text: '', ...box(at.x - 150, at.y - 50, 120, 0) }, { id: 'b', type: 'arrow', text: '', ...box(at.x + 30, at.y + 50, 120, 0) }], made => made).made;
+    const first = lay();
+    scene.push(...first);
+    const second = lay();
+    for (const a of first) for (const b of second) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 1, make);
+  }
+});
+
+test('un objet de la taille d’une liaison garde sa place', () => {
+  const arrow = { id: 'f', type: 'arrow', text: '', ...box(-50, -50) };
+  const [wanted] = places([arrow]);
+  assert.deepEqual(unaimedPlace([arrow], wanted, {}), { x: wanted.x, y: wanted.y });
+});
+
+test('des images ramenées au bord du canevas y tiennent malgré les arrondis', () => {
+  let strict = 0;
+  for (let index = 20; index <= 2000; index += 1) {
+    const limit = box(-index * 1.37, -300, index * 2.74 + 200, 600);
+    const image = { id: 'i', type: 'image', text: '', ...box(0, 0, 100 + index * 0.1, 80) };
+    const landing = createUnaimedLanding(() => ({ objects: () => [], covers: () => [], view: () => limit, limit: () => limit, spacing: () => 0, show: () => {} }));
+    const { made } = landing.land(landing.underMouse({ x: limit.x + limit.w + 37.3, y: 0 }), at => placeImageDropBatch([image, { ...image, id: 'j', w: 60 }], at), all => all);
+    if (made.some(place => !canvasBoundsContainTarget(limit, place))) strict += 1;
+    assert.ok(settleInCanvas(made, limit).every(place => canvasBoundsContainTarget(limit, place)));
+  }
+  assert.ok(strict > 0, 'aucun arrondi rencontré');
+  // Une image vraiment dehors le reste.
+  assert.equal(settleInCanvas([{ id: 'k', ...box(960, 0) }], box(0, 0, 1000, 500))[0].x, 960);
 });
 
 test('un contenu plus grand qu’une zone se pose à côté d’elle au lieu de la cacher', () => {

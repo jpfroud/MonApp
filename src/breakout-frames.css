@@ -19,7 +19,6 @@
 .breakout-list {
   display: grid;
   gap: 7px;
-  max-height: 27dvh;
   margin: 0;
   padding: 2px;
   overflow: auto;

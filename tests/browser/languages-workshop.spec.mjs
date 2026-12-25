@@ -71,7 +71,10 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await expect(round).toHaveCount(0);
 
     await run(page, 'Start a voting session');
+    await button(page, 'One more vote').click();
     await button(page, 'Start the voting session').click();
+    await seen('vote-invitation-animation');
+    await button(page, 'Start voting').click();
     const vote = page.getByRole('region', { name: 'Voting session in progress', exact: true });
     const context = await browser.newContext({ viewport: page.viewportSize(), reducedMotion: 'reduce' });
     const member = await context.newPage();
@@ -81,8 +84,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await expect(button(member, 'Start voting')).toBeVisible();
     await reads(member, [...own, 'Bo Reed']);
     await shoot(member, 'vote-invitation');
-    await context.close();
     await expect(vote).toContainText('votes left');
+    await expect(vote).toContainText('2 people are still voting');
     await seen('vote');
     await button(vote, 'Vote from a list').click();
     await button(page, 'Vote for “Alpha”').click();
@@ -90,12 +93,14 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await page.keyboard.press('Escape');
     await button(vote, 'End').click();
     const ending = page.getByRole('dialog', { name: 'End the voting session?', exact: true });
-    await expect(ending).toContainText('1 voter so far.');
+    await expect(ending).toContainText('1 other person still has votes to place.');
     await seen('vote-fin');
     await button(ending, 'End').click();
     await expect(page.getByRole('dialog', { name: 'Voting session results' })).toBeVisible();
     await seen('vote-classement');
     await page.keyboard.press('Escape');
+    await expect(button(page, 'Hide votes')).toBeVisible();
+    await context.close();
 
     await run(page, 'Timer');
     await button(page, 'Start the timer').click();
