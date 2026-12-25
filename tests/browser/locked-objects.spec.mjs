@@ -88,7 +88,8 @@ test('le cadre prend les objets verrouillés et montre leurs cadenas pendant le 
   await bar.getByRole('button', { name: /^Déverrouiller/u }).click();
   await expect.poll(() => locks(page, id)).toEqual({ Un: false, Deux: false, Trois: false });
   await expect(page.getByRole('button', { name: 'Gras', exact: true })).toBeVisible();
-  expect(await shown()).toEqual([false, false, false]);
+  // Le canevas se redessine à l’image qui suit la barre.
+  await expect.poll(shown).toEqual([false, false, false]);
   await undo(page);
   await expect.poll(() => locks(page, id)).toEqual({ Un: true, Deux: true, Trois: true });
   await page.keyboard.press('Escape');

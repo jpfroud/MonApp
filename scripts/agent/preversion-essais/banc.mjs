@@ -53,7 +53,7 @@ export async function secureFront(target) {
       outgoing.writeHead(answered.statusCode, answered.headers);
       answered.pipe(outgoing);
     });
-    relay.on('error', () => outgoing.destroy());
+    relay.on('error', error => { note('relais coupé', `${incoming.method} ${incoming.url} ${error.code}`); outgoing.destroy(); });
     incoming.pipe(relay);
   });
   front.on('upgrade', (incoming, socket, head) => {

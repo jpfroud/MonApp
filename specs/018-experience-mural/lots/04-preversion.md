@@ -8,6 +8,69 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Dixième préversion : `4b484701`, 25 décembre 2026
+
+**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. **Elle remplace `aa058e7f` sur place, données gardées** : même base, mêmes étapes de schéma, mêmes scripts d’installation.
+
+**Où est l’image.** [Passe 51836815813](https://github.com/jpfroud/MonApp/actions/runs/51836815813), artefact 17867867807, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:591c7b32990ada369c14909c88190f2941cf139babe140a6ef4f9ae081a52f0b`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `aa058e7f`** : lots 77 (vote refait, fenêtres à une seule barre de défilement, laser plus fluide), 79 (recette à la main), 81 (texte à l’échelle des post-it, étirement libre de plusieurs formes), et trois ajouts du lot 80 pour le retour depuis la onzième. Aucune option éteinte n’a été allumée.
+
+**Cinq gels.** `f280b332` avait deux rouges, les mêmes sous les trois moteurs. `6fc893c6` les corrige, sans toucher au produit : image comparée fichier par fichier, mêmes droits, quatre relevés de construction seulement diffèrent. `f9a05019` rétablit une question avant de terminer un vote à moins de trois votants : seuls l’interface du vote et son aide changent, donc `dist` dans l’image. `8847ed90` ne corrige qu’un essai. Son image a les mêmes fichiers et les mêmes droits que celle de `f9a05019`, aux quatre relevés de construction près. `4b484701` corrige un vrai défaut trouvé par sa passe : une flèche perdue juste après un déverrouillage. Dans l’image, seuls l’interface (`dist`) et les relevés de construction changent, avec les mêmes droits. Joués sur la dernière image et son ZIP : `image.sh`, `guide.sh`, `guide-windows`, `script-windows versions`, `script-kubernetes` à un et plusieurs pods, `neuf`, `suite`, `postgres`, `https-postgres.sh`, `visiteur-modele`, `visiteur-sso`, `deux-langues` sous trois moteurs. Sur `f280b332` seulement : `epreuves.sh`.
+
+### CI depuis `f280b332`
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `shape-rotation:24`, trois moteurs | Essai périmé : il tirait un post-it par le côté ; depuis le lot 81, un post-it garde ses proportions et n’a de poignées qu’aux coins | `6fc893c6` : tiré par un coin, proportions et coin opposé vérifiés |
+| `tag-colors:227`, trois moteurs | Essai périmé : depuis le lot 81, les étiquettes suivent l’échelle du post-it, et « Client » se lit sans survol | `6fc893c6` : survols placés sur les étiquettes à leur nouvelle taille |
+| `first-steps:461`, trois moteurs, sur `f9a05019` | Essai manqué au troisième gel : seule à voter, il terminait en un clic | `8847ed90` : il répond à la question |
+| `slow-gestures:68`, WebKit, sur `8847ed90` | **Vrai défaut**, plus ancien que ce lot. Entre la réponse du serveur, ou le message du direct, et leur affichage, la page oubliait le verrou qui venait de changer : la flèche faisait défiler la vue. La relecture a trouvé le même oubli pour un éditeur qui déverrouille un seul objet, pendant toute la confirmation | `4b484701` : la flèche attend son tour. Trois essais, rouges avant et verts après sous les trois moteurs ; un quatrième vérifie que le déverrouillage par une autre personne ne retient pas la flèche |
+| Partie WebKit 6, sur `8847ed90` | Coupée à 60 minutes, tous ses essais verts, 13 secondes trop tard : les essais ajoutés par le lot 77 l’avaient allongée | `4b484701` : parties rééquilibrées d’après les durées mesurées, 40 minutes chacune ; mêmes essais, même limite |
+
+**Vu en local, hors de la passe** : `locked-objects:65`, une fois sous WebKit. L’essai lisait le canevas une seule fois, avant l’image qui suit la barre ; l’écran final était juste. Il attend maintenant ce dessin, dans un commit qui suit le gel.
+
+### Contrôles de `4b484701`
+
+- *Passe complète* [`51836627732`](https://github.com/jpfroud/MonApp/actions/runs/51836627732), **entièrement verte du premier coup** : 2 895 parcours réussis sous Chromium, 2 857 sous Firefox, 2 859 sous WebKit, aucun échec ; 3 803 essais du serveur réussis, cinq écarts attendus, 58 non joués.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Neuvième → dixième, Kubernetes, plusieurs pods*, depuis le vrai ZIP : mise à jour (562 lectures, 117 tableaux créés), retour (461 et 97), nouvelle mise à jour (447 et 94), démonstration (537 et 112) : **0 refus**, 0,4 s sans réponse au plus ; désinstallation puis reprise, mêmes données.
+- *Neuvième → dixième, Kubernetes, un pod* : mise à jour, retour, nouvelle mise à jour : 8,7, 7,0 et 8,0 s sans réponse au plus ; désinstallation puis reprise, mêmes données.
+- *Neuvième → dixième, Docker* : `script-windows versions`, avec retour et reprise. `neuf`, `suite` (depuis la vraie huitième) et `guide-windows` : réussis.
+- *120 personnes*, `epreuves.sh` avec `SUIVANTE=canevif:recette-aa058e7`, sur `f280b332` : 25 353 écritures confirmées, 0 perdue, 0 doublée ; 0 refus pendant le passage à la neuvième et le retour à la dixième ; 22,6 s d’attente au plus (pod isolé).
+- *Séance à deux langues* : Chromium aux deux largeurs, Firefox et WebKit ; captures du vote regardées. `postgres.mjs`, `https-postgres.sh`, `visiteur-modele`, `visiteur-sso`, `guide.sh` : réussis.
+- *Séance Firefox, une coupure sans cause trouvée* : une lecture faite par le banc a reçu `ECONNRESET`, pendant que deux autres essais tournaient. 18 séances rejouées, dont 15 sous charge : toutes réussies, sans arrêt anormal du serveur. L’hypothèse d’une connexion restée inactive n’a pas pu être reproduite. Le relais HTTPS du banc écrit maintenant l’erreur qu’il reçoit : relire « relais coupé » si cela revient.
+- *Fin de vote* : 40 parcours sur 40 en local sur chacun des trois moteurs.
+- *ZIP seul* : empreintes justes, les quatre modules se lisent, les six installations Kustomize se rendent. Les Compose du ZIP sont joués par les essais Docker.
+
+### Relecture de sécurité
+
+Par un agent, dans le code serveur, visiteurs, votes et Compose changé depuis `aa058e7f` : **rien de bloquant ni d’important**. Trois défauts mineurs :
+
+- « Terminer » clôturait sans prévenir à un ou deux votants : corrigé par `f9a05019`, essais à zéro, un, deux et trois votants.
+- TM-047 et l’ADR-0003 (point 4) décrivent l’ancien compte des votants ; le serveur compte maintenant tout bulletin déposé, objets supprimés compris. TM-061 ne dit pas qu’un lien en lecture apprend qu’un vote est ouvert. Il en reste un cas : trois personnes votent, un éditeur supprime les objets choisis par deux d’entre elles, et « Terminer » clôt sans prévenir. À reprendre après la préversion.
+- `board-call-relay-supervisor.mjs` ne refuse pas les nouveaux noms de réglages (lot 80) : sans effet dans cette préversion, sauf retour depuis la onzième avec le relais d’appels.
+
+À mesurer aussi : chaque lien en lecture relit les votes toutes les 4 s ; par calcul, environ 400 pages derrière une même adresse épuiseraient le quota.
+ **La relecture humaine reste à faire.**
+
+### Décisions prises en autonomie
+
+| Choix | Raison | Retour arrière |
+|---|---|---|
+| Nouveau gel pour deux essais, sans toucher au produit | Une passe rouge ne sert pas de gel ; le comportement est celui que demande le lot 81 | Revenir à `f280b332`, dont l’image est gardée |
+| À un ou deux votants, « Terminer » prévient de nouveau avant de clore ; à partir de trois, un seul clic | Décidé par la session de pilotage : le lot 77 l’avait retiré quand tous ont fini, alors que l’accord écrit du propriétaire (ADR-0003, point 6) le demande toujours | Retirer `fewVoters` de `ask`, dans `VotingBar.tsx`, avec l’accord du propriétaire |
+| Cinquième gel pour la flèche perdue | La trace montre une vraie perte pour la personne, pas une attente mal réglée | Revenir à `8847ed90`, dont l’image est gardée |
+| Parties des navigateurs rééquilibrées, limite de 60 minutes gardée | La plus longue la dépassait | Remettre les anciens poids dans `product.yml` |
+| `epreuves.sh` accepte `SUIVANTE` | Éprouver à 120 personnes le passage entre deux vraies versions, pas une copie | Ne pas donner `SUIVANTE` |
+| `pannes`, `coupures` et `remises` non rejoués | Scripts Windows et déploiements inchangés depuis `aa058e7f`, où ils étaient réussis | Les lancer sur le paquet, comme à l’étape 4 |
+
+### Limites
+
+- **Non rejoués** : un vrai Windows, Docker Desktop, OpenShift entre ces deux versions, plusieurs nœuds, un vrai Safari, un vrai téléphone, un vrai modèle d’IA, un vrai fournisseur d’identité, un appel de groupe.
+- **Ajout automatique d’un pod sous la charge** : non rejoué. Réussi à la neuvième en 59 s, fichiers inchangés ; ici, le serveur de mesures du cluster d’essai ne répondait pas, cause non trouvée. Le reste d’`epreuves.sh` a été joué.
+- **Image de PostgreSQL** : ses failles restent inconnues, comme pour la neuvième.
+
 ## Neuvième préversion : `aa058e7f`, 25 décembre 2026
 
 **Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. Première sur PostgreSQL : elle part d’une base vide, selon son accord A-023, et laisse la huitième et ses données en place.
@@ -39,7 +102,7 @@ Tout rouge a été lu.
 
 ### Contrôles de `aa058e7f`
 
-- *Passe complète* [`51772311495`](https://github.com/jpfroud/MonApp/actions/runs/51772311495), **entièrement verte** : 2 856 parcours réussis sous Chromium, 2 819 sous Firefox, 2 821 sous WebKit, aucun échec ; 3 773 essais du serveur réussis, cinq écarts attendus ([liste](../../../tests/postgres/ecarts.mjs)), 58 non joués.
+- *Passe complète* [`51772311495`](https://github.com/jpfroud/MonApp/actions/runs/51772311495), **entièrement verte du premier coup** : 2 856 parcours réussis sous Chromium, 2 819 sous Firefox, 2 821 sous WebKit, aucun échec ; 3 773 essais du serveur réussis, cinq écarts attendus ([liste](../../../tests/postgres/ecarts.mjs)), 58 non joués.
 - *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
 - *Windows et Docker*, PowerShell 7 sous Linux : `guide-windows.mjs` (les dix blocs du guide) et `script-windows.mjs` : `neuf` 19 contrôles, `suite` (depuis la vraie huitième, retour, reprise) 28, `versions` (étapes 0002 à 0005) 3, `pannes` 36 (32 pannes), `coupures` 36 (32 coupures), `remises` 13.
 - *Windows et Kubernetes*, même PowerShell, cluster kind : `script-kubernetes.mjs`, nouveau. **La mise à jour entre deux versions PostgreSQL y est jouée pour la première fois.** À un pod, étapes 0002 à 0005 ajoutées ; de 15 à 25 s sans réponse selon la charge de la machine, puis 7 à 9 s aux retours. À deux pods, étape 0005 ajoutée, retour, démonstration : **aucun refus** sur 1 867 lectures et 392 tableaux créés, 0,3 s sans réponse au plus. Désinstallation puis reprise : mêmes données.
@@ -100,7 +163,7 @@ Chaque étape du lot 44 et le lot 78 ont eu la leur, par des agents, dans le cod
 
 ### Contrôles de `52b40a9d`
 
-- *Passe complète* [`51691819358`](https://github.com/jpfroud/MonApp/actions/runs/51691819358), **entièrement verte** : Chromium 2 823 réussis, 0 échec, 3 non joués ; Firefox 2 787, 0 et 39 ; WebKit 2 789, 0 et 37. Serveur : 3 668, 0 et 68.
+- *Passe complète* [`51691819358`](https://github.com/jpfroud/MonApp/actions/runs/51691819358), **entièrement verte du premier coup** : Chromium 2 823 réussis, 0 échec, 3 non joués ; Firefox 2 787, 0 et 39 ; WebKit 2 789, 0 et 37. Serveur : 3 668, 0 et 68.
 - *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
 - *Retours* : 106 essais sur sept versions, 95 conformes, aucune erreur de page. Les onze autres sont attendus. Sept supposent une version qui ignore des contenus qu’elle connaît : `retour-lots`, `retour-consignes` et `retour-verrous … terminee` vers `c2e490e9` et `7d206f30`, `retour-lots` vers `7fd81eda`. Quatre cherchent un modèle publié sous une version qui n’en a pas : `retour-recadrage` vers `63cd2828` et les trois plus anciennes.
 - *Bascules* : 24 remplacements avec quatre versions, dans les deux sens, 13 892 demandes, **aucun refus**, coupure de la liaison en direct de 289 ms au plus.
@@ -374,7 +437,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la neuvième, `aa058e7f`, plus haut.
+Modèle à suivre : la dixième, `4b484701`, plus haut.
 
 1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -401,12 +464,13 @@ Modèle à suivre : la neuvième, `aa058e7f`, plus haut.
    - Chaque commande sort avec 0. Un seul essai Windows à la fois : ils partagent le port 8443, et comptent les conteneurs `canevif`.
    - `script-kubernetes.mjs` demande un cluster kind dont le contexte s’appelle `docker-desktop`, avec l’image de PostgreSQL déjà copiée. `epreuves.sh` fabrique le sien, et demande la commande `ip` (paquet `iproute2`).
    - Pour kind, prendre `kindest/node:v1.34.3`.
+   - `SUIVANTE=canevif:recette-<sha7 d’avant>`, donné à `prepare` et à `joue`, fait passer `epreuves.sh` d’une vraie version à l’autre : « mise-a-jour » revient à l’ancienne, « retour » ramène à la nouvelle.
    - Vers une version sur SQLite, seul le retour à l’ancienne installation s’éprouve : aucune donnée ne passe d’une base à l’autre. Les essais de bascule et `deux-images.mjs` ne servent plus.
 5. **Vérifier le ZIP seul.** Sur ses seuls fichiers : chaque module `.mjs` se charge, chaque Compose et chaque surcouche se rendent.
 6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes.
 7. **Pousser ensemble** le guide, `controles-preversion.md`, `page-preversion.md`, la ligne EXC-02 et `PREVERSION_COMMIT`, égal à `PREVERSION_SUIVANTE`. Vérifier d’abord avec `preparer.mjs` en local, sans rien publier. Le propriétaire appuie ensuite sur [son bouton](../../../docs/operations/bouton-preversion.md). Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, tous deux jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, `8847ed90` : artefact 17864995084, tous trois jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
