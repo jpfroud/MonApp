@@ -44,13 +44,16 @@ Ajoutés après la réponse du pilotage : `use-pasting-point.ts` et `unaimed-pla
 
 Relecture par `enterprise-security-reviewer` : aucun bloquant. Corrigés : annuler après `Tab` vidait la note d’avant ; note privée ouverte au-delà d’un canevas borné ; `Ctrl+A` pendant un vote ou un déplacement.
 
+Seconde relecture, par `enterprise-reviewer`, sur ces ajouts : aucun bloquant, deux importants, six mineurs, tous corrigés. Une flèche collée deux fois se cachait sous elle-même ; plusieurs images collées, souris dans la marge d’un canevas borné, se perdaient sans message. Mineurs : zone collée dans une grande zone, fichier collé sous la souris, souris sur sa propre note privée, vue des visiteurs, original plus grand que la vue, note privée en bas du canevas.
+
 ## Essais
 
-- Neuf fichiers touchés, dernière version, trois moteurs : Chromium 72 réussis ; Firefox 68, 4 non joués ; WebKit 69, 3 non joués. Un essai de `external-board-paste`, mal écrit, a été corrigé puis rejoué dans les trois.
-- Voisins du collage, sous Chromium : 37 fichiers, 413 réussis.
-- Avant ces ajouts, 21 fichiers sous trois moteurs : 13 échecs sous WebKit, machine chargée ; les sept fichiers concernés, rejoués avec deux essais à la fois, donnent 80 réussis, aucun échec.
-- Suite produit : 3 738 réussis, 58 non joués, 5 écarts que le script range parmi les attendus (différences entre SQLite et PostgreSQL).
-- Sans essai propre : note privée au bord d’un canevas borné ; `Ctrl+A` pendant un vote ou un déplacement.
+- Après la fusion : `free-place`, `voting`, `new-area-table-typing` et `visitor-without-facilitation` sous trois moteurs, 129 réussis, aucun échec.
+- Avant la fusion, qui ne change aucun code de l’application : sept fichiers touchés sous trois moteurs, 247 réussis et un échec WebKit, dû au rechargement de page dans l’essai, corrigé ci-dessus ; 18 fichiers voisins sous Chromium, 249 réussis.
+- Série plus large, avant la seconde relecture : 37 fichiers voisins sous Chromium, 413 réussis.
+- Treize échecs WebKit de la première série : un essai mal écrit, corrigé ; les autres, sur machine chargée, passent tous avec deux essais à la fois.
+- Suite produit : 3 738 réussis, 58 non joués, 6 échecs. Cinq sont les écarts attendus entre SQLite et PostgreSQL ; le sixième, un délai de `pod-trials`, passe deux fois rejoué seul.
+- Sans essai propre : note privée au bord d’un canevas borné ; `Ctrl+A` pendant un vote ou un déplacement ; fichier collé sous la souris ; fenêtre de collage d’un visiteur.
 - À la main : les cinq parcours ; invitation au vote chez deux visiteurs et chez un membre entré en cours de vote ; mode privé lancé au milieu d’une frappe, sans lettre perdue.
 
 ## Décisions prises en autonomie
