@@ -1065,3 +1065,27 @@ test('Tab chains private notes as on the board, and leaves an empty one without 
     expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeLessThan(400);
   });
 });
+
+// Vu en CI : la fenêtre d’explication s’ouvrait entre deux gestes et avalait le clic suivant.
+test('the private-mode explanation waits for a quiet moment, never between two clicks or over an open menu', async ({ browser }) => {
+  await withWorkshop(browser, undefined, async ({ owner, member }) => {
+    const { page } = member;
+    const intro = page.getByRole('dialog', { name: 'Mode privé', exact: true });
+    const canvas = page.getByTestId('board-canvas');
+    await startRound(owner.page);
+    await expect(bar(page)).toBeVisible();
+    for (let click = 0; click < 8; click += 1) {
+      await canvas.click({ position: { x: 1000, y: 500 + click } });
+      await page.waitForTimeout(250);
+      expect(await intro.count(), `clic ${click}`).toBe(0);
+    }
+    await canvas.click({ button: 'right', position: { x: 1000, y: 500 } });
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(intro).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(intro).toBeVisible();
+    await button(intro, 'J’ai compris').click();
+    await expect(intro).toHaveCount(0);
+  }, undefined, true);
+});

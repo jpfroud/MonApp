@@ -295,3 +295,27 @@ test('at the edge of the view, Tab slides the board by what the next note needs,
   // La série a bien dépassé le bord : sept notes de 190 px partent du tiers gauche.
   expect(before.x).toBeGreaterThan(1100);
 });
+
+test.describe('au téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the next note never opens under the tool bar, even when it is inside the canvas', async ({ page }) => {
+    const board = await fixture(page, { text: 'Départ' });
+    // Vue éloignée : la suivante tient à l’écran en largeur, mais sa rangée passe sous la barre du bas.
+    const view = await page.request.put(board.path + '/start-view', { headers: board.headers, data: { x: -160, y: -730, zoom: 0.5 } });
+    expect(view.status()).toBe(200);
+    await openBoard(page, board.boardId);
+    const bar = await page.locator('.board-toolbar').boundingBox();
+    const canvas = await page.getByTestId('board-canvas').boundingBox();
+    const top = canvas.y + canvas.height / 2 + (board.note.y + 730) * 0.5;
+    expect(top + board.note.h * 0.5).toBeGreaterThan(bar.y);
+    expect(top + board.note.h * 0.5).toBeLessThan(canvas.y + canvas.height - 16);
+    await page.mouse.dblclick(canvas.x + canvas.width / 2 + (board.note.x + 160 + board.note.w / 2) * 0.5, top + 6);
+    const field = editor(page);
+    await expect(field).toBeFocused();
+    await field.fill('Première');
+    await field.press('Tab');
+    await expect(field).toHaveValue('');
+    await expect.poll(async () => { const next = await field.boundingBox(); return next.y + next.height; }).toBeLessThanOrEqual(bar.y);
+  });
+});
