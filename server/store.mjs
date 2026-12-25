@@ -194,6 +194,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
 import { lineLookFields, omitEmptyLooks } from './drawing-looks.mjs';
+import { createLiveWorkshops, liveWorkshopsSchema } from './live-workshops.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
 import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
@@ -596,6 +597,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
     initializeVersionShapeFormats(db);
   });
   db.exec(boardInviteSchema);
+  db.exec(liveWorkshopsSchema);
 }
 
 /** Le schéma que déclare le produit, dans une base jetable : scripts/postgres-schema.mjs en tire les étapes figées. */
@@ -3092,6 +3094,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate, isIcon: isPictogram,
     canUseTool: (boardId, userId, tool) => !workshopTools.isHidden(boardId, userId, tool) });
+  const liveWorkshops = createLiveWorkshops(db);
   const writingVisibility = createWritingVisibility({ privateRound: privateWorkshop.isActive,
     hides: (boardId, objectId) => presentationOutline.hides(boardId, objectId) });
   const frameStages = createFrameStages(db, {
@@ -6605,6 +6608,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience.revokeBoard(boardId);
     versionReplays.revokeBoard(boardId);
     privateWorkshop.discardRound(boardId);
+    liveWorkshops.discard(boardId);
     activities.discardActive(boardId);
     roomChat.discard(boardId);
     accessRequests.discardBoard(boardId);
@@ -7203,6 +7207,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     attachmentTranscripts,
     documentSuggestions,
     privateWorkshop,
+    liveWorkshops,
     writingVisibility,
     versionEmbeds,
     liveBoardEmbeds,

@@ -20,6 +20,10 @@ export interface VisitorPresentation {
   /** Suit les étapes du plan plutôt que les zones. */
   plan?: true;
   veiled?: boolean;
+  lifts?: number;
+  /** Sur cette page seulement (workshopReturn.ts). */
+  interrupted?: true;
+  held?: true;
   host?: { id: string | null; name: string };
 }
 
@@ -42,7 +46,7 @@ export type VisitorPresenceMessage =
   | { type: 'visitor-focus-request'; id: string; name: string; mode: 'ask' | 'gather' }
   | { type: 'visitor-timer'; timer: WorkshopTimerState | null }
   | { type: 'visitor-voting' }
-  | { type: 'visitor-presentation'; presentation: VisitorPresentation | null }
+  | { type: 'visitor-presentation'; presentation: VisitorPresentation | null; ended?: string }
   | { type: 'visitor-reactions'; reactions: { id: string; person: string | null; name: string; kind: LiveReactionKind; count?: number }[] }
   | { type: 'visitor-laser'; trails: { id: string; person: string | null; color: string; points: Point[]; at?: number }[] }
   | { type: 'visitor-laser-clear'; ids: string[] };

@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
 import { createBoardDesks } from './board-desks.mjs';
+import { comesBack, createWorkshopKeeper, returnDelay, tabName, touchInterval } from './live-workshops.mjs';
 import { isLeaseLost } from './database.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
@@ -346,6 +347,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         }) }),
       ...(copiesTables(client) && { tableLayouts: extras.tableLayouts }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
+      ...(client.tab && { breakoutIdle: !client.room.breakoutSession }),
       organizationProofRemainingMs: remaining }, opening?.scene);
     sendWhole(client, content);
   }
@@ -407,7 +409,67 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  /** Le temps laissé à une page coupée pour revenir ; un essai le raccourcit. */
+  const { graceMs = returnDelay } = sharedPresentationOptions ?? {};
+  /** L’atelier en cours s’enregistre à mesure : le pod suivant, ou celui-ci après un redémarrage, le reprend (live-workshops.mjs). */
+  const workshops = createWorkshopKeeper({
+    alive: boardId => rooms.has(boardId),
+    save(boardId, kind, kept, done) {
+      const run = () => desks.run(boardId, 'workshop', [kind, kept], done, 'write');
+      try { if (pods) pods.guard(boardId, run); else run(); } catch (error) { done(error); }
+    },
+    onError(boardId, error) {
+      if (isLeaseLost(error)) {
+        pods?.doubt();
+        closeBoard(boardId);
+        return true;
+      }
+      console.error('MonApp live workshop:', error.code ?? error.name);
+      return closing;
+    },
+  });
+  const workshopTimer = setInterval(() => {
+    for (const boardId of rooms.keys()) {
+      if (!workshops.holds(boardId)) continue;
+      desks.run(boardId, 'workshop', [], error => { if (error) console.error('MonApp live workshop:', error.code ?? error.name); }, 'write');
+    }
+  }, touchInterval).unref();
+  const keeps = kind => ({
+    keep: (room, kept, then) => workshops.keep(room.boardId, kind, kept, then),
+    whenKept: (room, then) => workshops.settled(room.boardId, kind, then),
+  });
+  /** La salle se ferme sans que l’atelier soit fini : ses délais s’arrêtent, et la base garde de quoi le reprendre. */
+  function abandonWorkshops(room) {
+    presentations.abandon(room);
+    breakouts.abandon(room);
+  }
+  /** Une salle neuve retrouve l’atelier enregistré avant que la première page reçoive le tableau : un voile est déjà posé, un curseur déjà masqué. */
+  function resumeWorkshops(room, read) {
+    const { boardId } = room;
+    const found = read ?? store.liveWorkshops.read(boardId);
+    for (const [kind, activity] of [['follow', followControl], ['presentation', presentations], ['breakout', breakouts]]) {
+      // Ce qui n’est pas encore en base est plus récent que ce qu’on y a lu : une fin, ou un voile.
+      const pending = workshops.pending(boardId, kind);
+      const saved = pending ? pending.kept && { ...pending.kept, hostName: store.liveWorkshops.hostName(pending.kept.hostId) } : found[kind];
+      if (saved) {
+        const { hostName, ...kept } = saved;
+        if (!pending) workshops.adopt(boardId, kind, kept);
+        try { activity.resume(room, saved, Date.now()); continue; } catch (error) {
+          // La base ne répond pas : l’appelant n’ouvre pas la salle. Une ligne mal formée, elle, le resterait à chaque essai.
+          if (!(error instanceof TypeError)) throw error;
+          console.error('MonApp live workshop:', error.name);
+        }
+      } else if (pending || saved === undefined) continue;
+      // Illisible : une page sous voile y reste d’elle-même, et les curseurs restent masqués.
+      activity.abandon?.(room);
+      const hidden = kind === 'follow' ? { hostId: null, held: false, hideCursors: true } : null;
+      if (hidden) followControl.resume(room, hidden, Date.now());
+      workshops.keep(boardId, kind, hidden);
+    }
+  }
+
   const presentations = createSharedPresentations({
+    ...keeps('presentation'),
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
     readDeck: store.presentationSequences.sharedDeck, readPlan: store.sharedPresentationPlan,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
@@ -431,6 +493,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     editorScope(client) {
+      // L’animateur absent n’a plus de session à relire : seul son accès au tableau compte, et rien sous une connexion d’entreprise.
+      if (client.away) {
+        const rights = organizationSsoActive ? null : store.access(client.boardId, client.session.user.id);
+        return rights && canEdit(rights.role) ? rights.draft_scope : null;
+      }
       if (!hasPresentationSession(client)) return null;
       const rights = workshopRights(client);
       return rights && canEdit(rights.role) && rights.draft_scope === client.draftScope ? rights.draft_scope : null;
@@ -452,6 +519,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
   }, sharedPresentationOptions);
   const breakouts = createBreakoutFrames({
+    ...keeps('breakout'),
     send: sendGroupEvent,
     flushOperations,
     readDeck: store.presentationSequences.sharedDeck,
@@ -471,7 +539,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return rights && canEdit(rights.role) ? rights.draft_scope : null;
     },
     canFacilitate: store.canFacilitate,
-  });
+  }, { graceMs });
   function callDeadline(client) {
     if (!canDeliver(client)) return null;
     const session = store.sessionInfo(client.session.hash);
@@ -580,7 +648,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return freePresenceColor(userId, new Set([...[...room.clients].map(({ presence }) => presence.color), ...visitorPresence?.colors(room.boardId) ?? []]));
   }
 
-  function detach(client, editingDeparture = true) {
+  /** `returns` : la page n’a pas voulu partir et se reconnecte ; sa place dans l’atelier l’attend. */
+  function detach(client, editingDeparture = true, returns = false) {
+    // Une page ancienne ne dit pas son nom d’onglet : rien ne la reconnaîtrait à son retour.
+    if (!client.tab) returns = false;
     if (client.closed) return;
     client.closed = true;
     visitorComments?.forget(client);
@@ -590,7 +661,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     room.clients.delete(client);
     room.presencePending.delete(client);
     calls?.detach(client);
-    if (room.sharedPresentation) presentations.detach(client);
+    if (room.sharedPresentation) presentations.detach(client, returns);
+    if (returns) followControl.dropped(client, Date.now());
+    room.awaiting.delete(client);
     room.presenceDirty = true;
     if (canEdit(client.role) && --room.editors === 0 && editingDeparture) automaticVersions.editorDeparted(client.boardId);
     unfollow(client);
@@ -606,15 +679,26 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.clientsByUser.delete(userId);
       room.dirtyViews.delete(userId);
       room.reactions.delete(userId);
-      endFollowing(room, userId);
+      if (returns) awaitGuide(room, userId); else endFollowing(room, userId);
     } else if (client.view) {
       if (room.followers.has(userId)) room.dirtyViews.add(userId);
       visitorPresence?.viewChanged(client.boardId, userId);
     }
-    if (room.breakoutSession) breakouts.detach(client);
+    if (room.breakoutSession) breakouts.detach(client, returns);
     if (!room.clients.size) {
+      // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
+      const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
+        || room.follow.hideCursors && !client.animator;
+      if (returns || awaited) abandonWorkshops(room);
+      else {
+        // La dernière personne s’en va d’elle-même : l’atelier est fini.
+        if (room.sharedPresentation) presentations.stop(room);
+        if (room.breakoutSession) breakouts.stop(room);
+        if (workshops.holds(room.boardId) || workshops.busy(room.boardId, 'follow')) workshops.keep(room.boardId, 'follow', null);
+      }
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
+      workshops.forget(client.boardId);
       room.lease?.();
       cursorPaths.forget(client.boardId);
       livePace.forget(client.boardId);
@@ -635,7 +719,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function cutUnsent() { for (const { socket } of unsent) if (socket.bufferedAmount) socket.terminate(); }
   function disconnect(client, reason, code = 1008, editingDeparture = true) {
     if (client.adrift) [reason, code] = ['Board moved', 1012];
-    detach(client, editingDeparture);
+    detach(client, editingDeparture, comesBack(code));
     // Une page qui a elle-même demandé la fin lit encore sa file pendant 30 s.
     if (client.socket.readyState !== WebSocket.OPEN && !client.socket.bufferedAmount) return;
     if (client.socket.readyState !== WebSocket.OPEN && pods) return client.socket.terminate();
@@ -791,6 +875,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function endFollowing(room, userId, reason = 'left') {
     visitorPresence?.release(room.boardId, userId, reason);
+    forgetAwaited(room, reason, awaiting => awaiting.userId === userId);
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
@@ -801,9 +886,34 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  /** Celui que l’on suit revient peut-être : ses abonnés gardent leur vue et le retrouvent à son retour. Les visiteurs suivent leur propre règle. */
+  function awaitGuide(room, userId) {
+    visitorPresence?.release(room.boardId, userId, 'left');
+    const followers = room.followers.get(userId);
+    room.followers.delete(userId);
+    for (const follower of followers ?? []) {
+      follower.following = null;
+      awaitReturn(follower, userId);
+    }
+  }
+  function awaitReturn(client, userId) {
+    client.awaiting = { userId, until: Date.now() + graceMs };
+    client.room.awaiting.add(client);
+  }
+  function forgetAwaited(room, reason, concerns) {
+    for (const client of [...room.awaiting]) {
+      const { awaiting } = client;
+      if (!concerns(awaiting)) continue;
+      room.awaiting.delete(client);
+      client.awaiting = undefined;
+      sendFollowEnded(client, awaiting.userId, reason);
+    }
+  }
+
   // Un mode privé ou un vote rend à chacun sa navigation. La liste des abonnés ne dit donc plus qui bouge, ni quand.
   function pauseFollowing(room) {
     room.dirtyViews.clear();
+    forgetAwaited(room, 'paused', () => true);
     for (const userId of [...room.followers.keys()]) endFollowing(room, userId, 'paused');
   }
 
@@ -824,14 +934,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const followedBy = room => userId => [...[...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? []),
     ...visitorPresence?.following(room.boardId, userId) ?? []];
 
-  function follow(client, target) {
+  /** `resume` : la page suivait déjà cette personne avant une coupure ; si elle n’est pas encore revenue, on l’attend. */
+  function follow(client, target, resume = false) {
     const userId = target === null ? null : identifier(target);
     const { room, session } = client;
+    room.awaiting.delete(client);
+    client.awaiting = undefined;
     if (client.following === userId) return;
     unfollow(client);
     if (userId === null) return;
     if (followControl.paused(client)) return sendFollowEnded(client, userId, 'paused');
-    if (!room.clientsByUser.has(userId) && !visitorPresence?.has(room.boardId, userId)) return sendFollowEnded(client, userId, 'left');
+    if (!room.clientsByUser.has(userId) && !visitorPresence?.has(room.boardId, userId)) return resume ? awaitReturn(client, userId) : sendFollowEnded(client, userId, 'left');
     if (startsCycle(session.user.id, userId, followedBy(room))) return sendFollowEnded(client, userId, 'cycle');
     let followers = room.followers.get(userId);
     if (!followers) {
@@ -1189,7 +1302,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat, guests: visitorPresence,
-    facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id) });
+    facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id),
+    keep: keeps('follow').keep, isKept: room => !workshops.busy(room.boardId, 'follow') }, { graceMs });
 
   const cursorPaths = createCursorPaths();
   /** Heure du geste, dite par la page et ramenée à celle du serveur. */
@@ -1298,17 +1412,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       receive(client, raw, binary);
       if (client.inbox) { client.inbox = waiting; client.inboxBytes = waiting.reduce((total, [{ length }]) => total + length, 0); return; }
     }
-    if (client.departing && !client.saving) detach(client);
+    if (client.departing && !client.saving) detach(client, true, client.returns);
   }
   /** Une page fermée juste après ses dernières écritures : celles que le serveur a déjà reçues s’enregistrent d’abord, à leur rythme. */
-  function leave(client) {
+  function leave(client, returns) {
+    client.returns = returns;
     if ((client.inbox || client.saving) && !client.closed && !client.accessRevoked) client.departing = true;
-    else detach(client);
+    else detach(client, true, returns);
   }
   function saved(client, writeTime) {
     client.saving--;
     if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
-    if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client); });
+    if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client, true, client.returns); });
     if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart) {
       client.reading = true;
       setImmediate(() => { client.reading = false; readInbox(client); });
@@ -1513,6 +1628,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function flushPresence() {
     for (const boardId of cursorPaths.waiting()) if (!livePace.awaits(boardId, 'cursors')) flushCursors(boardId);
     for (const room of rooms.values()) {
+      if (room.awaiting.size) { const time = Date.now(); forgetAwaited(room, 'left', ({ until }) => until <= time); }
       followControl.flush(room, Date.now());
       flushViews(room);
       flushTyping(room);
@@ -1910,7 +2026,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   /** Le tableau n’est plus à ce pod : ses pages repartent, sans que rien ne s’enregistre ici. */
   function closeBoard(boardId) {
     scenes.delete(boardId);
-    for (const client of [...rooms.get(boardId)?.clients ?? []]) disconnect(client, 'Board moved', 1012, false);
+    const room = rooms.get(boardId);
+    if (room) abandonWorkshops(room);
+    for (const client of [...room?.clients ?? []]) disconnect(client, 'Board moved', 1012, false);
   }
   /** Avant de céder un tableau (pod-relay.mjs) : ce qui est reçu s’enregistre et part avec ses accusés, puis chaque page se reconnecte. */
   async function releaseBoard(boardId, until = Infinity) {
@@ -1918,7 +2036,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room) return;
     room.moving = true;
     pushWrites(room, true);
-    const busy = () => room.writes.length || room.writing || room.alone || [...room.clients].some(({ saving: count, inbox }) => count || inbox);
+    const busy = () => room.writes.length || room.writing || room.alone || workshops.busy(boardId) || [...room.clients].some(({ saving: count, inbox }) => count || inbox);
     // Au-delà, une écriture sans accusé n’est pas perdue : la page la renvoie, et son reçu évite de la refaire.
     for (const limit = Math.min(until, performance.now() + releaseLimit); busy() && performance.now() < limit;) await new Promise(resolve => setTimeout(resolve, 5));
     flushOperations(room);
@@ -1926,7 +2044,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
   pods?.onLost(boards => boards.forEach(closeBoard));
   // Un autre pod a pu y écrire entre-temps : rien de ce que ce processus gardait de lui ne vaut plus, postes compris.
-  pods?.onTaken(boardId => { scenes.delete(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
+  pods?.onTaken(boardId => { scenes.delete(boardId); workshops.abandon(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
 
   /** Toute écriture du fil principal peut montrer ou cacher un objet : les aperçus reprennent leur tour derrière elle. */
   function settleDesks() {
@@ -2140,7 +2258,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
       if (input.type === 'view') return updateView(client, input.view, sentAt(client, input));
-      if (input.type === 'follow') return follow(client, input.userId);
+      if (input.type === 'follow') return follow(client, input.userId, input.resume === true);
       if (input.type === 'focus-request') {
         requireEditor(client);
         return followControl.requestFocus(client, input, time);
@@ -2604,7 +2722,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
         closed: false,
         saving: 0, apart: 0, writeTime: supposedWriteTime, writingTime: 0, writingSince: undefined, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
-        following: null, viewSequence: 0,
+        following: null, awaiting: undefined, viewSequence: 0,
+        tab: tabName(url.searchParams.getAll('tab')), returns: false,
       };
     })();
     // Session, accès et contenu se lisent ensemble, sans écriture du tableau ni du fil principal entre deux (board-desks.mjs).
@@ -2615,7 +2734,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (closing || socket.destroyed) throw new URIError('closed'); // Refus sans suite : plus personne n’écoute.
       known = scenes.get(boardId);
       epoch = rightsEpoch();
-      return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision };
+      return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision, workshops: !rooms.has(boardId) };
     };
     const forgetOpening = () => {
       if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
@@ -2689,7 +2808,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
 
-  function admit(client, websocket, { snapshot, ssoLease, animator, ...opening }) {
+  function admit(client, websocket, { snapshot, ssoLease, animator, workshops: saved, ...opening }) {
     const { boardId, session, session: { user } } = client;
     // The snapshot already contains these revisions. Send them to existing peers before adding this one.
     flushOperations(rooms.get(boardId));
@@ -2700,10 +2819,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         writes: [], group: undefined, writing: 0, alone: 0, writeTimer: undefined, asking: {}, uncovered: false,
         privateRoundActive: snapshot.privateRoundActive,
         reactions: new Map(), reactionTimes: new Map(),
-        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
+        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(), awaiting: new Set(),
       };
       rooms.set(boardId, room);
       room.lease = pods?.hold(boardId);
+      try { resumeWorkshops(room, saved); } catch (error) {
+        // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
+        console.error('MonApp live workshop:', error.code ?? error.name);
+        abandonWorkshops(room);
+        rooms.delete(boardId);
+        workshops.forget(boardId);
+        room.lease?.();
+        websocket.on('error', () => {});
+        return websocket.close(1012, 'Board moved');
+      }
     }
     Object.assign(client, {
       socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
@@ -2719,16 +2848,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
     connectedUsers.get(user.id).add(client);
     websocket.on('error', () => {
-      detach(client);
+      detach(client, true, true);
       websocket.terminate();
     });
-    websocket.once('close', () => leave(client));
+    websocket.once('close', code => leave(client, comesBack(code)));
     websocket.on('pong', () => { client.lastSeen = Date.now(); });
     websocket.on('message', pods ? (raw, binary) => pods.guard(boardId, () => intake(client, raw, binary)) : (raw, binary) => intake(client, raw, binary));
     if (ssoLease) setSsoLease(client, ssoLease);
     sendSnapshot(client, snapshot, opening);
     sendCursorChatPolicy(client);
     followControl.attach(client, animator);
+    for (const follower of [...room.awaiting]) if (follower.awaiting.userId === user.id) follow(follower, user.id);
     calls?.attach(client);
     if (room.sharedPresentation) presentations.attach(client);
     if (room.breakoutSession) breakouts.attach(client);
@@ -2812,7 +2942,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     upgrade,
     /** Les objets d’un tableau ont changé sans nouvelle révision. */
     forgetScene(boardId) { scenes.delete(boardId); },
-    hasActiveBreakout(boardId) { return Boolean(rooms.get(boardId)?.breakoutSession); },
+    /** À plusieurs pods, la salle peut être ailleurs : la base dit alors si des groupes y travaillent. */
+    hasActiveBreakout(boardId) {
+      const room = rooms.get(boardId);
+      return room || !pods ? Boolean(room?.breakoutSession) : store.liveWorkshops.has(boardId, 'breakout');
+    },
     nativeObjectEditContextBlocked(boardId) {
       const room = rooms.get(boardId);
       return Boolean(room?.privateRoundActive || room?.breakoutSession || room?.sharedPresentation);
@@ -2825,7 +2959,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const current = room?.sharedPresentation;
       const active = current?.frames[current.index];
       if (!active || current.id !== presentation || active.id !== frame || current.step !== step || current.veiled
-        || current.mode !== 'frames' || !presentsRootFrame(current) || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
+        || current.mode !== 'frames' || !presentsRootFrame(current) || room.privateRoundActive || room.breakoutSession || current.host.away || !hasPresentationSession(current.host)) return null;
       return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
     },
     broadcast(boardId, message) {
@@ -2997,8 +3131,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     rooms: {
       release: releaseBoard,
       people: boardId => boardId === undefined ? [...rooms.values()].reduce((total, { clients }) => total + clients.size, 0) : rooms.get(boardId)?.clients.size ?? 0,
-      /** Rien n’y vit qu’en mémoire : présentation, sous-groupes, appel. Une manche privée attend aussi sa fin. */
-      movable: boardId => { const room = rooms.get(boardId); return !room || !(room.sharedPresentation || room.breakoutSession || room.privateRoundActive || calls?.holds(room)); },
+      /** Un atelier s’enregistre et se reprend (live-workshops.mjs) ; seul un appel vit encore en mémoire. */
+      movable: boardId => { const room = rooms.get(boardId); return !room || !calls?.holds(room); },
     },
     publishStickyReactions(boardId, objectId, createdRevision) {
       for (const client of rooms.get(boardId)?.clients ?? []) {
@@ -3158,6 +3292,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);
       for (const room of [...rooms.values()]) {
+        abandonWorkshops(room);
         for (const client of [...room.clients]) disconnect(client, 'Service restart', 1012, false);
       }
     },
@@ -3171,14 +3306,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearInterval(recoveryTimer);
       clearInterval(heartbeat);
       clearInterval(callTimer);
+      clearInterval(workshopTimer);
       livePace.close();
       calls?.close();
       for (const room of rooms.values()) {
         clearTimeout(room.laser?.timer);
         room.laser = undefined;
-        if (room.sharedPresentation) presentations.stop(room);
-        if (room.breakoutSession) breakouts.stop(room);
+        abandonWorkshops(room);
       }
+      workshops.close();
       for (const socket of wss.clients) socket.terminate();
       wss.close();
     },

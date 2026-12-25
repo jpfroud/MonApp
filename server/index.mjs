@@ -575,6 +575,7 @@ export function createMonAppServer({
   const attachmentCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.attachments.pruneExpired(); } catch (error) { console.error('MonApp attachment cleanup:', error.code ?? error.name); }
+    try { store.liveWorkshops.sweep(); } catch (error) { console.error('MonApp live workshop cleanup:', error.code ?? error.name); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {

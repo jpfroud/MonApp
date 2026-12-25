@@ -14,6 +14,7 @@ import { openScratchDatabase } from '../server/database.mjs';
 import { facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { facilitatorLockClaimSchema } from '../server/facilitator-locks.mjs';
 import { objectHoldGuard } from '../server/object-holds.mjs';
+import { liveWorkshopsSchema } from '../server/live-workshops.mjs';
 import { organizationSsoPolicySchema } from '../server/organization-sso-policy.mjs';
 import { visitorOptionsSchema } from '../server/organization-visitor-options-schema.mjs';
 import { schemaOf } from '../server/postgres/frozen.mjs';
@@ -38,6 +39,7 @@ const folder = new URL('../server/postgres/schema/', import.meta.url);
 const evolutions = {
   '0002-pods': { service: readFileSync(new URL('../server/postgres/pods.sql', import.meta.url), 'utf8') },
   '0003-secrets-et-limites': { service: readFileSync(new URL('../server/postgres/shared.sql', import.meta.url), 'utf8') },
+  '0004-ateliers': { sql: liveWorkshopsSchema },
 };
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,
