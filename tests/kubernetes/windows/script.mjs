@@ -221,6 +221,7 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
   const place = () => cluster().espaces.canevif;
   assert.equal((await install('aaaaaaa')).code, 0);
+  await listen(); // Canevif répond : sans lui, le script l’attend une minute à chaque étape sous Windows.
   // Telle que la laisse une version d’avant la onzième.
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
