@@ -463,8 +463,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       } else if (pending || saved === undefined) continue;
       // Illisible : une page sous voile y reste d’elle-même, et les curseurs restent masqués.
       activity.abandon?.(room);
-      if (kind === 'follow') followControl.resume(room, { hideCursors: true }, room.resumedAt = Date.now());
-      workshops.keep(boardId, kind, null);
+      const hidden = kind === 'follow' ? { hostId: null, held: false, hideCursors: true } : null;
+      if (hidden) followControl.resume(room, hidden, room.resumedAt = Date.now());
+      workshops.keep(boardId, kind, hidden);
     }
   }
 
@@ -685,7 +686,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession) breakouts.detach(client, returns);
     if (!room.clients.size) {
       // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
-      const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning || Date.now() - room.resumedAt < graceMs;
+      const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
+        || room.follow.hideCursors && Date.now() - room.resumedAt < graceMs;
       if (returns || awaited) abandonWorkshops(room);
       else {
         // La dernière personne s’en va d’elle-même : l’atelier est fini.

@@ -401,6 +401,61 @@ test.describe('real browser media with synthetic sources', () => {
     }
   });
 
+  test('a board that changes servers cuts the call, says so, and the call starts again', async () => {
+    const database = await temporaryDatabase();
+    let fixture;
+    let browser;
+    try {
+      browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
+      fixture = await startCallServer(database.path);
+      async function pageFor(name) {
+        const context = await browser.newContext({ baseURL: fixture.url });
+        const page = await context.newPage();
+        await page.addInitScript(probeMedia, {});
+        const person = { page, email: await registerByApi(page, name) };
+        await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+          const server = route.connectToServer();
+          person.leave = () => Promise.all([server.close(), route.close({ code: 1012, reason: 'Board moved' })]);
+        });
+        return person;
+      }
+      const [owner, viewer] = await Promise.all(['Camille Hôte', 'Lou Lecture'].map(pageFor));
+      const boardId = await createBoardByApi(owner.page, 'Appel coupé');
+      await grantByApi(owner.page, boardId, viewer.email, 'viewer');
+      await Promise.all([owner, viewer].map(({ page }) => page.goto(`/?board=${boardId}`)));
+      const [ownerPanel, viewerPanel] = await Promise.all([openCallPanel(owner.page), openCallPanel(viewer.page)]);
+      const start = { name: 'Ouvrir un appel', exact: true };
+      const join = { name: 'Rejoindre l’appel', exact: true };
+      const microphone = { name: 'Micro', exact: true };
+      const cut = 'L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.';
+
+      await ownerPanel.getByRole('button', start).click();
+      await viewerPanel.getByRole('button', join).click();
+      await ownerPanel.getByRole('button', microphone).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'true');
+      // La salle se ferme page par page : celle de l’hôte d’abord, et l’autre apprend la fin de l’appel avant sa propre coupure.
+      const { leave } = viewer;
+      await owner.leave();
+      await expect(viewerPanel.getByRole('status')).toHaveText('L’appel est terminé.');
+      await leave();
+      for (const { page } of [owner, viewer]) await expect(page.getByText(cut)).toBeVisible();
+      // Rien ne se capte plus, et rien ne repart sans que la personne le demande.
+      await expect.poll(() => owner.page.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended']);
+      await expect(ownerPanel).toHaveCount(0);
+      await Promise.all([openCallPanel(owner.page), openCallPanel(viewer.page)]);
+      await ownerPanel.getByRole('button', start).click();
+      await viewerPanel.getByRole('button', join).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'false');
+      await expect(viewerPanel.getByText('Camille Hôte', { exact: true })).toBeVisible();
+    } finally {
+      try { await browser?.close(); }
+      finally {
+        try { await fixture?.close(); }
+        finally { await database.close(); }
+      }
+    }
+  });
+
   test('chooses local call devices without transmitting ids or restarting the peer connection', async () => {
     const database = await temporaryDatabase();
     const contexts = [];

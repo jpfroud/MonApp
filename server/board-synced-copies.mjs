@@ -525,6 +525,7 @@ export function createBoardSyncedCopies(db) {
   const origin = db.prepare(`SELECT copy.source_board_id AS boardId, copy.source_object_id AS objectId,
       copy.source_generation AS generation, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId
     ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  const source = db.prepare('SELECT source_board_id AS boardId FROM board_synced_copies WHERE board_id = ? AND id = ?');
   const visibleCopies = db.prepare(`SELECT copy.board_id AS boardId, b.name AS boardName, copy.id AS objectId
     ${activeTargets}
     JOIN boards b ON b.id = copy.board_id AND b.archived = 0
@@ -555,6 +556,7 @@ export function createBoardSyncedCopies(db) {
     rows(boardId, userId) { return activeRows.all({ boardId, userId }); },
     relatedBoards(changedBoardId, activeBoards) { return relatedBoards.all({ changedBoardId, activeBoards: JSON.stringify(activeBoards) }); },
     sourcePayload(boardId, id, generation) { return visibleSourcePayload.get(boardId, id, generation)?.payload; },
+    sourceOf(boardId, id) { return source.get(boardId, id)?.boardId; },
     origin(boardId, id, generation) { return origin.get(boardId, id, generation); },
     navigation(input) {
       const copies = visibleCopies.all(input);

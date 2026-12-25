@@ -5044,6 +5044,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const boardCallObserver = useRef<(message: BoardCallEvent) => void>(undefined);
   const boardCallId = useRef<string | null>(null);
   const boardCallIntent = useRef(false);
+  const boardCallEndedAt = useRef(-Infinity);
 
   const observeBoardCall = useCallback((observe: (message: BoardCallEvent) => void) => {
     boardCallObserver.current = observe;
@@ -6810,6 +6811,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         clearSyncedCopies();
         closeSyncedAction();
         updateReplicationAccess({ connected: false });
+        // Quand le tableau change de serveur, la fin de l’appel arrive souvent juste avant la coupure : personne n’a raccroché.
+        if (event.code !== 1008 && (boardCallId.current || performance.now() - boardCallEndedAt.current < 2000)) {
+          setNotice(t('L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.'));
+        }
+        boardCallEndedAt.current = -Infinity;
         dismissBoardCall();
         setBoardCallStatus(undefined);
         sharingIntent.current = false;
@@ -7194,6 +7200,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return;
           case 'call-ended':
             if (boardCallId.current === data.callId) {
+              boardCallEndedAt.current = performance.now();
               boardCallId.current = null;
               boardCallIntent.current = false;
               boardCallObserver.current?.(data);
@@ -10064,6 +10071,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setTool(current => current === 'laser' ? 'select' : current);
       setPanel(current => current === 'presentation-outline' ? current : previousPanel.current);
     }
+    // Restée couverte d’elle-même, la page retrouve en partant ce que dit le serveur.
+    setSharedPresentation(current => current?.interrupted || current?.held ? announcedPresentation.current : current);
     frameCamera.current = window.requestAnimationFrame(() => {
       if (fromCanvas) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
       else { showWholeBoard(); presentationButton.current?.focus(); }
@@ -10073,6 +10082,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const breakoutId = breakoutSession?.id;
   const breakoutFrame = breakoutSession?.frameId;
   const breakoutHost = breakoutSession?.canControl;
+  const projectionInterrupted = presenting && sharedMode === sharedPresentation?.id && sharedPresentation?.interrupted === true;
   useEffect(() => {
     if (!editorRole || !breakoutId || !breakoutFrame) {
       focusedBreakout.current = null;
@@ -10081,7 +10091,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const next = `${breakoutId}:${breakoutFrame}`;
     if (focusedBreakout.current === next) return;
     const frame = presentationFrames.find(item => item.id === breakoutFrame);
-    if (!frame) return;
+    // Le groupe attend qu’on quitte une présentation interrompue sous sa pause.
+    if (!frame || projectionInterrupted) return;
     focusedBreakout.current = next;
     if (presenting) leavePresentation();
     changeFollowing(null);
@@ -10089,7 +10100,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (navigationFrame) command('fit');
     else focusPresentationFrame(frame);
     if (!breakoutHost) setDialog(current => current === 'breakouts' ? null : current);
-  }, [breakoutFrame, breakoutHost, breakoutId, changeFollowing, command, editorRole, focusPresentationFrame, leavePresentation, navigationFrame, presentationFrames, presenting]);
+  }, [breakoutFrame, breakoutHost, breakoutId, changeFollowing, command, editorRole, focusPresentationFrame, leavePresentation, navigationFrame, presentationFrames, presenting, projectionInterrupted]);
 
   function refocusBreakout(frameId: string) {
     const frame = presentationFrames.find(item => item.id === frameId);
@@ -10291,7 +10302,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-stop', id: activeShared.id });
     if (sharingIntent.current) sharingIntent.current = 'left';
     leavePresentation();
-    if (activeShared?.interrupted) setSharedPresentation(announcedPresentation.current);
   }
 
   function switchPresentationMode(mode: 'frames' | 'canvas') {
@@ -10309,6 +10319,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Reconnectez le tableau pour modifier le voile de projection.'));
     }
   }
+
+  // Une panne a pu faire oublier la pause au serveur : l’onglet qui anime, resté couvert, la repose.
+  const forgottenVeil = canDriveShared && activeShared?.held ? activeShared.step : undefined;
+  const restoreVeil = useRef(setSharedProjectionVeil);
+  useLayoutEffect(() => { restoreVeil.current = setSharedProjectionVeil; });
+  useEffect(() => { if (forgottenVeil !== undefined) restoreVeil.current(true); }, [forgottenVeil]);
 
   function openPresentationHandOff(origin: HTMLButtonElement) {
     handoffOrigin.current = origin;

@@ -73,7 +73,7 @@ function requireVeilCompatibility(room) {
   for (const peer of room.clients) if (!peer.presentationVeil) throw veilIncompatible();
 }
 
-function project(state, includeComments = false, includePosting = false, outlineTarget = undefined, readsPlan = true) {
+function project(state, includeComments = false, includePosting = false, outlineTarget = undefined, readsPlan = true, includeLifts = false) {
   const { id, step, index, frames, host, mode, veiled, plan } = state;
   // Une page ancienne ne cadre que des zones. Une autre étape du plan lui arrive comme un objet montré sur le canevas.
   const beyondFrames = plan && !readsPlan && !veiled && !presentsRootFrame(state);
@@ -82,6 +82,7 @@ function project(state, includeComments = false, includePosting = false, outline
     ...(plan && readsPlan && { plan: true }),
     ...(outlineTarget && { outlineTarget }),
     ...(veiled && { veiled: true }),
+    ...(includeLifts && { lifts: state.lifts }),
     ...(includeComments && commentsAvailable(state) && { commentsAvailable: true }),
     ...(includePosting && commentsAvailable(state) && state.host.presentationCommentPosting && { commentsPosting: true }),
     host: { id: host.session.user.id, name: host.session.user.name } };
@@ -108,9 +109,9 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   { now = () => performance.now(), graceMs = returnDelay } = {}) {
   /** Ce que garde la base : des identifiants et des réglages, jamais le contenu d’une étape. */
   function keptState(state) {
-    const { id, step, index, plan, mode, veiled, commentsOpen, host, scope, offer } = state;
+    const { id, step, index, plan, mode, veiled, lifts, commentsOpen, host, scope, offer } = state;
     const shown = state.outlineTarget ?? state.resting;
-    return { hostId: host.session.user.id, tab: host.tab, scope, abilities: abilitiesOf(host), id, step, index, frameId: state.frames[index].id, plan, mode, veiled, commentsOpen,
+    return { hostId: host.session.user.id, tab: host.tab, scope, abilities: abilitiesOf(host), id, step, index, frameId: state.frames[index].id, plan, mode, veiled, lifts, commentsOpen,
       ...(shown && { target: { id: shown.id, generation: shown.generation, kind: shown.kind ?? 'sticky' } }),
       ...(offer && { offer: { id: offer.id, targetUserId: offer.targetUserId, until: Date.now() + Math.max(0, Math.round(offer.deadline - now())) } }) };
   }
@@ -212,7 +213,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (!canReceiveState(client, state)) return;
     const target = outlineForClient(client, state);
     if (client.room.sharedPresentation !== state) return;
-    const presentation = project(state, client.presentationComments, client.presentationCommentPosting, target, client.presentationPlan === true);
+    const presentation = project(state, client.presentationComments, client.presentationCommentPosting, target, client.presentationPlan === true, client.tab !== undefined);
     if (state.host === client) {
       presentation.canControl = true;
       if (client.presentationVeil) presentation.veilSupported = true;
@@ -257,6 +258,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (reveals(state, kept)) return publish(room);
       const frames = state.withFrames;
       state.withFrames = false;
+      state.lifting = false;
       deliver(room, frames);
     });
   }
@@ -281,8 +283,9 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         const comments = !target && Boolean(client.presentationComments || client.presentationCommentPosting);
         const posting = !target && Boolean(client.presentationCommentPosting);
         const plan = client.presentationPlan === true;
-        const key = `${comments}:${posting}:${plan}:${Boolean(target)}`;
-        if (!payloads.has(key)) payloads.set(key, message(project(state, comments, posting, target, plan)));
+        const lifts = client.tab !== undefined;
+        const key = `${comments}:${posting}:${plan}:${Boolean(target)}:${lifts}`;
+        if (!payloads.has(key)) payloads.set(key, message(project(state, comments, posting, target, plan, lifts)));
         send(client, payloads.get(key));
       }
     }
@@ -399,6 +402,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     clearTimeout(state.settling);
     clearTimeout(state.waiting);
     clearOffer(state);
+    // Aux visiteurs aussi : terminée exprès, elle se découvre ; sinon la page reste couverte.
+    room.presentationEnded = ending && state.id;
     const tellEveryone = () => {
       if (room.sharedPresentation === undefined) announce(room);
       if (!state.veiled) return distribute(room, stopped);
@@ -498,7 +503,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     const frames = plan ? steps : readDeck(boardId);
     if (!frames.length) throw new RequestError(409, 'shared_presentation_empty', 'Ajoutez une étape au plan, ou une zone au tableau, pour présenter à plusieurs.');
     const index = Math.max(0, frames.findIndex(frame => frame.id === firstId));
-    room.sharedPresentation = { id: randomUUID(), step: 0, index, plan, mode: 'frames', veiled: false, commentsOpen: false, host: client, scope, frames,
+    room.sharedPresentation = { id: randomUUID(), step: 0, index, plan, mode: 'frames', veiled: false, lifts: 0, commentsOpen: false, host: client, scope, frames,
       byId: new Map(frames.map(frame => [frame.id, frame])), watched: new Set(), ...reading };
     publish(room, true);
   }
@@ -575,7 +580,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
           if (shown >= 0) state.index = shown;
         }
         state.step++;
-        return publish(room);
+        return underVeil ? hide(room) : publish(room);
       }
       if (type === 'shared-presentation-comments') {
         const { enabled } = input;
@@ -604,7 +609,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         }
         if (veiled) requireVeilCompatibility(room);
         state.veiled = veiled;
-        if (veiled) state.commentsOpen = false;
+        if (veiled) state.commentsOpen = false; else state.lifts++;
+        state.lifting = !veiled;
         state.step++;
         if (veiled) hide(room); else publish(room);
         const offer = state.offer;
@@ -685,7 +691,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (room.privateRoundActive || !saved.hostName || !frames.length || (saved.mode !== 'frames' && saved.mode !== 'canvas')
         || !Number.isSafeInteger(saved.step) || typeof saved.veiled !== 'boolean') return keep(room, null);
       const found = frames.findIndex(frame => frame.id === saved.frameId);
-      const state = { id: saved.id, step: saved.step + Number(found < 0), index: found < 0 ? Math.max(0, Math.min(saved.index, frames.length - 1)) : found, plan, mode: saved.mode, veiled: saved.veiled,
+      const state = { id: saved.id, step: saved.step + Number(found < 0), index: found < 0 ? Math.max(0, Math.min(saved.index, frames.length - 1)) : found, plan, mode: saved.mode, veiled: saved.veiled, lifts: Number.isSafeInteger(saved.lifts) ? saved.lifts : 0,
         commentsOpen: found >= 0 && saved.commentsOpen === true, host, scope: saved.scope, frames, byId: new Map(frames.map(frame => [frame.id, frame])), watched: new Set(), ...reading };
       if (saved.target) state.resting = saved.target;
       if (state.commentsOpen && !presentsRootFrame(state)) state.commentsOpen = false;
@@ -705,10 +711,15 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (state.host === client && (!canEdit || state.scope !== client.draftScope)) return stop(client.room);
       const invitedScope = state.offer?.recipients.get(client);
       if (invitedScope && (!canEdit || invitedScope !== client.draftScope)) forgetRecipient(state, client, true);
-      if (state.outlineTarget && client.presentationOutlineFocus === true) sendState(client, state);
+      if (state.outlineTarget && client.presentationOutlineFocus === true) whenShowable(client.room, state, () => { if (!client.closed) sendState(client, state); });
     },
-    /** Ce que suit un public sans commande : l’étape en cours, et l’objet montré quand on présente depuis le plan. */
-    audience({ sharedPresentation: state }) { return state && project(state, false, false, state.outlineTarget); },
+    /** Ce que suit un public sans commande : l’étape en cours, et l’objet montré quand on présente depuis le plan ; ou `ended`, celle qui vient de finir exprès. */
+    audience({ sharedPresentation: state, presentationEnded }) {
+      if (!state) return presentationEnded ? { ended: presentationEnded } : undefined;
+      const shown = project(state, false, false, state.outlineTarget, true, true);
+      // Une pause levée qui n’est pas encore en base ne l’est pour personne.
+      return state.lifting ? { ...shown, veiled: true, lifts: state.lifts - 1 } : shown;
+    },
     pause(room) { if (room.privateRoundActive) stop(room, 'manche'); },
     stop,
     outlineChanged(room) {

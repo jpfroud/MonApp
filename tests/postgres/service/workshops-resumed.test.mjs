@@ -175,6 +175,9 @@ async function silent(base, servers, { secret }) {
   for (const { child } of servers) assert.ok(!child.said.includes(secret));
 }
 async function finish(base, { rooms, servers }) {
+  // Des curseurs masqués attendraient encore qui les a masqués.
+  rooms.suivi[0].send({ type: 'cursor-policy', animatorsOnly: false });
+  await until(() => rooms.suivi.every(({ hidden }) => !hidden));
   await Promise.all(Object.values(rooms).flat().map(page => page.stop()));
   // La dernière personne partie, il ne reste rien.
   await until(async () => (await query(base.name, 'SELECT count(*)::int AS count FROM live_workshops'))[0].count === 0, 10_000);

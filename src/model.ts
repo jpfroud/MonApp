@@ -154,8 +154,10 @@ export interface SharedPresentation {
   commentsPosting?: true;
   frameIds?: string[];
   outlineTarget?: { id: string; generation: number; sourceRevision: number; kind?: 'text' | 'frame' };
-  /** Sur cette page seulement : finie sous voile, sans que l’animateur l’ait levé. */
+  lifts?: number;
+  /** Sur cette page seulement (workshopReturn.ts). */
   interrupted?: true;
+  held?: true;
 }
 
 export interface SharedPresentationOffer {

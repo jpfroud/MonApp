@@ -192,7 +192,7 @@ test('une ligne ancienne ou illisible ne se reprend pas, un tableau archivé n�
   const { host } = await veiled(f);
   const [row] = f.rows();
   assert.ok(!/Budget|Alix|Nour|@/u.test(JSON.stringify(row)));
-  assert.deepEqual(Object.keys(JSON.parse(row.state)).sort(), ['abilities', 'commentsOpen', 'frameId', 'id', 'index', 'mode', 'plan', 'scope', 'step', 'tab', 'veiled']);
+  assert.deepEqual(Object.keys(JSON.parse(row.state)).sort(), ['abilities', 'commentsOpen', 'frameId', 'id', 'index', 'lifts', 'mode', 'plan', 'scope', 'step', 'tab', 'veiled']);
   const change = (column, value) => () => f.sql(db => db.prepare(`UPDATE live_workshops SET ${column} = ?`).run(value));
   await f.restart(change('touched_at', Date.now() - 6 * 60_000));
   assert.equal((await f.open(f.editor, host.tab)).snapshot.presentationIdle, true);
@@ -270,6 +270,7 @@ test('une base coupée pendant une écriture ne fait oublier ni le voile ni les 
   // Ce qui cache part sans attendre la base ; ce qui montre l’attend.
   host.command('shared-presentation-veil', { id, step: 2, veiled: false });
   owner.send({ type: 'cursor-policy', animatorsOnly: true });
+  await guest.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
   await pause(200);
   assert.ok(guest.log.filter(isShown).every(({ presentation }) => presentation.veiled), 'une révélation s’est montrée avant d’être en base');
   host.command('shared-presentation-veil', { id, step: 3, veiled: true });
@@ -329,17 +330,58 @@ test('une reprise qui échoue n’ouvre pas le tableau sans son voile', options,
 });
 
 test('la page ne découvre une projection en pause que si l’animateur la lève ou la termine', () => {
-  const shown = { id: 'a', step: 4, veiled: true, frameId: 'z', index: 0, count: 1, host: {}, commentsAvailable: true };
+  const shown = { id: 'a', step: 4, veiled: true, lifts: 1, frameId: 'z', index: 0, count: 1, host: {}, commentsAvailable: true };
   const next = (following, ended) => nextPresentation('a', shown, following, ended);
   const covered = value => [value.id, value.veiled, value.interrupted, value.commentsAvailable];
   assert.deepEqual(covered(next(null)), ['a', true, true, undefined]);
   assert.equal(next(null, true), null);
   assert.deepEqual(covered(nextPresentation('a', next(null), null, true)), ['a', true, true, undefined], 'une fin tardive ne découvre pas');
-  assert.deepEqual(covered(next({ id: 'b', step: 0, veiled: false })), ['a', true, true, undefined], 'une autre présentation attend');
-  assert.equal(next({ ...shown, step: 3, veiled: false }), shown, 'un état d’avant la pause ne la lève pas');
-  assert.equal(next({ ...shown, step: 5, veiled: false }).veiled, false);
-  assert.equal(nextPresentation(null, shown, null), null, 'une page qui ne suit pas ne se couvre pas');
-  assert.equal(nextPresentation('a', { ...shown, veiled: false }, null), null);
+  assert.deepEqual(covered(next({ id: 'b', step: 0 })), ['a', true, true, undefined], 'une autre présentation attend');
+  // Le serveur a oublié la pause dans une panne : ni la reprise, ni l’étape suivante ne la lève.
+  for (const step of [3, 4, 5, 9]) for (const canControl of [undefined, true]) {
+    const held = next({ id: 'a', step, lifts: 1, canvas: true, canControl });
+    assert.deepEqual([held.veiled, held.held, held.step, held.canvas, held.canControl], [true, true, step, undefined, canControl]);
+    assert.equal(nextPresentation('a', held, { id: 'a', step: step + 1, lifts: 1 }).veiled, true);
+    assert.equal(nextPresentation('a', held, { id: 'a', step: step + 1, lifts: 2 }).veiled, undefined);
+  }
+  assert.equal(next({ id: 'a', step: 5, lifts: 2 }).veiled, undefined, 'levée par l’animateur');
+  assert.equal(nextPresentation(undefined, shown, null), null, 'une page qui ne suit pas ne se couvre pas');
+  assert.equal(nextPresentation('a', { ...shown, veiled: undefined }, null), null);
+});
+
+test('après une écriture en erreur, l’état redemandé se réécrit et son annonce part une fois', async () => {
+  const saves = [];
+  let opened = true;
+  const seen = [];
+  const keeper = createWorkshopKeeper({ save: (board, kind, kept, done) => saves.push({ kept, done }), alive: () => opened, retryDelay: 5 });
+  keeper.keep('t', 'follow', { hideCursors: true });
+  saves[0].done();
+  keeper.keep('t', 'follow', { hideCursors: false });
+  keeper.keep('t', 'follow', { hideCursors: true }, () => seen.push('masqués'));
+  saves[1].done(new Error('réponse perdue'));
+  await pause(20);
+  assert.deepEqual([saves.length, saves[2].kept, seen], [3, { hideCursors: true }, []]);
+  // Salle fermée pendant la panne : l’état s’essaie encore, sans rien annoncer.
+  opened = false;
+  saves[2].done(new Error('coupure'));
+  await pause(20);
+  assert.deepEqual([saves.length, keeper.busy('t')], [4, true]);
+  saves[3].done();
+  assert.deepEqual([keeper.busy('t'), seen], [false, []]);
+});
+
+test('une ligne de curseurs illisible les garde masqués à chaque reprise', options, async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  owner.send({ type: 'cursor-policy', animatorsOnly: true });
+  await ended(() => f.rows().length ? [] : [1]);
+  await f.restart(() => f.sql(db => db.prepare("UPDATE live_workshops SET state = '{'").run()));
+  for (let turn = 0; turn < 2; turn++) {
+    const guest = await f.open(f.guest);
+    await guest.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
+    await ended(() => f.rows().some(({ state }) => JSON.parse(state).hideCursors) ? [] : [1]);
+    await f.restart();
+  }
 });
 
 test('seules les coupures que la page n’a pas voulues gardent sa place', () => {

@@ -3600,7 +3600,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const objectSnapshots = new Map();
   /** Une carte perd sa personne désignée sans nouvelle révision du tableau : tout ce qui se garde par révision s’oublie. */
-  function forgetObjects(boardId) { objectSnapshots.delete(boardId); onObjectsForgotten?.(boardId); }
+  /** Un changement sans nouvelle révision : les autres fils et, avec cette transaction, les autres pods l’oublient aussi (pod-echo.mjs). */
+  function forgetObjects(boardId) { objectSnapshots.delete(boardId); onObjectsForgotten?.(boardId); db.tellPods?.('objects', boardId); }
   const tableLayoutsByScene = new WeakMap();
   /** Les lignes que `visitorObjectProjection` donnerait objet par objet : verrous et surlignages se lisent une seule fois, sans relire les images. */
   function* visitorObjects(boardId, contribution) {
@@ -7896,6 +7897,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           };
         });
       },
+      /** Le tableau d’origine d’une copie liée : son pod reçoit ce qui l’écrit. Ne dit rien des droits, que `editTable` contrôle. */
+      sourceOf: (boardId, copyId) => boardSyncedCopies.sourceOf(boardId, copyId),
       relatedBoards(changedBoardId, activeBoards) {
         return boardSyncedCopies.relatedBoards(changedBoardId, activeBoards);
       },
@@ -8129,6 +8132,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     classifications: {
+      /** Où sont rangés ces tableaux et leur étiquette, pour les pages déjà ouvertes d’un autre pod (pod-echo.mjs). */
+      placesOf(boardIds) {
+        return transaction(() => boardIds.map(boardId => {
+          const { organization_id: organizationId, space_id: spaceId } = organizations.boardScope(boardId) ?? {};
+          return { boardId, organizationId, spaceId, label: organizationId ? boardClassification.label(boardId, organizationId) : null };
+        }), 'DEFERRED');
+      },
       forOpenBoards(organizationId, boardIds) {
         return transaction(() => boardClassification.labelsForActiveBoards(organizationId, boardIds), 'DEFERRED');
       },

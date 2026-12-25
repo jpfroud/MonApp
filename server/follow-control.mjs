@@ -305,7 +305,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
           save(room);
         }
       }
-      if (follow.hideCursors !== follow.cursorsHidden && isKept(room)) applyCursorPolicy(room);
+      // Masquer n’attend pas la base ; rendre les curseurs, si.
+      if (follow.hideCursors !== follow.cursorsHidden && (follow.hideCursors || isKept(room))) applyCursorPolicy(room);
       if (!follow.changed.size) return;
       const changed = [...follow.changed];
       follow.changed.clear();

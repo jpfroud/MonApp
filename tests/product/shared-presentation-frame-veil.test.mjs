@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -209,4 +210,21 @@ test('the previous server leaves the frame-under-veil capability absent and stil
   const veiled = await presentation(host, 1);
   assert.equal(veiled.frameId, opened.frameId);
   assert.equal(veiled.veiled, true);
+});
+
+test('presenting a frame under veil covers everyone even while the database refuses to keep it', async t => {
+  let path;
+  const f = await fixture(t, (file, settings) => { path = file; return startServer(file, settings); });
+  const [host, viewer] = await Promise.all([f.connect(f.owner), f.connect(f.reader, earlierFeatures)]);
+  const pinned = await f.pin(host, f.reveal);
+  send(host, 'start');
+  send(host, 'mode', { ...stepOf(await presentation(host, 0)), mode: 'canvas' });
+  const canvas = await presentation(viewer, 1);
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  db.exec('ALTER TABLE live_workshops RENAME TO live_workshops_away');
+  try {
+    send(host, 'frame-under-veil', targetOf(canvas, pinned));
+    assert.equal((await presentation(viewer, 2)).veiled, true);
+  } finally { db.exec('ALTER TABLE live_workshops_away RENAME TO live_workshops'); }
 });

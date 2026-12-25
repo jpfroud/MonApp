@@ -67,7 +67,7 @@ export default function VisitorPresentation({ presentation, scene, covered, time
   leave: () => void;
 }) {
   const { commands, palette } = usePresentationReactions(reactions);
-  const { id, frameId, target, index, count, veiled = false, host, plan } = presentation;
+  const { id, frameId, target, index, count, veiled = false, interrupted, host, plan } = presentation;
   const shownId = target ?? frameId;
   const step = useMemo((): BoardObject | undefined => {
     // Un lien en lecture ne reçoit pas l’identifiant d’une étape masquée : la vue reste où elle est.
@@ -82,7 +82,7 @@ export default function VisitorPresentation({ presentation, scene, covered, time
   return <>
     <Presentation frames={step ? [step] : []} titles={titles} currentId={step?.id ?? ''} onCurrent={nothing} renderTimer={timer} {...commands}
       onDock={dock} onFocus={focus} onWhole={nothing} onExit={leave} onEscape={leave}
-      shared={{ frameId: step?.id ?? '', index, count, hostName: host?.name, veiled }}/>
+      shared={{ frameId: step?.id ?? '', index, count, hostName: host?.name, veiled, interrupted }}/>
     {palette}
   </>;
 }

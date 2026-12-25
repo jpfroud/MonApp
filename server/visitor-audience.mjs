@@ -14,14 +14,14 @@ export function createVisitorAudience({ timer: timerOf, hides, report = () => {}
 
   function presentationFor(boardId) {
     const shown = presentationOf(boardId);
-    if (!shown) return null;
-    const { id, step, index, count, frameId, veiled, outlineTarget, plan } = shown;
+    if (!shown?.id) return { presentation: null, ...shown };
+    const { id, step, index, count, frameId, veiled, lifts, outlineTarget, plan } = shown;
     const objectId = outlineTarget?.id ?? frameId;
-    return { id, step, index, count, ...(plan && { plan }), ...(veiled && { veiled }), ...(hides(boardId, objectId) ? { covered: true } : { frameId: objectId }) };
+    return { presentation: { id, step, index, count, lifts, ...(plan && { plan }), ...(veiled && { veiled }), ...(hides(boardId, objectId) ? { covered: true } : { frameId: objectId }) } };
   }
   const reads = {
     timer: boardId => ({ type: 'visitor-timer', timer: timerOf(boardId) ?? null }),
-    presentation: boardId => ({ type: 'visitor-presentation', presentation: presentationFor(boardId) }),
+    presentation: boardId => ({ type: 'visitor-presentation', ...presentationFor(boardId) }),
   };
 
   function flush() {

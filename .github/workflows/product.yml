@@ -310,6 +310,13 @@ jobs:
       - run: node --test tests/kubernetes/windows/script.mjs
         env:
           POWERSHELL: pwsh
+      # canevif.ps1, de la même façon.
+      - run: node --test tests/windows/canevif.mjs
+        env:
+          POWERSHELL: powershell
+      - run: node --test tests/windows/canevif.mjs
+        env:
+          POWERSHELL: pwsh
   gate:
     name: CI Success
     if: ${{ always() }}

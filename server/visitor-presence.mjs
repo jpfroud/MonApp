@@ -290,9 +290,9 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   /** L’étape que suit un public : sa zone ou son objet, son rang, et le nom de qui présente. */
   function presentationMessage(boardId, board) {
     const shown = members.presentation(boardId);
-    if (!shown) return { type: 'visitor-presentation', presentation: null };
-    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host, plan } = shown;
-    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(plan && { plan }), ...(canvas && { canvas }), ...(veiled && { veiled }),
+    if (!shown?.id) return { type: 'visitor-presentation', presentation: null, ...shown };
+    const { id, step, index, count, frameId, canvas, veiled, lifts, outlineTarget, host, plan } = shown;
+    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, lifts, ...(plan && { plan }), ...(canvas && { canvas }), ...(veiled && { veiled }),
       ...(outlineTarget && { target: outlineTarget.id }), host: { id: board.byUser.get(host.id) ?? null, name: withoutAddress(host.name) } } };
   }
 

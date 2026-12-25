@@ -14,14 +14,31 @@ export function withoutPresentationComments({ commentsAvailable, commentsPosting
   return presentation;
 }
 
+/** Ce que la règle ci-dessous lit d’une présentation, pour un membre comme pour un visiteur. */
+interface Projection {
+  id: string;
+  step: number;
+  veiled?: boolean;
+  /** Nombre de fois où l’animateur a levé une pause. */
+  lifts?: number;
+  canControl?: boolean;
+  frameIds?: string[];
+  /** Finie sous sa pause, sans que l’animateur l’ait levée. */
+  interrupted?: true;
+  /** Le serveur a oublié cette pause dans une panne. */
+  held?: true;
+}
+
 /**
- * Ce que la page montre ensuite. Une projection en pause ne se découvre que si l’animateur la lève ou termine : finie autrement, elle reste
- * couverte jusqu’à ce qu’on la quitte, et une autre présentation attend ce moment. Un état d’avant la pause, repris après une panne, ne la lève pas.
+ * Ce que la page montre ensuite. Une projection en pause ne se découvre que si l’animateur la lève ou termine (`ended`) : finie autrement, elle
+ * reste couverte jusqu’à ce qu’on la quitte, et une autre présentation attend ce moment. Reprise d’avant la pause, elle ne se découvre pas non plus.
  */
-export function nextPresentation(joined: string | null, shown: SharedPresentation | null, next: SharedPresentation | null, ended = false): SharedPresentation | null {
-  if (!shown?.veiled || joined !== shown.id || next?.canControl) return next;
-  if (next?.id === shown.id) return !next.veiled && next.step < shown.step ? shown : next;
-  if (ended && !shown.interrupted) return next;
-  const { canControl, frameIds, ...presentation } = withoutPresentationComments(shown);
-  return { ...presentation, interrupted: true };
+export function nextPresentation<T extends Projection>(joined: string | null | undefined, shown: T | null, next: T | null, ended = false): T | null {
+  if (!shown?.veiled || joined !== shown.id) return next;
+  if (next?.id === shown.id) {
+    if (next.veiled || shown.lifts === undefined || next.lifts !== shown.lifts) return next;
+    return { ...shown, step: next.step, canControl: next.canControl, interrupted: undefined, held: true };
+  }
+  if (next?.canControl || (ended && !shown.interrupted)) return next;
+  return { ...shown, canControl: undefined, frameIds: undefined, commentsAvailable: undefined, commentsPosting: undefined, outlineTarget: undefined, held: undefined, interrupted: true };
 }

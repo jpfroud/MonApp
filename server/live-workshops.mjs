@@ -69,6 +69,9 @@ export function createLiveWorkshops(db) {
   };
 }
 
+/** Essais d’une écriture après la fermeture de sa salle. */
+const orphanRetries = 30;
+
 /**
  * Enregistre l’état de chaque atelier : une écriture à la fois par activité, la dernière version seulement. `then(kept)` suit la première
  * écriture qui porte cette version ou une plus récente, et reçoit ce qui est alors en base : des changements sans fin ne la retardent pas.
@@ -113,9 +116,11 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
         Object.assign(lane, { saved: text, savedVersion: version });
         if (lane.wanted !== text) announce(lane, boardId);
       }
-      // Bail perdu ou salle fermée : ce pod n’a plus rien à y dire.
-      else if (onError(boardId, error) || !alive(boardId)) return drop(boardId, kind);
+      // Bail perdu : ce pod n’a plus rien à y dire. Salle fermée : une pause pas encore enregistrée s’essaie encore un peu.
+      else if (onError(boardId, error) || (!alive(boardId) && ++lane.orphaned > orphanRetries)) return drop(boardId, kind);
       else {
+        // L’écriture a pu passer sans que sa réponse arrive : ce que la base garde n’est plus connu.
+        lane.saved = undefined;
         lane.timer = setTimeout(() => { lane.timer = undefined; advance(boardId, kind, lane); }, retryDelay).unref();
         return;
       }
@@ -127,10 +132,11 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
     keep(boardId, kind, kept, then) {
       const lanes = boards.get(boardId) ?? new Map();
       boards.set(boardId, lanes);
-      const lane = lanes.get(kind) ?? { wanted: undefined, saved: undefined, version: 0, savedVersion: 0, saving: false, timer: undefined, then: [] };
+      const lane = lanes.get(kind) ?? { wanted: undefined, saved: undefined, version: 0, savedVersion: 0, orphaned: 0, saving: false, timer: undefined, then: [] };
       lanes.set(kind, lane);
       lane.wanted = JSON.stringify(kept ?? null);
       lane.version++;
+      lane.orphaned = 0;
       if (!lane.saving && lane.wanted === lane.saved) lane.savedVersion = lane.version;
       if (then) lane.then.push({ version: lane.version, then });
       advance(boardId, kind, lane);
@@ -145,7 +151,7 @@ export function createWorkshopKeeper({ save, alive = () => true, onError = () =>
       const lanes = boards.get(boardId) ?? new Map();
       boards.set(boardId, lanes);
       const text = JSON.stringify(kept);
-      lanes.set(kind, { wanted: text, saved: text, version: 0, savedVersion: 0, saving: false, timer: undefined, then: [] });
+      lanes.set(kind, { wanted: text, saved: text, version: 0, savedVersion: 0, orphaned: 0, saving: false, timer: undefined, then: [] });
     },
     /** Ce qui n’est pas encore en base l’emporte sur ce qu’une nouvelle salle vient d’y lire. */
     pending(boardId, kind) {
