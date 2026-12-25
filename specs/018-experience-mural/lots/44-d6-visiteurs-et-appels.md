@@ -15,9 +15,10 @@
 
 ## Comment
 
-- `boardPlace` (`server/index.mjs`) désigne le tableau d’une demande : celui de l’adresse, celui de la visite, ou l’origine d’une copie. Le pod qui la reçoit refait ce calcul lui-même. Le droit de lire le tableau nommé se vérifie avant de chercher l’origine.
-- Les visites ont leur propre part du relais : 192 demandes et 1 024 liaisons par pod, 16 demandes par visite. Elles ne prennent jamais la place des membres.
-- Après un changement de pod, les deux premiers retours de chaque visite, pendant 15 s, ne comptent pas dans la limite par adresse : une salle entière derrière une seule adresse revient d’un coup.
+- `boardPlace` (`server/index.mjs`) désigne le tableau d’une demande : celui de l’adresse, celui de la visite, ou l’origine d’une copie. Le pod qui la reçoit refait ce calcul lui-même. L’origine n’est cherchée que pour qui peut lire les deux tableaux.
+- Les visites ont leur propre part du relais, comptée dès qu’elles attendent un autre pod : 192 demandes, dont 48 par tableau et 16 par visite, et 1 024 liaisons. Les envois en ont moins (32 par tableau, 8 par visite) : il reste toujours de quoi lire. Une place partagée s’attend 3 s, puis la page réessaie. Elles ne prennent jamais les places des membres.
+- Le tableau d’une visite se relit au plus une fois par seconde. Les témoins inconnus se comptent par adresse : 1 200 par minute. Le corps d’un envoi a deux minutes pour arriver, et n’est pas lu si la visite ne peut pas écrire.
+- Après un changement de pod, les retours d’une visite, pendant 15 s, ne comptent pas dans la limite par adresse, six par minute au plus : une salle entière derrière une seule adresse revient d’un coup.
 - `server/pod-echo.mjs` redonne les indications. L’annonce ne porte que des identifiants ; chaque pod relit en base ce que ses pages doivent voir.
 - Un changement sans nouvelle révision, comme un membre retiré d’une carte, s’annonce avec sa transaction (`objects`) : les autres pods oublient leur copie du tableau.
 
@@ -28,7 +29,7 @@
 | Routes et liaison des visiteurs (`visits_unavailable`) | Servies par le pod du tableau. Le refus n’existe plus |
 | Public d’une activité | Servi par chaque pod |
 | Second tableau tenu ailleurs | La seule écriture concernée, la grille d’une copie liée, va au pod de l’origine |
-| Archivage en lot : un tableau ouvert ailleurs compte comme occupé | @ARCHIVE@ |
+| Archivage en lot : un tableau ouvert ailleurs compte comme occupé | Gardé pour l’instant : ce pod ne sait pas si des sous-groupes travaillent là-bas. D5 l’enregistre en base ; le refus se retire dès que D5 est poussée |
 | Indications hors d’un tableau | Reçues partout |
 | Appel entre personnes, terminé à la cession | Toujours terminé, et annoncé |
 | Appels de groupe : démarrage refusé | Gardé, seulement s’ils sont allumés (`MONAPP_BOARD_GROUP_CALLS=1`) |
@@ -62,7 +63,16 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 | Nom, étiquettes, règle des liens, salon supprimé depuis l’autre pod | Reçus ; une page d’un autre espace ne reçoit rien ; aucun nom dans les annonces |
 | Appel entre deux pods, pod arrêté | Coupé avec reconnexion, puis repris sur l’autre |
 | Appels de groupe allumés, puis éteints | Démarrage refusé, puis accepté |
-@PREUVES@
+| Pod figé, 500 lectures de la même visite | 16 attendent, les autres sont refusées aussitôt ; un membre d’un autre tableau écrit toujours en moins de 1,5 s |
+| 32 envois jamais finis d’un même lien | Ses envois attendent, ses lectures passent ; un autre lien lit et écrit |
+| Envoi par un lien en lecture : note, vote, commentaire | Refusé sans attendre le corps |
+| 48 visites, 144 lectures ensemble par l’autre pod | Toutes servies |
+| Tableau inoccupé rouvert sans cesse | La limite par adresse finit par refuser |
+| Pod de l’origine figé, personne sans droit sur elle | 404 aussitôt |
+| Appel coupé, dans un vrai navigateur | Message affiché, micro éteint, appel repris |
+@NAVIGATEURS@
+
+Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. @RELECTURE@
 
 ## Limites
 
@@ -70,11 +80,14 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 - Un visiteur qui arrive pendant une cession peut voir « Réessayer ».
 - Un pod porte au plus 1 024 pages de visite tenues par d’autres.
 - Aucun essai sur un vrai cluster.
-@LIMITES@
+- Des visites complices sur six liens peuvent prendre toutes les places d’envoi des visiteurs d’un pod. Les membres n’en souffrent pas.
+- Une page de visite peut recevoir quelques refus 503 pendant qu’un pod mort est remplacé ; elle réessaie.
+- **Modèle publié depuis un tableau ouvert ailleurs** : tant que D5 n’est pas poussée, des sous-groupes en cours là-bas ne l’empêchent pas.
+- **Nouvelle version automatique** : si un autre pod la crée, la liste ouverte chez le propriétaire se met à jour à la prochaine lecture.
 
 ## Décisions prises en autonomie
 
 - **Le public ne passe pas par le relais** : 2 000 répondants le rempliraient, et rien ne dépend d’une salle.
 - **L’appel ne se rétablit pas seul** : rallumer un micro sans geste de la personne surprendrait.
 - **Un étranger reçoit le même 404 sur tous les pods**, y compris quand une route commence à écrire avant de vérifier son droit.
-@DECISIONS@
+- **L’archivage en lot reste prudent** jusqu’à D5 : refuser à tort vaut mieux que livrer un travail privé.

@@ -1112,6 +1112,7 @@ export function createMonAppServer({
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
           await limitVisitors('write', address);
+          store.visitorLinks.requireSending(sessionHash, linkId, scope, false);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
           if (boardRequests.parallel) {
@@ -1144,9 +1145,10 @@ export function createMonAppServer({
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
           await limitVisitors('write', address);
+          const sessionHash = visitorSessionHash(request);
+          store.visitorLinks.requireSending(sessionHash, linkId, scope, true);
           const input = visitorCommentInput(await readJson(request));
           if (response.destroyed) return;
-          const sessionHash = visitorSessionHash(request);
           const { comment, duplicate } = await boardRequests.visit(visitedBoard(sessionHash, linkId), 'comment', sessionHash, [linkId, scope, input], result => {
             if (result.topic) visitorComments.publish(result.topic);
             return result;

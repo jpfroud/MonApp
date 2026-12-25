@@ -24,12 +24,22 @@ export function createPodEcho({ pods, store, live, desks, report = error => cons
     live.forgetScene(boardId);
   }
   /** Une salle à la fois : le fil principal rend la main entre deux. */
+  let catching = false;
+  let again = false;
   async function catchUp() {
+    again = true;
+    if (catching) return;
+    catching = true;
+    try { while (again) { again = false; await reread(); } } finally { catching = false; }
+  }
+  async function reread() {
     for (const { id, name } of store.accountProfile.names([...new Set(live.pages().map(page => page.userId))])) live.renameAccount(id, name, []);
     for (const boardId of rooms()) {
       await new Promise(resolve => setImmediate(resolve));
-      for (const place of store.classifications.placesOf([boardId])) for (const part of Object.values(show)) part(place);
-      live.refreshMembers(boardId, { sceneUnchanged: true });
+      try {
+        for (const place of store.classifications.placesOf([boardId])) for (const part of Object.values(show)) part(place);
+        live.refreshMembers(boardId, { sceneUnchanged: true });
+      } catch (error) { report(error); }
     }
   }
   if (pods) {

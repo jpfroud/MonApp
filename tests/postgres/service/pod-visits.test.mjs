@@ -246,42 +246,54 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     const { servers: [a, b], owner, board, visits } = await open(t);
     const { data: other } = await ok(call(a, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Autre' } }), 201);
     for (const id of [board, other.board.id]) await member(a, id, owner.cookie);
-    const crowd = await Promise.all(Array.from({ length: 4 }, () => enter(b, visits)));
+    const crowd = await Promise.all(Array.from({ length: 5 }, () => enter(b, visits)));
     const pages = await Promise.all(crowd.map(guest => visit(b, guest)));
     const neighbour = await enter(b, await issue(a, owner, other.board.id));
     const theirs = await visit(b, neighbour);
     // Des envois commencés et jamais finis.
-    const slow = (guest, pins) => {
-      const asked = http.request(`${b.url}/api/visitors/notes`, { method: 'POST', agent: false, headers: { Host: 'canevif.test', Origin: 'https://canevif.test', Cookie: guest.cookie, ...pins, 'Content-Type': 'application/json', 'Content-Length': 5000 } });
+    const slow = (guest, pins, path = 'notes') => {
+      const asked = http.request(`${b.url}/api/visitors/${path}`, { method: 'POST', agent: false, headers: { Host: 'canevif.test', Origin: 'https://canevif.test', Cookie: guest.cookie, ...pins, 'Content-Type': 'application/json', 'Content-Length': 3000 } });
       const status = new Promise(resolve => { asked.on('response', response => { response.resume(); resolve(response.statusCode); }); asked.on('error', () => resolve(0)); });
       asked.write('{');
       t.after(() => asked.destroy());
       return { asked, status };
     };
-    const held = pages.flatMap(({ pins }, at) => Array.from({ length: at < 3 ? 16 : 1 }, () => slow(crowd[at], pins)));
-    assert.equal(await held.at(-1).status, 503);
-    assert.equal((await read(b, crowd[3], pages[3].pins)).status, 503);
+    const held = crowd.slice(0, 4).flatMap((guest, at) => Array.from({ length: 8 }, () => slow(guest, pages[at].pins)));
+    await pause(500);
+    assert.equal(await slow(crowd[0], pages[0].pins).status, 503, 'cette visite a déjà ses huit envois');
+    assert.equal((await write(b, crowd[4], pages[4].pins, sticky())).status, 503, 'les envois de ce tableau attendent');
+    await ok(read(b, crowd[4], pages[4].pins));
     await ok(read(b, neighbour, theirs.pins));
     await ok(write(b, neighbour, theirs.pins, sticky()));
     for (const { asked } of held) asked.destroy();
-    await until(async () => (await read(b, crowd[3], pages[3].pins)).status === 200, 5000);
+    await until(async () => (await write(b, crowd[4], pages[4].pins, sticky())).status === 200, 5000);
     const { data: shown } = await ok(call(a, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Lecture' } }), 201);
+    await member(a, shown.board.id, owner.cookie);
     const reader = await enter(b, await issue(a, owner, shown.board.id, 'read'));
     const { pins } = await visit(b, reader);
-    assert.equal(await slow(reader, pins).status, 403);
+    for (const path of ['notes', 'voting', 'comments']) assert.ok([401, 403].includes(await slow(reader, pins, path).status), path);
+    assert.equal(await slow(crowd[4], pages[4].pins, 'comments').status, 403);
+  });
+
+  test('une salle entière relit ensemble un tableau tenu ailleurs : chacune l’obtient', options, async t => {
+    const { servers: [a, b], owner, board, visits } = await open(t);
+    await member(a, board, owner.cookie);
+    const guests = await Promise.all(Array.from({ length: 48 }, () => enter(b, visits)));
+    const answers = await Promise.all(guests.flatMap(guest => [1, 2, 3].map(() => read(b, guest, { 'X-MonApp-Visit': guest.linkId }))));
+    assert.deepEqual(answers.filter(({ status }) => status !== 200).map(({ status }) => status), []);
   });
 
   test('rouvrir sans cesse un tableau inoccupé finit par rencontrer la limite de l’adresse', options, async t => {
     const { servers: [a], visits } = await open(t);
     const guests = await Promise.all(Array.from({ length: 35 }, () => enter(a, visits)));
     const codes = [];
-    for (let turn = 0; turn < 4; turn++) {
+    for (let turn = 0; turn < 6; turn++) {
       const lines = guests.flatMap(({ cookie }) => [cookie, cookie]).map(cookie => line(a, '/api/visitors/live', cookie));
       codes.push(...await Promise.all(lines.map(({ opened }) => opened)));
       for (const { socket } of lines) if (socket.readyState === 1) socket.terminate();
       await pause(3600);
     }
     assert.ok(codes.includes(429));
-    assert.ok(codes.filter(code => code === 101).length <= 260);
+    assert.ok(codes.filter(code => code === 101).length <= 330);
   });
 });

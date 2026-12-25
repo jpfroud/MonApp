@@ -664,12 +664,14 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     return session;
   }
 
+  /** Cette visite peut commenter, quel que soit l’objet. */
+  function requireCommenting(session) {
+    if (!session.contribution || !session.note_comments) throw new RequestError(403, 'visitor_comments_unavailable', 'Ce lien ne donne pas accès aux commentaires visiteurs.');
+  }
   function authorizeComments(sessionHash, linkId, scope, { objectId, createdRevision }, time) {
     if (!linkId || !scope || scope !== contributionScope(sessionHash ?? '')) throw accessUnavailable();
     const session = authorizedSession(sessionHash, linkId, time);
-    if (!session.contribution || !session.note_comments) {
-      throw new RequestError(403, 'visitor_comments_unavailable', 'Ce lien ne donne pas accès aux commentaires visiteurs.');
-    }
+    requireCommenting(session);
     if (privateRound(session.id)) {
       throw new RequestError(409, 'visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
     }
@@ -1173,6 +1175,14 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           }
           return { ...state, contribution: Boolean(session.contribution), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
+      }, 'DEFERRED');
+    },
+    /** Avant de lire ce qu’une visite envoie : peut-elle voter, ou commenter ? L’écriture revérifie tout. */
+    requireSending(sessionHash, linkId, scope, comments) {
+      return transaction(() => {
+        const board = this.votingBoard(sessionHash, linkId, scope);
+        if (comments) requireCommenting(authorizedSession(sessionHash, linkId, now()));
+        return board;
       }, 'DEFERRED');
     },
     readComments(sessionHash, linkId, scope, { objectId, createdRevision, cursor }) {

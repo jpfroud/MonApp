@@ -21,7 +21,8 @@ export function createVisitPlaces(read, { now = () => performance.now() } = {}) 
       const known = found.get(guest);
       if (known?.until > time) return known.board;
       let count = address === undefined ? undefined : unknown.get(address);
-      if (count?.until > time && count.left < 1) {
+      // Une visite déjà connue ici ne paie pas les témoins inventés par d’autres derrière la même adresse.
+      if (!known && count?.until > time && count.left < 1) {
         throw Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.'), { retryAfter: Math.ceil((count.until - time) / 1000) });
       }
       const board = read(guest);

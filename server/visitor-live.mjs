@@ -152,7 +152,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
 
   /**
-   * Une salle entière se relie d’un coup, souvent d’une même adresse, quand son tableau change de pod : ces retours ne comptent pas. Deux changements par
+   * Une salle entière se relie d’un coup, souvent d’une même adresse, quand son tableau change de pod : ces retours ne comptent pas. Trois changements par
    * minute au plus : rouvrir sans cesse un tableau inoccupé, qui « arrive » à chaque fois, ne contourne donc pas la limite.
    */
   function follows(sessionHash, boardId) {
@@ -161,7 +161,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     for (const [id, { until }] of returned) { if (until > time) break; returned.delete(id); }
     let back = returned.get(sessionHash);
     if (!back) returned.set(sessionHash, back = { count: 0, until: time + 60_000 });
-    if (back.count >= 2 * maximumSessionConnections) return false;
+    if (back.count >= 3 * maximumSessionConnections) return false;
     back.count++;
     return true;
   }
