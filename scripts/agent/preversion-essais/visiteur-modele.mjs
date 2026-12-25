@@ -1,18 +1,16 @@
-// Visiteurs avec les réglages que le modèle OpenShift donne sans rien préciser, puis coupés par ses deux paramètres.
+// Visiteurs avec les réglages que l’installation OpenShift donne sans rien préciser, puis coupés par ses deux réglages.
 //   eval "$(scripts/agent/tls-certs.sh)"
-//   node scripts/agent/preversion-essais/visiteur-modele.mjs <image> <modèle OpenShift> <dossier des captures>
-import { readFileSync } from 'node:fs';
+//   node scripts/agent/preversion-essais/visiteur-modele.mjs <image> kubernetes/exemple <dossier des captures>   (kubectl dans le PATH)
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { answer, bench, note, sticky } from './banc.mjs';
 
 const [image, template, out] = process.argv.slice(2);
 if (!image || !template || !out) throw new Error('Usage : visiteur-modele.mjs <image> <modèle> <dossier>');
 const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${JSON.stringify(seen)?.slice(0, 300)}`); if (!right) process.exitCode = 1; };
-const { parameters, objects } = JSON.parse(readFileSync(template, 'utf8'));
-const { env: declared } = objects.find(({ kind }) => kind === 'Deployment').spec.template.spec.containers[0];
-/** Les réglages du conteneur, paramètres laissés à leur valeur par défaut sauf ceux donnés. */
-const rendered = given => Object.fromEntries(declared.filter(({ name, value }) => /^MONAPP_(?!DB|PUBLIC_ORIGIN|TRUSTED)/u.test(name) && value !== undefined)
-  .map(({ name, value }) => [name, value.replace(/\$\{(\w+)\}/gu, (_, key) => given[key] ?? parameters.find(parameter => parameter.name === key)?.value ?? '')]));
+const settings = execFileSync('kubectl', ['kustomize', template], { encoding: 'utf8' }).split(/^---$/mu).find(part => /^kind: ConfigMap$/mu.test(part) && /^  name: canevif-\w+$/mu.test(part) && part.includes('MONAPP_VISITOR_LINKS'));
+/** Les réglages de l’installation, sauf ceux donnés. */
+const rendered = given => ({ ...Object.fromEntries([...settings.matchAll(/^  (MONAPP_(?!DB|PUBLIC_ORIGIN|TRUSTED)\w+): "?(.*?)"?$/gmu)].map(([, name, value]) => [name, value])), ...given });
 note('réglages rendus', rendered({}));
 
 await bench({ first: image, out, secure: true, env: rendered({}), names: ['Camille Martin'], objects: [sticky('Idée', -100, -100)] }, async ({ people: [owner], path, serve, call, read, open }) => {

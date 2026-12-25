@@ -73,7 +73,8 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 
 ## Limites
 
-- Droit retiré pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
+- Droit retiré, ou déconnexion avant le retour de la page, pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
+- Session fermée ailleurs pendant le renouvellement : le tableau déjà affiché reste visible 7 à 10 s, sans rien recevoir de nouveau ni pouvoir écrire. Accepté : les 6,5 s ne prolongent aucun droit côté serveur (relecture du lot 04).
 - À plusieurs pods, si un pod constate la fin de la session avant d’avoir lu l’annonce (une relecture déjà en cours), la page demande de se reconnecter et la frappe en cours se perd. Aucun droit n’est gagné. Trouvé à la relecture, non reproduit.
 
 - Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.

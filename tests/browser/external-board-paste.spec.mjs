@@ -325,10 +325,15 @@ test('Excel paste waits for the assigned workshop frame before creating notes or
     // Paste in the same event as the real assignment, before React publishes the new navigation frame.
     await editor.addInitScript(html => {
       const add = WebSocket.prototype.addEventListener;
+      const listeners = new WeakMap(), heard = new WeakMap();
       WebSocket.prototype.addEventListener = function (type, listen, ...args) {
         if (type !== 'message' || !this.url.includes('/live')) return add.call(this, type, listen, ...args);
+        listeners.set(this, (listeners.get(this) ?? 0) + 1);
         return add.call(this, type, function (event) {
           listen.call(this, event);
+          // La surveillance du silence écoute aussi, avant la page : le collage vient quand toutes deux ont lu l’affectation.
+          heard.set(event, (heard.get(event) ?? 0) + 1);
+          if (heard.get(event) < listeners.get(this)) return;
           const message = JSON.parse(event.data);
           if (message.type !== 'breakout-state' || !message.session?.frameId || window.earlyPaste !== undefined) return;
           const clipboardData = new DataTransfer();
