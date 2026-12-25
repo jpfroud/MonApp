@@ -320,12 +320,12 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
       outgoing.end();
     });
   }
-  /** Ce pod et cet autre ont-ils une clé commune, dans les deux sens ? Rend undefined s’il ne répond pas. */
+  /** Ce pod et cet autre ont-ils une clé commune, dans les deux sens ? Rend undefined s’il ne répond pas, ou si un autre répond à son adresse : soi-même, parfois. */
   function agrees(owner) {
     return new Promise(resolve => {
       const outgoing = call(owner, { method: 'GET', path: '/alive', agent: false, headers: { [mark]: JSON.stringify({ people: 0, leaving: true }) } });
       const late = setTimeout(() => outgoing.destroy(), 2 * limits.connect);
-      outgoing.on('response', response => { response.resume(); resolve(named.has(response.headers[mark])); });
+      outgoing.on('response', response => { response.resume(); const [key, name] = String(response.headers[mark]).split(' '); resolve(name === owner.name ? named.has(key) : undefined); });
       outgoing.on('error', error => resolve(/^(?:EPROTO$|ERR_SSL_)/u.test(error.code) ? false : undefined));
       outgoing.on('close', () => { clearTimeout(late); resolve(undefined); });
       outgoing.end();
@@ -603,7 +603,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     if (request.url === '/alive' && request.method === 'GET') {
       const { people, leaving: going } = said(request) ?? {};
       callers.set(callerOf(request), { at: performance.now(), people: Number.isSafeInteger(people) && people >= 0 ? people : 0, leaving: going === true });
-      response.writeHead(204, { [mark]: first });
+      response.writeHead(204, { [mark]: `${first} ${pods.name}` });
       return response.end();
     }
     if (!accept(request)) return elsewhere(response);

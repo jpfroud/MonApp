@@ -41,19 +41,24 @@ const roomFor = ({ contextTokens, outputTokens }) => Math.floor((contextTokens -
 
 /**
  * L’IA de l’installation. Sans réglage, `enabled` est faux et personne n’en voit rien. `log` ne reçoit que qui, quand, quelle
- * fonction et quelle taille : jamais un contenu, une réponse ou un message du serveur.
+ * fonction et quelle taille : jamais un contenu, une réponse ou un message du serveur. `limits` : à plusieurs pods, les compteurs qu’ils partagent
+ * (shared-limits.mjs) ; un pod seul compte en mémoire.
  */
-export function createAssistant(env, { log = entry => console.log(JSON.stringify(entry)), now = Date.now } = {}) {
+export function createAssistant(env, { log = entry => console.log(JSON.stringify(entry)), now = Date.now, limits } = {}) {
   const config = readAiConfig(env, Object.keys(features));
   const { settings } = config;
   const providers = settings && new Map(Array.from(settings.models, ([name, model]) => [name, createChatProvider(model)]));
   const providerFor = feature => providers.get(settings.chosen[feature] ?? settings.first);
-  const rate = (limit, message) => createMutationRate({ limit, window: hour, maxUsers: 10_000, message });
-  const perPerson = settings && rate(settings.limits.person, phrase('Vous avez atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
-  const perSpace = settings && rate(settings.limits.space, phrase('Cet espace a atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
-  const overall = settings && rate(settings.limits.total, phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
+  const rate = (name, limit, message) => {
+    if (limits) return limits.budget(`ai-${name}`, { most: limit, window: hour, refuse: () => new RequestError(429, 'rate_limited', message) });
+    const count = createMutationRate({ limit, window: hour, maxUsers: 10_000, message });
+    return { check: id => count(id, false), async ready(id) { count(id, false); }, async take(id) { count(id); } };
+  };
+  const perPerson = settings && rate('person', settings.limits.person, phrase('Vous avez atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
+  const perSpace = settings && rate('space', settings.limits.space, phrase('Cet espace a atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
+  const overall = settings && rate('total', settings.limits.total, phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
   // Hors des espaces, la moitié du total au plus : des comptes ouverts en série ne privent pas les espaces.
-  const outside = settings && rate(Math.max(1, Math.floor(settings.limits.total / 2)), phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
+  const outside = settings && rate('outside', Math.max(1, Math.floor(settings.limits.total / 2)), phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
   /** Demandes en cours : vrai pour un tableau hors d’un espace. */
   const running = new Map();
 
@@ -70,7 +75,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       } catch (error) {
         if (!(error instanceof UnusableAnswer)) throw error;
         if (!left) throw new AiFailure('unusable');
-        again();
+        await again();
         const [system, user] = messages;
         messages = [system, { ...user, content: `${user.content}\n\nUn premier essai a échoué. ${error.hint}` }];
       }
@@ -99,7 +104,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const points = Math.max(3, Math.min(12, Math.floor(room / (parts.length * 45))));
       const notes = [];
       for (const [index, part] of parts.entries()) {
-        const gone = index ? next() : undefined;
+        const gone = index ? await next() : undefined;
         onProgress?.(index + 1, parts.length + 1);
         const kept = gone?.size ? part.lines.filter((_, at) => !gone.has(items[part.from + at].id)) : part.lines;
         const found = await use({ messages: definition.gather(kept, { prompt, points }) }, text => ({ notes: gatheredNotes(text, items, part, points) }));
@@ -110,7 +115,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       if (!lines) throw publicFailure('too_long', 'board');
       if (!lines.length && definition.nothing) return { ...definition.nothing(), read, total: items.length, ...(cut && { cut }), shortened };
       if (!lines.length) throw new AiFailure('unusable');
-      next();
+      await next();
       onProgress?.(parts.length + 1, parts.length + 1);
     }
     const result = await use({ messages: definition.messages(lines, chosen, { prompt, gathered: !fits }), schema: definition.schema?.(items, chosen), onText },
@@ -129,8 +134,8 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
     enter(person) {
       if (running.has(person)) throw new RequestError(429, 'ai_one_at_a_time', 'Une demande à l’IA est déjà en cours sur votre compte. Attendez sa fin ou annulez-la.');
       if (running.size >= settings.limits.concurrent) throw publicFailure('provider_busy');
-      perPerson(person, false);
-      overall('all', false);
+      perPerson.check(person);
+      overall.check('all');
       running.set(person, false);
       return () => { running.delete(person); };
     },
@@ -143,27 +148,37 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const provider = providerFor(feature);
       const chosen = definition.options(options);
       // Un texte à réécrire part entier, et sa nouvelle version doit tenir dans une réponse.
-      const fitted = definition.reads === 'board' ? { shortened: 0 } : definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      const fit = () => definition.reads === 'board' ? { shortened: 0 } : definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      let fitted = fit();
       if (!fitted || definition.whole && fitted.shortened) throw publicFailure('too_long', definition.reads);
       if (!space) {
         // Les tableaux personnels ne prennent jamais toutes les places : la moitié reste aux espaces.
         const personal = Array.from(running.values()).filter(Boolean).length;
         if (personal >= Math.max(1, Math.floor(settings.limits.concurrent / 2))) throw publicFailure('provider_busy');
-        outside('all', false);
+        outside.check('all');
         if (running.has(person)) running.set(person, true);
-      } else perSpace(space, false);
+      } else perSpace.check(space);
       // Une partie de plus compte aussi pour la personne ; une reprise, due au modèle, compte seulement pour l’espace et l’installation.
-      const charge = () => {
-        overall('all');
-        if (space) perSpace(space);
-        else outside('all');
+      const shared = space ? [perSpace, space] : [outside, 'all'];
+      /** Refuse avant de rien dépenser : une limite atteinte ne coûte rien aux deux autres. */
+      const charge = async own => {
+        const counters = [...own ? [[perPerson, person]] : [], [overall, 'all'], shared];
+        for (const [counter, id] of counters) await counter.ready(id);
+        for (const [counter, id] of counters) await counter.take(id);
       };
-      const again = () => { const gone = beforeNext?.(); charge(); return gone; };
+      // Compter peut attendre la base : les droits et ce qui a disparu se relisent après.
+      const again = async own => { beforeNext?.(); await charge(own); return beforeNext?.(); };
       again.check = () => { beforeNext?.(); };
       const bounded = definition.reads === 'board' ? AbortSignal.timeout(provider.timeoutMs * wholeBoardDelays) : undefined;
       const limit = bounded && signal ? AbortSignal.any([signal, bounded]) : bounded ?? signal;
-      perPerson(person);
-      charge();
+      await charge(true);
+      // Compter en commun a pu attendre la base : rien ne part sans relire les droits, ni avec un objet supprimé entre-temps.
+      const gone = limits && beforeNext?.();
+      if (gone?.size) {
+        items = items.filter(({ id }) => !gone.has(id));
+        if (!items.length) throw new RequestError(409, 'ai_source_removed', phrase('Ce que l’IA devait lire vient d’être supprimé.'));
+        fitted = fit();
+      }
       const started = now();
       const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length };
       let outcome = 'ok';
@@ -180,7 +195,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const written = onText && definition.preview && (shown => onText(() => definition.preview(shown())));
       try {
         const { shortened = fitted.shortened, ...result } = definition.reads === 'board'
-          ? await readWhole(definition, { chosen, prompt, provider, next() { perPerson(person, false); const gone = again(); perPerson(person); return gone; }, onProgress, use, onText: written }, items)
+          ? await readWhole(definition, { chosen, prompt, provider, next: () => again(true), onProgress, use, onText: written }, items)
           : await use({ messages: definition.messages(fitted.lines, chosen, { prompt, language, items }), schema: definition.schema?.(items, chosen), onText: written }, text => definition.read(text, items, chosen));
         return { ...result, ...(shortened && { shortened }) };
       } catch (error) {

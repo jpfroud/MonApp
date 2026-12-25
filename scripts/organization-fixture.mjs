@@ -58,7 +58,8 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
   const users = Array.from({ length: plan.accounts }, (_, index) => fixtureId('compte', index));
   const totals = { boardMembers: 0, objects: 0, organizationMembers: 0 };
 
-  db.exec('PRAGMA foreign_keys = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -400000');
+  const served = /^postgres(?:ql)?:/u.test(path); // Une base PostgreSQL déjà migrée : elle vérifie ses clés à chaque ligne, et ces réglages n’y ont pas de sens.
+  if (!served) db.exec('PRAGMA foreign_keys = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -400000');
   beginTransaction(db, 'DEFERRED');
   const insert = (table, columns) => db.prepare(`INSERT INTO ${table} (${columns}) VALUES (${columns.split(',').map(() => '?').join(', ')})`);
   const row = {
@@ -88,7 +89,6 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
     const name = `${firstNames[index % firstNames.length]} ${words[(index * 7) % words.length].replace(/^./u, letter => letter.toUpperCase())}`;
     row.user.run(id, name, fixtureEmail(index), password);
     row.identity.run(fixtureDirectory.oidcIssuer, `sujet-${index}`, id, created);
-    row.managed.run(id, fixtureDirectory.id, `sujet-${index}`, 1, created, created);
   }
 
   const organizations = Array.from({ length: plan.organizations }, (_, index) => {
@@ -110,6 +110,7 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
   });
   db.prepare('INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?)')
     .run(fixtureDirectory.id, organizations[0].id, fixtureDirectory.oidcIssuer);
+  for (const [index, id] of users.entries()) row.managed.run(id, fixtureDirectory.id, `sujet-${index}`, 1, created, created);
   for (let index = 0; index < plan.groups; index += 1) {
     const id = fixtureId('groupe', index);
     const name = `Service ${String(index + 1).padStart(5, '0')}`;
@@ -167,6 +168,7 @@ export function buildOrganizationFixture(path, options, { now = Date.now() } = {
     row.operation.run(id, plan.objects, owner, operationId, JSON.stringify({ id: operationId, kind: 'create', object: last }), updated);
   }
   commitTransaction(db);
+  if (served) { db.close(); return { path, ...plan, ...totals }; }
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('La base d’essai contient une référence orpheline.');
   db.close();

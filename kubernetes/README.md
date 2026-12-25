@@ -5,11 +5,11 @@ Une base commune, et des surcouches qui n’écrivent que les différences. `kub
 | Dossier | Contenu |
 |---|---|
 | [`base/`](base/kustomization.yaml) | Canevif à un pod, PostgreSQL, sauvegarde de nuit, règles réseau, sondes. Marche seule sur un Kubernetes ordinaire |
-| [`overlays/`](overlays) | `openshift` : Route, identités données par le projet, certificat de la base donné par le cluster. `docker-desktop` : un PC, `https://localhost:8443`. `openshift-plusieurs-pods` et `docker-desktop-plusieurs-pods` : **pas encore** |
+| [`overlays/`](overlays) | `openshift` : Route, identités données par le projet, certificat de la base donné par le cluster. `docker-desktop` : un PC, `https://localhost:8443`. `openshift-plusieurs-pods` et `docker-desktop-plusieurs-pods` : [un choix à préparer](../docs/operations/plusieurs-pods.md) |
 | [`components/`](components) | Les options, à ajouter à une surcouche |
 | [`exemple/`](exemple/kustomization.yaml) | Le seul fichier à copier et à remplir pour une installation |
 
-**Un seul pod aujourd’hui.** Un second Canevif refuse une base déjà servie. Une mise à jour coupe donc le service le temps d’un redémarrage.
+**Un seul pod, sauf choix contraire.** Un second Canevif refuse alors la base déjà servie, et une mise à jour coupe le service le temps d’un redémarrage. Avec une surcouche `-plusieurs-pods`, le service continue.
 
 ## Docker Desktop, sous Windows
 
@@ -98,14 +98,14 @@ Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne
 | `ia-modeles` | Plusieurs modèles, à la place de `ia` | ConfigMap `modeles-ia`, clé `models.json` ; clés dans `canevif-ai` |
 | `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `MONAPP_OIDC_ISSUER`, `MONAPP_OIDC_CLIENT_ID` |
 | `sortie-fermee` | Canevif ne sort plus que vers sa base et les noms du cluster | Une règle de plus pour l’IA et le fournisseur d’identité |
-| `base-fournie` | PostgreSQL de l’organisation, aucun ici | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
+| `base-fournie` | PostgreSQL de l’organisation, aucun ici. Avec plusieurs pods, donner aussi au Job `monapp-schema` l’adresse de cette base, et à sa règle réseau le droit de la joindre | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
 | `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift) |
 | `sans-sauvegarde` | Pas de sauvegarde de nuit | Une autre sauvegarde |
 | `ingress` | Adresse publique sans Route | Secret `canevif-tls`, et la classe du contrôleur si ce n’est pas `nginx` |
 | `adresse` | Recopie l’adresse publique partout | `MONAPP_PUBLIC_ORIGIN` |
 | `appels` | Appels de groupe, relais dans le pod, un seul pod | Secrets `canevif-appels` et `canevif-relais`, image `canevif-relais` |
 | `appels-reprise` | Les mêmes, le relais fabriquant ses identifiants | Secret `canevif-relais`, image `canevif-relais` |
-| `plusieurs-pods`, `version-precedente` | **Pas encore** | [Plusieurs pods](../docs/operations/plusieurs-pods.md) |
+| `plusieurs-pods`, `version-precedente` | Service à plusieurs pods, mise à jour sans coupure | [Plusieurs pods](../docs/operations/plusieurs-pods.md) |
 
 Ouvrir une sortie de plus, avec `sortie-fermee` :
 
@@ -127,11 +127,26 @@ patches:
 
 ## Plusieurs pods sur Docker Desktop
 
-**Pas encore** : Canevif refuse de démarrer à plusieurs jusqu’à l’étape D6 du lot 44. La surcouche `docker-desktop-plusieurs-pods` est prête pour ces essais. Elle demandera :
+Pour voir Canevif continuer quand un pod tombe, puis quand tous sont remplacés. C’est **une installation de plus**, dans l’espace `canevif-pods`, avec sa propre base, vide : les deux autres ne changent pas. Prévoir 6 Go de mémoire pour Docker Desktop.
 
-- **metrics-server**, sans lequel l’autoscaler ne mesure rien et garde deux pods. Docker Desktop ne le fournit pas : appliquer son manifeste officiel, et lui ajouter `--kubelet-insecure-tls`, réservé à un PC.
-- De la place : 2 à 3 pods de 1 Go réservé chacun, plus la base.
-- Une installation neuve, ou la suppression des Secrets `canevif-https` et `canevif-cles` avant de poser la surcouche : les pods partagent ces clés.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
+```
+
+Canevif s’ouvre sur <https://localhost:8445>. Créer un compte et un tableau, l’ouvrir dans deux fenêtres, puis lancer la démonstration :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods -Demonstration
+```
+
+1. Elle montre les deux pods, puis attend **Entrée**.
+2. Elle arrête net le pod qui tient ce tableau. Continuer d’écrire : la page se reconnecte seule, le plus souvent en moins de dix secondes. Un pod neuf arrive.
+3. **Entrée** encore : elle remplace tous les pods, un par un, comme une mise à jour. Compter deux à trois minutes.
+4. Vérifier que tout ce qui a été écrit est là, une seule fois.
+
+Une vraie mise à jour : lancer le script du ZIP suivant avec `-PlusieursPods`. `-Retour`, `-Desinstaller`, `-Administrateur` et `-Port` valent aussi, avec cette option.
+
+- **Deux pods, sans plus** : l’autoscaler demande metrics-server, que Docker Desktop ne fournit pas. Pour voir un troisième pod arriver sous charge, appliquer son manifeste officiel et lui ajouter `--kubelet-insecure-tls`, réservé à un PC.
 
 ## Vérifier un changement
 

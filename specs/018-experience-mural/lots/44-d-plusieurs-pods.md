@@ -28,7 +28,7 @@
 | **D5 · Ateliers repris** | Présentation, sous-groupes, manche privée enregistrés, repris par le pod suivant | `live.mjs` (atelier), `presentation-*.mjs`, `private-*.mjs`, étape `0004` | D4 | Cession en plein atelier : rien de privé ne se montre, chacun retrouve sa place |
 | **D6 · Visiteurs, appels, effets entre tableaux** | Mêmes règles pour les visites ; un appel se rétablit ou l’annonce ; copies liées, classification et plafonds passent par le canal | Dernière ligne du tableau ci-dessus ; `board-synced-copies.mjs`, `board-classification.mjs` | D3, D4 | Lien retiré sur un pod : visites fermées sur l’autre |
 | **[D7 · OpenShift](44-d7-openshift.md)** | Plusieurs réplicas, `RollingUpdate` sans pod manquant, sonde, arrêt qui cède ses tableaux, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, règle réseau du port interne, fichiers des anciennes pages sans volume partagé ; page ouverte prévenue d’une nouvelle version | `openshift/`, `server/rolling-assets.mjs`, `tests/product/openshift-*.test.mjs`, une bannière dans `src/` | B2 ; branché après D4 | Rendu contrôlé ; cluster d’essai s’il y en a un |
-| **D8 · Épreuves** | Pods ajoutés, retirés, tués, figés, mis à jour pendant que 120 éditeurs écrivent ; deux versions qui se suivent sur la même base | Nouveau `tests/postgres/service/pods.test.mjs`, `load.mjs`, `docs/operations/capacite.md`, `runbook.md` | Tous | Aucune modification confirmée perdue, aucune demande refusée ; durée de reprise relevée |
+| **[D8 · Épreuves](44-d8-epreuves.md)** | Pods ajoutés, retirés, tués, figés, mis à jour pendant que 120 éditeurs écrivent ; deux versions qui se suivent sur la même base | Nouveau `tests/postgres/service/pods.test.mjs`, `load.mjs`, `docs/operations/capacite.md`, `runbook.md` | Tous | Aucune modification confirmée perdue, aucune demande refusée ; durée de reprise relevée |
 
 ## Ce qui peut se faire en parallèle
 
@@ -41,7 +41,7 @@ Soit quatre vagues pour huit lots. `live.mjs` (2 967 lignes) est le vrai goulot 
 
 ## À décider ou à savoir avant de partir
 
-- **Un cluster d’essai** manque toujours. Sans lui, D7 et D8 se prouvent avec plusieurs processus sur une machine, pas sur OpenShift.
+- **Un OpenShift d’essai** manque toujours. D8 a été éprouvée avec plusieurs processus, puis sur un Kubernetes jetable d’un seul nœud.
 - **PostgreSQL reste seul dans son pod** : sa propre mise à jour coupe les écritures.
 - **RPO et RTO** restent des hypothèses de l’ADR.
 - **Une étape de schéma ajoute d’abord, retire à la livraison suivante.** Sinon deux versions ne peuvent pas servir ensemble.

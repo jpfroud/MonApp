@@ -29,16 +29,17 @@ const tasks = 'service:tasks';
 const isBoard = subject => !String(subject).startsWith('service:');
 const podName = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u;
 
-/** Réglages d’un pod parmi d’autres, ou undefined : un seul sert. */
+/**
+ * Réglages d’un pod parmi d’autres, ou undefined : un seul sert, et c’est le cas tant que personne ne donne MONAPP_POD_PORT. Plusieurs demandent aussi des clés
+ * communes (MONAPP_KEYS, vérifiées entre pods avant de servir) et le schéma à jour ; les appels de groupe restent refusés (index.mjs).
+ */
 export function podSettings(env) {
   if (env.MONAPP_POD_PORT === undefined || env.MONAPP_POD_PORT === '') return undefined;
   const wrong = message => Object.assign(new Error(message), { code: 'pods_refused' });
-  // D3 à D6 : droits entre pods, relais, ateliers et visiteurs. Sans eux, une personne servie par un autre pod que celui du tableau serait refusée.
-  if (env.MONAPP_PODS_TRIAL !== '1' || env.NODE_ENV !== 'test') throw wrong('MONAPP_POD_PORT : Canevif ne sert pas encore à plusieurs pods. Retirer ce réglage et garder un seul pod.');
   const port = /^\d{4,5}$/u.test(env.MONAPP_POD_PORT) ? Number(env.MONAPP_POD_PORT) : 0;
   if (port < 1024 || port > 65_535 || port === Number(env.PORT ?? 4173)) throw wrong('MONAPP_POD_PORT attend un port de 1024 à 65535, autre que PORT.');
   if (!podName.test(env.MONAPP_POD_NAME ?? '')) throw wrong('MONAPP_POD_NAME doit donner le nom du pod.');
-  if (!isIP(env.MONAPP_POD_IP ?? '')) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod.');
+  if (!isIP(env.MONAPP_POD_IP ?? '') || /^[0:.]+$/u.test(env.MONAPP_POD_IP)) throw wrong('MONAPP_POD_IP doit donner l’adresse IP du pod, celle où les autres le joignent.');
   return { name: env.MONAPP_POD_NAME, address: env.MONAPP_POD_IP, port };
 }
 

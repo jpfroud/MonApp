@@ -54,7 +54,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [76 Canevif sert le HTTPS lui-même, sans Caddy](lots/76-https-integre.md) | T91 | 72 | `medium` | livré |
 | [77 Saisie sûre et retours de la huitième](lots/77-saisie-et-retours.md) | T92 | 70, 72, 73 | `medium` | points 1 à 3 livrés, retours attendus |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
-| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A, B1 et C livrées, B2 en préparation, puis D |
+| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | A à D livrées et éprouvées sur un Kubernetes jetable ; reste la recette sur OpenShift |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
@@ -150,7 +150,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T56 Objets dans les cellules
 - [x] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
-- [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés, retirés ou mis à jour sans coupure (en dernier). Livré : A, B1 et C (écritures et lectures lourdes sur les postes ; accusé sous 250 ms à 120 éditeurs). Étape D : D2 livrée (clés, limites et connexions SSO communes). D3 livrée (droits entre pods ; à un seul pod aussi, un envoi en route s’arrête au retrait). D6 livrée (visiteurs, copies liées, indications et appels entre pods). D5 livrée (ateliers enregistrés et repris, à un seul pod aussi). Reste : B2, D
+- [x] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés, retirés ou mis à jour sans coupure (en dernier). Livré : A, B1 et C (écritures et lectures lourdes sur les postes ; accusé sous 250 ms à 120 éditeurs). Étape D : D2 livrée (clés, limites et connexions SSO communes). D3 livrée (droits entre pods ; à un seul pod aussi, un envoi en route s’arrête au retrait). D6 livrée (visiteurs, copies liées, indications et appels entre pods). D5 livrée (ateliers enregistrés et repris, à un seul pod aussi). B2 et D7 livrées. D8 livrée : [épreuves](lots/44-d8-epreuves.md), plusieurs pods au choix de l’exploitation, un seul par défaut. Reste hors de cette tâche : recette sur OpenShift et accord d’une personne sur les risques.
 - [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [x] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports (émojis : reste à faire, voir la fiche)

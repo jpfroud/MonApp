@@ -202,6 +202,14 @@ test('un pod en service muet ne passe pas pour avoir la même clé : on redemand
   assert.ok(turn > 1);
 });
 
+test('un pod qui se joint lui-même à l’adresse d’un autre ne passe pas pour cet autre', async t => {
+  const keys = [randomBytes(32)];
+  let self;
+  const near = await pod(t, 'pod-b', { keys, others: async () => [{ name: 'pod-a', address: '127.0.0.1', port: self }], limits: { connect: 300, agree: 1000 } });
+  self = near.port;
+  await assert.rejects(near.relay.agree(), error => error.code === 'shared_keys_unchecked' && error.message.includes('pod-a'));
+});
+
 /** Ce que le pod d’entrée garde pour une page arrêtée, alors que le pod du tableau a tout remis et n’en répond plus. */
 async function kept(t, { serve, upgrade, live = false }) {
   const keys = [randomBytes(32)];

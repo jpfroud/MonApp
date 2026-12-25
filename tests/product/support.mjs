@@ -24,6 +24,7 @@ export async function startServer(dbPath, options = {}) {
   const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
   // Comme au démarrage du produit : les postes d’une base PostgreSQL ouvrent avant la première personne.
   await app.desksReady;
+  await app.relay?.listen();
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close, server: app.server };

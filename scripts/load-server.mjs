@@ -1,7 +1,10 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { startServer } from '../tests/product/support.mjs';
 
-const app = await startServer(workerData.dbPath);
+// Un pod parmi d’autres (load.mjs --pods) : ses réglages viennent avec lui.
+const { podEnv } = workerData;
+if (podEnv) process.env.MONAPP_KEYS = podEnv.MONAPP_KEYS;
+const app = await startServer(workerData.dbPath, podEnv && { podEnv });
 parentPort.postMessage(app.url);
 parentPort.once('message', async () => {
   await app.close();

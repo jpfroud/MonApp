@@ -1,4 +1,4 @@
-/** Plusieurs serveurs complets sur la même base, sous le réglage d’essai, et des pages qui écrivent (pods-live.test.mjs, pod-relay.test.mjs). */
+/** Plusieurs serveurs complets sur la même base, et des pages qui écrivent (pods-live.test.mjs, pod-relay.test.mjs). */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -25,10 +25,11 @@ const keys = keyFolder(randomBytes(32).toString('hex'));
 const key = createProcessKeys(processSecret({ MONAPP_KEYS: keys }))('pod-relay');
 const keyName = createHash('sha256').update('canevif:relais:v1\0').update(key).digest('hex').slice(0, 16);
 
-export async function serve(t, address, name, { limits, ...env } = {}) {
+/** `code` : le dossier d’une autre version de Canevif. */
+export async function serve(t, address, name, { limits, code = root, ...env } = {}) {
   const door = name && ++doors;
-  const child = spawn(process.execPath, [limits ? 'tests/postgres/service/pod-server.mjs' : 'server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_BOARD_DESKS: '2',
+  const child = spawn(process.execPath, [limits ? 'tests/postgres/service/pod-server.mjs' : 'server/index.mjs'], { cwd: code, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_BOARD_DESKS: '2',
       ...name && { MONAPP_POD_PORT: String(door), MONAPP_KEYS: keys, MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1' }, ...limits && { POD_LIMITS: JSON.stringify(limits) }, ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
   child.said = '';

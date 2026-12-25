@@ -121,7 +121,7 @@ Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes 
 ## Revenir à la version précédente
 
 1. Sauvegarder la base et noter l’empreinte de l’image en service.
-2. Arrêter Canevif, puis démarrer l’image précédente sur la même base.
+2. Arrêter Canevif, puis démarrer l’image précédente sur la même base. À plusieurs pods, rien ne s’arrête : [le retour se fait pod par pod](plusieurs-pods.md#mettre-à-jour).
 3. **Si elle refuse de démarrer** parce qu’une étape de schéma lui est inconnue, reprendre la version récente, ou [restaurer la sauvegarde](postgresql.md#sauvegarder-et-restaurer) faite avant la mise à jour. Ce qui a été écrit depuis se perd alors : le dire aux personnes avant.
 4. Vérifier un tableau, les droits et une écriture avant de rouvrir l’accès.
 
@@ -280,7 +280,7 @@ Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Config
 
 Le serveur garde une connexion HTTP inactive 310 secondes. Le relais d’OpenShift garde les siennes 300 secondes, plus 5 secondes d’inspection : il ferme donc le premier, sans risquer de réutiliser une connexion que le serveur ferme au même instant et de répondre 502. Devant un autre relais, garder son délai d’inactivité sous 310 secondes. Un client dispose toujours de 60 secondes pour envoyer ses en-têtes. À l’arrêt, le serveur termine les requêtes en cours, puis ferme aussitôt les connexions restantes. [Délais du relais OpenShift](https://docs.okd.io/latest/networking/networking_operators/ingress-operator.html)
 
-Déployer un seul Canevif par base : un second refuse de servir. [Plusieurs pods, pas encore](plusieurs-pods.md). Qualifier les performances et le cycle sauvegarde, restauration et retour sur le stockage choisi avant l’ouverture du service partagé. [Sauvegarder et restaurer](postgresql.md#sauvegarder-et-restaurer)
+Déployer un seul Canevif par base : un second refuse de servir. Pour servir à plusieurs, et mettre à jour sans coupure, c’est un choix à préparer : [Plusieurs pods](plusieurs-pods.md). Qualifier les performances et le cycle sauvegarde, restauration et retour sur le stockage choisi avant l’ouverture du service partagé. [Sauvegarder et restaurer](postgresql.md#sauvegarder-et-restaurer)
 
 Le workflow conteneur lance la construction Linux puis la recette de l’image avec un UID arbitraire, un répertoire racine en lecture seule et un volume de test. La recette couvre l’API, WebSocket, un redémarrage avec changement d’UID, la reprise après arrêt forcé et la restauration d’une sauvegarde sur un autre volume. L’admission SCC, la classe de stockage et la Route sont à vérifier sur le cluster cible. [Workflow Linux](../../.github/workflows/container.yml)
 

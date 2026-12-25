@@ -31,7 +31,7 @@ let doors = 5200 + process.pid % 1000;
 
 async function serve(t, address, name, env) {
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_BOARD_DESKS: '1',
+    env: { ...process.env, MONAPP_DB: address, PORT: '0', NODE_NO_WARNINGS: '1', NODE_ENV: 'test', MONAPP_BOARD_DESKS: '1',
       MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: name, MONAPP_POD_IP: '127.0.0.1', MONAPP_KEYS: keys,
       MONAPP_PUBLIC_ORIGIN: origin, MONAPP_SECURE_COOKIES: '1', MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1', ...env } });
   t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
@@ -315,7 +315,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
   test('sans bail, un pod n’envoie plus rien, avant même de savoir qu’il l’a perdu', options, async t => {
     const base = await serviceBase(t);
     const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
-      podEnv: { NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
+      podEnv: { NODE_ENV: 'test', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
     t.after(() => app.close());
     await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
     await until(() => app.pods.alive());
@@ -471,7 +471,7 @@ describe('droits entre pods', { concurrency: 2 }, () => {
   test('une page fermée par une cession, sa file encore pleine, ne reçoit pas la suite après un retrait', options, async t => {
     const base = await serviceBase(t);
     const app = createMonAppServer({ dbPath: base.address(), secureCookies: false, authRateLimit: false,
-      podEnv: { NODE_ENV: 'test', MONAPP_PODS_TRIAL: '1', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
+      podEnv: { NODE_ENV: 'test', MONAPP_POD_PORT: String(++doors), MONAPP_POD_NAME: 'pod-a', MONAPP_POD_IP: '127.0.0.1' } });
     t.after(() => app.close());
     await new Promise(resolve => { app.server.listen(0, '127.0.0.1', resolve); });
     await until(() => app.pods.alive());
