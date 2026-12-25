@@ -63,6 +63,14 @@ La place attend 30 s, comme après une coupure. Pendant ce temps, personne ne co
 
 Relecture indépendante de sécurité : aucun défaut bloquant. Le point important, un garde-fou trop large chez le visiteur, est corrigé et essayé.
 
+### Identité prouvée de nouveau
+
+- **Échouent sans la correction** : trois essais serveur ; sous Chromium, le parcours avec le fournisseur d’identité d’essai et trois parcours de frappe.
+- **Parcours sur trois moteurs** : `together-accidents` 18 sur 18 par moteur ; neuf fichiers voisins (saisie, tableaux, visiteurs, identité) 87 sur 87 par moteur.
+- **Serveur et pods** : 214 essais lancés ensemble, 212 réussis, 1 ignoré d’origine, 1 échec. L’échec, la reprise d’un atelier de 120 personnes, a dépassé son attente ; joué seul, il réussit trois fois sur trois en 9 s, avec comme sans ce changement. Cause probable : la charge de la machine.
+- **Relecture de sécurité indépendante** : aucun droit gagné. Cinq pertes de texte ou de mise en forme corrigées et essayées ; le reste figure dans les limites.
+- **Essai corrigé en chemin** : la déconnexion volontaire ne vérifiait rien sous WebKit, où le service worker cachait la demande à l’essai.
+
 ## Limites
 
 - Droit retiré pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
