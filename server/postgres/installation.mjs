@@ -1,7 +1,7 @@
 /** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté, sauf une étape additive. */
 import { setTimeout as pause } from 'node:timers/promises';
 import { operatorActor } from '../organization-ownership-recovery.mjs';
-import { addsColumns, toComplete, trialOfDefaults, withoutIndexes } from './additive.mjs';
+import { addsColumns, leftBy, trialOfDefaults, withoutIndexes } from './additive.mjs';
 import { additive, inOrder, installedSql, migrations, namedColumns, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
@@ -60,7 +60,7 @@ export async function inTransaction(client, work, keep = () => true) {
 export async function installStep(client, name) {
   const { sql, digest } = step(name);
   if (addsColumns(sql)) await requireNamedColumns(client);
-  for (const trial of trialOfDefaults(sql)) await client.query(trial);
+  if (additive.includes(name)) for (const trial of trialOfDefaults(sql)) await client.query(trial);
   await client.query(withoutIndexes(sql));
   const later = migrations.indexOf(name) > 0;
   await client.query(`INSERT INTO ${later ? 'cv_steps' : 'cv_schema'} (name, digest) VALUES ($1, $2)`, [name, digest]);
@@ -122,21 +122,19 @@ async function addBeside(client, work) {
  * transactions déjà ouvertes, une sauvegarde par exemple. Coupé en route, il reprend au `migrate` suivant.
  */
 async function complete(client, names) {
-  const left = names.map(name => toComplete(step(name).sql));
-  if (!left.some(({ constraints, indexes }) => constraints.length || indexes.length)) return;
+  const { constraints, indexes } = leftBy(names.map(name => step(name).sql));
+  if (!constraints.length && !indexes.length) return;
   await client.query("SET lock_timeout = '60s'; SET statement_timeout = '20min'");
   try {
-    for (const { constraints, indexes } of left) {
-      for (const { table, name } of constraints) {
-        const { rowCount } = await client.query("SELECT 1 FROM pg_constraint WHERE conname = $1 AND connamespace = 'public'::regnamespace AND NOT convalidated", [name]);
-        if (rowCount) await client.query(`ALTER TABLE ${table} VALIDATE CONSTRAINT ${name}`);
-      }
-      for (const { name, sql } of indexes) {
-        const { rows: [found] } = await client.query('SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)', [`public.${name}`]);
-        if (found?.valid) continue;
-        if (found) await client.query(`DROP INDEX CONCURRENTLY ${name}`); // Reste d’une construction coupée.
-        await client.query(sql);
-      }
+    for (const { table, name } of constraints) {
+      const { rowCount } = await client.query("SELECT 1 FROM pg_constraint WHERE conname = $1 AND connamespace = 'public'::regnamespace AND NOT convalidated", [name]);
+      if (rowCount) await client.query(`ALTER TABLE ${table} VALIDATE CONSTRAINT ${name}`);
+    }
+    for (const { name, sql } of indexes) {
+      const { rows: [found] } = await client.query('SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)', [`public.${name}`]);
+      if (found?.valid) continue;
+      if (found) await client.query(`DROP INDEX CONCURRENTLY ${name}`); // Reste d’une construction coupée.
+      await client.query(sql);
     }
   } catch (error) {
     if (!contended.has(error.code) && error.code !== '57014') throw error;
@@ -152,7 +150,7 @@ async function requireNamedColumns(client) {
   if ((await client.query('SELECT 1 FROM cv_schema WHERE name = $1', [namedColumns])).rowCount) return;
   await client.query('LOCK TABLE cv_schema IN ACCESS EXCLUSIVE MODE');
   const { rowCount } = await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'canevif' LIMIT 1");
-  if (rowCount) throw refusal('postgres_in_use', 'La version de Canevif qui sert cette base ne supporte pas une colonne de plus. Arrêter le service, ou passer d’abord par une version intermédiaire. Rien n’a changé.');
+  if (rowCount) throw refusal('postgres_in_use', 'La version de Canevif qui sert cette base ne supporte pas une colonne de plus. Arrêter le service, ou passer d’abord par une version intermédiaire. Cette étape n’a rien changé.');
   // Personne ne sert : une version coupée de la base ne doit pas reprendre après. Sinon, les versions qui servent s’annoncent toutes.
   const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_xact_lock(2) AND pg_try_advisory_xact_lock(3) AS alone');
   if (alone) await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');

@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { altered, frozen, frozenFiles, stepFiles } from '../../scripts/postgres-schema.mjs';
 import { openScratchDatabase } from '../../server/database.mjs';
-import { addsColumns, beyondAdding, statementsIn, toComplete, withoutIndexes } from '../../server/postgres/additive.mjs';
+import { addsColumns, beyondAdding, leftBy, statementsIn, toComplete, withoutIndexes } from '../../server/postgres/additive.mjs';
 import { additive, contracts, migrations, plan, requireInstalled, step, witness } from '../../server/postgres/frozen.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 import { certainRefusal } from '../../server/postgres/refusals.mjs';
@@ -45,7 +45,11 @@ test('a step declared additive leaves everything the previous version uses as it
   // Les mêmes instructions, écrites autrement, restent reconnues.
   const loose = "-- un ; ici\n  alter  table boards\n add  column essai bigint; ALTER TABLE boards ADD CONSTRAINT cv_0004_essai\n CHECK (essai > 0)\n not valid; create index essai on boards (essai);";
   assert.ok(addsColumns(loose) && addsColumns('ALTER TABLE boards ADD essai bigint') && !addsColumns(step('0002-pods').sql));
-  assert.deepEqual([toComplete(loose).constraints, toComplete(loose).indexes.map(({ name }) => name)], [[{ table: 'boards', name: 'cv_0004_essai' }], ['essai']]);
+  assert.deepEqual([toComplete(loose).constraints.map(({ table, name }) => ({ table, name })), toComplete(loose).indexes.map(({ name }) => name)], [[{ table: 'boards', name: 'cv_0004_essai' }], ['essai']]);
+  const names = left => Object.values(left).map(items => items.map(({ name }) => name));
+  assert.deepEqual(names(leftBy([loose])), [['essai'], ['cv_0004_essai'], ['essai']]);
+  assert.deepEqual(names(leftBy([loose, 'ALTER TABLE boards DROP COLUMN essai'])), [[], [], []], 'retirée deux versions plus tard, avec sa règle et son index');
+  assert.deepEqual(names(leftBy([loose, 'DROP INDEX essai; ALTER TABLE boards DROP CONSTRAINT cv_0004_essai'])), [['essai'], [], []]);
   assert.doesNotMatch(withoutIndexes(loose), /index/iu);
   assert.equal(withoutIndexes(step('0002-pods').sql), step('0002-pods').sql);
   assert.equal(beyondAdding('CREATE TABLE essais (id text PRIMARY KEY); ALTER TABLE essais ADD FOREIGN KEY (id) REFERENCES boards (id)').length, 1);

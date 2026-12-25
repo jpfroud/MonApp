@@ -63,7 +63,8 @@ const rights = base => query(base.name, `SELECT relname, coalesce(relacl, acldef
 const has = async (base, table) => (await query(base.name, 'SELECT to_regclass($1) IS NOT NULL AS present', [`public.${table}`]))[0].present;
 
 /** La version d’après, telle qu’elle serait : une étape déclarée additive de plus. Rend sa commande `migrate`. */
-async function following(t, base, sql, statements = ['CREATE TABLE essais (id TEXT PRIMARY KEY) STRICT']) {
+async function following(t, base, sql, statements, { then, listed = true } = {}) {
+  statements ??= ['CREATE TABLE essais (id TEXT PRIMARY KEY) STRICT'];
   const later = await mkdtemp(join(folder, 'apres-'));
   t.after(() => rm(later, { recursive: true, force: true }));
   await cp(join(root, 'server'), join(later, 'server'), { recursive: true });
@@ -73,7 +74,13 @@ async function following(t, base, sql, statements = ['CREATE TABLE essais (id TE
   await writeFile(join(later, 'server/postgres/schema/9999-essai.sqlite.json'), JSON.stringify({ statements }));
   const frozen = join(later, 'server/postgres/frozen.mjs');
   assert.match(await readFile(frozen, 'utf8'), /^export const additive = \[/mu);
-  await appendFile(frozen, "\nmigrations.push('9999-essai'); order.splice(migrations.length - 1, 0, '9999-essai'); additive.push('9999-essai');\n");
+  const names = ['9999-essai'];
+  if (then) {
+    names.push('9999-suite');
+    await writeFile(join(later, 'server/postgres/schema/9999-suite.sql'), then.sql);
+    await writeFile(join(later, 'server/postgres/schema/9999-suite.sqlite.json'), JSON.stringify({ statements: then.statements }));
+  }
+  for (const name of names) await appendFile(frozen, `\nmigrations.push('${name}'); order.splice(migrations.length - 1, 0, '${name}');${listed ? ` additive.push('${name}');` : ''}\n`);
   return (...contracts) => node(['server/postgres/manage.mjs', 'migrate', '--database', base.owner, '--account', 'service_canevif', ...contracts], { cwd: later });
 }
 /** Une colonne, son contrôle, une clé vers une autre table et un index, tels que scripts/postgres-schema.mjs les écrit. */
@@ -222,7 +229,7 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     const service = await writing(t, former, base.address());
     await base.manage('migrate');
     const migrate = await widening(t, base);
-    await assert.rejects(migrate(), { code: 1, stderr: /ne supporte pas une colonne de plus.*Rien n’a changé/u });
+    await assert.rejects(migrate(), { code: 1, stderr: /ne supporte pas une colonne de plus.*Cette étape n’a rien changé/u });
     assert.equal((await columns(base, 'boards')).includes('genre'), false);
     assert.deepEqual((await service.stop()).refused, []);
     // Une ancienne version qui attend son tour a déjà lu les étapes : elle compte aussi.
@@ -247,6 +254,35 @@ describe('étape de schéma pendant le service', { concurrency: 4 }, () => {
     await (await widening(t, base))();
     await query(base.name, 'ALTER TABLE board_objects DROP COLUMN poids');
     await assert.rejects((await widening(t, base))(), { code: 1, stderr: /colonne board_objects\.poids/u });
+  });
+
+  test('deux étapes d’un coup sur la même table ; à l’arrêt, une règle peut porter sur une colonne existante', options, async t => {
+    const base = await serviceBase(t);
+    const add = name => ({ sql: `ALTER TABLE boards ADD COLUMN ${name} bigint;\nALTER TABLE boards ADD CONSTRAINT cv_9999_${name} CHECK (${name} IS NULL OR ${name} > 0) NOT VALID;\n`, statements: [`ALTER TABLE boards ADD COLUMN ${name} INTEGER`] });
+    const [one, two] = [add('premiere'), add('seconde')];
+    const service = await writing(t, root, base.address());
+    assert.match((await (await following(t, base, one.sql, one.statements, { then: two }))()).stdout, /^Étapes installées : 9999-essai, 9999-suite/u);
+    assert.deepEqual((await service.stop()).refused, []);
+    assert.equal((await finished(base)).rules, 2);
+    const still = await serviceBase(t);
+    const heavy = await following(t, still, "ALTER TABLE boards ADD COLUMN premiere bigint;\nALTER TABLE boards ADD CONSTRAINT cv_9999_nom CHECK (name <> '') NOT VALID;\n", one.statements, { listed: false });
+    assert.match((await heavy()).stdout, /^Étapes installées : 9999-essai/u);
+    assert.equal((await finished(still)).rules, 1);
+  });
+
+  test('une version qui lit « * » et démarre pendant l’ajout attend sa fin, puis refuse', options, async t => {
+    const base = await formerBase(t);
+    await base.manage('migrate');
+    const adding = new pg.Client({ host: folder, user: 'canevif', database: base.name });
+    adding.on('error', () => {}); // Le nettoyage supprime la base avant de fermer cette liaison.
+    await adding.connect();
+    t.after(() => adding.end().catch(() => {}));
+    // Ce que fait requireNamedColumns, arrêté juste avant la fin de sa transaction.
+    await adding.query("BEGIN; LOCK TABLE cv_schema IN ACCESS EXCLUSIVE MODE; INSERT INTO cv_schema (name, digest) VALUES ('colonnes-nommees', 'colonnes-nommees')");
+    const refused = assert.rejects(writing(t, former, base.address()), /« colonnes-nommees », inconnue de cette version/u);
+    await until(async () => (await query(base.name, "SELECT 1 FROM pg_locks WHERE relation = 'cv_schema'::regclass AND NOT granted")).length);
+    await adding.query('COMMIT');
+    await refused;
   });
 
   test('un achèvement coupé reprend au « migrate » suivant ; la version en service redémarre entre-temps', options, async t => {

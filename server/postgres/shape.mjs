@@ -2,7 +2,7 @@
  * Ce que la base contient vraiment, comparé aux fichiers du schéma. L’étiquette de cv_schema dit ce qui a été installé, pas ce qui reste :
  * un déclencheur coupé pour une maintenance, ou oublié par une restauration partielle, laisserait passer ce qu’il refusait.
  */
-import { columnsAdded, lateConstraint, toComplete } from './additive.mjs';
+import { lateConstraint, leftBy } from './additive.mjs';
 import { contracts, step } from './frozen.mjs';
 
 const routine = /^CREATE FUNCTION (\w+)\([\s\S]*?(\$\w*\$)([\s\S]*?)\2/gmu;
@@ -41,14 +41,16 @@ function expected(names) {
     for (const [, name, , body] of sql.matchAll(routine)) routines.set(name, [...routines.get(name) ?? [], body]);
     for (const [, table] of sql.matchAll(link)) links.set(table, (links.get(table) ?? 0) + 1);
     for (const [, name] of sql.matchAll(index)) indexes.add(name);
-    for (const { table: on, name } of toComplete(sql).constraints) named.set(name, on);
-    for (const { table: on, name, obligatory: required } of columnsAdded(sql)) { present.add(`${on}.${name}`); if (required) columns.add(`${on}.${name}`); }
     for (const [, name, text] of sql.matchAll(table)) {
       const plain = text.replace(/'(?:[^']|'')*'/gu, "''");
       for (const [kind, pattern] of Object.entries(rules)) counts.set(`${kind} ${name}`, plain.match(pattern)?.length ?? 0);
       for (const [, column] of plain.matchAll(obligatory)) columns.add(`${name}.${column}`);
     }
   }
+  const left = leftBy(names.map(name => step(name).sql));
+  for (const { table: on, name } of left.constraints) named.set(name, on);
+  for (const { name } of left.indexes) indexes.add(name);
+  for (const { table: on, name, obligatory: required } of left.columns) { present.add(`${on}.${name}`); if (required) columns.add(`${on}.${name}`); }
   return { triggers, routines, links, indexes, counts, columns, named, added: present };
 }
 
@@ -100,7 +102,7 @@ export function requireWhole(names, found, { complete = true } = {}) {
       || [...own.counts.keys()].some(name => !counts.has(name) && real.has(name))) wrong.push(`étiquette de ${contract}`);
   }
   const valid = new Set(of('index').filter(([, , , sound]) => sound).map(([, name]) => name));
-  const later = new Set(complete ? [] : names.flatMap(name => toComplete(step(name).sql).indexes.map(item => item.name)));
+  const later = new Set(complete ? [] : leftBy(names.map(name => step(name).sql)).indexes.map(({ name }) => name));
   for (const name of indexes) if (!valid.has(name) && !later.has(name)) wrong.push(`index ${name}`);
   if (wrong.length) {
     throw Object.assign(new Error(`La base PostgreSQL a perdu des protections de son schéma : ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` et ${wrong.length - 5} autres` : ''}. Canevif ne la sert pas ainsi. Voir docs/operations/postgresql.md.`),

@@ -25,8 +25,8 @@ export function toComplete(sql) {
   const statements = statementsIn(sql);
   const fresh = created(statements);
   return {
-    constraints: statements.flatMap(text => { const [, table, name] = constraint.exec(text) ?? []; return table ? [{ table, name }] : []; }),
-    indexes: statements.flatMap(text => { const [, name, table, rest] = index.exec(text) ?? []; return table && !fresh.has(table) ? [{ table, name, sql: `CREATE INDEX CONCURRENTLY ${name} ON ${table} ${rest}` }] : []; }),
+    constraints: statements.flatMap(text => { const [, table, name, rule] = constraint.exec(text) ?? []; return table ? [{ table, name, text: rule }] : []; }),
+    indexes: statements.flatMap(text => { const [, name, table, rest] = index.exec(text) ?? []; return table && !fresh.has(table) ? [{ table, name, text: rest, sql: `CREATE INDEX CONCURRENTLY ${name} ON ${table} ${rest}` }] : []; }),
   };
 }
 /** Le texte de l’étape sans les index des tables existantes : ils se construisent hors transaction. */
@@ -35,6 +35,25 @@ export function withoutIndexes(sql) {
   const statements = statementsIn(sql);
   const fresh = created(statements);
   return statements.filter(text => { const [, , table] = index.exec(text) ?? []; return !table || fresh.has(table); }).map(text => `${text};\n`).join('');
+}
+/** Ce qu’une suite d’étapes laisse : colonnes ajoutées, contraintes et index tardifs, moins ce qu’une étape suivante a retiré. */
+export function leftBy(scripts) {
+  let left = { columns: [], constraints: [], indexes: [] };
+  const without = keep => { left = Object.fromEntries(Object.entries(left).map(([kind, items]) => [kind, items.filter(item => keep(item, kind))])); };
+  for (const sql of scripts) {
+    const { constraints, indexes } = toComplete(sql);
+    const columns = columnsAdded(sql);
+    for (const text of statementsIn(sql)) {
+      const [, table] = /^ALTER\s+TABLE\s+(\w+)/iu.exec(text) ?? [];
+      const [, gone] = /\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?(\w+)/iu.exec(text) ?? [];
+      // PostgreSQL retire avec la colonne les règles et les index qui la nomment.
+      if (table && gone) without(item => item.table !== table || !(item.name === gone || new RegExp(`\\b${gone}\\b`, 'iu').test(item.text ?? '')));
+      const [, dropped] = /\bDROP\s+(?:CONSTRAINT|INDEX)\s+(?:IF\s+EXISTS\s+)?(\w+)/iu.exec(text) ?? [];
+      if (dropped) without((item, kind) => kind === 'columns' || item.name !== dropped);
+    }
+    left = { columns: [...left.columns, ...columns], constraints: [...left.constraints, ...constraints], indexes: [...left.indexes, ...indexes] };
+  }
+  return left;
 }
 /**
  * La version précédente n’écrit pas les colonnes nouvelles : leur valeur par défaut doit satisfaire leurs règles, sinon ses écritures seraient
@@ -50,7 +69,7 @@ export function trialOfDefaults(sql) {
     if (ruled && /^CHECK\b/iu.test(rule)) of(ruled).rules.push(rule);
   }
   return [...tables].filter(([, { rules }]) => rules.length).map(([table, { columns, rules }]) =>
-    `CREATE TEMP TABLE cv_essai_${table} (${[...columns, ...rules].join(', ')}) ON COMMIT DROP; INSERT INTO pg_temp.cv_essai_${table} DEFAULT VALUES`);
+    `CREATE TEMP TABLE cv_essai_${table} (${[...columns, ...rules].join(', ')}) ON COMMIT DROP; INSERT INTO pg_temp.cv_essai_${table} DEFAULT VALUES; DROP TABLE pg_temp.cv_essai_${table}`);
 }
 
 /** Une constante ne réécrit pas la table et ne dépend d’aucune ligne. */
