@@ -23,7 +23,11 @@ export const reads = {
       ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
   } },
   boards: { play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
-  preview: { play: (store, { boardId, userId, principal }) => ({ body: store.boardPreview(boardId, userId, principal) }) },
+  preview: { play(store, { boardId, userId, principal }) {
+    let spent = 0;
+    const body = store.boardPreview(boardId, userId, principal, time => { spent += time; });
+    return { body, spent };
+  } },
   versions: { right: 'owner', play: (store, { boardId, userId, principal }) => written({ versions: store.versions.list(boardId, userId, principal), manage: true }) },
   version: { long: true, right: 'owner', play: (store, { boardId, userId, versionId, principal, options }) => written(store.versions.preview(boardId, userId, versionId, principal, options)) },
   replay: { long: true, play: (store, { boardId, userId, replayId, principal }) => ({ body: store.versionReplays.read(boardId, userId, replayId, {}, principal) }) },

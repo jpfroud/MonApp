@@ -55,7 +55,8 @@ export async function relay(t, { delay = 0 } = {}) {
     loseRequest: marker => ask({ set: { marker, deliver: false } }),
     cut: () => ask({ set: { open: false }, cut: true }),
     cutClient: () => ask({ cut: 'client' }),
-    restore: () => ask({ set: { open: true } }),
+    mute: () => ask({ set: { mute: true } }),
+    restore: () => ask({ set: { open: true, mute: false } }),
     cuts: () => ask({}),
   };
 }

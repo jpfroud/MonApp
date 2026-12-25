@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ServedDatabase } from './postgres/connection.mjs';
 import { stateOf } from './transaction-state.mjs';
+import { SharedState } from './postgres/shared.mjs';
 export { databaseLinkLost, databaseTaken, isLeaseLost } from './postgres/codes.mjs';
 export { fileBeside as besideDatabase } from './postgres/location.mjs';
 
@@ -13,6 +14,9 @@ export { fileBeside as besideDatabase } from './postgres/location.mjs';
 export function openDatabase(address, { readOnly = false, serves = false, fence } = {}) {
   return new ServedDatabase(address, { readOnly, serves, fence });
 }
+
+/** Ce que plusieurs pods comptent ensemble, sur une connexion à part ; elle ne s’ouvre qu’au premier besoin. */
+export const openShared = address => new SharedState(address);
 
 /** L’adresse de la base du service. Sans elle, rien ne démarre : aucune base ne se crée d’elle-même. */
 export function configuredDatabase(env = process.env) {

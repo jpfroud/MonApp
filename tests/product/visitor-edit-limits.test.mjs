@@ -6,6 +6,7 @@ import { visitorRemovalLimit } from '../../server/visitor-edit-fields.mjs';
 import { createVisitorLinkUsage, visitorLinkByteLimit } from '../../server/visitor-link-usage.mjs';
 import { runTransaction } from '../../server/database.mjs';
 import { createVisitorRateLimits } from '../../server/visitor-links.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { accepted, create, pixel, sticky, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
 
 const row = (count, y = 0, extra = {}) => Array.from({ length: count }, (_, index) => sticky(index * 200, y, extra));
@@ -227,24 +228,28 @@ test('the history of a guest drops whole gestures, never a part of one', { timeo
 
 test('images and objects count one by one in the rate of an address, and a refusal says how long to wait', async t => {
   let time = 1_000;
-  const limit = createVisitorRateLimits({ now: () => time });
+  const limits = memoryLimits(() => time);
+  const limit = createVisitorRateLimits(limits, 'essai');
   // Une salle partage son adresse ; un jeton, un tableau intégré ou un compte garde la cadence ordinaire.
-  const room = createVisitorRateLimits({ now: () => time, reads: 1_200 });
-  limit('read', 'jeton', 400);
-  assert.throws(() => limit('read', 'jeton'), { status: 429 });
-  room('read', 'salle', 1_200);
-  assert.throws(() => room('read', 'salle'), { status: 429 });
-  limit('image', 'salle', 150);
-  assert.throws(() => limit('image', 'salle', 51), { status: 429, retryAfter: 60 });
-  limit('image', 'salle', 50);
+  const room = createVisitorRateLimits(limits, 'salle', { reads: 1_200 });
+  await limit('read', 'jeton', 400);
+  await assert.rejects(limit('read', 'jeton'), { status: 429 });
+  await room('read', 'salle', 1_200);
+  await assert.rejects(room('read', 'salle'), { status: 429 });
+  await limit('image', 'salle', 150);
+  await assert.rejects(limit('image', 'salle', 51), { status: 429, retryAfter: 60 });
+  await limit('image', 'salle', 50);
   time += 45_000;
-  assert.throws(() => limit('image', 'salle'), { status: 429, retryAfter: 15 });
-  limit('image', 'autre salle');
-  limit('object', 'salle', 200);
+  await assert.rejects(limit('image', 'salle'), { status: 429, retryAfter: 15 });
+  await limit('image', 'autre salle');
+  await limit('object', 'salle', 200);
   limit.charge('object', 'salle', 11_800);
-  assert.throws(() => limit('object', 'salle'), { status: 429 });
+  limit.check('object', 'salle'); // Atteindre le plafond est permis ; un objet de plus, non.
+  await assert.rejects(limit('object', 'salle'), { status: 429 });
+  limit.charge('object', 'salle', 1);
+  assert.throws(() => limit.check('object', 'salle'), { status: 429 }, 'su aussitôt, avant la réponse de la base');
   time += 60_000;
-  limit('object', 'salle');
+  await limit('object', 'salle');
 
   const { guest, scene } = await workshop(t);
   const small = Array.from({ length: visitorEditLimit }, (_, index) => create({ id: randomUUID(), type: 'image', x: index * 80, y: 0, w: 72, h: 72, text: '', url: pixel }));
@@ -264,12 +269,15 @@ test('what a link records is counted from its journal and stops at its limit', a
   t.after(() => database.close());
   const { bytes } = database.prepare('SELECT sum(octet_length(payload)) AS bytes FROM board_visitor_operations WHERE board_id = ?').get(boardId);
   assert.ok(bytes > 400 && bytes < visitorLinkByteLimit);
-  const usage = createVisitorLinkUsage(database, { limit: bytes + 100 });
-  const write = work => { let recorded; runTransaction(database, () => { recorded = usage.open(); work(); }); recorded(); };
+  // Deux pods : chacun garde ce qu’il a lu, et relit ce que l’autre a ajouté.
+  const [usage, elsewhere] = [0, 0].map(() => createVisitorLinkUsage(database, { limit: bytes + 100 }));
+  const spend = (counter, ...sizes) => runTransaction(database, () => { for (const size of sizes) counter.spend(link.id, size); });
   // Une transaction annulée n’a rien enregistré : ce qu’elle comptait ne reste pas.
-  assert.throws(() => write(() => { usage.spend(link.id, 60); usage.spend(link.id, 41); }), { status: 409, code: 'visitor_link_full' });
-  write(() => usage.spend(link.id, 60));
-  write(() => usage.spend(link.id, 40));
+  assert.throws(() => spend(usage, 60, 41), { status: 409, code: 'visitor_link_full' });
+  spend(usage, 60, 40);
+  spend(elsewhere, 100);
+  await accepted(guest.edit([create(sticky(400, 0))]));
+  for (const counter of [usage, elsewhere]) assert.throws(() => spend(counter, 1), { status: 409, code: 'visitor_link_full' });
   // Un nouveau lien repart de zéro : il ne porte pas ce que l’ancien a écrit.
   await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));
   const renewed = await server.link(owner, boardId);

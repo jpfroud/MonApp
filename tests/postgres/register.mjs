@@ -17,6 +17,7 @@ const replaced = new Map([
   [`${product('postgres/connection')} ${product('database')}`, own('served-path')],
   [`${product('postgres/location')} ${product('database')}`, own('served-path')],
   [`${product('board-desks')} ${product('index')}`, own('served-desks')],
+  [`${product('postgres/shared')} ${product('database')}`, own('served-shared')],
 ]);
 // Playwright donne déjà l’adresse complète, Node le chemin écrit dans le module.
 const target = (specifier, from) => (from && /^(?:\.|file:)/u.test(specifier) ? new URL(specifier, from).href : specifier);

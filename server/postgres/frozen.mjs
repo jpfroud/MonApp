@@ -13,7 +13,7 @@ import { Schema, translate } from './dialect.mjs';
 import { Footprints } from './footprint.mjs';
 
 /** À installer partout, dans cet ordre. */
-export const migrations = ['0001-socle', '0002-pods'];
+export const migrations = ['0001-socle', '0002-pods', '0003-secrets-et-limites'];
 /** Contrats facultatifs : chacun ouvre une fonction, et ne s’installe que sur décision ou parce que la base l’a déjà. */
 export const contracts = ['organization-sso', 'visitor-history-v13', 'facilitator-lock-v3', 'sticky-reaction-counters', 'sticky-reaction-compensation',
   'workspace-administration', 'visitor-options', 'space-openings', 'application-administration'];

@@ -1,6 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { identifier, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
-import { createVisitorRateLimits } from './visitor-links.mjs';
 
 const lifetimes = new Map([['1h', 60 * 60_000], ['24h', 24 * 60 * 60_000]]);
 const maximumActiveGrants = 8;
@@ -170,7 +169,6 @@ function itemSummary({ id, type, x, y, w, h, rotation, text, description, status
 export function createBoardReadGrants(db, {
   access, requireBoard, requireCurrentSession, accountActive, policy, readDetails, transaction, recordBoardEvent, now = Date.now,
 }) {
-  const limitRead = createVisitorRateLimits({ now });
   const byDigest = db.prepare('SELECT * FROM board_read_grants WHERE digest = ? AND expires_at > ?');
   const byBoard = db.prepare(`SELECT id, label, created_at, expires_at FROM board_read_grants
     WHERE board_id = ? AND owner_id = ? AND policy_guard = ? AND expires_at > ? ORDER BY created_at DESC, id DESC`);
@@ -207,11 +205,15 @@ export function createBoardReadGrants(db, {
     if (current.ssoRestricted) throw grantUnavailable();
     if (current.restricted) throw grantRestricted();
     if (current.guard !== grant.policy_guard) throw grantUnavailable();
-    limitRead('read', grant.id);
     return { board, grant };
   }
 
   return {
+    /** Le jeton encore valable que désigne cette empreinte, sur ce tableau : ses lectures se comptent avant de commencer. */
+    counted(digest, boardId) {
+      const grant = byDigest.get(digest, now());
+      return grant && (boardId === undefined || grant.board_id === boardId) && accountActive(grant.owner_id) ? grant.id : null;
+    },
     /** Vrai tant qu’un jeton déjà remis court encore : il lit aussi les étapes masquées du plan. */
     hasActive: boardId => Boolean(anyActive.get(boardId, now())),
     list(boardId, userId, principal) {
