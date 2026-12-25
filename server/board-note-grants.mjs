@@ -191,6 +191,8 @@ export function createBoardNoteGrants(db, {
   }
 
   return {
+    /** Ce jeton vaut pour ce tableau. Chaque demande revérifie tout ensuite. */
+    knows: (tokenDigest, boardId) => transaction(() => active.get(tokenDigest, now())?.board_id === boardId, 'DEFERRED'),
     list(boardId, ownerId, principal) {
       return transaction(() => {
         requirePersonalOwner(boardId, ownerId, principal);

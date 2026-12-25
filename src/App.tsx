@@ -6914,7 +6914,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         motions.clear();
         laserOverlay.current.trails = [];
         laserOverlay.current.repaint?.();
-        setStatus('offline');
+        // Le tableau change de serveur, ou le service redémarre : la page n’est pas hors ligne, elle se reconnecte.
+        const moved = event.code === 1012;
+        setStatus(moved ? 'connecting' : 'offline');
         if (isOrganizationSsoClosure(event.code, event.reason)) {
           requireOrganizationVerification();
           return;
@@ -6971,7 +6973,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           else retryRenewal();
           return;
         }
-        retryTimer = window.setTimeout(connect, delay);
+        // Toutes les pages du tableau reviennent ensemble : un départ étalé, et bref la première fois.
+        retryTimer = window.setTimeout(connect, moved && delay === 500 ? 100 + Math.random() * 300 : delay);
         waitingRetry = true;
         delay = Math.min(delay * 2, 8000);
       }

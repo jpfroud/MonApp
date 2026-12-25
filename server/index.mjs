@@ -22,7 +22,7 @@ import { answerBoardAi } from './ai/board-ai-http.mjs';
 import { organizationVisitorOptionsInput } from './organization-visitor-options.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
-import { createActivityWriteQueue } from './activity-write-queue.mjs';
+import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
@@ -108,6 +108,7 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
+import { createPodRelay, podBoard } from './pod-relay.mjs';
 import { openPods, podSettings } from './pods.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
@@ -248,6 +249,16 @@ function segment(value) {
   try { return identifier(decodeURIComponent(value)); } catch { throw invalid('Identifiant invalide.'); }
 }
 
+/**
+ * À plusieurs pods, ce qui dépend encore de l’état gardé en mémoire par un seul (lot 44, étape D6) : visites, public d’une activité. Refusé plutôt que
+ * servi à moitié : un autre pod ne sait ni si des sous-groupes sont en cours, ni ce qu’une présentation cache. Ouvrir ou quitter une visite n’en dépend pas.
+ */
+function waitsForPods(request) {
+  const { pathname } = requestUrl(request);
+  return /^\/api\/(?:visitors|audience)\//u.test(pathname) && pathname !== '/api/visitors/redeem' && !(request.method === 'DELETE' && pathname === '/api/visitors/session');
+}
+const waitForPods = () => Object.assign(new RequestError(503, 'visits_unavailable', 'Une erreur est survenue.'), { retryAfter: 60 });
+
 async function readJson(request, optional = false, maximum = bodyLimit, transfer = false) {
   const contentLength = request.headers['content-length'];
   const hasBody = Number(contentLength) > 0 || Boolean(request.headers['transfer-encoding']);
@@ -366,7 +377,7 @@ export function createMonAppServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.MONAPP_PREVIOUS_STATIC,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podKeys, podLimits,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -484,9 +495,11 @@ export function createMonAppServer({
     organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
-  let desks, live;
+  let desks, live, podRelay;
   // Plusieurs pods (pods.mjs) : sans réglage, `pods` est vide et ce processus sert seul, comme toujours.
   const podSetting = podSettings(podEnv ?? env);
+  // Le média d’un appel de groupe et ses admissions vivent dans un seul processus (lot 44, étape D6).
+  if (podSetting && groupAdapter) throw Object.assign(new Error('MONAPP_POD_PORT : les appels de groupe ne servent pas encore à plusieurs pods.'), { code: 'pods_refused' });
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */
   const tends = () => !pods || pods.tends();
@@ -508,7 +521,8 @@ export function createMonAppServer({
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
-  const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
+  const activityWrites = pods ? createBoardWriteQueues(store.commitActivityRequests, { boardOf: pods.fence.board, guard: pods.guard })
+    : createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
     report: phase => console.error('MonApp quiz publication cleanup:', phase), enter: pods?.enter,
@@ -529,7 +543,7 @@ export function createMonAppServer({
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const readBoard = createBoardReads({ store, desks });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
@@ -1932,8 +1946,11 @@ export function createMonAppServer({
       nativeArchiveTransfers.set(user.id, response);
       let zip;
       try {
-        zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(id => live.hasActiveBreakout(id)) })))?.body;
-        if (zip && desks.parallel) store.requireNativeArchiveBatch(boardIds, principal, live.hasActiveBreakout);
+        // Des sous-groupes peuvent être en cours dans un tableau ouvert ailleurs : ce pod n’en sait rien, donc il ne le rend pas (étape D6).
+        const away = podRelay ? await podRelay.away([...store.stillReadable(boardIds, user.id, principal)]) : [];
+        const busy = id => away.includes(id) || live.hasActiveBreakout(id);
+        zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
+        if (zip && desks.parallel) store.requireNativeArchiveBatch(boardIds, principal, busy);
       } catch (error) { nativeArchiveTransfers.delete(user.id); throw error; }
       if (!zip || response.destroyed) return nativeArchiveTransfers.delete(user.id);
       const deadline = setTimeout(() => response.destroy(), 30_000);
@@ -3735,7 +3752,25 @@ export function createMonAppServer({
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !leaving && !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
-  const server = (https ? https.createServer : createServer)((request, response) => {
+  /** Plusieurs pods : la demande d’un tableau se sert dans le pod qui le tient (pod-relay.mjs). */
+  function serveRequest(request, response) {
+    const target = pods && podBoard(request);
+    if (!target) {
+      if (pods && waitsForPods(request)) throw waitForPods();
+      return route(request, response);
+    }
+    let session;
+    return podRelay.request(target, request, response, {
+      answer: () => route(request, response),
+      person() {
+        if (target.note) try { return allowsBoardNoteGrants?.(request) ? delegatedNoteBearer(request) : undefined; } catch { return undefined; }
+        session = auth.readSession(request);
+        return session?.user.id;
+      },
+      allowed: () => target.note ? store.boardNoteGrants.knows(delegatedNoteBearer(request), target.board) : store.stillReadable([target.board], session.user.id, organizationMemberPrincipal(request, session.user, session.hash)).has(target.board),
+    });
+  }
+  const accept = (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -3752,7 +3787,7 @@ export function createMonAppServer({
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
-    const handler = withPageLanguage(request.headers['x-monapp-language'], () => route(request, response)).catch((error) => {
+    const handler = withPageLanguage(request.headers['x-monapp-language'], async () => serveRequest(request, response)).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       // Rien n’est certain, ou le tableau est passé à un autre pod : la page redemande avec le même identifiant.
@@ -3768,7 +3803,8 @@ export function createMonAppServer({
     handlers.add(handler);
     const settled = () => handlers.delete(handler);
     void handler.then(settled, settled);
-  });
+  };
+  const server = (https ? https.createServer : createServer)(accept);
   // Après une coupure, ce que le processus gardait en mémoire peut différer de ce qui s’est enregistré : chaque page repart de la base.
   function databaseLost(error) {
     console.error('MonApp database:', error.code);
@@ -3784,7 +3820,7 @@ export function createMonAppServer({
   // router answer 502 when it reuses the connection at that moment. `headersTimeout` runs from the start of each request,
   // so it stays at 60 s against slow headers.
   server.keepAliveTimeout = 310_000;
-  server.on('upgrade', (request, socket, head) => {
+  const acceptUpgrade = (request, socket, head) => {
     // Node n’écoute plus cette connexion : une coupure du client, sans personne pour l’entendre, arrêterait tout le processus.
     socket.on('error', () => socket.destroy());
     if (leaving || draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
@@ -3794,13 +3830,16 @@ export function createMonAppServer({
     }
     try {
       const url = requestUrl(request);
+      if (pods && waitsForPods(request)) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
       if (visitorLive && url.pathname === '/api/visitors/live') visitorLive.upgrade(request, socket, head, url);
       else live.upgrade(request, socket, head, url);
     } catch (error) {
       console.error('MonApp WebSocket:', error.code ?? error.name);
       socket.destroy();
     }
-  });
+  };
+  server.on('upgrade', acceptUpgrade);
+  if (pods) podRelay = createPodRelay({ pods, ...podSetting, keys: podKeys ?? [Buffer.from((podEnv ?? env).MONAPP_POD_RELAY_KEY ?? '', 'hex')], clientAddress: ingress.clientAddress, serve: accept, upgrade: acceptUpgrade, rooms: live.rooms, limits: podLimits });
 
   /**
    * À plusieurs pods, avant `drain`. Le Service et la Route n’envoient plus de connexion ici, mais celles déjà ouvertes portent encore des demandes :
@@ -3809,7 +3848,7 @@ export function createMonAppServer({
   async function leave() {
     leaving = true;
     for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await Promise.all([new Promise(resolve => setTimeout(resolve, 1000)), podRelay?.handOver()]);
   }
 
   async function drain() {
@@ -3850,6 +3889,7 @@ export function createMonAppServer({
       const quizShutdown = quizPublisher?.close();
       activityWrites.flush();
       chatHints.close();
+      const relayShutdown = podRelay?.close();
       const groupShutdown = groupCallRuntime?.close();
       groupSignals?.close();
       visitorComments.close();
@@ -3865,7 +3905,7 @@ export function createMonAppServer({
       closing = new Promise((complete, reject) => {
         server.close(async (error) => {
           try {
-            await Promise.all([deskShutdown, discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown]);
+            await Promise.all([deskShutdown, discoveryShutdown, versionCaptureShutdown, keywordShutdown, batchImportShutdown, quizShutdown, groupShutdown, relayShutdown]);
             activityWrites.close();
             store.close();
             await pods?.close();
@@ -3896,7 +3936,7 @@ export function createMonAppServer({
     })();
     return stopping;
   }
-  return { server, close, ready, stop, drain, desksReady: desks.ready, pods };
+  return { server, close, ready, stop, drain, desksReady: desks.ready, pods, relay: podRelay };
 }
 
 /** Arrêt forcé, en millisecondes après le signal, si rien ne retient le fil principal : un appel bloqué à la base le retarde, et le délai de grâce du pod tranche. */
@@ -3917,6 +3957,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
+  await app.relay?.listen();
   server.listen(port, host, () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
   let forced;
   async function stop() {

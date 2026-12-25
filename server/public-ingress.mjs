@@ -8,6 +8,13 @@ export function requireCanonicalOrigin(request, configuredOrigin) {
   }
 }
 
+/**
+ * Une demande portée par un autre pod (pod-relay.mjs) : { client, encrypted }, ce que ce pod-là a vu de la page. Seul le port interne pose cette marque,
+ * qu’aucun en-tête reçu de l’extérieur ne peut donner.
+ */
+export const relayedFrom = Symbol('demande relayée');
+export const encryptedOf = request => request[relayedFrom] ? request[relayedFrom].encrypted : Boolean(request.socket.encrypted);
+
 function publicOrigin(value) {
   if (value === undefined || value === '') return null;
   let url;
@@ -69,6 +76,7 @@ export function createPublicIngress(env) {
   }
 
   function allowsLoopback(request) {
+    if (request[relayedFrom]) return false;
     const hosts = request.headersDistinct.host;
     const peer = ipAddress(request.socket.remoteAddress);
     return (peer === '127.0.0.1' || peer === '::1') && hosts?.length === 1
@@ -76,6 +84,7 @@ export function createPublicIngress(env) {
   }
 
   function clientAddress(request) {
+    if (request[relayedFrom]) return request[relayedFrom].client;
     const peer = ipAddress(request.socket.remoteAddress) ?? 'unknown';
     if (!trustedProxies.has(peer)) return peer;
     const headers = request.headersDistinct;
