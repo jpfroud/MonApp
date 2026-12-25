@@ -54,8 +54,8 @@ export type CanvasGesture = {
 export type OwnWrites = {
   /** Un enregistrement en lot retient cet objet : même un texte doit attendre. */
   awaits: (objectId: string) => boolean;
-  /** Une commande attend, ou un verrou change : ce que l’écran interdit maintenant peut être permis à son tour. */
-  settling: () => boolean;
+  /** Une commande attend, ou le verrou de l’un de ces objets change : ce que l’écran interdit maintenant peut être permis à son tour. */
+  settling: (ids: readonly string[]) => boolean;
   /** Révision de ce que la personne a sous les yeux. */
   revision: () => number;
   /** Une autre personne a-t-elle touché cet objet depuis cette révision ? */

@@ -8259,7 +8259,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     || scenePlacementWriting.current && !scenePlacementProgress?.retry);
   const canSendNow = () => sync.ready && sync.writeAllowed && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   /** Une réponse HTTP peut devancer le message du direct : l’écran montre encore l’état d’avant. */
-  const receiptAhead = () => canSendNow() && [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision);
+  const receiptAhead = () => canSendNow() && (sync.lockHistory.ahead(sync.revision)
+    || [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision));
   const sceneShown = () => scene === latestScene.current && !sync.objectsDirty && !formatsUnpublished(sync) && revision === sync.revision;
   const commands = useCommandQueue({
     fresh: () => sceneShown() && (scene.observedRevision ?? revision) === revision && !connectedShapeSelection.current && undoHistoryShown() && redoHistoryShown()
@@ -8319,11 +8320,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const arrangedPlaces = useRef<GridAreaPreview>(undefined);
   /** Le verrou que cette personne vient de changer n’est pas encore visible. */
   const lockSettling = () => Boolean(stickyLockFlight.current || unlockAllFlight.current || lockLevelChanging.current || noteLockRequest.current) || receiptAhead();
+  const shownScene = useRef(scene);
+  useLayoutEffect(() => { shownScene.current = scene; }, [scene]);
+  /** Déverrouillage d’un objet seul par un éditeur : l’écran attend la confirmation du serveur. */
+  const unlockAwaited = (ids: readonly string[]) => ids.some(id => Array.from(sync.pendingByObject.get(id)?.values() ?? [])
+    .some(operation => waitsForEditorUnlock(sync, operation)));
+  /** Cette personne vient de libérer l’un de ces objets : la page l’a reçu, l’écran le montre encore verrouillé. */
+  const unlockArriving = (ids: readonly string[]) => {
+    const { objects, observedRevision } = shownScene.current;
+    const next = sync.objectsDirty ? projectObjects(sync) : latestScene.current.objects;
+    if (next === objects) return false;
+    const locked = new Set(objects.filter(({ id, locked }) => locked && ids.includes(id)).map(({ id }) => id));
+    return locked.size > 0 && next.some(({ id, locked: still }) => !still && locked.has(id)
+      && !sync.others.since([id], observedRevision ?? sync.revision));
+  };
   const noteSettled = (id: string) => !commands.size && !requestInFlight() && !receiptAhead() && settledObjects([id], true);
   /** Gestes du canevas : retenus tant que les écritures précédentes de la personne occupent leurs objets, sinon appliqués tout de suite. */
   const ownWrites: OwnWrites = {
     awaits: id => !settledObjects([id], false),
-    settling: () => commands.size > 0 || lockSettling(),
+    settling: ids => commands.size > 0 || lockSettling() || unlockAwaited(ids) || unlockArriving(ids),
     revision: shownRevision,
     changedByOthers: (id, since) => sync.others.since([id], since),
     apply: ({ ids, covers, confirmed = false, grid = false, alone = false, typed = false, ...gesture }) => {
@@ -8332,14 +8347,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const touched = () => [...alone ? ids : wholeObjects(ids).map(({ id }) => id), ...covers?.() ?? []];
       const ready = () => {
         if (!canSendNow()) return true;
-        if (lockSettling() || grid && !gridSettled.current) return false;
+        if (lockSettling() || unlockAwaited(ids) || grid && !gridSettled.current) return false;
         const arranged = arrangedPlaces.current;
         if (!sync.pending.size && !arranged) return true;
         const objects = touched();
         if (arranged && objects.some(id => arranged.has(id))) return false;
         return settledObjects(objects, true) || !(typeof confirmed === 'function' ? confirmed() : confirmed) && settledObjects(objects, false);
       };
-      if (!commands.size && ready()) { gesture.run(); return; }
+      if (!commands.size && ready() && !unlockArriving(ids)) { gesture.run(); return; }
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
@@ -11856,6 +11871,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             throw new Error(t('Le déverrouillage n’a pas pu être confirmé.'));
           }
           unlockAllAttempt.current = undefined;
+          sync.lockHistory.promise(receipt.lastRevision);
           const entry: HistoryEntry = { order, afterRevision: receipt.lastRevision, atomic: true, undo: [], redo: [],
             stickyUnlockAll: { draftScope: scope, requestId: receipt.requestId } };
           if (history) from(entries => entries.filter(item => item !== history));

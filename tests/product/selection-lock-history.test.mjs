@@ -84,3 +84,16 @@ test('gaps, contradictions and evicted observations never authorize skipping a c
   assert.equal(history.guard(7, initial), 7);
   assert.equal(history.guard(3999, initial), 4000);
 });
+
+test('a receipt ahead of the live message is known until that revision arrives, and a resync forgets it', () => {
+  const history = new SelectionLockHistory();
+  assert.equal(history.ahead(2), false);
+  history.confirm({ firstRevision: 3, lastRevision: 4 }, initial);
+  assert.equal(history.ahead(2), true);
+  assert.equal(history.ahead(3), true);
+  assert.equal(history.ahead(4), false);
+  history.promise(9);
+  assert.equal(history.ahead(8), true);
+  history.reset(8);
+  assert.equal(history.ahead(8), false);
+});

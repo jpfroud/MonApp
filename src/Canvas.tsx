@@ -10938,7 +10938,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
       // Déverrouillés à l’instant, les objets paraissent encore verrouillés : la flèche attend leur tour.
-      const movableSelection = canEdit && selectedIds.length > 0 && (current.current.ownWrites?.settling() || movable(selectedIds));
+      const movableSelection = canEdit && selectedIds.length > 0 && (movable(selectedIds) || current.current.ownWrites?.settling(selectedIds));
       if (!movableSelection) {
         if (current.current.keyboardPan !== false && !prototypeLink && !notePlacement && !editing.current
           && !zoomKey.current && activePointer.current === null && !touchGesture.current.navigating) {

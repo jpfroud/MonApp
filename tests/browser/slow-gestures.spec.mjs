@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { button, openBoard, undoOf } from './slow-support.mjs';
-import { choosePaletteCommand, registerByApi, writeAs } from './support.mjs';
+import { button, everythingConfirmed, openBoard, undoOf, viewport } from './slow-support.mjs';
+import { choosePaletteCommand, grantByApi, openAtStartView, registerByApi, slowReceipts, writeAs } from './support.mjs';
 
 const cell = page => page.getByTestId('table-cell-editor');
 
@@ -75,6 +75,121 @@ test('une flèche pressée juste après un déverrouillage déplace la sélectio
   await canvas.press('Shift+ArrowRight');
   await settle(moved, [10, 0]);
   expect(await each('locked')).toEqual([false, false]);
+});
+
+/** Presse `Maj`+`→` dans la page à l’instant voulu, avant tout nouvel affichage : trop court pour une touche venue de l’essai. */
+const armArrow = (page, moment) => page.evaluate(moment => {
+  const press = () => {
+    // L’essai ne vaut que si l’écran montre encore le verrou.
+    window.stillLocked = Boolean(document.querySelector('button[aria-label^="Déverrouiller"]'));
+    document.querySelector('[data-testid="board-canvas"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true }));
+  };
+  window.arrowPresses = 0;
+  // Quelques tours laissent la page traiter la nouvelle, sans lui laisser le temps d’afficher.
+  const once = async () => { for (let turn = 0; turn < 300; turn++) await null; if (!window.arrowPresses++) press(); };
+  if (moment === 'réponse') {
+    const { json, text } = Response.prototype;
+    for (const [name, read] of Object.entries({ json, text })) Response.prototype[name] = async function () {
+      const value = await read.call(this);
+      if (this.url.endsWith('/object-lock')) void once();
+      return value;
+    };
+  } else window.afterLive = once;
+}, moment);
+
+/** Prévient `afterLive` dès que la page a lu un déverrouillage venu du direct. */
+const watchLive = page => page.addInitScript(() => {
+  const listen = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, listener, ...rest) {
+    if (type !== 'message' || !(this instanceof WebSocket) || typeof listener !== 'function') return listen.call(this, type, listener, ...rest);
+    return listen.call(this, type, function (event) {
+      listener.call(this, event);
+      if (window.afterLive && String(event.data).includes('"locked":false')) window.afterLive();
+    }, ...rest);
+  };
+});
+
+for (const moment of ['réponse', 'direct']) {
+  test(`une flèche pressée entre la ${moment === 'réponse' ? 'réponse du déverrouillage' : 'nouvelle du déverrouillage'} et son affichage déplace la sélection`, async ({ page }) => {
+    await watchLive(page);
+    const { canvas, each, moved, receipts, settle } = await openBoard(page);
+    await canvas.press('Control+Shift+l');
+    await expect.poll(() => each('locked')).toEqual([true, true]);
+    await expect(undoOf(page)).toBeEnabled();
+    receipts.hold();
+    if (moment === 'réponse') await armArrow(page, moment);
+    const answered = page.waitForResponse(response => response.url().endsWith('/object-lock'));
+    await canvas.press('Control+Shift+l');
+    if (moment === 'direct') {
+      // La réponse est affichée ; seule la nouvelle du direct manque.
+      await (await answered).finished();
+      await expect.poll(() => receipts.waiting('ops')).toBeGreaterThan(0);
+      await page.evaluate(() => new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+      await armArrow(page, moment);
+      receipts.confirm();
+    }
+    await expect.poll(() => page.evaluate(() => window.arrowPresses)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.stillLocked)).toBe(true);
+    await settle(moved, [10, 0]);
+    expect(await each('locked')).toEqual([false, false]);
+  });
+}
+
+test('une flèche pressée après le déverrouillage d’un seul post-it par un éditeur le déplace', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const owner = await peer.newPage();
+    await registerByApi(owner, 'Bruno Propriétaire');
+    const note = { id: randomUUID(), type: 'sticky', text: 'Seul', x: -60, y: 0, w: 120, h: 120 };
+    const created = await owner.request.post('/api/boards/import', { data: { name: 'Verrou d’un éditeur', objects: [note] } });
+    expect(created.status()).toBe(201);
+    const { board: { id } } = await created.json();
+    await page.setViewportSize(viewport);
+    const writes = [];
+    const receipts = await slowReceipts(page, message => { if (message.type.startsWith('op')) writes.push(message); });
+    await grantByApi(owner, id, await registerByApi(page, 'Anne Éditrice'), 'editor');
+    await openAtStartView(page, id, undefined, owner);
+    const saved = async () => (await (await owner.request.get('/api/boards/' + id)).json()).objects[0];
+    const canvas = page.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 90);
+    await canvas.focus();
+    await canvas.press('Control+Shift+l');
+    await expect.poll(async () => (await saved()).locked).toBe(true);
+    await expect(page.locator('button[aria-label^="Déverrouiller"]').first()).toBeVisible();
+    receipts.hold();
+    await canvas.press('Control+Shift+l');
+    await expect.poll(async () => Boolean((await saved()).locked)).toBe(false);
+    await expect(page.locator('button[aria-label^="Déverrouiller"]').first()).toBeVisible();
+    await canvas.press('Shift+ArrowRight');
+    await expect.poll(async () => { receipts.confirm(); return (await saved()).x; }).toBe(note.x + 10);
+  } finally { await peer.close(); }
+});
+
+test('le déverrouillage fait par une autre personne laisse la flèche faire défiler la vue', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    await watchLive(page);
+    const { apart, canvas, id, noted, pick, writes } = await openBoard(page, member);
+    await guest.goto('/');
+    await pick(apart);
+    await canvas.press('Control+Shift+l');
+    await expect.poll(async () => (await noted('À part')).locked).toBe(true);
+    await everythingConfirmed(page);
+    const before = writes.length;
+    await armArrow(page, 'direct');
+    await writeAs(guest, id, { kind: 'update', objectId: apart.id, patch: { locked: false } });
+    await expect.poll(() => page.evaluate(() => window.arrowPresses)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.stillLocked)).toBe(true);
+    await expect(page.locator('button[aria-label^="Verrouiller"]').first()).toBeVisible();
+    expect(writes.slice(before)).toEqual([]);
+    expect((await noted('À part')).x).toBe(apart.x);
+    // Une fois le changement affiché, la même flèche déplace la note.
+    await canvas.press('Shift+ArrowRight');
+    await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
+  } finally { await peer.close(); }
 });
 
 test('le titre d’une zone saisi pendant l’attente survit à la couleur choisie par une autre personne', async ({ browser, page }) => {

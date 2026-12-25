@@ -7,11 +7,23 @@ const limit = 2 * 50 * stickyLockBatchLimit;
 
 export class SelectionLockHistory {
   private floor = 0;
+  /** Dernière révision promise par une réponse du serveur. */
+  private promised = 0;
   private changes = new Map<number, { objectId: string; observed: boolean; confirmed: boolean }>();
 
   reset(revision: number) {
     this.floor = revision;
+    this.promised = 0;
     this.changes.clear();
+  }
+
+  /** Une réponse du serveur donne ce changement pour fait : le message du direct peut encore manquer. */
+  promise(revision: number) {
+    this.promised = Math.max(this.promised, revision);
+  }
+
+  ahead(revision: number) {
+    return this.promised > revision;
   }
 
   private record(revision: number, objectId: string, source: 'observed' | 'confirmed') {
@@ -52,6 +64,7 @@ export class SelectionLockHistory {
     for (const { objectId, locked, expectedLocked } of items) {
       if (locked !== expectedLocked) this.record(revision++, objectId, 'confirmed');
     }
+    this.promise(receipt.lastRevision);
   }
 
   guard(afterRevision: number, items: StickyLockTarget[]) {
