@@ -70,9 +70,9 @@ Deux serveurs complets sur la même base (`tests/postgres/service/pod-visits.tes
 | Tableau inoccupé rouvert sans cesse | La limite par adresse finit par refuser |
 | Pod de l’origine figé, personne sans droit sur elle | 404 aussitôt |
 | Appel coupé, dans un vrai navigateur | Message affiché, micro éteint, appel repris |
-@NAVIGATEURS@
+| Visiteurs, public d’une activité et appels : 22 fichiers sous trois moteurs | Chromium 177 sur 177. Firefox et WebKit : 173 réussis, 3 ignorés et 1 échec chacun (`visitor-outage:215`, `languages-visitors:18`), alors que la machine était chargée ; rejoués seuls, les deux passent 4 fois sur 4. Cause non établie |
 
-Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. @RELECTURE@
+Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses deux points importants, sur la disponibilité, et ses cinq points mineurs sont corrigés. Une dernière relecture des corrections ne trouve rien de nouveau, critique ou important.
 
 ## Limites
 
@@ -81,6 +81,7 @@ Une relecture de sécurité indépendante n’a trouvé aucun accès indu. Ses d
 - Un pod porte au plus 1 024 pages de visite tenues par d’autres.
 - Aucun essai sur un vrai cluster.
 - Des visites complices sur six liens peuvent prendre toutes les places d’envoi des visiteurs d’un pod. Les membres n’en souffrent pas.
+- Un visiteur qui ouvre un grand tableau tenu ailleurs, en même temps que toute une salle, peut lire « momentanément indisponible » après 3 s d’attente ; il doit alors réessayer lui-même.
 - Une page de visite peut recevoir quelques refus 503 pendant qu’un pod mort est remplacé ; elle réessaie.
 - **Modèle publié depuis un tableau ouvert ailleurs** : tant que D5 n’est pas poussée, des sous-groupes en cours là-bas ne l’empêchent pas.
 - **Nouvelle version automatique** : si un autre pod la crée, la liste ouverte chez le propriétaire se met à jour à la prochaine lecture.
