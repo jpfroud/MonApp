@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { VotingRound } from './voting-api';
-import { useTypingPause } from './use-typing-pause';
+import { useCalm } from './calm';
 import { fewVotersWarning } from './voting-text';
 import { plural, t } from '../i18n/text.ts';
 
@@ -18,7 +18,7 @@ const Gesture = ({ kind }: { kind: 'give' | 'take' | 'anonymous' }) => <svg view
 /** Fenêtre ouverte chez chaque personne au départ d’un vote, à la fin de sa saisie, chez qui l’a lancé aussi : le tableau attend qu’elle y réponde. */
 export default function VotingInvitation({ round, touch, launched, start, later }: { round: VotingRound; touch: boolean; launched: boolean; start: () => void; later: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const ready = useTypingPause(400, true);
+  const ready = useCalm(launched);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!ready || !element) return;

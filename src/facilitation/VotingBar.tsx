@@ -42,7 +42,7 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
 /** Bande du vote, visible de tous : invitation, session en cours, puis votes posés sur le tableau. */
 export default function VotingBar({ voting, votes, objects, touch, live = true, openResults }: {
   voting: Voting;
-  votes: Pick<ShownVotes, 'page' | 'withheld' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
+  votes: Pick<ShownVotes, 'page' | 'withheld' | 'closes' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
   objects: readonly BoardObject[]; touch: boolean;
   /** Page en direct : le serveur la compte alors parmi les personnes présentes. */
   live?: boolean;
@@ -97,6 +97,7 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
   }
   async function finish(id: string) {
     moveFocus.current = true;
+    votes.closes(id);
     if (!await voting.perform({ action: 'close', id })) { moveFocus.current = false; return; }
     setCloseAnchor(null);
   }

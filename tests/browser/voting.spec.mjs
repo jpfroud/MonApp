@@ -1012,6 +1012,35 @@ test('la page des résultats rend la vue et la sélection d’avant, et ne coupe
   } finally { for (const close of cleanup.reverse()) await close(); }
 });
 
+test('l’invitation et la page des résultats n’avalent pas un geste en cours, et n’attendent personne d’autre', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, path, account } = await openVote(browser, '1440', cleanup);
+    const change = async data => expect((await owner.request.post(`${path}/voting`, { headers: account, data })).status()).toBe(200);
+    const results = view => view.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+    const id = randomUUID();
+    const menu = member.getByRole('menu').first();
+    const busy = async (window, act) => {
+      await member.mouse.click(300, 700, { button: 'right' });
+      await expect(menu).toBeVisible();
+      await act();
+      await expect(window(visitor)).toBeVisible();
+      await expect(bar(member).or(member.getByRole('region', { name: 'Vote terminé', exact: true })).first()).toBeVisible();
+      await member.waitForTimeout(900);
+      await expect(window(member)).toHaveCount(0);
+      await expect(menu).toBeVisible();
+      await member.keyboard.press('Escape');
+      await expect(window(member)).toBeVisible();
+    };
+    await busy(invitation, () => change({ action: 'start', id, name: 'Tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null }));
+    for (const view of [member, visitor]) await button(invitation(view), 'Plus tard').click();
+    await visitor.waitForTimeout(800);
+    await busy(results, () => change({ action: 'close', id }));
+  } finally { for (const close of cleanup.reverse()) await close(); }
+});
+
 // Vu à la main : une note qu’on vient d’écrire reste sélectionnée, et l’invitation ne s’ouvrait jamais.
 test('the invitation opens for someone whose note is still selected, but waits for the end of a text', async ({ browser }) => {
   test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');

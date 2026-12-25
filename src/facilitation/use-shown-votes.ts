@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Voting } from './use-voting';
 import { requestVoting, VotingRequestError, type VotingAccess, type VotingResults, type VotingSummary } from './voting-api';
-import { writesInField } from '../typing/typed-keys';
+import { whenCalm, writing } from './calm';
 import { t } from '../i18n/text.ts';
 
 /** Où ce navigateur retient que la personne a masqué les votes : un compte garde ce choix, un visiteur le garde avec son onglet. */
@@ -18,13 +18,6 @@ function keepHidden(memory: VotesMemory, since: number) {
     else storageOf(memory).removeItem(memory.key);
   } catch { /* Le choix vaut alors pour cette page. */ }
 }
-
-let held = false;
-if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', () => { held = true; }, true);
-  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { held = false; }, true);
-}
-const pressing = () => held;
 
 /** Totaux affichés, relus au moins à ce rythme : une étape masquée depuis en retire des objets. */
 const totalsInterval = 19_000;
@@ -200,16 +193,17 @@ export function useShownVotes({ access, voting, changes, spread, interval, memor
   // La page des résultats s’ouvre chez tous ceux qui étaient là, sauf pendant une présentation : elle attend alors sa fin.
   const opens = stayOnBoard ? undefined : ended?.id ?? (sessions?.some(({ id }) => id === finished) ? finished : undefined);
   const opened = useRef<string>(undefined);
+  /** Vote que cette personne termine elle-même : sa page répond à son clic. */
+  const closing = useRef<string>(undefined);
   useEffect(() => {
     if (!opens || opened.current === opens) return;
-    opened.current = opens;
-    const show = () => writesInField(document.activeElement) ? setWithheld(opens) : setPage({ id: opens });
-    if (!pressing()) return show();
-    // Un objet tenu se pose d’abord.
-    const released = () => window.setTimeout(show);
-    const ends = ['pointerup', 'pointercancel'] as const;
-    for (const type of ends) window.addEventListener(type, released, { once: true });
-    return () => { for (const type of ends) window.removeEventListener(type, released); };
+    const show = () => {
+      opened.current = opens;
+      if (writing()) setWithheld(opens);
+      else setPage({ id: opens });
+    };
+    if (writing() || closing.current === opens) return show();
+    return whenCalm(show);
   }, [opens]);
 
   function hide() {
@@ -241,6 +235,7 @@ export function useShownVotes({ access, voting, changes, spread, interval, memor
       // Des votes sans confirmation se disent encore une fois la page fermée.
       if (!ended?.unconfirmed) voting.dismissEnded();
     },
+    closes: (id: string) => { closing.current = id; },
     refresh: () => read(),
     /** Pose sur le tableau un vote déjà lu, ou celui de cet identifiant. */
     choose: (results: VotingResults) => { reveal(results.id); setShown(results); read(); },
