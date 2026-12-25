@@ -35,6 +35,7 @@ import PrivateNotice from '../facilitation/PrivateNotice';
 import { useVoting } from '../facilitation/use-voting';
 import { visitorVoting } from '../facilitation/voting-api';
 import { votingFocus } from '../facilitation/voting-focus';
+import { votedPicture } from '../facilitation/voted-picture';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
 import ImageViewer, { canViewImage } from '../images/ImageViewer';
@@ -64,9 +65,9 @@ import { useVisitorPresence } from './use-visitor-presence';
 import { useOwnPresentation } from './use-own-presentation';
 import { useVisitorStage } from './use-visitor-stage';
 import { useVisitorVotes } from './use-visitor-votes';
+import { useVoteMarks } from '../facilitation/use-shown-votes';
 import { voteMenuActions } from '../facilitation/vote-menu';
 import VotingResults from '../facilitation/VotingResults';
-import VotingSteps from '../facilitation/VotingSteps';
 import { useLastView, visitorViews } from '../last-view';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
@@ -198,14 +199,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') votingChanged(); }), [observeRoom, votingChanged]);
   // Un lien en lecture ne vote pas, mais lit les votes terminés comme le reste du tableau.
   const votesAccess = useMemo(() => liveLink && votingScope ? visitorVoting(liveLink, votingScope) : null, [liveLink, votingScope]);
-  const votes = useVisitorVotes({ access: votesAccess, voting, observe: observeRoom, say });
-  const { marks: shownTotals } = votes;
-  const voteMarks = useMemo(() => {
-    if (!voting.joined) return shownTotals ? new Map(shownTotals.map(entry => [entry.objectId, entry.count])) : undefined;
-    const counts = new Map<string, number>();
-    for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
-    return counts;
-  }, [voting.joined, shownTotals, voting.mine]);
 
   const showView = useCallback<ShowFollowedView>((view, canApply) => moveCamera('follow', { view, canApply }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
@@ -218,6 +211,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
   const own = useOwnPresentation({ linkId: contributionLink, scope: votingScope, scene, covered, stopped: paused || !contributes, say });
   const presenting = stage.shown !== null || own.shown !== undefined;
+  const votes = useVisitorVotes({ access: votesAccess, linkId: snapshot.linkId, voting, observe: observeRoom, paused, contributes: Boolean(votingAccess), stayOnBoard: presenting, say });
+  const voteMarks = useVoteMarks(voting, votes.shown?.entries);
   const keepLastView = useLastView(visitorViews, snapshot.linkId, presenting, cameraCommand);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
@@ -597,7 +592,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setCommenting(true);
   };
   const voteActions = () => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown), openResults: () => votes.openPage(),
-    show: () => void votes.show(), hide: votes.hide });
+    show: () => votes.show(), hide: votes.hide });
   const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
   const react = presence.connected && !paused && contributes ? stage.react : undefined;
   const leaveFocusMode = () => {
@@ -781,11 +776,10 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
         : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
-          shown={votes.shown} openResults={votes.available ? votes.openPage : undefined} hideResults={votes.hide}
-          steps={votes.shown && votes.access && !presenting && <VotingSteps access={votes.access} current={votes.shown.id} changes={votes.changes} show={votes.choose}/>}/>}
-      {votes.page && votes.access && !paused && <VotingResults access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
-        textOf={id => voteText(scene.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}
-        close={() => { votes.closePage(); voting.dismissEnded(); }}
+          votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
+      {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
+        textOf={id => voteText(objects.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}
+        close={votes.closePage} picture={id => votedPicture(module, objects, id)}
         show={results => { votes.choose(results); votes.closePage(); command('fit'); }}
         locate={id => { votes.closePage(); chooseTool('select'); setSelectedIds([id]); command('selection', { selectionIds: [id] }); }}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}

@@ -15,13 +15,16 @@ function observeSceneClears() {
   };
 }
 
+/** Le calque des curseurs ne couvre que ce qu’il montre, et disparaît quand il est vide : les places se comptent depuis tout le tableau. */
 function sampleCursor(surface) {
   return surface.evaluate(canvas => {
+    if (canvas.hidden) return [false, false];
+    const { clientWidth, clientHeight } = canvas.parentElement;
     const context = canvas.getContext('2d');
     const ratio = canvas.width / canvas.clientWidth;
     const painted = dx => {
-      const x = Math.floor(canvas.width / 2 + dx * ratio);
-      const y = Math.floor(canvas.height / 2 + 4 * ratio);
+      const x = Math.floor((clientWidth / 2 + dx - canvas.offsetLeft) * ratio);
+      const y = Math.floor((clientHeight / 2 + 4 - canvas.offsetTop) * ratio);
       const { data } = context.getImageData(x + 2, y, Math.ceil(8 * ratio), Math.ceil(8 * ratio));
       return data.some((value, index) => index % 4 === 3 && value >= 128);
     };
@@ -85,12 +88,22 @@ test('remote cursor positions update only the cursor layer and keep the particip
     const before = await reader.evaluate(() => ({ sceneClears: window.__presenceSceneClears, commits: window.__presenceBoardCommits }));
     if (process.env.MONAPP_TEST_PRESENCE_COMMITS === '1') expect(before.commits).toBeGreaterThan(0);
 
+    // Sans carte graphique, un calque plein écran coûte la moitié des images : il ne couvre que les environs du curseur.
+    expect(await cursor.evaluate(canvas => canvas.clientWidth * canvas.clientHeight / canvas.parentElement.clientWidth / canvas.parentElement.clientHeight)).toBeLessThan(.4);
+
     writer.send({ type: 'presence', x: 100, y: 0 });
     await expect.poll(() => sampleCursor(cursor)).toEqual([false, true]);
     await settledPaint(reader);
     const after = await reader.evaluate(() => ({ sceneClears: window.__presenceSceneClears, commits: window.__presenceBoardCommits }));
     expect(after.sceneClears).toBe(before.sceneClears);
     await expect(roster(2)).toBeVisible();
+
+    // Fenêtre redimensionnée, curseur immobile : son calque se vide, et doit se repeindre sans attendre un geste.
+    for (const size of [{ width: 900, height: 700 }, { width: 1100, height: 800 }]) {
+      await reader.setViewportSize(size);
+      await expect.poll(() => cursor.evaluate(canvas => canvas.parentElement.clientWidth)).toBe(size.width);
+      await expect.poll(() => sampleCursor(cursor)).toEqual([false, true]);
+    }
 
     writer.send({ type: 'presence', active: false });
     await expect.poll(() => sampleCursor(cursor)).toEqual([false, false]);
@@ -306,6 +319,7 @@ test('un diagramme ou une présentation retire le curseur des autres écrans, et
     await reader.goto('/?board=' + id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const cursorShown = () => reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]').evaluate(canvas => {
+      if (canvas.hidden) return false;
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       return data.some((value, index) => index % 4 === 3 && value >= 128);
     });

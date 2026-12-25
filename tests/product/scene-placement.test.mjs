@@ -504,12 +504,15 @@ test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajout
   }
 });
 
-test('un retrait ne sonde pas un vote secret : sans bulletin il a vraiment lieu, avec un bulletin il est refusé', async t => {
+test('un retrait ne sonde pas un vote secret : un objet du vote est refusé de même avec ou sans bulletin', async t => {
   const f = await launch(t);
   const own = await placed(f, [note('Option'), note('Appât', { x: 300 })]);
   const voting = (action, more) => f.ask(f.owner, `/api/boards/${f.board}/voting`, 'POST', { action, id: vote, ...more });
-  const vote = randomUUID();
+  const [vote, second] = [randomUUID(), randomUUID()];
   assert.ok((await voting('start', { name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status < 300);
+  denied(await own.undo(), 409, 'scene_placement_referenced');
+  assert.deepEqual(await texts(f), ['Appât', 'Option']);
+  assert.ok((await voting('close')).status < 300);
   // Ce numéro, autrefois prévisible, faisait échouer l’écriture juste après le contrôle du vote : la réponse trahissait le bulletin sans rien retirer.
   const undoId = randomUUID();
   const expected = createHash('sha256').update(JSON.stringify(['scene-placement', undoId, 1])).digest('hex');
@@ -517,10 +520,12 @@ test('un retrait ne sonde pas un vote secret : sans bulletin il a vraiment lieu,
   assert.equal((await own.undo(own.id, undoId)).status, 201);
   assert.deepEqual(await texts(f), ['Réservé']);
 
+  assert.ok((await voting('start', { id: second, name: 'Suite', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status < 300);
   const next = await placed(f, [note('Choix'), note('Voisin', { x: 300 })]);
   const { objects } = (await f.ask(f.owner, `/api/boards/${f.board}`)).data;
   const choice = objects.find(({ text }) => text === 'Choix').id;
-  assert.ok((await voting('vote', { expectedVersion: 0, votes: [choice] })).status < 300);
+  denied(await next.undo(), 409, 'scene_placement_referenced');
+  assert.ok((await voting('vote', { id: second, expectedVersion: 0, votes: [choice] })).status < 300);
   denied(await next.undo(), 409, 'scene_placement_referenced');
   assert.deepEqual(await texts(f), ['Choix', 'Réservé', 'Voisin'], 'un refus ne laisse rien à moitié retiré');
 });

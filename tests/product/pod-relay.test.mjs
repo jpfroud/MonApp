@@ -111,6 +111,27 @@ test('une écriture sans corps dont la réponse se perd ne se refait pas', async
   assert.equal(served, 1);
 });
 
+test('les en-têtes de Canevif passent d’un pod à l’autre, sauf la marque du relais, que seul un pod écrit', async t => {
+  const keys = [randomBytes(32)];
+  let received;
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve: (request, response) => {
+    received = request.headersDistinct;
+    response.writeHead(200, { 'X-Canevif-Essai': 'reponse', 'x-canevif-relay': 'invention' }).end();
+  } });
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: far.port }) });
+  const page = http.createServer((request, response) => {
+    near.relay.request({ board }, request, response, { person: () => 'Nour', allowed: () => true, answer: () => {} }).catch(() => response.destroy());
+  }).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => { page.closeAllConnections(); page.close(); });
+  const answer = await fetch(`http://127.0.0.1:${page.address().port}/api/boards/${board}/x`, { headers: { 'X-Canevif-Account': 'compte', 'X-Canevif-Relay': '{"client":"moi"}' } });
+  assert.deepEqual(received['x-canevif-account'], ['compte']);
+  assert.equal(received['x-canevif-relay'].length, 1);
+  assert.equal(JSON.parse(received['x-canevif-relay'][0]).client, '192.0.2.1');
+  assert.equal(answer.headers.get('x-canevif-essai'), 'reponse');
+  assert.equal(answer.headers.get('x-canevif-relay'), null);
+});
+
 test('pendant une cession, plus rien n’entre, et le droit se vérifie avant d’attendre', async t => {
   const working = Promise.withResolvers();
   const gone = Promise.withResolvers();

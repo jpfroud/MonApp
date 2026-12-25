@@ -124,6 +124,7 @@
   cursor: pointer;
 }
 
+:where(.presentation__notes, .presentation__comments) { position: relative; }
 .presentation__notes,
 .presentation__comments { max-height: min(48dvh, 480px); width: min(360px, calc(100vw - 28px)); overflow: auto; padding: 12px; border: 1px solid #a7c8cd; border-radius: 10px; background: #fbfdfd; color: var(--ink); box-shadow: 0 8px 22px #253d4930; }
 .presentation__comments { overscroll-behavior: contain; }

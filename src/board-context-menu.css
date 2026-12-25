@@ -91,3 +91,5 @@
   margin-top: 4px;
   color: #974339;
 }
+
+.board-context-menu:focus { outline: none; }

@@ -51,10 +51,11 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await run('Start a voting session');
     await seen('vote-reglage');
     await button(page, 'Start the voting session').click();
+    await seen('vote-invitation');
+    await button(page, 'Start voting').click();
     const vote = page.getByRole('region', { name: 'Voting session in progress', exact: true });
     await seen('vote');
     await button(vote, 'End').click();
-    await button(page.getByRole('dialog', { name: 'End the voting session?', exact: true }), 'End').click();
     await expect(page.getByRole('dialog', { name: 'Voting session results' })).toBeVisible();
     await seen('vote-resultats');
     await page.keyboard.press('Escape');

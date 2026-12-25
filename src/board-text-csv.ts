@@ -24,7 +24,7 @@ function gridText(text: string): string {
   if (!hasText(text)) return '';
   const rows = parseTableText(text);
   // The grid reader keeps its input as the first cell when it falls back to legacy text.
-  if (rows[0][0] === text) return /^monapp-table\/\d+\r?\n/u.test(text) ? '' : text;
+  if (rows[0][0] === text) return /^(?:monapp-table\/\d+|canevif\/table)\r?\n/u.test(text) ? '' : text;
   return rows.some(row => row.some(hasText)) ? rows.map(tabulatedLine).join('\n') : '';
 }
 

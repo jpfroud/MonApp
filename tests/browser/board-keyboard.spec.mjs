@@ -30,6 +30,7 @@ async function startVote(page) {
   const setup = page.getByRole('dialog', { name: 'Lancer un vote', exact: true });
   await setup.getByLabel('Nom du vote').fill('Que garder ?');
   await button(setup, 'Lancer le vote').click();
+  await button(page, 'Commencer à voter').click();
   await expect(page.getByRole('region', { name: 'Vote en cours', exact: true })).toBeVisible();
 }
 

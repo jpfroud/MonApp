@@ -49,10 +49,56 @@ La place attend 30 s, comme après une coupure. Pendant ce temps, personne ne co
 
 À plusieurs pods, l’autre pod fermait la page comme une session finie. Une annonce `renewed`, écrite avec le retrait de l’ancienne session, lui dit que la page revient. Elle porte l’empreinte d’une session déjà supprimée. La page patiente 6,5 s après la fermeture, au lieu d’1,2 s : le nouveau cookie peut attendre la confirmation d’un pod isolé, 5 s au plus.
 
+### 5. Parcours de vote
+
+Retour du propriétaire sur la huitième : page des résultats fermée, les voix disparaissaient des objets. Reproduit : 0 pastille chez l’animateur et chez le membre, 2 chez le visiteur. Il a ensuite filmé un vote complet dans Mural et demandé la même fluidité ; le relevé est dans la [référence](../reference-mural.md#9-animation).
+
+**Cause.** Les totaux ne se posaient sur le tableau que par « Afficher sur le tableau ». Ils s’affichent maintenant d’eux-mêmes chez tous, après un rechargement et pour qui arrive plus tard (`use-shown-votes.ts`).
+
+| Étape | Avant | Maintenant |
+|---|---|---|
+| Régler | Volet latéral, 3 votes par défaut | Fenêtre au centre, sans défiler, 1 vote par défaut, « Tout décocher » |
+| Entrer dans le vote | L’animateur entrait sans invitation | Invitation à trois dessins pour tous, animateur compris |
+| Voter | Barre flottante, outils toujours là | Bande pleine largeur, barre d’outils masquée, contour bleu au survol, pastille rouge |
+| Terminer | 2 clics, toujours une confirmation | 1 clic ; une question seulement si d’autres ont encore des votes, ou si leur nombre ne peut pas être lu |
+| Résultats | Liste de textes | Objets sous leur vraie apparence, groupés par nombre de voix |
+| Page fermée | Plus aucune voix chez l’animateur et le membre | Les voix restent, avec une bande : une puce par vote, « Résultats », « Masquer les votes » |
+| Revoir les voix ensuite | 4 clics | 0 |
+
+**Clics de l’animateur** pour un vote à une voix, d’« Animer » jusqu’aux voix lues sur le tableau : 14 avant, 8 maintenant. **Délais** mesurés en local sous Chromium à 1440 px : invitation 116 ms chez l’animateur et 106 ms de plus chez les autres, voix 49 ms, page des résultats 169 ms, 117 ms de plus chez les autres.
+
+Les pastilles suivent un objet qu’on déplace, gardent leur taille de loin et restent pendant une présentation, sans la bande.
+
+### 6. Laser des autres participants
+
+Sous WebKit, il se dessinait environ 40 % aussi souvent que leur curseur. **Produit** : sans carte graphique, le navigateur recompose à chaque image le calque entier, aussi grand que l’écran. Ce calque ne couvre plus que ce qu’il montre, par cases de 128 px. Mesuré sous WebKit : laser de 45-52 à 75-96 images, curseur de 104 à 145. Seuil de l’essai inchangé.
+
+Aucun gain quand 128 px ne tombent pas sur des pixels entiers (zoom du navigateur à 110 %), ni quand deux curseurs sont dans des coins opposés. Le gain sur un poste avec carte graphique n’est pas mesuré.
+
+### 7. Une seule barre de défilement
+
+Retour du propriétaire : la fenêtre « Modèles » montrait trois barres, et défilait vers une grande zone blanche. **Cause** : l’annonce pour lecteurs d’écran, en fin de liste, était placée hors de la zone qui défile ; elle se posait sous tous les modèles et allongeait la fenêtre. Nos essais masquaient les barres.
+
+- **Modèles, réglages du tableau, actions** : titre et recherche fixes, la fenêtre ne défile plus. Les rayons n’ont une barre que s’ils ne tiennent pas (à partir de 1366 × 768 et moins haut).
+- **Même cause ailleurs**, corrigée : boîte de réception, atelier, volets d’outils, propriétés, commentaires, volet IA, Kanban, notes de présentation.
+- **Écran bas (780 px et moins)** : les listes d’une fenêtre se déplient, la fenêtre seule défile.
+- **Essai général** (`window-scrollbars`) : ouvre chaque commande du tableau, l’accueil, le compte et l’administration, barres visibles, en 1920 × 910, 1366 × 768 et 1093 × 614 (zoom 125 %). 61 fenêtres et panneaux du tableau. Sans la correction, il relève 33 défauts.
+- **Exceptions** : un champ de texte et la grille de l’éditeur de tableau gardent leur barre. **Supposé** pour la grille : dépliée, sa barre horizontale sortirait de l’écran.
+
 ## Décisions prises en autonomie
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
 - **Points de connexion masqués** : le raccourci marche quand même, le réglage ne retire que les points.
+- **Vote, « Masquer »** : vaut pour soi seulement. **Supposé** : Mural ne le documente pas. Le choix tient au rechargement (navigateur d’un membre, onglet d’un visiteur), et un vote suivant se montre de nouveau.
+- **Vote, question avant de terminer** s’il reste des votes aux autres. **Supposé** pour sa forme ; Mural prévient aussi.
+- **Vote, image exportée** : sans les voix. **À décider** par le propriétaire.
+- **Vote, page des résultats** : elle s’ouvre à la fin chez toutes les personnes présentes, votantes ou non, visiteurs et liens en lecture compris. Qui écrit garde son texte et trouve « Voir les résultats » dans la bande ; qui clique, tire, tape ou a un menu ouvert ne la voit qu’après 700 ms de calme, comme l’invitation au vote ; une présentation se termine d’abord. La fermer rend la vue et la sélection d’avant.
+- **Secret du vote** : le nombre de votants compte les bulletins déposés et ne baisse plus quand un objet est supprimé, ce qui aurait dit qui l’avait choisi. L’avertissement à un ou deux votants est donc toujours dit dans la question de fin.
+- **Annuler la pose d’un contenu pendant un vote** : refusé pour tout objet du vote, avec ou sans voix. Avant, seul un objet déjà choisi était refusé, ce qui révélait une voix. Le supprimer à la main reste possible.
+- **Étape masquée** : un membre lit « Contenu masqué » dans la page des résultats et dans l’export CSV, et la liste de vote ne la propose plus.
+- **Vote supprimé** : le précédent reprend sa place sur les objets. Supposé.
+- **Vote, gardés de Canevif** : « Plus tard », « Revenir au tableau », le vote depuis une liste (clavier), le nom vide accepté, les zones non cochées (sinon un clic dans le vide voterait pour la zone), l’avertissement à un ou deux votants.
+- **Export** : seul le CSV porte les voix, comme chez Mural ; une image du tableau ne les montre pas.
 
 ## Vérifications
 
@@ -71,6 +117,15 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - **Relecture de sécurité indépendante** : aucun droit gagné. Cinq pertes de texte ou de mise en forme corrigées et essayées ; le reste figure dans les limites.
 - **Essai corrigé en chemin** : la déconnexion volontaire ne vérifiait rien sous WebKit, où le service worker cachait la demande à l’essai.
 
+### Vote et laser
+
+- **Échoue sans la correction** : l’essai des voix qui restent, sous Chromium, Firefox et WebKit. Il couvre les trois rôles, la page fermée, le rechargement, l’arrivée tardive, masquer, le vote suivant et la suppression.
+- **Trois moteurs** : `voting` (12 essais), visiteurs, aide, accidents à plusieurs, présence et menus. Tout passe, après correction de quatre essais : deux dépendaient de l’ordre d’arrivée, un visait une demande qui ne sert plus, et une lecture groupée d’images fait planter le Firefox de Playwright, pas la page.
+- **Chromium seul, code final** : 14 fichiers voisins, 119 réussis, dont les deux langues, les commentaires, les présentations et les autres menus.
+- **Laser** : `live-fluidity` et `laser`, 19 réussis sous WebKit, joués seuls. Avec trois fichiers en parallèle, l’essai du laser avait échoué une fois (39 images pour plus de 40).
+- **Écrans regardés** : 1440 et 390 px, les trois rôles ; réglage à 1152 × 720 (1440 × 900 à 125 %), sans défilement.
+- **Relectures indépendantes**, deux passes : deux défauts bloquants corrigés avant livraison. Terminer pouvait couper une personne arrivée juste après le vote de l’animateur ; l’image d’une zone pouvait montrer une étape masquée. Le menu « Vote » entièrement grisé ne se fermait pas avec Échap : corrigé aussi.
+
 ## Limites
 
 - Droit retiré, ou déconnexion avant le retour de la page, pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
@@ -80,3 +135,21 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 - Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.
 - Un tableau déjà téléchargé qui s’ouvrirait juste après une déconnexion dans un autre onglet pourrait recréer la place des vues, jusqu’à la perte de session. Hypothèse de la relecture, non reproduite.
 - Un visiteur n’entend pas « Objet relié créé », annoncé aux membres.
+
+### Vote
+
+- La bande ne nomme ni qui a lancé le vote, ni qui vote encore : le serveur ne donne qu’un nombre, pour ne suivre personne.
+- Un lien en lecture seule relit la liste des votes toutes les 4 secondes : les voix du vote précédent s’effacent, et la page des résultats s’ouvre, avec ce retard. Il apprend seulement qu’un vote est ouvert, ni son nom ni un nombre. Environ 1 800 lectures par minute pour 120 liens en lecture, calculées et non mesurées.
+- Un visiteur peut déduire qu’une étape masquée a reçu des voix, en comparant le nombre de votants pendant le vote au classement ; ni l’objet, ni le texte, ni une personne ne sont donnés. Les totaux du vote qu’il vient de suivre restent lisibles pendant un mode privé.
+- Le serveur envoie encore aux membres le texte des étapes masquées, comme pour le tableau : c’est l’affichage qui les cache. Un objet masqué puis supprimé y retrouve le texte enregistré à la clôture.
+- S’il n’y a qu’un objet votable, ou si tous les autres sont supprimés pendant le vote, chaque nouveau votant a forcément choisi celui-là : aucun code ne peut l’empêcher.
+- Lien en lecture : une page de résultats rouverte pendant un vote se referme en 4 secondes ; un vote sans voix qui finit pendant une saisie ne propose pas de bouton. Ouverte par le menu, la page garde un vote supprimé jusqu’à sa fermeture.
+- Qui rejoint pendant la seconde où l’on termine peut ne pas être compté.
+- La vidéo ne montre qu’un animateur seul : ce que voient les autres vient de la documentation publique.
+
+### Vote, fenêtres et corrections du lot 79 (25 décembre)
+
+- **Serveur** : 3 603 essais réussis, 58 ignorés d’origine, 5 échecs qui sont les écarts connus de `tests/postgres/ecarts.mjs`.
+- **Chromium** : 221 fichiers de parcours, 1 107 réussis, 2 échecs. Une molette sans fin repoussait l’invitation au vote : la molette ne compte plus comme un geste. Un essai de post-it en série lisait une position pendant le glissement de la vue : il attend maintenant que la note soit posée.
+- **Firefox et WebKit** : neuf fichiers voisins, 111 réussis par moteur ; le parcours de vote, 16 sur 16 sur chacun des trois moteurs.
+- La suite complète sous Firefox et WebKit reste à la CI.

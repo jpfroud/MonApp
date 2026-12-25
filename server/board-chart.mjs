@@ -1,6 +1,6 @@
+import { prefixOf, writtenPrefix } from './former-name.mjs';
 import { named, phrase, spokenError } from './phrase.mjs';
 
-const prefix = 'monapp-chart/1\n';
 const kinds = new Set(['bar', 'line', 'pie']);
 const chartKeys = ['kind', 'title', 'series', 'unit', 'rows'];
 const rowKeys = ['label', 'value'];
@@ -61,16 +61,18 @@ function normalizeChart(chart) {
 }
 
 export function encodeBoardChart(chart) {
-  const encoded = prefix + JSON.stringify(normalizeChart(chart));
+  const encoded = writtenPrefix('chart') + JSON.stringify(normalizeChart(chart));
   if (encoded.length > boardChartLimits.encoded) throw spokenError('Les données du graphique dépassent la taille disponible. Raccourcissez quelques libellés.', RangeError);
   return encoded;
 }
 
 export function decodeBoardChart(value) {
-  if (typeof value !== 'string' || value.length > boardChartLimits.encoded || !value.startsWith(prefix)) return null;
+  const prefix = prefixOf('chart', value);
+  if (!prefix || value.length > boardChartLimits.encoded) return null;
   try {
-    const chart = JSON.parse(value.slice(prefix.length));
-    return encodeBoardChart(chart) === value ? chart : null;
+    const written = value.slice(prefix.length);
+    const chart = JSON.parse(written);
+    return JSON.stringify(normalizeChart(chart)) === written ? chart : null;
   } catch {
     return null;
   }

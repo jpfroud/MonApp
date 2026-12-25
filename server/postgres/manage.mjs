@@ -1,9 +1,11 @@
 /** Commandes d’exploitation de la base PostgreSQL. Guide : docs/operations/postgresql.md. */
 import { parseArgs } from 'node:util';
+import { stopOnNextSettings } from '../former-name.mjs';
 import { contracts } from './frozen.mjs';
 import { migrate, repairAdministration } from './installation.mjs';
 import { postgresLocation } from './location.mjs';
 
+stopOnNextSettings();
 const usage = `Usage, avec le compte propriétaire du schéma :
   node server/postgres/manage.mjs migrate --database <postgres://…> --account <compte de l’application> [--contract <nom>]…
       installe le schéma ou l’étape qui manque, puis donne ses droits au compte de l’application ;

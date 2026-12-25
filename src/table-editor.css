@@ -109,6 +109,8 @@
   }
 }
 
+.table-editor-body { position: relative; }
+
 .table-editor-expanded .table-editor-view {
   grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
 }

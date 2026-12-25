@@ -28,6 +28,7 @@ const conflict = () => new RequestError(409, 'scene_placement_conflict', 'Cette 
 const changed = () => new RequestError(409, 'scene_placement_changed', 'Ce contenu a changé depuis sa pose. Il reste sur le tableau.');
 const referenced = () => new RequestError(409, 'scene_placement_referenced',
   'Quelqu’un a commenté, relié ou complété ce contenu depuis sa pose. Il reste sur le tableau.');
+const votedOn = () => new RequestError(409, 'scene_placement_referenced', 'Ce contenu fait partie du vote en cours. Terminez le vote avant de le retirer.');
 const invalidRemoval = () => invalid('La demande de retrait est invalide.');
 
 /** Ce que la page peut déclarer remis à sa valeur par défaut : une apparence ou une place, jamais ce que quelqu’un a écrit. */
@@ -106,7 +107,7 @@ export function scenePlacementInput(value) {
 }
 
 export function createScenePlacements({
-  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, voted,
+  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
   areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard,
 }) {
   /**
@@ -254,6 +255,8 @@ export function createScenePlacements({
     }
     if (attached.get({ boardId: board.id, targets: JSON.stringify(targets.map(({ object }) => object.id)) })) throw referenced();
     requireUnreferenced(board.id, targets, referenced);
+    // Un bulletin est secret : tout objet du vote en cours est refusé de même, qu’il ait reçu des voix ou non.
+    if (inVote(board.id, targets.map(({ object }) => object.id))) throw votedOn();
     const present = targets.map(({ object }) => object);
     const gridIds = gridAreaIds(present.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), present);
     const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
@@ -268,8 +271,6 @@ export function createScenePlacements({
     }));
     // Une couleur arrivée avec ce contenu repart avec lui, sauf si un autre post-it la porte ou si quelqu’un l’a changée.
     const registry = boardTags.apply(board.id, { expected: tags, next: [] });
-    // Un bulletin est secret. Contrôlé en dernier, il ne se devine que par un retrait réel, jamais par une demande vouée à l’échec.
-    if (voted(board.id, targets.map(({ object }) => object.id))) throw referenced();
     return { receipt: receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), commits, boardTags: registry };
   }
 
