@@ -111,7 +111,7 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 
 **Second ralentissement, trouvé par les parcours navigateur, présent dans le code poussé.** Aucune recherche par une valeur JSON (enfants d’une zone, groupe, carte liée) ne se servait entièrement de son index : PostgreSQL relisait tous les objets rangés du tableau. Insérer un dessin dans une zone de 589 notes prenait 7,5 s. Corrigé dans la branche locale ; `drawio-page-insert` passe trois fois sur trois.
 
-**À décider par un humain.** `one-person-load` garde un essai qui dépend de la vitesse de la machine : `ecarts.mjs` l’accepte en dépassement de délai, à reprendre avec D, au plus tard le 31 mars 2027. A-020 de `decisions.md` dit encore « SQLite par défaut » et revient à la session de pilotage.
+**La limite d’une seule personne ne protégeait plus une base lente.** `one-person-load` échouait selon la vitesse de la machine. La cause était dans `server/live.mjs`, présente aussi avec SQLite : le crédit d’écriture se renouvelait par seconde d’horloge, y compris pendant les écritures de cette personne. Plus la base peinait, moins la limite servait. Le temps passé sur ses propres écritures ne compte plus. `tests/postgres/service/pace.test.mjs` ralentit la base exprès : trois déplacements acceptés, les cinq suivants refusés ; sans la correction, les huit passent. `ecarts.mjs` n’accepte plus aucun dépassement de délai.
 
 **58 essais « version précédente » restent ignorés** faute d’une ancienne version fournie à la main. Une version d’avant PostgreSQL ne partage plus de base avec celle-ci : ils ne serviront qu’entre versions PostgreSQL.
 
@@ -121,7 +121,7 @@ Trois relectures indépendantes : sécurité, code, puis les corrections elles-m
 
 **Preuves de la branche locale, 25 décembre, huitième préversion en préparation comprise.**
 
-- Suite du produit : 3 629 essais, 3 565 réussis, 58 ignorés, 6 échecs : les cinq écarts nommés et la cadence connue de `one-person-load`. Aucun essai de droits ne passe qu’avec SQLite.
+- Suite du produit : 3 630 essais, 3 567 réussis, 58 ignorés, 5 échecs : les cinq écarts nommés, rien d’autre. Aucun essai de droits ne passe qu’avec SQLite.
 - Parcours navigateur : 547 fichiers joués sur PostgreSQL. La mémoire s’est épuisée en fin de passe ; les 63 fichiers restants ou en échec, rejoués sur la version suivante, passent tous une fois l’index corrigé. La passe entière n’a pas été rejouée d’un trait après cette correction : la CI le fera.
 - Image neuve : `check-container.mjs`, `check-compose-postgres.sh` (22 contrôles) et `https-postgres.sh` verts. `test:load` vert : aucune erreur, aucune déconnexion, données retrouvées après redémarrage.
 - Non essayé : un vrai cluster OpenShift, Windows, et le retour entre deux images PostgreSQL.

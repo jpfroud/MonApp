@@ -2275,10 +2275,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     saving(client);
     room.alone++;
     let departed;
+    let charged; // À la même horloge que creditWindow.
     const depart = () => {
       departed = performance.now();
       if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
-      return [method, ...args()];
+      const given = args();
+      charged = Date.now();
+      return [method, ...given];
     };
     desks.run(client.boardId, 'command', depart, (failure, result) => {
       room.alone--;
@@ -2291,6 +2294,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (failure) throw failure;
         publish(result);
       } catch (error) { sendOperationError(client, error, opId, batchId); }
+      // Le temps passé sur ses propres écritures ne renouvelle pas son crédit : sinon, plus la base est lente, moins la limite protège les autres.
+      if (charged !== undefined) client.creditWindow += Math.max(0, Date.now() - charged);
       saved(client, performance.now() - departed);
     }, 'write', front);
   }
