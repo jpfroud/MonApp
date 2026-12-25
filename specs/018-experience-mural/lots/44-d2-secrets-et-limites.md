@@ -23,6 +23,7 @@
 - Base muette : cinquante demandes échouent ensemble en moins de dix secondes, aucun essai de plus après la reprise. Association d’une identité commencée sur un pod et finie sur l’autre ; annulée ou session fermée ailleurs, elle échoue.
 - [Parts et refus](../../../tests/product/shared-limits.test.mjs), [clés](../../../tests/product/visitor-link-key.test.mjs), [session fermée ou client parti pendant une attente](../../../tests/product/limits-waiting.test.mjs).
 - Avec le bail de D1 : deux serveurs entiers sans clé commune [refusent de démarrer](../../../tests/postgres/service/pods-live.test.mjs) ; avec, ils servent. L’étape `0003-secrets-et-limites` suit `0002-pods` et elle est gelée.
+- Sur le code fusionné avec D1 : suite du produit, 3 638 réussis sur 3 701, 58 sautés, cinq écarts attendus du pont ; onze parcours sous Chromium, Firefox et WebKit. Un seul des 162 a échoué, sous Firefox : l’essai comptait la note avant que sa création soit enregistrée ; il l’attend désormais.
 - **Relecture de sécurité indépendante** par un agent : rien de bloquant, cinq points importants et neuf mineurs. Corrigés puis relus, sauf ceux écrits sous « Limites » et dans TM-084. Le principal, vrai aussi pour un pod seul : une session fermée pendant qu’une limite attendait la base pouvait encore créer un lien visiteur. Une relecture humaine reste à faire.
 
 ### Coût des connexions, mesuré
