@@ -50,6 +50,11 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
   await registerByApi(page, 'Anne Passage');
   const note = { id: randomUUID(), type: 'sticky', text: 'Idee', x: -100, y: -100, w: 200, h: 200 };
   const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Passage', objects: [note] } })).json();
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    window.liveSockets = [];
+    window.WebSocket = class extends Native { constructor(...input) { super(...input); window.liveSockets.push(this); } };
+  });
   await openAtStartView(page, id);
   const saved = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === note.id).text;
   const write = async text => {
@@ -67,6 +72,9 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
   await next.goto('/vide');
   await page.bringToFront();
   await context.setOffline(true);
+  // WebKit garde ouverte la liaison en direct d’un réseau coupé : elle tombe ici, et ne revient pas hors ligne.
+  await page.evaluate(() => window.liveSockets.forEach(socket => socket.close()));
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
   await write(' hors ligne');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
