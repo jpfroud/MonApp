@@ -222,7 +222,10 @@ test('plusieurs pods : une installation à part, le schéma avant les pods, la v
 test('une installation à l’ancien nom : données copiées une fois, échec sans perte, retour, coupure en pleine copie', async () => {
   const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
   const place = () => cluster().espaces.canevif;
+  // Le port ne s’ouvre qu’une fois Canevif posé ; sinon le script l’attend 30 s à chaque lancement.
+  const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
   assert.equal((await install('aaaaaaa')).code, 0);
+  await opening;
   // Telle que la laisse une version d’avant la onzième.
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
