@@ -1,5 +1,6 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
 //   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises|versions> [<dossier d’une version plus ancienne>]
+// « versions » demande aussi pwsh et curl dans le PATH : la commande du guide y est collée telle quelle, vers des versions servies d’ici.
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
@@ -7,13 +8,14 @@
 // une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
 // pour les autres modes, la version plus ancienne est sur SQLite.
 import { sealedName } from '../../../server/former-name.mjs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, docker, handOut, note, remove, sticky, stillOpen } from './banc.mjs';
+import { publishHere } from './publication.mjs';
 
 const [files, mode, oldFiles] = process.argv.slice(2);
 if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises', 'versions'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
@@ -63,6 +65,14 @@ function play(folder, args, env = {}, input = '') {
     'pwsh', '-NoProfile', '-File', join(folder, 'canevif.ps1'), ...args], { encoding: 'utf8', input });
   return { status, text: stdout + stderr };
 }
+/** Par le pwsh de cette machine, sans la bloquer : les versions sont servies d’ici, et l’image de PowerShell n’a pas curl. */
+const playHere = (folder, script, ...args) => new Promise((resolve, reject) => {
+  const child = spawn('pwsh', ['-NoProfile', '-File', script, ...args], { cwd: folder, env: { ...process.env, DEJA: '', XDG_DATA_HOME: join(work, 'profil'), PATH: `${work}/bin:${process.env.PATH}` } });
+  let text = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { text += part; });
+  child.stdin.end();
+  child.on('error', reject).on('close', status => resolve({ status, text }));
+});
 /** La même version sous un autre numéro : une mise à jour entre deux versions sur PostgreSQL. `broken` : son serveur ne démarre pas. */
 function another(short, broken) {
   const folder = join(work, short), commit = short.padEnd(40, '0');
@@ -291,9 +301,15 @@ try {
     const given = [await handOut(secure, before.who.headers, before.board)];
     const open = async when => { const seen = []; for (const one of given) seen.push(await stillOpen(secure, one)); check(`${when} : jetons et liens visiteurs d’avant ouvrent encore`, seen.every(text => !text), seen.join('\n')); };
     const from = stages(), few = added();
-    const updated = play(current, []);
+    const version = image(current).split('-').at(-1), site = await publishHere({ files, folder: current, older: image(older).split('-').at(-1), version, work });
+    writeFileSync(join(work, 'colle.ps1'), site.command);
+    site.spoil(true);
+    const refused = await playHere(site.home, join(work, 'colle.ps1'));
+    check('commande du guide, somme fausse : refusée, rien n’a changé', refused.status !== 0 && refused.text.includes('Somme absente ou fausse') && !existsSync(site.placed) && served() === image(older) && await finds(before), refused.text);
+    site.spoil(false);
+    const updated = await playHere(site.home, join(work, 'colle.ps1'));
     const to = stages();
-    check(`mise à jour : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
+    check(`mise à jour par la commande du guide : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
     await open('mise à jour');
     const after = await works('De la nouvelle version');
     given.push(await handOut(secure, after.who.headers, after.board));
@@ -304,6 +320,14 @@ try {
     const again = play(current, []);
     await open('nouvelle mise à jour');
     check('  … et se met encore à jour', again.status === 0 && await finds(after) && tidy(), again.text);
+    // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
+    const same = await playHere(site.placed, join(site.placed, 'canevif.ps1'), '-MettreAJour');
+    check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && served() === image(current), same.text);
+    site.publishNext();
+    const onward = await playHere(site.placed, join(site.placed, 'canevif.ps1'), '-MettreAJour');
+    check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:recette-${site.next}` && await finds(after) && tidy(), onward.text);
+    await open('version suivante');
+    await site.close();
   } else if (mode === 'remises') {
     const bad = another('2222222', true);
     play(current, []);

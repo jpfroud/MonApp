@@ -5,20 +5,20 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createSite } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { prepareHttps } from '../../../server/https.mjs';
+import { fakePublication, pastedCommand, placeUpdater } from '../../windows/fausse-publication.mjs';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif-ps-'));
 const bin = join(root, 'bin'), windows = process.platform === 'win32';
 const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), ccccccc: 'c'.repeat(40) };
 const uid = '11111111-2222-3333-4444-555555555555';
-let port, server, profile, count = 0;
+let port, server, profile, publication, count = 0;
 
 const cluster = () => JSON.parse(readFileSync(join(bin, 'cluster.json'), 'utf8'));
 const change = values => writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ ...cluster(), ...values }));
@@ -26,9 +26,10 @@ const calls = () => (existsSync(join(bin, 'journal.jsonl')) ? readFileSync(join(
 const did = word => calls().some(call => call.includes(word));
 const state = (id = uid) => JSON.parse(readFileSync(join(profile, 'Canevif-Kubernetes', id, 'etat.json'), 'utf8').replace(/^\uFEFF/u, ''));
 
-async function play(version, ...options) {
+const play = (version, ...options) => run(version, 'canevif-kubernetes.ps1', ...options);
+async function run(version, name, ...options) {
   rmSync(join(bin, 'journal.jsonl'), { force: true });
-  const script = join(root, version, 'canevif-kubernetes.ps1');
+  const script = join(root, version, name);
   const shell = process.env.POWERSHELL ?? 'pwsh';
   const child = spawn(shell, ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', script, ...options],
     { env: { ...process.env, PATH: bin + delimiter + process.env.PATH, LOCALAPPDATA: profile, XDG_DATA_HOME: profile } });
@@ -42,6 +43,7 @@ async function play(version, ...options) {
 const install = version => play(version, '-Port', String(port));
 
 before(async () => {
+  publication = await fakePublication();
   mkdirSync(bin);
   cpSync(new URL('faux.mjs', import.meta.url), join(bin, 'faux.mjs'));
   for (const name of ['kubectl', 'docker']) {
@@ -52,6 +54,7 @@ before(async () => {
     const folder = join(root, version);
     cpSync(join(repository, 'kubernetes'), join(folder, 'kubernetes'), { recursive: true });
     cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
+    placeUpdater(publication, repository, folder);
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
     writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
     const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
@@ -67,7 +70,7 @@ before(async () => {
 });
 const listen = () => new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
 const close = async () => { if (server?.listening) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); };
-after(async () => { await close(); rmSync(root, { recursive: true, force: true }); });
+after(async () => { await close(); await publication.close(); rmSync(root, { recursive: true, force: true }); });
 beforeEach(async () => {
   await close();
   // Windows ne laisse pas déplacer ce dossier : l’essai s’y joue, et seulement sur une machine de CI, qui n’a pas de vrai Canevif.
@@ -260,45 +263,53 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   assert.ok(!calls().some(call => /persistentvolumeclaim|secret/u.test(call.join(' ')) && call.includes('delete')));
 });
 
-test('le bloc unique du guide vérifie le ZIP, le décompresse et lance la mise à jour', { timeout: 120_000 }, async () => {
-  const guides = ['guide-preversion-suivante.md', 'guide-preversion.md'].map(name => join(repository, 'docs/operations', name));
-  const guide = readFileSync(guides.find(existsSync), 'utf8').replaceAll('\r\n', '\n');
-  const [, block] = /```powershell\n(& \{\n[\s\S]+?\n\}\n)```/u.exec(guide);
-  const shell = process.env.POWERSHELL ?? 'pwsh', home = join(root, 'chez moi'), source = join(root, 'source');
-  mkdirSync(home); mkdirSync(source);
-  const run = (name, text) => new Promise(resolve => {
-    // Avec sa marque d’ordre des octets : Windows PowerShell 5.1 lirait mal les accents d’un fichier sans elle. Collé, le texte n’en a pas besoin.
-    writeFileSync(join(root, name), `\uFEFF${text}`);
-    const child = spawn(shell, ['-NoProfile', ...(windows ? ['-ExecutionPolicy', 'Bypass'] : []), '-File', join(root, name)], { cwd: home, env: { ...process.env, PATH: bin + delimiter + process.env.PATH } });
-    let output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { output += part; });
-    child.on('close', code => resolve({ code, output }));
-  });
-  // Sous Linux, « powershell » n’existe pas : même script, par pwsh.
-  if (!windows) writeFileSync(join(bin, 'powershell'), '#!/bin/bash\nshift 3\nexec pwsh -NoProfile -File "${1//\\\\//}" "${@:2}"\n', { mode: 0o755 });
-  writeFileSync(join(source, 'canevif-kubernetes.ps1'), "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'lance.txt'), ($args -join ' '))\n");
-  const packed = await run('paquet.ps1', `Compress-Archive -Path '${join(source, '*')}' -DestinationPath '${join(root, 'paquet.zip')}'`);
-  assert.equal(packed.code, 0, packed.output);
-  const zip = readFileSync(join(root, 'paquet.zip')), sum = createHash('sha256').update(zip).digest('hex');
-  let spoiled = true;
-  const site = createSite((request, response) => {
-    if (request.url === '/recette-canevif-aaaaaaa/SHA256-TELECHARGEMENTS.txt') response.end(`${sum}  canevif-essai-aaaaaaa.zip\n${'0'.repeat(64)}  GUIDE-ESSAI-BASCULE.md\n`);
-    else if (request.url === '/recette-canevif-aaaaaaa/canevif-essai-aaaaaaa.zip') response.end(spoiled ? Buffer.concat([zip, Buffer.from('x')]) : zip);
-    else response.writeHead(404).end();
-  });
-  await new Promise(resolve => site.listen(0, '127.0.0.1', resolve));
-  try {
-    const link = 'https://github.com/jpfroud/MonApp/releases/download/';
-    assert.ok(block.includes(link) && block.includes('Join-Path $HOME '), 'le bloc a changé : adapter cet essai');
-    const pasted = block.replace(link, `http://127.0.0.1:${site.address().port}/`).replace('Join-Path $HOME ', `Join-Path '${home}' `).replaceAll('@COURT@', 'aaaaaaa');
-    const refused = await run('colle.ps1', pasted);
-    assert.match(refused.output, /Fichier incomplet/u);
-    assert.ok(!existsSync(join(home, 'canevif-aaaaaaa')), 'un ZIP abîmé ne se décompresse pas');
-    spoiled = false;
-    for (let twice = 0; twice < 2; twice += 1) {
-      const done = await run('colle.ps1', pasted);
-      assert.equal(done.code, 0, done.output);
-      assert.equal(readFileSync(join(home, 'canevif-aaaaaaa', 'lance.txt'), 'utf8'), '-PlusieursPods');
-    }
-  } finally { await new Promise(resolve => { site.close(resolve); site.closeAllConnections(); }); }
+test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods, et n’en crée pas une autre', async () => {
+  publication.clear();
+  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
+  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
+  const none = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(none.code, 1);
+  assert.match(none.output, /n'est pas installé/u);
+
+  assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
+  await listen();
+  const done = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(done.code, 0, done.output);
+  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
+  const same = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(same.code, 0, same.output);
+  assert.match(same.output, /déjà à jour : bbbbbbb/u);
+  assert.ok(!did('apply') && !did('load'));
+
+  // Deux installations : la question se pose, et rien ne change sans réponse.
+  await close();
+  assert.equal((await install('aaaaaaa')).code, 0);
+  const asked = await play('aaaaaaa', '-MettreAJour');
+  assert.equal(asked.code, 1);
+  assert.match(asked.output, /1\. Kubernetes à un pod, aaaaaaa[^]*2\. Kubernetes à plusieurs pods, bbbbbbb[^]*Rien n'a été fait/u);
+  assert.match((await play('aaaaaaa', '-MettreAJour', '-PlusieursPods')).output, /déjà à jour/u);
+  change({ pose: { ...cluster().pose, marque: 'autre' }, pods: { ...cluster().pods, version: '' } });
+  assert.match((await play('aaaaaaa', '-MettreAJour')).output, /n'a pas installé/u);
+  rmSync(join(root, 'canevif-bbbbbbb'), { recursive: true, force: true });
+});
+
+test('la commande à coller du guide met à jour l’installation à plusieurs pods, et aucune autre', async () => {
+  publication.clear();
+  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
+  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
+  assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
+  await listen();
+  const place = join(root, 'colle'), sums = 'recette-canevif-bbbbbbb/SHA256-TELECHARGEMENTS.txt', good = publication.files[sums];
+  // Sa marque d’ordre des octets : Windows PowerShell 5.1 lirait mal un fichier sans elle. Collée, la commande n’en a pas besoin.
+  writeFileSync(join(root, 'aaaaaaa', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication, 'bbbbbbb', place)}\n`);
+  publication.files[sums] = good.replace(/^./u, digit => (digit === '0' ? '1' : '0'));
+  const refused = await run('aaaaaaa', 'coller.ps1');
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.output, /Somme absente ou fausse/u);
+  assert.deepEqual([existsSync(place), cluster().pods.version], [false, 'aaaaaaa']);
+  publication.files[sums] = good;
+  const done = await run('aaaaaaa', 'coller.ps1');
+  assert.equal(done.code, 0, done.output);
+  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
+  rmSync(join(root, 'aaaaaaa', 'coller.ps1'));
 });

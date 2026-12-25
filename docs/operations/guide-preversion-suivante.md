@@ -8,51 +8,41 @@ Onzième préversion, `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle vient a
 |---|---|
 | **`4b48470`, la dixième, ou `aa058e7`, la neuvième** | **Tout est gardé** |
 | `52b40a9` ou une version plus ancienne | Celle-ci **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
-| Rien | Une installation neuve, par le bloc ci-dessous |
+| Rien | Une installation neuve, avec [Docker](#essayer-sur-un-pc-windows-avec-docker) ou [Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes) |
 
 ## Mettre à jour en une commande
 
-Ouvrir PowerShell, coller tout le bloc, appuyer sur Entrée. Il télécharge Canevif, vérifie le fichier, le décompresse dans votre dossier personnel et met à jour. **Pour l’installation à plusieurs pods**, celle de `https://localhost:8445` :
+**Sous Windows : une seule commande.** Ouvrir PowerShell, coller cette ligne, puis Entrée. Rien à télécharger à la main :
 
-```powershell
-& {
-  $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-  $v = '@COURT@'; $d = Join-Path $HOME "canevif-$v"
-  $u = "https://github.com/jpfroud/MonApp/releases/download/recette-canevif-$v"
-  [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
-  Write-Host 'Téléchargement de Canevif, environ 90 Mo...'
-  Invoke-WebRequest -UseBasicParsing "$u/SHA256-TELECHARGEMENTS.txt" -OutFile "$d.txt"
-  Invoke-WebRequest -UseBasicParsing "$u/canevif-essai-$v.zip" -OutFile "$d.zip"
-  $f = [IO.File]::OpenRead("$d.zip")
-  $e = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($f)).Replace('-', ''); $f.Dispose()
-  if (-not (Select-String -Quiet -SimpleMatch "$e  canevif-essai-$v.zip" "$d.txt")) { throw 'Fichier incomplet, rien ne change. Coller de nouveau le bloc.' }
-  Expand-Archive "$d.zip" $d -Force
-  Set-Location $d
-  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods
-}
+```text
+& { $ErrorActionPreference = 'Stop'; $v = '@COURT@'; $n = "canevif-essai-$v.zip"; $u = "https://github.com/jpfroud/MonApp/releases/download/recette-canevif-$v"; $c = Join-Path $HOME "Canevif/canevif-$v"; if (Test-Path $c) { $c += Get-Date -Format '-yyyyMMdd-HHmmss' }; $z = [IO.Path]::GetTempFileName(); try { $s = curl.exe -fsSL --proto '=https' "$u/SHA256-TELECHARGEMENTS.txt"; curl.exe -fL --proto '=https' -o $z "$u/$n"; if ($LASTEXITCODE) { throw 'Telechargement rate : rien n a ete lance.' }; $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($z))) -replace '-'; if (@($s) -notcontains "$h  $n") { throw 'Somme absente ou fausse : rien n a ete lance.' }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($z, $c) } finally { Remove-Item $z }; powershell -ExecutionPolicy Bypass -File (Join-Path $c 'mise-a-jour.ps1') }
 ```
 
-**Installé autrement ?** Changer la dernière ligne du bloc avant de le coller, sinon une seconde installation, vide, s’ajoute à la vôtre :
+Elle télécharge cette version dans le dossier `Canevif` de votre compte Windows, compare sa somme à celle qui est publiée, et s’arrête si elle diffère. Elle reconnaît ensuite votre installation et la met à jour avec la même option qu’à l’origine. Si ce PC en a plusieurs, elle demande laquelle.
 
-| Votre adresse | Dernière ligne |
+**Les fois suivantes, encore plus court**, depuis le dossier de cette version, `Canevif\canevif-@COURT@`, ou de toute version suivante :
+
+| Installé avec | Télécharger la dernière préversion et l’installer |
 |---|---|
-| `https://localhost:8445` | Laisser telle quelle |
-| Kubernetes à un seul pod, souvent `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
-| Docker, `https://localhost:8443` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` |
-| OpenShift | Pas ce bloc : [Passer aux nouveaux noms](passage-ancien-nom.md) |
+| Kubernetes, à un ou plusieurs pods | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour` |
+| Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour` |
+
+Déjà à jour, le script le dit et ne change rien. Une version publiée « non contrôlée » n’est jamais prise ainsi.
+
+**Avec le ZIP, à la main.** Utile si PowerShell n’atteint pas Internet : [Mettre à jour à la main](#mettre-à-jour-à-la-main). **Sur OpenShift** : [Passer aux nouveaux noms](passage-ancien-nom.md#kubernetes-et-openshift), dans le même projet et avec la même adresse.
 
 **Ce qui se passe, cette fois seulement.** Les pods, volumes et services portaient encore l’ancien nom de l’application. Ils prennent le nom `canevif`.
 
 - **Une coupure d’une à deux minutes**, davantage si votre base est grosse : elle est copiée, et la copie comparée. Prévenir les personnes connectées. Les mises à jour suivantes à plusieurs pods se font sans coupure.
 - **Chacun se reconnecte une fois**, avec le même mot de passe.
 - **Tout le reste est gardé** : comptes, tableaux, versions, liens visiteurs, jetons de connecteur, réglages. Les anciens volumes restent, intacts.
-- **C’est réussi** quand le script affiche « Canevif est prêt », suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau et le script dit pourquoi. Relancer le bloc ne risque rien.
-- **Revenir** : dans la même fenêtre, la dernière ligne du bloc suivie de `-Retour`. Vos données d’aujourd’hui sont gardées ; chacun se reconnecte encore.
+- **C’est réussi** quand le script affiche « Canevif est prêt », suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau et le script dit pourquoi. Relancer la commande ne risque rien.
+- **Revenir** : la commande de votre installation, suivie de `-Retour`, dans le dossier de cette version. Vos données d’aujourd’hui sont gardées ; chacun se reconnecte encore. [Laquelle ?](#mettre-à-jour-à-la-main)
 
 **Elle n’est pas prête pour la production.** L’essayer avec des données d’essai, dans Chrome, Edge ou Firefox.
 
 - [Ce qui est nouveau](#ce-qui-est-nouveau), et [ce que doit savoir la personne ou l’agent qui installe](#avant-dinstaller)
-- [Mettre à jour à la main](#mettre-à-jour-à-la-main), sans le bloc ci-dessus
+- [Mettre à jour à la main](#mettre-à-jour-à-la-main), avec le ZIP
 - Installer : [Windows avec Docker](#essayer-sur-un-pc-windows-avec-docker), [Windows avec Kubernetes](#essayer-sur-un-pc-windows-avec-kubernetes), [OpenShift](#installer-sur-openshift)
 - [Revenir à la version d’avant](#revenir-à-la-version-davant)
 - [Quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus)
@@ -84,7 +74,13 @@ Expand-Archive canevif-essai-@COURT@.zip -DestinationPath canevif-@COURT@
 Set-Location canevif-@COURT@
 ```
 
-Lancer ensuite **la même option qu’à l’installation** : les lignes du [tableau du début](#mettre-à-jour-en-une-commande).
+Lancer ensuite **la même option qu’à l’installation**. Une autre option crée une installation de plus, vide, à côté de la vôtre.
+
+| Votre adresse | Mettre à jour |
+|---|---|
+| Kubernetes à plusieurs pods, `https://localhost:8445` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -PlusieursPods` |
+| Kubernetes à un seul pod, souvent `https://localhost:8444` | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` |
+| Docker, `https://localhost:8443` | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` |
 
 - **Ne pas redonner `-Port`** : le script reprend celui de votre installation.
 - **Une page restée ouverte** demande de se recharger, puis de se reconnecter. Un membre retrouve le texte qu’il n’avait pas envoyé.
