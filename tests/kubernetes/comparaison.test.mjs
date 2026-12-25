@@ -17,6 +17,7 @@ const wanted = [
   ['Le programme des appels est un fichier monté, plus un texte recopié dans le manifeste', /^ConfigMap\/canevif-appels[.]|initContainers\[call-(?:socket-init|wait)\][.](?:args|command|volumeMounts\[\/run\/canevif-appels\]|env\[MONAPP_RELAY_RECOVERY\])|volumes\[call-init\]/u, ['appels', 'appels-reprise']],
   ['Une variable de plus, sans effet quand la base est ailleurs', /env\[CANEVIF_PROJET\]/u, ['base-fournie']],
   ['Le Job de schéma a un nom fixe', /^Job\/monapp-schema(?:-[a-f0-9]{12})?[.]/u, ['plusieurs-pods']],
+  ['Plusieurs pods sont éprouvés : plus d’avertissement sur le pod (étape D8)', /annotations[.]canevif\/plusieurs-pods$/u, ['plusieurs-pods']],
   ['Sans OpenShift, l’autorité de la base est dans le même Secret que son certificat', /volumes\[canevif-postgres-ca\][.](?:configMap|secret)[.]/u, ['kubernetes']],
 ];
 
