@@ -15,8 +15,8 @@ import { Footprints } from './footprint.mjs';
 /** À installer partout, dans cet ordre. */
 export const migrations = ['0001-socle', '0002-pods', '0003-secrets-et-limites', '0004-ateliers'];
 /**
- * Étapes déclarées additives : elles ne touchent rien de ce que la version précédente lit ou écrit, et s’installent donc pendant qu’elle sert.
- * tests/product/postgres-schema.test.mjs vérifie leur texte.
+ * Étapes déclarées additives : la version précédente lit, écrit et redémarre comme avant une fois l’étape posée ; elle s’installe donc pendant
+ * qu’elle sert. `beyondAdding` (additive.mjs) vérifie leur texte.
  */
 export const additive = ['0002-pods', '0003-secrets-et-limites', '0004-ateliers'];
 /** Contrats facultatifs : chacun ouvre une fonction, et ne s’installe que sur décision ou parce que la base l’a déjà. */
@@ -45,6 +45,11 @@ export function plan(wanted = []) {
   return [...migrations, ...contracts.filter(name => chosen.has(name))];
 }
 
+/**
+ * Marque posée dans cv_schema avec la première colonne ajoutée à une table existante. Les versions d’avant cette marque lisent « * » : une colonne
+ * de plus décalerait ce qu’elles lisent, un rôle compris. Elles ne connaissent pas ce nom, et refusent donc de démarrer.
+ */
+export const namedColumns = 'colonnes-nommees';
 const refusal = message => Object.assign(new Error(message), { code: 'postgres_schema_incompatible' });
 /** Étapes installées, dans l’ordre de ce fichier : le socle et les contrats, puis ce que cv_steps ajoute, s’il existe. */
 export const installedSql = { kept: 'SELECT name, digest, NULL AS needs FROM cv_schema ORDER BY rank', later: 'SELECT name, digest, needs FROM cv_steps ORDER BY rank',
@@ -56,7 +61,7 @@ export const inOrder = steps => steps.toSorted((a, b) => order.indexOf(a.name) -
  * dit son `needs` ; tout autre écart est refusé : les deux versions écriraient des données que l’une des deux comprend mal. Rend les étapes connues.
  */
 export function requireInstalled(installed) {
-  const known = installed.filter(({ name, needs }) => order.includes(name) || !needs || !migrations.includes(needs));
+  const known = installed.filter(({ name, needs }) => name !== namedColumns && (order.includes(name) || !needs || !migrations.includes(needs)));
   for (const { name, digest } of known) {
     if (!order.includes(name)) throw refusal(`La base PostgreSQL porte l’étape « ${name} », inconnue de cette version de Canevif. Utiliser une version au moins aussi récente.`);
     if (digest !== step(name).digest) throw refusal(`L’étape « ${name} » de la base PostgreSQL diffère de celle de cette version de Canevif.`);

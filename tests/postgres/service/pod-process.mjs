@@ -32,6 +32,7 @@ const actions = {
   guarded: (board, user, scope) => { pods.guard(board, () => write(board, user, scope)); return true; },
   board(user) { const { id } = store.createBoard(user, 'Atelier'); return { id, scope: store.snapshot(id, user, { metadataOnly: true }).draftScope }; },
   name: (board, user) => store.snapshot(board, user, { metadataOnly: true }).board.name,
+  list: user => store.boards(user),
   user: () => store.createUser('Mae', `${randomUUID()}@example.test`, 'x').id,
   touch(board) { pods.hold(board)(); },
   doubt(times) { for (let time = 0; time < times; time++) pods.doubt(); },

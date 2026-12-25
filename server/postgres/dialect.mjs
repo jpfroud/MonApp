@@ -677,14 +677,17 @@ class Translator {
     let star = false;
     const columns = this.list(() => {
       const every = entry => entry.columns.map(item => ({ ...item, notNull: item.notNull && !entry.nullable }));
-      if (this.take('*')) { star = true; output.push(...sources.flatMap(every)); return '*'; }
+      if (this.take('*')) {
+        if (sources.some(entry => entry.merged)) this.fail('étoile après USING : nommer les colonnes');
+        star = true; output.push(...sources.flatMap(every)); return sources.map(entry => this.everyColumn(entry)).join(', ');
+      }
       if (this.peek(1)?.text === '.' && this.peek(2)?.text === '*') {
         const table = this.identifier();
         this.at += 2;
         star = true;
         const entry = this.scope.get(table.toLowerCase()) ?? this.fail('table inconnue');
         output.push(...every(entry));
-        return `${name(entry.renamed ? entry.alias : table)}.*`;
+        return this.everyColumn(entry, entry.renamed ? entry.alias : table);
       }
       const token = this.peek();
       const expression = this.expression();
@@ -706,6 +709,11 @@ class Translator {
     this.queryColumns = output;
     return sql;
   }
+  /**
+   * L’étoile, dite colonne par colonne : une version plus récente peut ajouter une colonne pendant que celle-ci sert, et la valeur de trop
+   * prendrait la place de la suivante. `addsColumns` (frozen.mjs) en dépend.
+   */
+  everyColumn({ alias, columns }, as = alias) { return columns.length && !columns.fts ? columns.map(column => `${name(as)}.${name(column.name)}`).join(', ') : `${name(as)}.*`; }
   /** target est un genre, ou la colonne où la valeur s’écrit. */
   target(expression, target) { return target && typeof target === 'object' ? this.assigned(expression, target) : this.as(expression, target); }
   findFrom() {
@@ -733,6 +741,7 @@ class Translator {
       if (!left && !cross) this.take('inner');
       this.need('join');
       const joined = this.source_(left);
+      if (this.is('using')) this.sources.at(-1).merged = true;
       const condition = this.take('on') ? ` ON ${this.condition()}` : this.take('using') ? ` USING (${this.names().map(name).join(', ')})` : '';
       sql += condition ? ` ${left ? 'LEFT' : 'INNER'} JOIN ${joined}${condition}` : left ? ` LEFT JOIN ${joined} ON true` : ` CROSS JOIN ${joined}`;
     }
@@ -906,7 +915,7 @@ class Translator {
     if (!this.take('returning')) return '';
     const output = [];
     const sql = ` RETURNING ${this.list(() => {
-      if (this.take('*')) { output.push(...[...this.scope.values()].at(-1).columns); return '*'; }
+      if (this.take('*')) { const entry = [...this.scope.values()].at(-1); output.push(...entry.columns); return this.everyColumn(entry); }
       const { sql: text, kind } = this.value(this.expression());
       const alias = this.take('as') ? this.identifier() : undefined;
       output.push({ name: alias ?? '', kind });
