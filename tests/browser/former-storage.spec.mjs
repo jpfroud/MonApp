@@ -53,7 +53,7 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
   await page.addInitScript(() => {
     const Native = window.WebSocket;
     window.liveSockets = [];
-    window.WebSocket = class extends Native { constructor(...input) { super(...input); window.liveSockets.push(this); } };
+    window.WebSocket = class extends Native { constructor(...input) { super(...input); window.liveSockets.push(this); if (window.networkCut) this.close(); } };
   });
   await openAtStartView(page, id);
   const saved = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === note.id).text;
@@ -72,8 +72,8 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
   await next.goto('/vide');
   await page.bringToFront();
   await context.setOffline(true);
-  // WebKit garde ouverte la liaison en direct d’un réseau coupé : elle tombe ici, et ne revient pas hors ligne.
-  await page.evaluate(() => window.liveSockets.forEach(socket => socket.close()));
+  // WebKit garde ouverte la liaison en direct d’un réseau coupé, et en rouvre une autre : l’une tombe ici, l’autre n’aboutit pas.
+  await page.evaluate(() => { window.networkCut = true; window.liveSockets.forEach(socket => socket.close()); });
   await expect(page.locator('#connection-status')).not.toContainText('En direct');
   await write(' hors ligne');
   await page.keyboard.press('Escape');
