@@ -413,7 +413,10 @@ test.describe('real browser media with synthetic sources', () => {
         const page = await context.newPage();
         await page.addInitScript(probeMedia, {});
         const person = { page, email: await registerByApi(page, name) };
-        await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => { route.connectToServer(); person.live = route; });
+        await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+          const server = route.connectToServer();
+          person.leave = () => Promise.all([server.close(), route.close({ code: 1012, reason: 'Board moved' })]);
+        });
         return person;
       }
       const [owner, viewer] = await Promise.all(['Camille Hôte', 'Lou Lecture'].map(pageFor));
@@ -431,21 +434,19 @@ test.describe('real browser media with synthetic sources', () => {
       await ownerPanel.getByRole('button', microphone).click();
       await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'true');
       // La salle se ferme page par page : celle de l’hôte d’abord, et l’autre apprend la fin de l’appel avant sa propre coupure.
-      const { live } = viewer;
-      await owner.live.close({ code: 1012, reason: 'Board moved' });
-      await expect(viewerPanel.getByRole('status')).toHaveText(/^L’appel (?:est terminé|a été coupé)/u);
-      await live.close({ code: 1012, reason: 'Board moved' });
-      for (const panel of [ownerPanel, viewerPanel]) await expect(panel.getByRole('status')).toHaveText(cut);
+      const { leave } = viewer;
+      await owner.leave();
+      await expect(viewerPanel.getByRole('status')).toHaveText('L’appel est terminé.');
+      await leave();
+      for (const { page } of [owner, viewer]) await expect(page.getByText(cut)).toBeVisible();
       // Rien ne se capte plus, et rien ne repart sans que la personne le demande.
       await expect.poll(() => owner.page.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended']);
-
-      await expect(ownerPanel.getByRole('button', start)).toBeEnabled();
-      for (const panel of [ownerPanel, viewerPanel]) await expect(panel.getByRole('status')).toHaveText(cut);
+      await expect(ownerPanel).toHaveCount(0);
+      await Promise.all([openCallPanel(owner.page), openCallPanel(viewer.page)]);
       await ownerPanel.getByRole('button', start).click();
       await viewerPanel.getByRole('button', join).click();
       await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'false');
       await expect(viewerPanel.getByText('Camille Hôte', { exact: true })).toBeVisible();
-      await expect(ownerPanel.getByText(cut)).toHaveCount(0);
     } finally {
       try { await browser?.close(); }
       finally {
