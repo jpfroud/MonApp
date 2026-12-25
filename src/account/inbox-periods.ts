@@ -13,14 +13,16 @@ export function formatMoment(value: string, now = new Date()) {
   return locale.startsWith('fr') ? text.replace(', ', ' à ') : text;
 }
 
-/** « Aujourd’hui », « 7 derniers jours », « Plus ancien » : l’ordre reçu est gardé, un groupe vide n’apparaît pas. */
+/** « Aujourd’hui », « 7 derniers jours », « 30 derniers jours », « Plus ancien » : l’ordre reçu est gardé, un groupe vide n’apparaît pas. */
 export function byPeriod<Item extends { createdAt: string }>(items: readonly Item[], now = new Date()) {
   const today = startOfDay(now);
-  const week = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
-  const groups: { title: string; items: Item[] }[] = [{ title: t('Aujourd’hui'), items: [] }, { title: t('7 derniers jours'), items: [] }, { title: t('Plus ancien'), items: [] }];
+  const since = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
+  const starts = [today, since(7), since(30)];
+  const groups: { title: string; items: Item[] }[] = [t('Aujourd’hui'), t('7 derniers jours'), t('30 derniers jours'), t('Plus ancien')].map(title => ({ title, items: [] }));
   for (const item of items) {
     const date = new Date(item.createdAt);
-    groups[date >= today ? 0 : date >= week ? 1 : 2].items.push(item);
+    const rank = starts.findIndex(start => date >= start);
+    groups[rank < 0 ? starts.length : rank].items.push(item);
   }
   return groups.filter(group => group.items.length);
 }

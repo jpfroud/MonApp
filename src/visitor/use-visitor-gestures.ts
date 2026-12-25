@@ -160,7 +160,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   function operations(next: BoardOperation[], whole = false) {
     const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
     if (created.length === next.length) return void send(creationGesture(objects, created));
-    submit(next, { whole });
+    // Un étirement coupé en deux envois demanderait deux annulations.
+    submit(next, { whole: whole || next.some(item => item.kind === 'update' && item.patch.w !== undefined) });
   }
 
   function remove(targets = selection, content?: 'keep' | 'remove') {
@@ -274,7 +275,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     try {
       const read = (id: string) => objects.find(object => object.id === id);
       const source = detachExternalLinks(content, read);
-      const gesture = copyGesture(objects, source, editing.formats, undefined, besideSelection(source, read, editing.canvasBounds));
+      const gesture = copyGesture(objects, source, editing.formats, undefined, besideSelection(source, read, editing.canvasBounds, () => objects));
       if (!send(gesture)) return;
       if (gesture.ids?.length) select(gesture.ids);
       if ('edits' in gesture) reveal(selectionBounds(shownPlaces(gesture.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []))));

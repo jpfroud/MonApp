@@ -81,9 +81,10 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       connection: () => {
         const channel = live.current;
         return channel && { waiting: channel.busy() ? Infinity : 0, post: message => {
-          const typed = JSON.stringify({ type: 'visitor-typing', ...message });
-          // Un long texte se verra à l’enregistrement : un ancien aperçu ne reste pas à sa place.
-          channel.send(encoder.encode(typed).length <= messageBytes ? { type: 'visitor-typing', ...message } : { type: 'visitor-typing', epoch: message.epoch });
+          const { format: _, ...plain } = message;
+          // Un long texte se verra à l’enregistrement : un ancien aperçu ne reste pas à sa place. Sa mise en forme cède la place d’abord.
+          const fitting = [message, plain].find(typed => encoder.encode(JSON.stringify({ type: 'visitor-typing', ...typed })).length <= messageBytes);
+          channel.send({ type: 'visitor-typing', ...(fitting ?? { epoch: message.epoch }) });
         } };
       },
       hidden: () => quiet.current.cursor,

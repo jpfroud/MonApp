@@ -21,7 +21,7 @@ export default function VisitorShortcuts({ tools, comments, close }: { tools: Vi
     [t('Modifier'), [[tc('geste', 'Annuler'), t('Ctrl / ⌘ + Z')], [t('Rétablir'), t('Ctrl / ⌘ + Maj + Z')], [t('Copier, couper et coller'), t('Ctrl / ⌘ + C, X, V')],
       [t('Dupliquer la sélection'), t('Ctrl / ⌘ + D')], [t('Mettre la sélection au premier plan'), t('Ctrl / ⌘ + ]')], [t('Mettre la sélection à l’arrière-plan'), t('Ctrl / ⌘ + [')],
       [t('Supprimer la sélection'), t('Suppr')]]] satisfies [string, Shortcut[]]] : []),
-    [t('Sélectionner'), [[t('Sélectionner les objets déverrouillés'), t('Ctrl / ⌘ + A')], [t('Ajouter ou retirer un objet'), t('Ctrl / ⌘ ou Maj + clic')],
+    [t('Sélectionner'), [[t('Rechercher dans le tableau'), t('Ctrl / ⌘ + F')], [t('Sélectionner les objets déverrouillés'), t('Ctrl / ⌘ + A')], [t('Ajouter ou retirer un objet'), t('Ctrl / ⌘ ou Maj + clic')],
       [t('Ouvrir les actions contextuelles du canevas'), t('Ctrl / ⌘ + Entrée ou Maj + F10')]]],
     [t('Se déplacer et zoomer'), [[t('Mode concentration : moins de barres'), t('Maj + F')], [t('Ajuster au contenu'), t('0 ou Alt + 1')], [t('Ajuster à la sélection'), t('Alt + 2')], [t('Revenir à la taille réelle'), t('Ctrl / ⌘ + Alt + 0')],
       [t('Zoomer'), t('+ ou −')], [t('Déplacer la vue sans objet modifiable sélectionné'), t('Flèches, plus vite avec Maj')], [t('Déplacer la vue pendant l’édition'), t('Maintenir Espace et glisser')]]],

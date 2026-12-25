@@ -55,6 +55,8 @@ test('native media properties put content first and preserve narrow keyboard acc
     await expect(readerPanel.getByRole('spinbutton', { name: 'Largeur', ...exact })).toBeDisabled();
     await page.bringToFront();
     await page.goto(`/?board=${board.id}#object=${zone.id}`);
+    // Même page, autre objet : le panneau du code se ferme avant qu’on ouvre celui de la zone.
+    await expect(ownerPanel).toHaveCount(0);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const zonePanel = await showObjectProperties(page);
     await checkGroups(zonePanel);

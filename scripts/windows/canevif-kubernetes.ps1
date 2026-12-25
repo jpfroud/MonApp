@@ -64,10 +64,10 @@ function Dire([string]$texte) { Write-Host $texte }
 
 # Lance un programme et rend sa réponse. Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument :
 # Windows PowerShell 5.1 et PowerShell 7 ne les transmettent pas de la même façon.
-function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer, [string]$Entree) {
+function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer) {
   $avant = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
-  try { $lignes = @($(if ($Entree) { $Entree }) | & $programme @arguments 2>&1) } finally { $ErrorActionPreference = $avant }
+  try { $lignes = @(& $programme @arguments 2>&1) } finally { $ErrorActionPreference = $avant }
   if ($LASTEXITCODE -eq 0) { $lignes = @($lignes | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) }
   $texte = (@($lignes | ForEach-Object { "$_" }) -join "`n").Trim()
   if ($LASTEXITCODE -ne 0 -and -not $Tolerer) { throw "$programme a échoué : $texte" }
@@ -75,7 +75,14 @@ function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer, [str
 }
 # Toujours le contexte vérifié, jamais celui du moment : un autre terminal peut en changer pendant l'installation.
 function Kube([string[]]$arguments, [switch]$Tolerer) { return Lancer 'kubectl' (@('--context', $Contexte) + $arguments) -Tolerer:$Tolerer }
-function Kube-Poser($objet) { Lancer 'kubectl' @('--context', $Contexte, '-n', $espace, 'apply', '-f', '-') -Entree ($objet | ConvertTo-Json -Depth 40 -Compress) | Out-Null }
+# Par un fichier : sur l'entrée d'un programme, Windows PowerShell 5.1 ajoute une marque d'ordre des octets et perd les accents.
+function Kube-Poser($objet) {
+  $fichier = [IO.Path]::GetTempFileName()
+  try {
+    Ecrire-Fichier $fichier ($objet | ConvertTo-Json -Depth 40 -Compress)
+    Kube @('-n', $espace, 'apply', '-f', $fichier) | Out-Null
+  } finally { Remove-Item -LiteralPath $fichier -Force -ErrorAction SilentlyContinue }
+}
 function Kube-Objet([string[]]$arguments) {
   $texte = Kube ($arguments + @('--ignore-not-found', '-o', 'json'))
   if (-not $texte) { return $null }

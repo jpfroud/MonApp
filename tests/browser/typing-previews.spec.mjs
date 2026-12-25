@@ -51,7 +51,7 @@ async function together(page, browser, object, { role = 'editor', prepare } = {}
   };
   const frames = () => received.flatMap(raw => { try { return [JSON.parse(raw)]; } catch { return []; } });
   const updates = () => frames().filter(({ type }) => type === 'typing').flatMap(({ updates }) => updates);
-  return { bruno, context, errors, id, item, other, picture, steady, received, updates,
+  return { at, bruno, context, errors, id, item, other, picture, steady, received, updates,
     cursors: shown => setDisplayOption(other, 'Afficher les curseurs', shown),
     text: async () => (await (await page.request.get('/api/boards/' + id)).json()).objects.find(({ id }) => id === item.id)?.text,
     seen: words => expect.poll(() => updates().some(({ text }) => text.includes(words)), { timeout: 5000 }).toBe(true),
@@ -98,6 +98,61 @@ for (const [name, object] of [
     await expect.poll(text).toBe(`${object.text} en train de naitre`);
     await gone();
     await expect.poll(picture).toBe(during);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('un champ ouvert sans rien y taper laisse voir le style posé par un collègue', async ({ page, browser }) => {
+  const { context, errors, other, cursors, steady, picture, write, finish, received, at } = await together(page, browser, { type: 'rect', color: '#20243a', text: 'Idees' });
+  try {
+    await cursors(false);
+    const typed = () => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1);
+    await other.mouse.click(...await at(0, 0));
+    const bar = other.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await expect(bar).toBeVisible();
+    await write();
+    await expect.poll(() => typed()?.text).toBe('Idees');
+    expect('format' in typed()).toBe(false);
+    const before = await steady();
+    await bar.getByRole('button', { name: /^Gras/u }).click();
+    await expect.poll(picture).not.toBe(before);
+    await finish();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+for (const [name, object] of [
+  ['un post-it', { type: 'sticky', color: '#fff1aa', text: 'Idees' }],
+  ['une forme', { type: 'rect', color: '#20243a', text: 'Idees' }],
+]) test(`le gras écrit dans ${name} se voit pendant la frappe, et l’enregistrement ne change rien`, async ({ page, browser }) => {
+  const { context, errors, other, cursors, picture, steady, seen, gone, text, write, finish, received } = await together(page, browser, object);
+  try {
+    await cursors(false);
+    await other.mouse.move(5, 5);
+    await write();
+    await page.keyboard.type(' et');
+    await seen('Idees et');
+    const plain = await steady();
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.type(' fortes');
+    await expect.poll(() => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1))
+      .toMatchObject({ text: 'Idees et fortes', format: { runs: [{ start: 8, end: 15, bold: true }] } });
+    const during = await steady();
+    expect(during).not.toBe(plain);
+    await finish();
+    await expect.poll(text).toBe('Idees et fortes');
+    await gone();
+    await expect.poll(picture).toBe(during);
+    // Changer seulement le style d’un texte déjà écrit se voit aussi.
+    await write();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+u');
+    await expect.poll(() => received.filter(frame => frame.includes('"type":"typing"')).flatMap(frame => JSON.parse(frame).updates).at(-1)?.format?.runs?.every(({ underline }) => underline)).toBe(true);
+    await expect.poll(picture).not.toBe(during);
+    const underlined = await steady();
+    await finish();
+    await gone();
+    await expect.poll(picture).toBe(underlined);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

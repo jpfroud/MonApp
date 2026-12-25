@@ -20,7 +20,7 @@ const { settleTable, squeezedTable, tableSizes, heldBox } = await import('../../
 const { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } = await import('../../src/table-structure.ts');
 const { formatChosenCells, formatWholeTable } = await import('../../src/table-cells/table-text-format.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
-const { copyShift } = await import('../../server/copy-place.mjs');
+const { copyShift, placesTaken } = await import('../../server/copy-place.mjs');
 const { rotatedShapeBounds } = await import('../../server/shape-rotation.mjs');
 hook.deregister();
 
@@ -300,6 +300,22 @@ test('a copy stays in the area of its originals when there is room, and never on
   assert.deepEqual(copyShift([{ ...object, x: 124 }], { zone }), { x: 0, y: 124 }, 'à droite, elle sortirait de la zone');
   assert.deepEqual(copyShift([{ ...object, x: 124, y: 124 }], { zone }), { x: 124, y: 0 }, 'zone pleine : la copie en sort');
   assert.deepEqual(copyShift([{ x: 100, y: 50, w: -100, h: -50 }]), { x: 124, y: 0 }, 'un trait tiré vers la gauche');
+});
+
+test('a second copy of the same original goes one step further instead of hiding the first', () => {
+  const object = { x: 0, y: 0, w: 100, h: 100 }, at = (x, y) => ({ ...object, x, y });
+  const beside = (others, limits) => copyShift([object], { ...limits, taken: placesTaken([object], () => [object, ...others]) });
+  assert.deepEqual(beside([at(124, 0)]), { x: 248, y: 0 });
+  assert.deepEqual(beside([at(124, 0), at(248, 0)]), { x: 372, y: 0 }, 'au bout d’une rangée régulière');
+  assert.deepEqual(beside([at(130, 0), { ...at(124, 0), w: 200 }]), { x: 124, y: 0 }, 'un voisin d’une autre taille, ou déplacé, reste visible');
+  assert.deepEqual(beside([at(124, 0)], { zone: { x: -20, y: -20, w: 260, h: 300 } }), { x: 0, y: 124 }, 'la zone est pleine à droite');
+  assert.deepEqual(beside([at(124, 0), at(0, 124)], { zone: { x: -20, y: -20, w: 260, h: 260 } }), { x: 248, y: 0 }, 'la zone est pleine');
+  assert.deepEqual(beside([at(124, 0)], { bounds: { width: 460, height: 2000 } }), { x: 0, y: 124 });
+  const large = { x: -490, y: -280, w: 900, h: 500 }, bounds = { width: 1000, height: 600 };
+  const first = copyShift([large], { bounds });
+  const copy = { ...large, x: large.x + first.x, y: large.y + first.y };
+  assert.notDeepEqual(copyShift([large], { bounds, taken: placesTaken([large], () => [large, copy]) }), first, 'dans le coin aussi');
+  assert.deepEqual(copyShift([object, at(124, 0)], { taken: placesTaken([object, at(124, 0)], () => [at(248, 0)]) }), { x: 496, y: 0 }, 'une sélection avance d’un bloc');
 });
 
 test('a copy sits on the right, below when the board ends, and never leaves it', () => {

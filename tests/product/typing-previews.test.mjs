@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createTypingPreviews, paceVisitorTyping, typingInput, typingLifetime, typingRoomTextLimit, typingStreamLimit, typingTextLimit, visitorTypingStreamLimit } from '../../server/typing-previews.mjs';
+import { typingStyle } from '../../server/typing-format.mjs';
 import { createTypingTargets } from '../../server/typing-targets.mjs';
 import { covers, sticky, visitorServer } from '../support/visitor-guests.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
@@ -71,6 +72,35 @@ async function fixture(t, objects) {
 /** Un aller-retour après ce que la page vient d’envoyer, puis deux envois groupés. */
 const quiet = () => new Promise(resolve => { setTimeout(resolve, 450); });
 const nowhere = (lives, text) => { for (const live of lives) assert.ok(!live.wire.includes(text), `« ${text} » est parti sur le réseau`); };
+
+test('the style of a typed text travels without any address, and a bad one never stops the text', () => {
+  const objectId = 'note', read = (text, format, fields) => typingInput({ objectId, text, format, ...fields }, 100);
+  const bold = { runs: [{ start: 0, end: 4, bold: true }] };
+  assert.deepEqual(read('Idée', bold), { objectId, text: 'Idée', format: bold });
+  assert.deepEqual(read('Idée', null), { objectId, text: 'Idée', format: null });
+  for (const bad of [undefined, 12, 'gras', [], {}, { runs: [{ start: 0, end: 9, bold: true }] }, { runs: [{ start: 0, end: 4, link: 'https://exemple.invalid/' }] },
+    { ...bold, basis: 'Autre' }, { ...bold, extra: 'x'.repeat(5000) }, { runs: [{ start: 0, end: 4, highlight: 'url(x)' }] }]) {
+    assert.deepEqual(read('Idée', bad), { objectId, text: 'Idée' }, JSON.stringify(bad)?.slice(0, 80));
+  }
+  assert.deepEqual(read('Id\u0000ée', bold), { objectId, text: 'Idée' }, 'un texte nettoyé décalerait les plages');
+  assert.deepEqual(read('Idée', bold, { cell: { row: 0, column: 0 } }), { objectId, text: 'Idée', cell: { row: 0, column: 0 } });
+  const linked = { version: 1, label: { basis: 'Idée', runs: [{ start: 0, end: 4, link: 'https://exemple.invalid/' }] } };
+  assert.deepEqual(typingStyle(linked, 'Idée'), { runs: [{ start: 0, end: 4, underline: true }] });
+  assert.equal(typingStyle(linked, 'Idées'), undefined);
+});
+
+test('a style change alone is published, and weighs in what a room shows', () => {
+  const previews = createTypingPreviews(), client = { session: { user: { id: 'a', name: 'A' } }, presence: { color: '#123456' } };
+  const say = (format, at) => { previews.update(client, { objectId: 'note', text: 'Idée', ...(format !== undefined && { format }) }, at); return previews.flush(at, () => true)?.updates; };
+  const [plain] = say(null, 0);
+  assert.equal(plain.format, null);
+  assert.equal(say(null, 300), undefined);
+  const [styled] = say({ runs: [{ start: 0, end: 4, bold: true }] }, 600);
+  assert.deepEqual([styled.id, styled.format], [plain.id, { runs: [{ start: 0, end: 4, bold: true }] }]);
+  assert.equal('format' in say(undefined, 900)[0], false);
+  previews.clearAll();
+  assert.equal(previews.flush(1200, () => true).removed.length, 1);
+});
 
 test('switching cells does not publish faster than typing in one', () => {
   const previews = createTypingPreviews();
@@ -254,6 +284,10 @@ test('a guest sees what is typed like a member, and nothing during a private rou
   const shown = await live.next(message => message.type === 'visitor-typing');
   assert.equal(shown.text, 'Vu du visiteur');
   assert.ok(!JSON.stringify(shown).includes('example.test') && !JSON.stringify(shown).includes(owner.id));
+  const long = '€'.repeat(3_000), runs = Array.from({ length: 100 }, (_, index) => ({ start: 2 * index, end: 2 * index + 1, bold: true }));
+  member.send({ type: 'typing', epoch: policy.epoch, objectId: note.id, text: long, format: { runs } });
+  const plain = await live.next(message => message.type === 'visitor-typing' && message.text === long);
+  assert.equal('format' in plain, false, 'trop long avec sa mise en forme, le texte se montre sans elle');
   await cover('hide');
   await live.next(message => message.type === 'visitor-typing-end' && message.ids.includes(shown.id));
   type('Sous le rideau');

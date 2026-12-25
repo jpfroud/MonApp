@@ -27,11 +27,17 @@ const supportedRanges = [
 const margin = 52;
 let bundledFont: string | undefined;
 
+/** Vrai quand la police du projet sait écrire ce caractère. */
+export const knownCharacter = (character: string) => {
+  const point = character.codePointAt(0)!;
+  return supportedRanges.some(([first, last]) => point >= first && point <= last);
+};
+
 function checkedText(value: string) {
   const text = value.normalize('NFC');
   for (const character of text) {
     const point = character.codePointAt(0)!;
-    if (character !== '\n' && !supportedRanges.some(([first, last]) => point >= first && point <= last)) {
+    if (character !== '\n' && !knownCharacter(character)) {
       const codePoint = point.toString(16).toUpperCase().padStart(4, '0');
       throw new Error(
         t('Le PDF ne prend pas en charge le caractère U+{codePoint}. Utilisez l’export Markdown pour conserver tout le texte.', { codePoint }),
@@ -75,6 +81,15 @@ function base64Font(bytes: Uint8Array) {
   return btoa(binary);
 }
 
+/** Ajoute la police du projet au fichier si besoin, puis la choisit. */
+export function selectDocumentFont(pdf: jsPDF, fontBase64: string) {
+  if (!pdf.getFontList()[fontName]) {
+    pdf.addFileToVFS(regularFont, fontBase64);
+    pdf.addFont(regularFont, fontName, 'normal');
+  }
+  pdf.setFont(fontName, 'normal');
+}
+
 export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   const document = decodeBoardDocument(text);
   if (!document) throw new Error(t('Ce document publié ne peut pas être lu.'));
@@ -89,9 +104,7 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   blocks.unshift({ text: title.trim() ? title : t('Document sans titre'), size: 24, gap: 16, keepWithNext: true, marker: '' });
 
   const pdf = new jsPDF({ orientation: 'portrait', format: 'a4', unit: 'pt', compress: true, putOnlyUsedFonts: true });
-  pdf.addFileToVFS(regularFont, fontBase64);
-  pdf.addFont(regularFont, fontName, 'normal');
-  pdf.setFont(fontName, 'normal');
+  selectDocumentFont(pdf, fontBase64);
   const contentWidth = pdf.internal.pageSize.getWidth() - 2 * margin;
   const bottom = pdf.internal.pageSize.getHeight() - margin;
 
@@ -133,7 +146,7 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   return { blob: pdf.output('blob'), name: name + '.pdf' };
 }
 
-export async function renderPublishedDocumentPdf(text: string, signal: AbortSignal) {
+export async function documentFont(signal: AbortSignal) {
   if (!bundledFont) {
     const url = new URL('./assets/noto-sans/NotoSans-Regular.ttf', import.meta.url);
     const response = await fetch(url, { signal, mode: 'same-origin' });
@@ -144,5 +157,9 @@ export async function renderPublishedDocumentPdf(text: string, signal: AbortSign
     bundledFont = base64Font(bytes);
   }
   signal.throwIfAborted();
-  return encodePublishedDocumentPdf(text, bundledFont);
+  return bundledFont;
+}
+
+export async function renderPublishedDocumentPdf(text: string, signal: AbortSignal) {
+  return encodePublishedDocumentPdf(text, await documentFont(signal));
 }

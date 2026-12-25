@@ -93,6 +93,8 @@ export interface VisitorSnapshot {
     handRoutes?: true;
     /** Une zone libre emporte les grilles posées dedans. */
     areaGrids?: true;
+    /** Une zone et un dessin changent de taille avec le reste d’une sélection. */
+    scaleBatches?: true;
     /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
     edits?: { writable: boolean; appearance: boolean;
       /** Bords du tableau blanc ; absents, il n’en a pas. */

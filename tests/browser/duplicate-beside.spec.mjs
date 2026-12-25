@@ -72,6 +72,25 @@ test('trois Ctrl+D rapides font une rangée, et la vue ne bouge pas', async ({ p
   await page.screenshot({ path: test.info().outputPath('rangee.png') });
 });
 
+test('doubler deux fois le même original ne cache pas la première copie', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [item('sticky', 'Idée', -500, -100, 168, 168), table(-500, 120)] }, view);
+  for (let turn = 0; turn < 2; turn++) {
+    await board.select({ x: -416, y: -20 });
+    await page.keyboard.press('Control+d');
+    await expect.poll(async () => (await scene(page, board.id)).objects.length).toBe(3 + turn);
+    await page.keyboard.press('Escape');
+  }
+  // Un tableau se copie sur le serveur : la même règle y vaut.
+  for (let turn = 0; turn < 2; turn++) {
+    await board.select({ x: -480, y: 225 });
+    await page.keyboard.press('Control+d');
+    await expect.poll(async () => (await scene(page, board.id)).objects.length).toBe(5 + turn);
+    await page.keyboard.press('Escape');
+  }
+  const places = (await scene(page, board.id)).objects.map(({ type, x, y }) => [type, x, y]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
+  expect(places).toEqual([...[-500, -308, -116].map(x => ['sticky', x, -100]), ...[-500, -276, -52].map(x => ['table', x, 120])]);
+});
+
 test('un objet tourné laisse le même écart, et une place occupée ne pousse rien', async ({ page }) => {
   const turned = item('rect', 'Tournée', -300, -100, 200, 100, { rotation: 90, rotationActive: true });
   const other = item('sticky', 'Voisin', -140, -100, 160, 160);
@@ -229,6 +248,14 @@ test('un visiteur double un post-it de grille sans cacher son voisin, et une zon
     await guest.keyboard.press('Control+d');
     await expect.poll(async () => (await copies('Vide')).map(({ x }) => x).sort((a, b) => a - b)).toEqual([-500, -276]);
     expect((await copies('Libre'))[0].frameParentId ?? null).toBeNull();
+    await guest.keyboard.press('Escape');
+    await stage.click(loose.x + 50, loose.y + 70);
+    await guest.keyboard.press('Control+d');
+    await expect.poll(async () => (await copies('Libre')).length).toBe(2);
+    await guest.keyboard.press('Escape');
+    await stage.click(loose.x + 50, loose.y + 70);
+    await guest.keyboard.press('Control+d');
+    await expect.poll(async () => (await copies('Libre')).map(({ x }) => x).sort((a, b) => a - b)).toEqual([-250, -126, -2]);
   } finally { await board.close(); }
 });
 

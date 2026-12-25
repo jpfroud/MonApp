@@ -470,17 +470,15 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
 - **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Tout révéler**, rien ne se perd ni ne se double.
 - **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
-- **`Ctrl+D` deux fois sur le même original** : si l’on revient choisir l’original, la seconde copie se pose exactement sur la première. *En attendant* : la déplacer. Après un `Ctrl+D`, c’est la copie qui est choisie, et la rangée continue.
 - **Icône recadrée avec une version d’avant** : elle reste floue. *En attendant* : la recadrer de nouveau et valider sans rien changer. Une copie faite avec l’ancienne version reste une image.
 - **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.
 - **Votes vus par un lien en lecture seule** *(nouveau)* : ils suivent avec 4 secondes de retard, et une page de résultats rouverte se referme quand un autre vote commence.
 - **Fin d’un vote** *(nouveau)* : une personne qui entre dans le vote à la seconde où il se termine peut ne pas être comptée.
-- **Voix et images exportées** *(nouveau)* : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau.
+- **Voix et images exportées** *(nouveau)* : les voix ne figurent que dans l’export CSV, pas sur une image ni un PDF du tableau. L’aide de Mural ne dit pas s’il les y montre.
 - **Outil Commentaire pendant les groupes** : il reste grisé.
 - **Post-it déjà étirés en bande** *(nouveau)* : ils gardent leur forme, et leur texte paraît plus grand qu’avant. Dans un grand post-it, un long texte peut paraître environ 5 % plus petit. Rien n’est modifié dans vos données.
 - **Post-it et formes choisis ensemble** *(nouveau)* : la sélection garde ses proportions. C’est notre supposition ; l’aide de Mural n’en dit rien.
 - **Texte à la taille du post-it sous Windows et sur Mac** *(nouveau)* : essayé avec les polices de Linux seulement. Signaler tout mot coupé.
-- **Un visiteur** ne redimensionne pas plusieurs objets à la fois.
 - **Grand SVG recadré** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
 - **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
 - **Planificateur en PowerPoint modifiable** : le contour tireté ou pointillé d’une colonne devient plein. Une colonne retirée du plan part quand même avec son planificateur.
@@ -511,15 +509,15 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 
 Ces points sont prévus ou attendent une décision. Il n’est pas utile de les signaler. [Relevé complet](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/project/ecarts-mural.md).
 
-- **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**, pas de modèles, pas de panneau qui réunit tous les commentaires.
+- **Visiteur** : pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**, pas de modèles, pas de panneau qui réunit tous les commentaires.
 - **SVG importé** : il devient une image, nette jusqu’à 400 % à sa taille de pose.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
-- **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
+- **Frappe dans une case de tableau** : le texte d’un collègue y paraît sans sa mise en forme ; elle arrive quand il a fini.
 - **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
-- **PDF** : le texte y est une image ; il ne se cherche pas et ne se copie pas.
+- **PDF** *(nouveau)* : le texte se cherche et se copie, sauf celui qu’un autre objet recouvre ou qui dépasse de son cadre, et les alphabets autres que latin, grec et cyrillique : ceux-là restent dans l’image.
 
 ## Taille d’une installation
 

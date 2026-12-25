@@ -36,6 +36,7 @@
     "one": "1 board",
     "other": "{count} boards"
   },
+  "30 derniers jours": "Last 30 days",
   "7 derniers jours": "Last 7 days",
   "Accepter": "Accept",
   "Accorder le rôle « {role} » à {name} ({email}) ?": "Grant the “{role}” role to {name} ({email})?",

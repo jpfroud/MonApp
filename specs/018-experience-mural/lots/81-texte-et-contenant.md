@@ -55,7 +55,7 @@ Aucune donnée réécrite : seul l'affichage change.
 
 ## Limites
 
-- Un visiteur ne redimensionne toujours pas plusieurs objets à la fois ; il voit l'étirement des autres en direct.
+- Un visiteur ne redimensionnait pas plusieurs objets à la fois : fait au [lot 82](82-dernier-tour.md).
 - Pendant un étirement, l'autre page montre un texte à la hauteur approchée ; la hauteur juste arrive au lâcher.
 - Polices Mac et Windows non vérifiées : la marge du post-it accueille un petit écart de largeur.
 

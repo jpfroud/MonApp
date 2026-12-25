@@ -45,3 +45,22 @@ export const visitorRemovableFields = new Set(['layer', ...label, 'shape', 'colo
 
 /** Objets dont le texte peut porter une mise en forme par passage. */
 export const visitorFormattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
+
+/**
+ * Un dessin mis à l’échelle garde son tracé : autant de points, chacun suivant la largeur et la hauteur. C’est la seule écriture
+ * d’un tracé existant ouverte à un invité ; redessiner reste refusé.
+ */
+export function scalesStroke({ type, w, h, points }, patch) {
+  const next = patch.points;
+  if (type !== 'pen' || !Array.isArray(points) || !Array.isArray(next) || next.length !== points.length || !(patch.w >= 0) || !(patch.h >= 0)) return false;
+  const [across, down] = [w > 0 ? patch.w / w : 1, h > 0 ? patch.h / h : 1];
+  // Largeur et hauteur s’écrivent aussi sans le tracé : seule l’étendue des points dit à quel point il est précis. Réduit à presque rien,
+  // il se perdrait, et l’agrandir permettrait d’en écrire un autre.
+  return [['x', across], ['y', down]].every(([axis, scale]) => {
+    const reach = Math.max(...points.map(point => Math.abs(point[axis])));
+    const goal = reach * scale;
+    if (reach > 1e-6 && goal < Math.min(reach, 0.01)) return false;
+    const slack = 1e-6 * Math.min(goal, 1);
+    return points.every((point, index) => Math.abs(next[index][axis] - point[axis] * scale) <= slack);
+  });
+}

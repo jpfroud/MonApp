@@ -491,6 +491,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('`Mod` + `F` ouvre la recherche. Écrivez un mot : `Entrée` va au résultat suivant, `Maj` + `Entrée` au précédent.'),
           t('Sans rien écrire, choisissez un type, une couleur ou une étiquette. Le nombre d’objets est affiché à côté.'),
           t('La liste du bas réunit les objets trouvés. Cliquez-en un pour y aller.'),
+          t('Un visiteur cherche de la même façon dans ce qu’il voit, sans choix de personne ni « Remplacer ».'),
         ] },
         { title: t('Agir sur les résultats'), lines: [
           t('« Tout sélectionner » les prend d’un coup, pour les colorer, les déplacer ou les supprimer.'),

@@ -45,7 +45,7 @@ function renamed(place, rest) {
   if (verb === 'delete' && kind.startsWith('deployment,') && pose && !new RegExp(`[(,]${pose.famille ?? 'canevif'}[,)]`, 'u').test(rest.join(' '))) return true;
   if (verb !== 'apply') return false;
   if (kind === '-f') {
-    const object = JSON.parse(readFileSync(0, 'utf8'));
+    const object = JSON.parse(readFileSync(name, 'utf8'));
     if (object.kind === 'PersistentVolumeClaim') there.volumes.push(object.metadata.name);
     else {
       if (pose?.version && pose.famille) fail('l’ancienne version tourne encore');
