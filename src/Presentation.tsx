@@ -46,7 +46,7 @@ interface Props {
   /** Proposer aux personnes présentes de suivre, ou cesser. `unavailable` dit pourquoi ce n’est pas possible. */
   follow?: { active: boolean; unavailable?: string; toggle: () => void };
   quiz?: Omit<PresentationQuizProps, 'frames' | 'titles' | 'asked' | 'onAsked' | 'onClose'>;
-  shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; select?: (id: string) => void };
+  shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; interrupted?: boolean; select?: (id: string) => void };
 }
 
 const icons = {
@@ -344,7 +344,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   return (
     <div className="presentation" ref={controls} role="region" aria-label={t('Commandes de présentation')} tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? t('Projection en pause.') : active ? (titles
+        {shared?.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : veiled ? t('Projection en pause.') : active ? (titles
           ? t('Étape {number} sur {count} · {name}', { number: position + 1, count: frameCount, name: stepName(active, position) })
           : t('Zone {number} sur {count} · {name}', { number: position + 1, count: frameCount, name: stepName(active, position) })) : shared ? words.loading : t('Tableau entier')}
       </p>

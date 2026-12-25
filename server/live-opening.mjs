@@ -62,10 +62,13 @@ export function readOpenings(store, boardId, asks) {
       return { ok: true, value };
     } catch (error) { return { ok: false, error }; }
   };
+  let workshops;
   return store.readTogether({ kind: 'arrivals' }, { boardId, asks }, () => {
     shared.clear(); // Une base distante peut rejouer ce travail.
     sent = undefined;
-    return asks.map(read);
+    // Une salle neuve reprend l’atelier que le pod précédent, ou celui-ci avant un redémarrage, y menait.
+    workshops = asks.some(ask => ask.workshops) ? store.liveWorkshops.read(boardId) : undefined;
+    return asks.map(read).map(outcome => outcome.ok && workshops ? { ...outcome, value: { ...outcome.value, workshops } } : outcome);
   });
 }
 

@@ -114,7 +114,7 @@ test('a guest follows the shared presentation step by step, joins it late and ne
   lou.send({ type: 'shared-presentation-start', draftScope: lou.draftScope });
   const { presentation: first } = await heard(ana, 'visitor-presentation', ({ presentation }) => presentation);
   const { people } = await heard(ana, 'visitor-people');
-  assert.deepEqual(first, { id: first.id, step: 0, index: 0, count: 2, frameId: slides[0].id,
+  assert.deepEqual(first, { id: first.id, step: 0, index: 0, count: 2, lifts: 0, lifts: 0, frameId: slides[0].id,
     host: { id: people.find(({ name }) => name === 'Lou Atelier').id, name: 'Lou Atelier' } });
 
   lou.send({ type: 'shared-presentation-frame', id: first.id, step: 0, draftScope: lou.draftScope, frameId: slides[1].id });
@@ -148,7 +148,7 @@ test('a reading link watches the timer and the step presented, without a name, a
   const lou = await host();
   lou.send({ type: 'shared-presentation-start', draftScope: lou.draftScope });
   const { presentation: first } = await heard(reader, 'visitor-presentation', ({ presentation }) => presentation);
-  assert.deepEqual(first, { id: first.id, step: 0, index: 0, count: 2, frameId: slides[0].id });
+  assert.deepEqual(first, { id: first.id, step: 0, index: 0, count: 2, lifts: 0, lifts: 0, frameId: slides[0].id });
   lou.send({ type: 'shared-presentation-frame', id: first.id, step: 0, draftScope: lou.draftScope, frameId: slides[1].id });
   await heard(reader, 'visitor-presentation', ({ presentation }) => presentation?.frameId === slides[1].id);
   const late = await read();
@@ -183,7 +183,7 @@ test('a reading link learns that the step presented is hidden, not which object 
   // Masquée pendant qu’on la présente, puis montrée : le lecteur l’apprend aussitôt.
   await cover.turn('hide', slides[0]);
   const { presentation } = await heard(reader, 'visitor-presentation', ({ presentation: shown }) => shown?.covered);
-  assert.deepEqual(presentation, { id: presentation.id, step: 0, index: 0, count: 2, covered: true });
+  assert.deepEqual(presentation, { id: presentation.id, step: 0, index: 0, count: 2, lifts: 0, lifts: 0, covered: true });
   const before = reader.frames.length;
   await cover.turn('reveal', slides[0]);
   await heard(reader, 'visitor-presentation', message => reader.frames.indexOf(message) >= before && message.presentation.frameId === slides[0].id);

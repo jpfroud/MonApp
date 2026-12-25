@@ -1,4 +1,5 @@
 import { canEdit } from './store.mjs';
+import { returnDelay } from './live-workshops.mjs';
 import { identifier, invalid, RequestError } from './validation.mjs';
 import { phrase } from './phrase.mjs';
 
@@ -27,6 +28,8 @@ export function startsCycle(source, target, followedBy) {
 export const createFollowRoom = () => ({
   /** Onglet qui retient la vue du groupe : { client, pingedAt }. */
   hold: null, announcedHold: null,
+  /** La même vue retenue, le temps que l’onglet qui la tenait revienne : { userId, tab, until }. Personne d’autre ne la prend. */
+  returning: null,
   hideCursors: false, cursorsHidden: false, animatorSeenAt: 0,
   /** Personnes dont la liste d’abonnés a changé depuis le dernier envoi. */
   changed: new Set(),
@@ -37,11 +40,18 @@ export const createFollowRoom = () => ({
  * `facilitates(client)` relit ce droit en base pour chaque commande. Entre deux commandes, `client.animator` en garde
  * la dernière réponse : l’envoi groupé la consulte plusieurs fois par seconde.
  */
-export function createFollowControl({ send, unfollow, votingOpen, refreshCursorChat, facilitates, guests }) {
+export function createFollowControl({ send, unfollow, votingOpen, refreshCursorChat, facilitates, guests,
+  keep = () => {}, isKept = () => true }, { graceMs = returnDelay } = {}) {
   const userOf = client => client.session.user;
 
   function requireAnimator(client) {
     if (!facilitates(client)) throw new RequestError(403, 'forbidden', 'Cette commande est réservée aux personnes qui animent le tableau.');
+  }
+  /** Qui retient la vue, et si les curseurs sont masqués. Rien de plus. */
+  function save(room) {
+    const { follow: { hold, returning, hideCursors } } = room;
+    const held = hold ? { userId: userOf(hold.client).id, tab: hold.client.tab } : returning && { userId: returning.userId, tab: returning.tab };
+    keep(room, held || hideCursors ? { hostId: held?.userId ?? null, ...(held && { tab: held.tab }), held: Boolean(held), hideCursors } : null);
   }
   const busy = room => Boolean(room.privateRoundActive || room.sharedPresentation || room.breakoutSession);
   const guestsFollowing = (room, userId) => guests?.followersOf(room.boardId, userId) ?? [];
@@ -64,8 +74,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   }
 
   function requireFreeGroup(room, userId) {
-    const hold = activeHold(room);
-    if (hold && userOf(hold.client).id !== userId) {
+    const holder = activeHold(room)?.client.session.user.id ?? room.follow.returning?.userId;
+    if (holder !== undefined && holder !== userId) {
       throw new RequestError(409, 'follow_held', 'Une autre personne guide déjà la vue du groupe.');
     }
   }
@@ -79,9 +89,24 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
     if (pause) throw new RequestError(409, 'focus_paused', pause);
   }
 
-  function release({ follow }, userId) {
-    if (follow.hold && userOf(follow.hold.client).id === userId) follow.hold = null;
+  function release(room, userId) {
+    const { follow } = room;
     follow.changed.add(userId);
+    if (!(follow.hold && userOf(follow.hold.client).id === userId) && follow.returning?.userId !== userId) return;
+    follow.hold = follow.returning = null;
+    save(room);
+  }
+  /** L’onglet revenu reprend la vue dès que quelqu’un le suit de nouveau. */
+  function takeBack(room, time) {
+    const { follow, follow: { returning } } = room;
+    for (const client of room.clientsByUser.get(returning.userId) ?? []) {
+      if (client.tab !== returning.tab || !canHold(client)) continue;
+      follow.hold = { client, pingedAt: time };
+      follow.returning = null;
+      follow.changed.add(returning.userId);
+      return;
+    }
+    if (time > returning.until || busy(room)) release(room, returning.userId);
   }
 
   // Suivre et être suivi à la fois ferait tourner les vues en rond.
@@ -163,6 +188,21 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       send(client, JSON.stringify({ type: 'focus-request', userId: guide.id, name: guide.name, mode: 'gather' }));
     },
 
+    /** L’onglet qui tenait la vue est tombé sans que la page l’ait voulu : sa place l’attend. */
+    dropped(client, time) {
+      const { room, tab } = client;
+      const { follow } = room;
+      if (follow.hold?.client !== client) return;
+      follow.returning = { userId: userOf(client).id, tab, until: time + graceMs };
+      follow.hold = null;
+    },
+    /** Reprend les réglages enregistrés. Les curseurs restent masqués avant même que la première personne entre. */
+    resume(room, saved, time) {
+      const { follow } = room;
+      if (saved.hideCursors === true) Object.assign(follow, { hideCursors: true, cursorsHidden: true, animatorSeenAt: time });
+      if (saved.held && saved.hostName) follow.returning = { userId: saved.hostId, tab: saved.tab, until: time + graceMs };
+      else if (!follow.hideCursors) keep(room, null);
+    },
     /** Plus personne ne suit cette personne : quelqu’un qui revient aussitôt n’est pas retenu. */
     followingEnded: release,
 
@@ -219,8 +259,10 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       if (!canHold(client)) {
         throw new RequestError(409, 'follow_hold_unavailable', 'Personne ne vous suit, ou une autre activité guide déjà le groupe.');
       }
+      follow.returning = null;
       follow.hold = { client, pingedAt: time };
       follow.changed.add(id);
+      save(room);
     },
 
     setCursorPolicy(client, animatorsOnly, time) {
@@ -229,11 +271,13 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const { follow } = client.room;
       follow.hideCursors = animatorsOnly;
       follow.animatorSeenAt = time;
+      save(client.room);
     },
 
     // Les changements partent au rythme de la présence : basculer vite ne multiplie pas les messages.
     flush(room, time) {
       const { follow } = room;
+      if (follow.returning) takeBack(room, time);
       if (follow.hold) {
         const { hold: { client, pingedAt } } = follow;
         // Une connexion coupée sans bruit, ou une personne partie sans fermer sa page, ne retient pas le groupe.
@@ -244,9 +288,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
           client.socket.ping();
         }
       }
-      const guide = follow.hold ? userOf(follow.hold.client).id : null;
+      const guide = follow.hold ? userOf(follow.hold.client).id : follow.returning ? follow.announcedHold : null;
       const previous = follow.announcedHold;
-      if (guide !== previous) {
+      if (guide !== previous && isKept(room)) {
         follow.announcedHold = guide;
         if (previous) announceHold(room, previous, false);
         if (guide) announceHold(room, guide, true);
@@ -256,9 +300,13 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
           if (client.animator && client.followControls) { follow.animatorSeenAt = time; break; }
         }
         // Sans personne pour les rendre, les curseurs reviennent ; une page rechargée garde le réglage, une page plus ancienne n’a pas la commande.
-        if (time - follow.animatorSeenAt > cursorPolicyGrace) follow.hideCursors = false;
+        if (time - follow.animatorSeenAt > cursorPolicyGrace) {
+          follow.hideCursors = false;
+          save(room);
+        }
       }
-      if (follow.hideCursors !== follow.cursorsHidden) applyCursorPolicy(room);
+      // Masquer n’attend pas la base ; rendre les curseurs, si.
+      if (follow.hideCursors !== follow.cursorsHidden && (follow.hideCursors || isKept(room))) applyCursorPolicy(room);
       if (!follow.changed.size) return;
       const changed = [...follow.changed];
       follow.changed.clear();
