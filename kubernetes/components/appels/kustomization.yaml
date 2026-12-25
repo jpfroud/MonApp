@@ -1,0 +1,77 @@
+# Appels de groupe : le relais média dans le pod de Canevif, qui parle avec lui par une prise locale. Linux amd64 seulement, et un seul pod.
+# Secrets : canevif-appels (api-key, api-secret) et canevif-relais (livekit.yaml). Les quatre identités doivent convenir au projet ; une surcouche
+# les change ensemble : 12021:12001 pour Canevif, 12020:12000 pour le relais, 12000 pour le volume.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - { name: canevif-appels, files: [group-call-init.mjs] }
+images:
+  - { name: canevif-relais, newTag: a-choisir }
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            nodeSelector: { kubernetes.io/os: linux, kubernetes.io/arch: amd64 }
+            hostAliases: [{ ip: 127.0.0.1, hostnames: [media] }]
+            securityContext: { fsGroup: 12000 }
+            containers:
+              - name: monapp
+                securityContext: { runAsNonRoot: true, runAsUser: 12021, runAsGroup: 12001, seccompProfile: { type: RuntimeDefault } }
+                env: [{ name: MONAPP_BOARD_CALLS, value: '1' }, { name: MONAPP_BOARD_GROUP_CALLS, value: '1' }]
+                volumeMounts:
+                  - { name: call-socket, mountPath: /run/monapp-call-control, subPath: endpoint, readOnly: true }
+                  - { name: call-app-secrets, mountPath: /run/secrets/monapp-call-group, readOnly: true }
+            volumes:
+              - { name: call-socket, emptyDir: {} }
+              - { name: call-app-secrets, secret: { secretName: canevif-appels, optional: true, defaultMode: 0440, items: [{ key: api-key, path: api-key }, { key: api-secret, path: api-secret }] } }
+              - { name: call-relay-secret, secret: { secretName: canevif-relais, optional: true, defaultMode: 0440, items: [{ key: livekit.yaml, path: livekit.yaml }] } }
+              - { name: call-relay-prepared, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+              - { name: call-relay-tmp, emptyDir: { sizeLimit: 64Mi } }
+              - { name: call-init, configMap: { name: canevif-appels, defaultMode: 0444 } }
+  # Dans cet ordre, et après le schéma.
+  - target: { kind: Deployment, name: monapp }
+    patch: |
+      - op: add
+        path: /spec/template/spec/initContainers/-
+        value:
+          name: call-socket-init
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          command: [/usr/local/bin/node, --input-type=module, -e]
+          args: ["import { initializeCallSocket, relayConfigForPod } from '/run/canevif-appels/group-call-init.mjs'; await initializeCallSocket(relayConfigForPod, { relayRecovery: process.env.MONAPP_RELAY_RECOVERY === '1' });"]
+          securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] }, runAsNonRoot: true, runAsUser: 12020, runAsGroup: 12000, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts:
+            - { name: call-socket, mountPath: /socket-volume }
+            - { name: call-relay-secret, mountPath: /relay-config-source, readOnly: true }
+            - { name: call-relay-prepared, mountPath: /relay-config-ready }
+            - { name: call-init, mountPath: /run/canevif-appels, readOnly: true }
+      - op: add
+        path: /spec/template/spec/initContainers/-
+        value:
+          name: call-relay
+          image: canevif-relais
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always # Un compagnon : il reste à côté de Canevif.
+          securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] }, runAsNonRoot: true, runAsUser: 12020, runAsGroup: 12000, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts:
+            - { name: call-socket, mountPath: /run/monapp-call-control, subPath: endpoint }
+            - { name: call-relay-prepared, mountPath: /run/livekit.yaml, subPath: livekit.yaml, readOnly: true }
+            - { name: call-relay-tmp, mountPath: /tmp }
+      - op: add
+        path: /spec/template/spec/initContainers/-
+        value:
+          name: call-wait
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          workingDir: /opt/monapp
+          command: [/usr/local/bin/node, --input-type=module, -e]
+          args: ["import { waitForCallRelay } from '/run/canevif-appels/group-call-init.mjs'; await waitForCallRelay({ relayRecovery: process.env.MONAPP_RELAY_RECOVERY === '1' });"]
+          securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] }, runAsNonRoot: true, runAsUser: 12021, runAsGroup: 12001, seccompProfile: { type: RuntimeDefault } }
+          volumeMounts:
+            - { name: call-socket, mountPath: /run/monapp-call-control, subPath: endpoint, readOnly: true }
+            - { name: call-app-secrets, mountPath: /run/secrets/monapp-call-group, readOnly: true }
+            - { name: call-init, mountPath: /run/canevif-appels, readOnly: true }

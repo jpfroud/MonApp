@@ -56,8 +56,8 @@ $ancienReseau = 'canevif-reseau'
 $racine = Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'Create')) 'Canevif'
 $fichierEtat = Join-Path $racine 'etat.json'
 $copies = Join-Path $racine 'copies'
-$fichiers = @('compose.yaml', 'compose.https.yaml', 'openshift/postgres/canevif.conf', 'openshift/postgres/canevif.hba', 'openshift/postgres/cles.sh',
-  'openshift/postgres/comptes.sh', 'openshift/postgres/sauvegarder.sh', 'openshift/postgres/restaurer.sh')
+$fichiers = @('compose.yaml', 'compose.https.yaml', 'kubernetes/base/postgres/canevif.conf', 'kubernetes/base/postgres/canevif.hba', 'kubernetes/base/postgres/cles.sh',
+  'kubernetes/base/postgres/comptes.sh', 'kubernetes/base/postgres/sauvegarder.sh', 'kubernetes/base/postgres/restaurer.sh')
 # Ceux-ci viennent du script ou de Compose ; les autres réglages de la personne passent d'une version à l'autre.
 $reglagesDuScript = @('MONAPP_HTTPS', 'MONAPP_SECURE_COOKIES', 'MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_DB', 'MONAPP_ROLLING', 'MONAPP_BOARD_DESKS')
 

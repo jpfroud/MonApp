@@ -1,0 +1,1242 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "metadata": {},
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "name": "monapp-data",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "accessModes": [
+          "ReadWriteOnce"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "bloc",
+        "resources": {
+          "requests": {
+            "storage": "10Gi"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "monapp",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "selector": {
+          "app.kubernetes.io/name": "monapp"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 4173,
+            "targetPort": "http",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "monapp",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "strategy": {
+          "type": "Recreate"
+        },
+        "selector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/name": "monapp"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "enableServiceLinks": false,
+            "terminationGracePeriodSeconds": 45,
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "containers": [
+              {
+                "name": "monapp",
+                "image": "registre.example.test/canevif/canevif@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "name": "http",
+                    "containerPort": 4173,
+                    "protocol": "TCP"
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "NODE_ENV",
+                    "value": "production"
+                  },
+                  {
+                    "name": "HOST",
+                    "value": "0.0.0.0"
+                  },
+                  {
+                    "name": "PORT",
+                    "value": "4173"
+                  },
+                  {
+                    "name": "CANEVIF_PROJET",
+                    "valueFrom": {
+                      "fieldRef": {
+                        "fieldPath": "metadata.namespace"
+                      }
+                    }
+                  },
+                  {
+                    "name": "MONAPP_DB",
+                    "value": "postgres://canevif@monapp-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/monapp"
+                  },
+                  {
+                    "name": "MONAPP_SECURE_COOKIES",
+                    "value": "1"
+                  },
+                  {
+                    "name": "MONAPP_PUBLIC_ORIGIN",
+                    "value": "https://canevif.example.test"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_LINKS",
+                    "value": "1"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_CONTRIBUTION",
+                    "value": "1"
+                  },
+                  {
+                    "name": "MONAPP_VISITOR_HISTORY_V13_STYLES",
+                    "value": "0"
+                  },
+                  {
+                    "name": "MONAPP_MIND_MAP_BRANCH_STYLES",
+                    "value": "0"
+                  },
+                  {
+                    "name": "MONAPP_TRUSTED_PROXY_IPS",
+                    "value": ""
+                  },
+                  {
+                    "name": "MONAPP_AI_BASE_URL",
+                    "value": "https://llm.example.test/v1"
+                  },
+                  {
+                    "name": "MONAPP_AI_MODEL",
+                    "value": "modele"
+                  },
+                  {
+                    "name": "MONAPP_AI_KEY_FILE",
+                    "value": "/run/secrets/canevif-ai/api-key"
+                  },
+                  {
+                    "name": "MONAPP_AI_CA_FILE",
+                    "value": "/run/config/canevif-ai/ca.crt"
+                  }
+                ],
+                "securityContext": {
+                  "privileged": false,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "500m",
+                    "memory": "512Mi"
+                  },
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "2Gi"
+                  }
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "canevif.example.test"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 24
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/api/ready",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "canevif.example.test"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/api/health",
+                    "port": "http",
+                    "scheme": "HTTP",
+                    "httpHeaders": [
+                      {
+                        "name": "Host",
+                        "value": "canevif.example.test"
+                      }
+                    ]
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 12
+                },
+                "volumeMounts": [
+                  {
+                    "name": "data",
+                    "mountPath": "/var/lib/monapp"
+                  },
+                  {
+                    "name": "tmp",
+                    "mountPath": "/tmp"
+                  },
+                  {
+                    "name": "canevif-ai",
+                    "mountPath": "/run/secrets/canevif-ai",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "canevif-ai-ca",
+                    "mountPath": "/run/config/canevif-ai",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "canevif-postgres",
+                    "mountPath": "/run/secrets/canevif-postgres",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "canevif-postgres-ca",
+                    "mountPath": "/run/config/canevif-postgres",
+                    "readOnly": true
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "data",
+                "persistentVolumeClaim": {
+                  "claimName": "monapp-data"
+                }
+              },
+              {
+                "name": "tmp",
+                "emptyDir": {
+                  "sizeLimit": "256Mi"
+                }
+              },
+              {
+                "name": "canevif-ai",
+                "secret": {
+                  "secretName": "canevif-ai",
+                  "optional": false,
+                  "defaultMode": 288,
+                  "items": [
+                    {
+                      "key": "api-key",
+                      "path": "api-key"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "canevif-ai-ca",
+                "configMap": {
+                  "name": "autorite-ia",
+                  "optional": false,
+                  "defaultMode": 292,
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "canevif-postgres",
+                "secret": {
+                  "secretName": "canevif-base",
+                  "optional": false,
+                  "defaultMode": 288,
+                  "items": [
+                    {
+                      "key": "service-password",
+                      "path": "service-password"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "canevif-schema",
+                "secret": {
+                  "secretName": "canevif-base",
+                  "optional": false,
+                  "defaultMode": 288,
+                  "items": [
+                    {
+                      "key": "owner-password",
+                      "path": "owner-password"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "canevif-postgres-ca",
+                "configMap": {
+                  "name": "monapp-postgres-ca",
+                  "optional": false,
+                  "defaultMode": 292,
+                  "items": [
+                    {
+                      "key": "service-ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ]
+                }
+              }
+            ],
+            "initContainers": [
+              {
+                "name": "schema",
+                "image": "registre.example.test/canevif/canevif@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "imagePullPolicy": "IfNotPresent",
+                "command": [
+                  "node",
+                  "server/postgres/manage.mjs",
+                  "migrate"
+                ],
+                "env": [
+                  {
+                    "name": "CANEVIF_PROJET",
+                    "valueFrom": {
+                      "fieldRef": {
+                        "fieldPath": "metadata.namespace"
+                      }
+                    }
+                  },
+                  {
+                    "name": "MONAPP_POSTGRES_OWNER",
+                    "value": "postgres://canevif_proprietaire@monapp-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt"
+                  },
+                  {
+                    "name": "MONAPP_POSTGRES_ACCOUNT",
+                    "value": "canevif"
+                  }
+                ],
+                "securityContext": {
+                  "privileged": false,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  },
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "512Mi"
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "canevif-schema",
+                    "mountPath": "/run/secrets/canevif-schema",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "canevif-postgres-ca",
+                    "mountPath": "/run/config/canevif-postgres",
+                    "readOnly": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "route.openshift.io/v1",
+      "kind": "Route",
+      "metadata": {
+        "name": "monapp",
+        "annotations": {
+          "haproxy.router.openshift.io/set-forwarded-headers": "replace"
+        },
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "host": "canevif.example.test",
+        "to": {
+          "kind": "Service",
+          "name": "monapp"
+        },
+        "port": {
+          "targetPort": "http"
+        },
+        "httpHeaders": {
+          "actions": {
+            "response": [],
+            "request": [
+              {
+                "name": "Forwarded",
+                "action": {
+                  "type": "Delete"
+                }
+              },
+              {
+                "name": "X-Real-IP",
+                "action": {
+                  "type": "Delete"
+                }
+              }
+            ]
+          }
+        },
+        "tls": {
+          "termination": "edge",
+          "insecureEdgeTerminationPolicy": "Redirect"
+        }
+      }
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "metadata": {
+        "name": "monapp-egress",
+        "labels": {
+          "app.kubernetes.io/name": "monapp"
+        }
+      },
+      "spec": {
+        "podSelector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp"
+          }
+        },
+        "policyTypes": [
+          "Egress"
+        ],
+        "egress": [
+          {
+            "to": [
+              {
+                "namespaceSelector": {
+                  "matchLabels": {
+                    "kubernetes.io/metadata.name": "openshift-dns"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "UDP",
+                "port": 53
+              },
+              {
+                "protocol": "TCP",
+                "port": 53
+              },
+              {
+                "protocol": "UDP",
+                "port": 5353
+              },
+              {
+                "protocol": "TCP",
+                "port": 5353
+              }
+            ]
+          },
+          {
+            "to": [
+              {
+                "ipBlock": {
+                  "cidr": "10.0.0.8/32"
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "TCP",
+                "port": 443
+              }
+            ]
+          },
+          {
+            "to": [
+              {
+                "podSelector": {
+                  "matchLabels": {
+                    "app.kubernetes.io/name": "monapp-postgres"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "TCP",
+                "port": 5432
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres"
+      },
+      "data": {
+        "canevif.conf": "# Réglages de PostgreSQL pour Canevif, ajoutés à ceux de l’image (compose.yaml et render-postgres.mjs).\nhba_file = '/opt/app-root/src/postgresql-cfg/canevif.hba'\nssl = on\nssl_cert_file = '/run/canevif-postgres/tls/tls.crt'\nssl_key_file = '/run/canevif-postgres/tls/tls.key'\nssl_min_protocol_version = 'TLSv1.2'\npassword_encryption = 'scram-sha-256'\n# Le journal va dans celui du pod, jamais dans le volume. « terse » laisse de côté DETAIL, qui recopie les valeurs refusées.\nlogging_collector = off\nlog_destination = 'stderr'\nlog_error_verbosity = terse\nlog_parameter_max_length_on_error = 0\n# Un tableau qui vient de se remplir a besoin de statistiques, sinon ses clés ne servent pas.\nautovacuum_naptime = '15s'\njit = off\n",
+        "canevif.hba": "# Qui peut se connecter. Tout le reste est refusé ; le compte d’administration n’entre que depuis l’intérieur du conteneur.\nlocal    all      all                          trust\nhostssl  canevif  canevif_proprietaire,canevif,canevif_sauvegarde  all  scram-sha-256\n",
+        "comptes.sh": "# Lu par l’image à chaque démarrage, avant l’ouverture du réseau. Crée la base et ses deux comptes s’ils manquent, et remet les mots de passe du Secret :\n# en changer demande donc de changer le Secret, puis de redémarrer PostgreSQL et Canevif.\npsql --no-psqlrc --quiet --set ON_ERROR_STOP=1 postgres <<'SQL'\nSET log_min_error_statement = panic;\n\\set proprietaire `cat /run/canevif-postgres/accounts/owner-password`\n\\set service `cat /run/canevif-postgres/accounts/service-password`\nSELECT 'CREATE ROLE canevif_proprietaire LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif_proprietaire') \\gexec\nSELECT 'CREATE ROLE canevif LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif') \\gexec\nSELECT length(:'proprietaire') >= 24 AND length(:'service') >= 24 AND :'proprietaire' <> :'service' AS solides \\gset\n\\if :solides\nALTER ROLE canevif_proprietaire PASSWORD :'proprietaire';\nALTER ROLE canevif PASSWORD :'service';\n\\else\n\\warn 'owner-password et service-password doivent différer et compter au moins 24 caractères.'\nSELECT 1 / 0;\n\\endif\nSELECT 'CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING ''UTF8'' LOCALE ''C''' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'canevif') \\gexec\nREVOKE ALL ON DATABASE canevif FROM PUBLIC;\nGRANT CONNECT ON DATABASE canevif TO canevif;\nSQL\n# La sauvegarde de nuit a son compte, qui lit tout et n’écrit rien. Sans son mot de passe, comme avec compose, il n’existe pas ou n’entre plus.\nif [ -e /run/canevif-postgres/accounts/backup-password ]; then\n  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 postgres <<'SQL'\nSET log_min_error_statement = panic;\n\\set proprietaire `cat /run/canevif-postgres/accounts/owner-password`\n\\set service `cat /run/canevif-postgres/accounts/service-password`\n\\set sauvegarde `cat /run/canevif-postgres/accounts/backup-password`\nSELECT length(:'sauvegarde') >= 24 AND :'sauvegarde' NOT IN (:'proprietaire', :'service') AS solide \\gset\n\\if :solide\nSELECT 'CREATE ROLE canevif_sauvegarde' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif_sauvegarde') \\gexec\nALTER ROLE canevif_sauvegarde LOGIN PASSWORD :'sauvegarde';\nALTER ROLE canevif_sauvegarde SET default_transaction_read_only = on;\nGRANT pg_read_all_data TO canevif_sauvegarde;\nGRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde;\n\\else\n\\warn 'backup-password doit différer des deux autres et compter au moins 24 caractères.'\nSELECT 1 / 0;\n\\endif\nSQL\nelse\n  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 postgres <<'SQL'\nSELECT 'ALTER ROLE canevif_sauvegarde NOLOGIN' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif_sauvegarde') \\gexec\nSQL\nfi\n"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres-ca",
+        "annotations": {
+          "service.beta.openshift.io/inject-cabundle": "true"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres"
+      },
+      "spec": {
+        "accessModes": [
+          "ReadWriteOnce"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "bloc",
+        "resources": {
+          "requests": {
+            "storage": "20Gi"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres",
+        "annotations": {
+          "service.beta.openshift.io/serving-cert-secret-name": "monapp-postgres-tls"
+        }
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "selector": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "ports": [
+          {
+            "name": "postgres",
+            "port": 5432,
+            "targetPort": "postgres",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres"
+      },
+      "spec": {
+        "podSelector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp-postgres"
+          }
+        },
+        "policyTypes": [
+          "Ingress",
+          "Egress"
+        ],
+        "egress": [],
+        "ingress": [
+          {
+            "from": [
+              {
+                "podSelector": {
+                  "matchLabels": {
+                    "app.kubernetes.io/name": "monapp"
+                  }
+                }
+              },
+              {
+                "podSelector": {
+                  "matchLabels": {
+                    "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "TCP",
+                "port": 5432
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres"
+        },
+        "name": "monapp-postgres"
+      },
+      "spec": {
+        "replicas": 1,
+        "serviceName": "monapp-postgres",
+        "selector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp-postgres"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/name": "monapp-postgres"
+            },
+            "annotations": {
+              "canevif/reglages": "4b10d9ac079354e95cd9704237af52d61e7d5bdb2436378b7c6e3a585bccd565"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "enableServiceLinks": false,
+            "terminationGracePeriodSeconds": 90,
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              },
+              "fsGroupChangePolicy": "OnRootMismatch"
+            },
+            "containers": [
+              {
+                "name": "postgres",
+                "image": "quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457",
+                "imagePullPolicy": "IfNotPresent",
+                "command": [
+                  "container-entrypoint",
+                  "bash",
+                  "-c",
+                  "POSTGRESQL_ADMIN_PASSWORD=$(openssl rand -hex 32) exec run-postgresql"
+                ],
+                "ports": [
+                  {
+                    "name": "postgres",
+                    "containerPort": 5432,
+                    "protocol": "TCP"
+                  }
+                ],
+                "securityContext": {
+                  "privileged": false,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "500m",
+                    "memory": "2Gi"
+                  },
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "2Gi"
+                  }
+                },
+                "lifecycle": {
+                  "preStop": {
+                    "exec": {
+                      "command": [
+                        "pg_ctl",
+                        "stop",
+                        "-D",
+                        "/var/lib/pgsql/data/userdata",
+                        "-m",
+                        "fast",
+                        "-t",
+                        "75"
+                      ]
+                    }
+                  }
+                },
+                "startupProbe": {
+                  "exec": {
+                    "command": [
+                      "pg_isready",
+                      "-q",
+                      "-h",
+                      "127.0.0.1",
+                      "-U",
+                      "canevif",
+                      "-d",
+                      "canevif"
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 120
+                },
+                "readinessProbe": {
+                  "exec": {
+                    "command": [
+                      "pg_isready",
+                      "-q",
+                      "-h",
+                      "127.0.0.1",
+                      "-U",
+                      "canevif",
+                      "-d",
+                      "canevif"
+                    ]
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 3
+                },
+                "livenessProbe": {
+                  "tcpSocket": {
+                    "port": "postgres"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 5,
+                  "failureThreshold": 6
+                },
+                "volumeMounts": [
+                  {
+                    "name": "home",
+                    "mountPath": "/var/lib/pgsql"
+                  },
+                  {
+                    "name": "data",
+                    "mountPath": "/var/lib/pgsql/data"
+                  },
+                  {
+                    "name": "run",
+                    "mountPath": "/run/postgresql"
+                  },
+                  {
+                    "name": "tmp",
+                    "mountPath": "/tmp"
+                  },
+                  {
+                    "name": "shm",
+                    "mountPath": "/dev/shm"
+                  },
+                  {
+                    "name": "accounts",
+                    "mountPath": "/run/canevif-postgres/accounts",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "tls",
+                    "mountPath": "/run/canevif-postgres/tls",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "config",
+                    "mountPath": "/opt/app-root/src/postgresql-cfg",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "start",
+                    "mountPath": "/opt/app-root/src/postgresql-start",
+                    "readOnly": true
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "data",
+                "persistentVolumeClaim": {
+                  "claimName": "monapp-postgres"
+                }
+              },
+              {
+                "name": "home",
+                "emptyDir": {
+                  "sizeLimit": "64Mi"
+                }
+              },
+              {
+                "name": "run",
+                "emptyDir": {
+                  "sizeLimit": "64Mi"
+                }
+              },
+              {
+                "name": "tmp",
+                "emptyDir": {
+                  "sizeLimit": "64Mi"
+                }
+              },
+              {
+                "name": "shm",
+                "emptyDir": {
+                  "medium": "Memory",
+                  "sizeLimit": "256Mi"
+                }
+              },
+              {
+                "name": "accounts",
+                "secret": {
+                  "secretName": "canevif-base",
+                  "optional": false,
+                  "defaultMode": 288,
+                  "items": [
+                    {
+                      "key": "owner-password",
+                      "path": "owner-password"
+                    },
+                    {
+                      "key": "service-password",
+                      "path": "service-password"
+                    },
+                    {
+                      "key": "backup-password",
+                      "path": "backup-password"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "tls",
+                "secret": {
+                  "secretName": "monapp-postgres-tls",
+                  "optional": false,
+                  "defaultMode": 288,
+                  "items": [
+                    {
+                      "key": "tls.crt",
+                      "path": "tls.crt"
+                    },
+                    {
+                      "key": "tls.key",
+                      "path": "tls.key"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "config",
+                "configMap": {
+                  "name": "monapp-postgres",
+                  "defaultMode": 292,
+                  "items": [
+                    {
+                      "key": "canevif.conf",
+                      "path": "canevif.conf"
+                    },
+                    {
+                      "key": "canevif.hba",
+                      "path": "canevif.hba"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "start",
+                "configMap": {
+                  "name": "monapp-postgres",
+                  "defaultMode": 292,
+                  "items": [
+                    {
+                      "key": "comptes.sh",
+                      "path": "canevif.sh"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+        },
+        "name": "monapp-postgres-sauvegarde"
+      },
+      "data": {
+        "sauvegarder.sh": "#!/usr/bin/env bash\n# Sauvegarde la base en service dans le volume des sauvegardes, et relit l’archive avant de l’annoncer. Sur un cluster, chaque nuit (render-postgres.mjs) ; avec compose :\n#   docker compose exec postgres bash /outils/sauvegarder.sh\n# Rien ne passe par « > » : Windows PowerShell récrit ce qu’il redirige et abîmerait l’archive. Guide : docs/operations/postgresql.md.\nset -euo pipefail\numask 077\nname=canevif-$(date -u +%Y%m%d-%H%M%S).dump\ncd /sauvegardes\n# Sauvegardes de nuit seulement. Avant d’écrire, sinon un volume plein le resterait ; les trois dernières bonnes ne partent jamais, même si la panne dure.\nif [ -n \"${CANEVIF_SAUVEGARDES_JOURS:-}\" ]; then\n  find . -maxdepth 1 -type f -name '.canevif-*.dump' -mmin +180 -delete # Laissées par un arrêt brutal.\n  ls -1 | grep -E '^canevif-[0-9]{8}-[0-9]{6}[.]dump$' | sort -r | tail -n +4 | while read -r old; do find \"./$old\" -mtime \"+$CANEVIF_SAUVEGARDES_JOURS\" -delete; done || true\nfi\ntrap 'rm -f \".$name\"' EXIT\npg_dump --format=custom --no-owner --no-privileges --file=\".$name\" canevif\npg_restore --file=/dev/null \".$name\" # Décompresse tout : une archive tronquée se voit ici, pas le jour où elle sert.\nmv --no-clobber \".$name\" \"$name\"\n[ ! -e \".$name\" ] || { echo 'Une sauvegarde porte déjà ce nom : recommencer.' >&2; exit 1; }\necho \"Sauvegarde vérifiée : $name, $(du -h \"$name\" | cut -f1)\"\n"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+        },
+        "name": "monapp-postgres-sauvegarde"
+      },
+      "spec": {
+        "accessModes": [
+          "ReadWriteOnce"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "bloc",
+        "resources": {
+          "requests": {
+            "storage": "20Gi"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+        },
+        "name": "monapp-postgres-sauvegarde"
+      },
+      "spec": {
+        "podSelector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+          }
+        },
+        "policyTypes": [
+          "Ingress",
+          "Egress"
+        ],
+        "ingress": [],
+        "egress": [
+          {
+            "to": [
+              {
+                "namespaceSelector": {
+                  "matchLabels": {
+                    "kubernetes.io/metadata.name": "openshift-dns"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "UDP",
+                "port": 53
+              },
+              {
+                "protocol": "TCP",
+                "port": 53
+              },
+              {
+                "protocol": "UDP",
+                "port": 5353
+              },
+              {
+                "protocol": "TCP",
+                "port": 5353
+              }
+            ]
+          },
+          {
+            "to": [
+              {
+                "podSelector": {
+                  "matchLabels": {
+                    "app.kubernetes.io/name": "monapp-postgres"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "TCP",
+                "port": 5432
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "batch/v1",
+      "kind": "CronJob",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+        },
+        "name": "monapp-postgres-sauvegarde"
+      },
+      "spec": {
+        "schedule": "17 2 * * *",
+        "timeZone": "Etc/UTC",
+        "concurrencyPolicy": "Forbid",
+        "startingDeadlineSeconds": 3600,
+        "successfulJobsHistoryLimit": 3,
+        "failedJobsHistoryLimit": 3,
+        "jobTemplate": {
+          "spec": {
+            "backoffLimit": 2,
+            "activeDeadlineSeconds": 7200,
+            "template": {
+              "metadata": {
+                "labels": {
+                  "app.kubernetes.io/name": "monapp-postgres-sauvegarde"
+                }
+              },
+              "spec": {
+                "automountServiceAccountToken": false,
+                "enableServiceLinks": false,
+                "restartPolicy": "Never",
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  },
+                  "fsGroupChangePolicy": "OnRootMismatch"
+                },
+                "containers": [
+                  {
+                    "name": "sauvegarde",
+                    "image": "quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457",
+                    "imagePullPolicy": "IfNotPresent",
+                    "command": [
+                      "bash",
+                      "-c",
+                      "for _ in {1..30}; do pg_isready -q && break; sleep 2; done; PGPASSWORD=$(cat /run/secrets/canevif-sauvegarde/backup-password) exec bash /outils/sauvegarder.sh"
+                    ],
+                    "env": [
+                      {
+                        "name": "CANEVIF_PROJET",
+                        "valueFrom": {
+                          "fieldRef": {
+                            "fieldPath": "metadata.namespace"
+                          }
+                        }
+                      },
+                      {
+                        "name": "PGHOST",
+                        "value": "monapp-postgres.$(CANEVIF_PROJET).svc"
+                      },
+                      {
+                        "name": "PGUSER",
+                        "value": "canevif_sauvegarde"
+                      },
+                      {
+                        "name": "PGSSLMODE",
+                        "value": "verify-full"
+                      },
+                      {
+                        "name": "PGSSLROOTCERT",
+                        "value": "/run/config/canevif-postgres/ca.crt"
+                      },
+                      {
+                        "name": "CANEVIF_SAUVEGARDES_JOURS",
+                        "value": "14"
+                      }
+                    ],
+                    "securityContext": {
+                      "privileged": false,
+                      "allowPrivilegeEscalation": false,
+                      "readOnlyRootFilesystem": true,
+                      "capabilities": {
+                        "drop": [
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "resources": {
+                      "requests": {
+                        "cpu": "100m",
+                        "memory": "128Mi"
+                      },
+                      "limits": {
+                        "cpu": "1",
+                        "memory": "512Mi"
+                      }
+                    },
+                    "volumeMounts": [
+                      {
+                        "name": "sauvegardes",
+                        "mountPath": "/sauvegardes"
+                      },
+                      {
+                        "name": "tmp",
+                        "mountPath": "/tmp"
+                      },
+                      {
+                        "name": "outils",
+                        "mountPath": "/outils",
+                        "readOnly": true
+                      },
+                      {
+                        "name": "canevif-sauvegarde",
+                        "mountPath": "/run/secrets/canevif-sauvegarde",
+                        "readOnly": true
+                      },
+                      {
+                        "name": "canevif-postgres-ca",
+                        "mountPath": "/run/config/canevif-postgres",
+                        "readOnly": true
+                      }
+                    ]
+                  }
+                ],
+                "volumes": [
+                  {
+                    "name": "sauvegardes",
+                    "persistentVolumeClaim": {
+                      "claimName": "monapp-postgres-sauvegarde"
+                    }
+                  },
+                  {
+                    "name": "tmp",
+                    "emptyDir": {
+                      "sizeLimit": "64Mi"
+                    }
+                  },
+                  {
+                    "name": "outils",
+                    "configMap": {
+                      "name": "monapp-postgres-sauvegarde",
+                      "defaultMode": 292
+                    }
+                  },
+                  {
+                    "name": "canevif-sauvegarde",
+                    "secret": {
+                      "secretName": "canevif-base",
+                      "optional": false,
+                      "defaultMode": 288,
+                      "items": [
+                        {
+                          "key": "backup-password",
+                          "path": "backup-password"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "name": "canevif-postgres-ca",
+                    "configMap": {
+                      "name": "monapp-postgres-ca",
+                      "optional": false,
+                      "defaultMode": 292,
+                      "items": [
+                        {
+                          "key": "service-ca.crt",
+                          "path": "ca.crt"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

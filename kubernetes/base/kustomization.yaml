@@ -1,0 +1,20 @@
+# Canevif et sa base sur un Kubernetes ordinaire, à un seul pod : kubectl apply -k kubernetes/base
+# Les différences d’un cluster vivent dans ../overlays, les options dans ../components. Guide : ../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [canevif.yaml, postgres.yaml, sauvegarde.yaml, cles.yaml]
+images:
+  - name: canevif
+    newTag: a-choisir # L’image se fige par son empreinte dans la surcouche : newName et digest.
+generatorOptions: { labels: { app.kubernetes.io/name: canevif } }
+# Un nom par contenu : changer un réglage redémarre ce qui le lit, et rien d’autre.
+configMapGenerator:
+  - name: canevif
+    envs: [canevif.env]
+  - name: monapp-postgres
+    files: [postgres/canevif.conf, postgres/canevif.hba, postgres/comptes.sh]
+  - name: monapp-postgres-sauvegarde
+    files: [postgres/sauvegarder.sh]
+  - name: canevif-cles-script
+    files: [postgres/cles.sh, postgres/cles-kubernetes.sh]
+    options: { disableNameSuffixHash: true } # Un Job ne se modifie pas : son texte ne doit pas changer avec le script.

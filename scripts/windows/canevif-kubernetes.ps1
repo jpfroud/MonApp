@@ -1,0 +1,319 @@
+﻿<#
+Canevif @COURT@ sur le Kubernetes de Docker Desktop. Une seconde façon de l'essayer, à côté de canevif.ps1 : ses données sont à part,
+et rien de l'installation faite par canevif.ps1 n'est lu ni touché. Depuis le dossier du ZIP :
+
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1               installer, ou mettre à jour
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444    sur un autre port, si 8443 est pris
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr   confier l'administration générale à ce compte
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Retour       revenir à la version d'avant, et inversement
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Desinstaller retirer Canevif du cluster en gardant ses données
+
+Avant : Docker Desktop, Settings, Kubernetes, « Enable Kubernetes ». Les données sont dans les volumes de l'espace Kubernetes « canevif ».
+Aucune commande d'ici ne les supprime ; « Reset Kubernetes Cluster », dans Docker Desktop, peut les effacer.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Installer')]
+param(
+  [Parameter(ParameterSetName = 'Retour', Mandatory = $true)][switch]$Retour,
+  [Parameter(ParameterSetName = 'Desinstaller', Mandatory = $true)][switch]$Desinstaller,
+  [Parameter(ParameterSetName = 'Administrateur', Mandatory = $true)][string]$Administrateur,
+  [Parameter(ParameterSetName = 'Installer')][int]$Port = 8443,
+  # Un autre cluster que Docker Desktop : le nommer, et le confirmer. Son contexte courant n'est jamais utilisé tel quel.
+  [string]$Contexte = 'docker-desktop',
+  [switch]$AutreCluster
+)
+
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+
+$version = '@COURT@'
+$commit = '@COMMIT@'
+$image = "canevif:recette-$version"
+$archive = 'canevif-linux-amd64.tar'
+$espace = 'canevif'
+# Le dossier du ZIP peut partir : ce qui sert au retour est gardé ici.
+$racine = Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'Create')) 'Canevif-Kubernetes'
+$fichierEtat = Join-Path $racine 'etat.json'
+$portDonne = $PSBoundParameters.ContainsKey('Port')
+
+function Dire([string]$texte) { Write-Host $texte }
+
+# Lance un programme et rend sa réponse. Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument :
+# Windows PowerShell 5.1 et PowerShell 7 ne les transmettent pas de la même façon.
+function Lancer([string]$programme, [string[]]$arguments, [switch]$Tolerer) {
+  $avant = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { $lignes = @($null | & $programme @arguments 2>&1) } finally { $ErrorActionPreference = $avant }
+  if ($LASTEXITCODE -eq 0) { $lignes = @($lignes | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) }
+  $texte = (@($lignes | ForEach-Object { "$_" }) -join "`n").Trim()
+  if ($LASTEXITCODE -ne 0 -and -not $Tolerer) { throw "$programme a échoué : $texte" }
+  return $texte
+}
+# Toujours le contexte vérifié, jamais celui du moment : un autre terminal peut en changer pendant l'installation.
+function Kube([string[]]$arguments, [switch]$Tolerer) { return Lancer 'kubectl' (@('--context', $Contexte) + $arguments) -Tolerer:$Tolerer }
+function Kube-Objet([string[]]$arguments) {
+  $texte = Kube ($arguments + @('--ignore-not-found', '-o', 'json'))
+  if (-not $texte) { return $null }
+  return ($texte | ConvertFrom-Json)
+}
+
+function Verifier-Cluster {
+  foreach ($programme in @('docker', 'kubectl')) {
+    if (-not (Get-Command $programme -ErrorAction SilentlyContinue)) { throw "$programme est introuvable. Installer ou démarrer Docker Desktop, rouvrir PowerShell, puis recommencer." }
+  }
+  $config = (Lancer 'kubectl' @('config', 'view', '-o', 'json')) | ConvertFrom-Json
+  $contextes = @($config.contexts | Where-Object { $_ -and $_.name -eq $Contexte })
+  if ($contextes.Count -ne 1) { throw "kubectl ne connaît pas le cluster « $Contexte ». Dans Docker Desktop : Settings, Kubernetes, « Enable Kubernetes », puis recommencer." }
+  $serveur = "$(@($config.clusters | Where-Object { $_ -and $_.name -eq $contextes[0].context.cluster }) | ForEach-Object { $_.cluster.server })"
+  # Le nom d'un contexte se choisit librement : l'adresse doit aussi être celle de ce PC.
+  $local = $serveur -match '^https://(127\.0\.0\.1|localhost|\[::1\]|kubernetes\.docker\.internal)(:\d+)?/?$'
+  if (($Contexte -ne 'docker-desktop' -or -not $local) -and -not $AutreCluster) {
+    throw "Ce cluster n'est pas celui de Docker Desktop sur ce PC : « $Contexte », $serveur. Rien n'a été fait. Pour y installer Canevif en connaissance de cause, ajouter -Contexte $Contexte -AutreCluster."
+  }
+  Kube @('get', 'nodes', '-o', 'name') -Tolerer | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Kubernetes ne répond pas. Attendre que Docker Desktop l''annonce prêt, puis recommencer.' }
+}
+
+function Ecrire-Fichier([string]$chemin, [string]$texte) { [IO.File]::WriteAllText($chemin, $texte, (New-Object System.Text.UTF8Encoding $false)) }
+function Lire-Etat {
+  $etat = @{ actuelle = ''; avant = '' }
+  if (Test-Path -LiteralPath $fichierEtat) {
+    $lu = Get-Content -LiteralPath $fichierEtat -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($nom in @('actuelle', 'avant')) {
+      $valeur = "$($lu.$nom)"
+      if ($valeur -and $valeur -notmatch '^[0-9A-Za-z._-]+$') { throw "Le fichier $fichierEtat est abîmé." }
+      $etat[$nom] = $valeur
+    }
+  }
+  return $etat
+}
+# D'un seul geste : une coupure laisse l'ancien état ou le nouveau, jamais un fichier à moitié écrit.
+function Ecrire-Etat($etat) {
+  $neuf = "$fichierEtat.neuf"
+  Ecrire-Fichier $neuf ($etat | ConvertTo-Json)
+  if (Test-Path -LiteralPath $fichierEtat) { [IO.File]::Replace($neuf, $fichierEtat, [NullString]::Value) } else { [IO.File]::Move($neuf, $fichierEtat) }
+}
+function Dossier-De([string]$nom) { return Join-Path (Join-Path $racine $nom) 'installation' }
+
+function Verifier-Fichiers {
+  $liste = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') | Where-Object { $_ -match "^[0-9a-f]{64}  ($([regex]::Escape($archive))|kubernetes/.+)`$" })
+  if ($liste.Count -lt 2) { throw 'Le dossier du ZIP est incomplet. Le décompresser de nouveau.' }
+  foreach ($ligne in $liste) {
+    $nom = $ligne.Substring(66)
+    if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $nom) -Algorithm SHA256).Hash -ne $ligne.Substring(0, 64)) { throw "Le fichier $nom a changé. Télécharger de nouveau le ZIP." }
+  }
+  return @($liste | ForEach-Object { $_.Substring(66) } | Where-Object { $_ -like 'kubernetes/*' })
+}
+function Preparer-Dossier([string]$nom, [string[]]$fichiers, [int]$port) {
+  $lieu = Join-Path $racine $nom
+  foreach ($fichier in $fichiers) {
+    $cible = Join-Path $lieu $fichier
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $cible) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $fichier) -Destination $cible -Force
+  }
+  $installation = Dossier-De $nom
+  New-Item -ItemType Directory -Force -Path $installation | Out-Null
+  Ecrire-Fichier (Join-Path $installation 'kustomization.yaml') @"
+# Écrit par canevif-kubernetes.ps1.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: $espace
+resources: [../kubernetes/overlays/docker-desktop]
+components: [../kubernetes/components/adresse]
+images: [{ name: canevif, newName: canevif, newTag: recette-$version }]
+configMapGenerator:
+  - { name: canevif, behavior: merge, literals: ['MONAPP_PUBLIC_ORIGIN=https://localhost:$port'] }
+patches:
+  - { target: { kind: Service, name: monapp }, patch: '- { op: replace, path: /spec/ports/0/port, value: $port }' }
+"@
+}
+
+function Port-Pris([int]$port) {
+  $client = New-Object System.Net.Sockets.TcpClient
+  try { return $client.ConnectAsync('127.0.0.1', $port).Wait(2000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
+}
+# Canevif, et pas un autre programme, répond-il sur ce port ? Son certificat vient du cluster : le PC ne le connaît pas, et rien de secret n'est envoyé.
+function Canevif-Repond([int]$port) {
+  $client = New-Object System.Net.Sockets.TcpClient
+  try {
+    if (-not $client.ConnectAsync('127.0.0.1', $port).Wait(3000)) { return $false }
+    $client.ReceiveTimeout = 5000
+    $flux = New-Object System.Net.Security.SslStream $client.GetStream(), $false, ([System.Net.Security.RemoteCertificateValidationCallback] { $true })
+    $flux.AuthenticateAsClient('localhost', $null, [System.Security.Authentication.SslProtocols]::Tls12, $false)
+    $demande = [Text.Encoding]::ASCII.GetBytes("GET /api/ready HTTP/1.1`r`nHost: localhost:$port`r`nConnection: close`r`n`r`n")
+    $flux.Write($demande, 0, $demande.Length)
+    $lecteur = New-Object System.IO.StreamReader $flux
+    return $lecteur.ReadToEnd().Contains('{"ok":true}')
+  } catch { return $false } finally { $client.Dispose() }
+}
+
+function Charger-Image {
+  Lancer 'docker' @('load', '-i', (Join-Path $PSScriptRoot $archive)) | Out-Null
+  $etiquettes = Lancer 'docker' @('image', 'inspect', '--format', '{{json .Config.Labels}}', $image)
+  if (-not $etiquettes.Contains("`"org.opencontainers.image.revision`":`"$commit`"")) { throw "L'image chargée n'est pas celle de $commit." }
+}
+# Kubernetes de Docker Desktop en mode kind : chaque nœud est un conteneur qui a ses propres images.
+function Charger-Dans-Noeuds([string]$nomImage) {
+  Dire 'Le cluster ne voit pas l''image de ce PC : elle est copiée dans ses nœuds…'
+  $sortie = Join-Path $racine 'image.tar'
+  Lancer 'docker' @('save', '-o', $sortie, $nomImage) | Out-Null
+  try {
+    foreach ($noeud in (Kube @('get', 'nodes', '-o', 'name')) -split "`n") {
+      $noeud = $noeud.Trim() -replace '^node/', ''
+      Lancer 'docker' @('cp', $sortie, "${noeud}:/canevif-image.tar") -Tolerer | Out-Null
+      $copie = $LASTEXITCODE -eq 0
+      if ($copie) { Lancer 'docker' @('exec', $noeud, 'ctr', '-n', 'k8s.io', 'images', 'import', '/canevif-image.tar') -Tolerer | Out-Null; $copie = $LASTEXITCODE -eq 0 }
+      Lancer 'docker' @('exec', $noeud, 'rm', '-f', '/canevif-image.tar') -Tolerer | Out-Null
+      if (-not $copie) { throw "Le nœud $noeud n'accepte pas l'image. Dans Docker Desktop, Settings, Kubernetes, choisir « kubeadm », puis recommencer. Ce changement recrée le cluster et efface ce qu'il contient." }
+    }
+  } finally { Remove-Item -LiteralPath $sortie -ErrorAction SilentlyContinue }
+}
+
+# Pose une version et attend qu'elle serve.
+function Servir([string]$nom) {
+  # Un Job ne se modifie pas. Ceux-ci sont finis ; leurs Secrets restent.
+  Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', '--ignore-not-found') | Out-Null
+  Kube @('apply', '-k', (Dossier-De $nom)) | Out-Null
+  $fin = (Get-Date).AddMinutes(12)
+  $copiee = $false
+  $dit = ''
+  while ($true) {
+    $service = Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')
+    $statut = $service.status
+    $vu = { param($champ) if ($statut.PSObject.Properties[$champ]) { $statut.$champ } else { 0 } }
+    if ((& $vu 'observedGeneration') -eq $service.metadata.generation -and (& $vu 'updatedReplicas') -eq 1 -and (& $vu 'replicas') -eq 1 -and (& $vu 'availableReplicas') -eq 1) { return }
+    $attente = ''
+    foreach ($pod in @((Kube-Objet @('-n', $espace, 'get', 'pods')).items)) {
+      foreach ($liste in @('initContainerStatuses', 'containerStatuses')) {
+        if (-not $pod.status.PSObject.Properties[$liste]) { continue }
+        foreach ($conteneur in @($pod.status.$liste)) {
+          if (-not $conteneur.state.PSObject.Properties['waiting']) { continue }
+          $raison = "$($conteneur.state.waiting.reason)"
+          if ($raison -and @('PodInitializing', 'ContainerCreating') -notcontains $raison) { $attente = "$($pod.metadata.name), $($conteneur.name) : $raison" }
+          if (-not $copiee -and @('ErrImagePull', 'ImagePullBackOff', 'ErrImageNeverPull') -contains $raison -and $conteneur.image -match '^(docker\.io/(library/)?)?canevif:') {
+            Charger-Dans-Noeuds ($conteneur.image -replace '^docker\.io/(library/)?', '')
+            $copiee = $true
+            Kube @('-n', $espace, 'delete', 'pod', $pod.metadata.name, '--ignore-not-found') | Out-Null
+          }
+        }
+      }
+    }
+    if ($attente -and $attente -ne $dit) { Dire "  $attente"; $dit = $attente }
+    if ((Get-Date) -gt $fin) {
+      $journal = Kube @('-n', $espace, 'logs', 'deployment/monapp', '--all-containers', '--tail=15') -Tolerer
+      throw "Canevif ne démarre pas. $attente`n$journal"
+    }
+    Start-Sleep -Seconds 3
+  }
+}
+
+function Port-De([string]$nom) {
+  if ((Get-Content -LiteralPath (Join-Path (Dossier-De $nom) 'kustomization.yaml') -Raw -Encoding UTF8) -match 'https://localhost:(\d+)') { return [int]$Matches[1] }
+  throw "Le dossier de la version $nom est abîmé."
+}
+function Montrer([string]$nom) {
+  $port = Port-De $nom
+  for ($i = 0; $i -lt 15; $i++) {
+    if (Canevif-Repond $port) {
+      Dire "Canevif est prêt : https://localhost:$port"
+      Dire 'Le navigateur avertit que le certificat est inconnu : il a été fabriqué sur ce PC. Choisir « Avancé », puis continuer.'
+      return
+    }
+    Start-Sleep -Seconds 2
+  }
+  Dire "Canevif tourne, mais Docker Desktop n'ouvre pas le port $port. L'ouvrir ainsi, et garder cette fenêtre ouverte :"
+  Dire "  kubectl --context $Contexte -n $espace port-forward service/monapp ${port}:$port"
+  Dire "puis aller à https://localhost:$port"
+}
+# Une copie relue de la base, dans le volume des sauvegardes du cluster. Sans elle, rien ne change.
+function Sauvegarder {
+  $nom = 'sauvegarde-' + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
+  Dire 'Sauvegarde de la base…'
+  Kube @('-n', $espace, 'create', 'job', $nom, '--from=cronjob/monapp-postgres-sauvegarde') | Out-Null
+  Kube @('-n', $espace, 'wait', '--for=condition=complete', "job/$nom", '--timeout=600s') -Tolerer | Out-Null
+  $reussie = $LASTEXITCODE -eq 0
+  $journal = Kube @('-n', $espace, 'logs', "job/$nom", '--tail=5') -Tolerer
+  Kube @('-n', $espace, 'delete', 'job', $nom, '--ignore-not-found') | Out-Null
+  if (-not $reussie) { throw "La sauvegarde a échoué, rien n'a changé. $journal" }
+  Dire "  $journal"
+}
+function En-Place { return [bool](Kube-Objet @('-n', $espace, 'get', 'deployment', 'monapp')) }
+
+function Installer {
+  if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Le port doit être compris entre 1024 et 65535.' }
+  $fichiers = Verifier-Fichiers
+  $etat = Lire-Etat
+  $enPlace = En-Place
+  if ($enPlace -and -not $etat.actuelle) { throw "Un Canevif tourne déjà dans l'espace « $espace », sans avoir été installé par ce script sur ce compte Windows. Rien n'a été fait." }
+  $choisi = $Port
+  if (-not $portDonne -and $etat.actuelle) { $choisi = Port-De $etat.actuelle }
+  $service = Kube-Objet @('-n', $espace, 'get', 'service', 'monapp')
+  if (-not ($service -and $service.spec.ports[0].port -eq $choisi) -and (Port-Pris $choisi)) {
+    throw "Le port $choisi est déjà pris, sans doute par l'installation de canevif.ps1. Rien n'a été fait. Choisir un autre port : ajouter -Port $($choisi + 1)."
+  }
+  New-Item -ItemType Directory -Force -Path $racine | Out-Null
+  Dire 'Vérification et chargement de Canevif…'
+  Charger-Image
+  # Le nom porte la version et le port : relancer la même commande ne change rien.
+  $nom = "$version-$choisi"
+  Preparer-Dossier $nom $fichiers $choisi
+  if ($enPlace) { Sauvegarder }
+  Dire 'Installation. La première fois, l''image de PostgreSQL se télécharge : cela peut prendre quelques minutes…'
+  # Avant de poser : si le script est coupé ici, la même commande reprend, et -Retour connaît déjà la version d'avant.
+  $quittee = $etat.actuelle
+  $plusAvant = $etat.avant
+  if ($quittee -and $quittee -ne $nom) { $etat.avant = $quittee }
+  $etat.actuelle = $nom
+  Ecrire-Etat $etat
+  try { Servir $nom }
+  catch {
+    if (-not $enPlace -or -not $quittee -or $quittee -eq $nom) { throw }
+    $raison = "$_"
+    Dire 'Cette version ne démarre pas : retour à celle d''avant…'
+    Servir $quittee
+    $etat.actuelle = $quittee; $etat.avant = $plusAvant
+    Ecrire-Etat $etat
+    throw "La version d'avant sert de nouveau, avec ses données. $raison"
+  }
+  Montrer $nom
+  if (-not $enPlace) {
+    Dire 'Y créer votre compte, puis lui confier l''administration générale :'
+    Dire '  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur VOTRE-ADRESSE'
+  }
+}
+
+function Revenir {
+  $etat = Lire-Etat
+  if (-not $etat.actuelle -or -not $etat.avant -or -not (En-Place)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
+  Port-De $etat.avant | Out-Null
+  Sauvegarder
+  $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle
+  Ecrire-Etat $etat
+  Servir $etat.actuelle
+  Dire 'Version d''avant relancée, avec les données d''aujourd''hui.'
+  Montrer $etat.actuelle
+}
+
+function Desinstaller {
+  $etiquettes = 'app.kubernetes.io/name in (monapp,monapp-postgres,monapp-postgres-sauvegarde,canevif-cles,canevif)'
+  Kube @('-n', $espace, 'delete', 'deployment,statefulset,cronjob,job,service,networkpolicy,configmap,rolebinding,role,serviceaccount', '-l', $etiquettes, '--wait=true') | Out-Null
+  Dire 'Canevif est retiré du cluster. Ses données et ses mots de passe y restent : relancer le script sans option les reprend.'
+}
+
+$verrou = New-Object System.Threading.Mutex $false, 'Local\Canevif-Kubernetes'
+$tenu = $false
+$code = 0
+try {
+  try { $tenu = $verrou.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $tenu = $true }
+  if (-not $tenu) { throw 'Ce script tourne déjà dans une autre fenêtre.' }
+  Verifier-Cluster
+  if ($Retour) { Revenir }
+  elseif ($Desinstaller) { Desinstaller }
+  elseif ($Administrateur) {
+    if ($Administrateur -notmatch '^[^\s"@]+@[^\s"@]+$') { throw 'Donner l''adresse e-mail du compte.' }
+    Dire "Administration générale confiée à : $(Kube @('-n', $espace, 'exec', 'deployment/monapp', '-c', 'monapp', '--', 'node', 'server/manage-accounts.mjs', 'administrator', '--email', $Administrateur, '--add'))"
+    Dire 'Recharger la page : « Administration générale » apparaît dans la colonne de gauche de l''accueil.'
+  } else { Installer }
+} catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }
+finally { if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
+exit $code

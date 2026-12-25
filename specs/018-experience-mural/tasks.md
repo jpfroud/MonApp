@@ -184,6 +184,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T90 Lot 75 : une icône ou un émoji recadré reste net et garde sa couleur
 - [x] T91 Lot 76 : Canevif sert le HTTPS lui-même, l’installation Windows n’utilise plus Caddy
 - [ ] T92 Lot 77 : frappe jamais détournée, vues privées, suite reliée au clavier ; retours sur la huitième préversion
+- [x] T93 Lot 78 : une base Kubernetes commune, des surcouches OpenShift et Docker Desktop, un script Windows
 
 ## Clôture
 

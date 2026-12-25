@@ -1,2 +1,2 @@
-# Montés tels quels dans des conteneurs Linux : un clone sous Windows ne doit pas changer leurs fins de ligne.
-openshift/postgres/* text eol=lf
+# Montés ou lus tels quels dans des conteneurs Linux : un clone sous Windows ne doit pas changer leurs fins de ligne.
+kubernetes/** text eol=lf

@@ -15,7 +15,7 @@ services:
     entrypoint: ["bash", "/cles.sh"]
     tmpfs: [/tmp]
     volumes:
-      - ./openshift/postgres/cles.sh:/cles.sh:ro
+      - ./kubernetes/base/postgres/cles.sh:/cles.sh:ro
       - postgres-cles:/cles/base
       - sauvegardes:/cles/sauvegardes
       - schema-cles:/cles/schema
@@ -40,11 +40,11 @@ services:
     volumes:
       - postgres-data:/var/lib/pgsql/data
       - postgres-cles:/run/canevif-postgres:ro
-      - ./openshift/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
-      - ./openshift/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
-      - ./openshift/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
-      - ./openshift/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
-      - ./openshift/postgres/restaurer.sh:/outils/restaurer.sh:ro
+      - ./kubernetes/base/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
+      - ./kubernetes/base/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
+      - ./kubernetes/base/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
+      - ./kubernetes/base/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
+      - ./kubernetes/base/postgres/restaurer.sh:/outils/restaurer.sh:ro
       - sauvegardes:/sauvegardes
     healthcheck:
       # Pendant sa préparation, l’image n’écoute que sur sa prise locale : l’adresse prouve que le service est ouvert.

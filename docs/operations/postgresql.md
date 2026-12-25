@@ -27,7 +27,7 @@ Prévoir 2 Gio libres pour Docker. `MONAPP_BOARD_DESKS=1` réduit la mémoire de
 
 ## OpenShift
 
-Le rendu est **obligatoire** et s’applique **en dernier**, après ceux du SSO et de l’IA. Sans lui, Canevif refuse de démarrer et le dit.
+PostgreSQL fait partie de la [base Kubernetes](../../kubernetes/README.md) : rien à ajouter. Un Job fabrique les mots de passe. Pour les créer soi-même, avant d’installer :
 
 ```bash
 # Une fois : trois mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
@@ -38,31 +38,47 @@ openssl rand -hex 32 | tr -d '\n' > "$dossier/backup-password"
 oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$dossier/owner-password" --from-file="$dossier/service-password" \
   --from-file="$dossier/backup-password"
 rm "$dossier"/*-password
-
-node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 50Gi --memory 4Gi \
-  < monapp-resources.json > monapp-postgres-resources.json
-oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f monapp-postgres-resources.json
 ```
 
-Ce que le rendu ajoute :
+Taille et mémoire de la base, dans votre copie d’`exemple/` :
+
+```yaml
+patches:
+  - target: { kind: PersistentVolumeClaim, name: monapp-postgres }
+    patch: '- { op: replace, path: /spec/resources/requests/storage, value: 50Gi }'
+  - target: { kind: StatefulSet, name: monapp-postgres }
+    patch: |
+      - { op: replace, path: /spec/template/spec/containers/0/resources/requests/memory, value: 4Gi }
+      - { op: replace, path: /spec/template/spec/containers/0/resources/limits/memory, value: 4Gi }
+```
+
+Ce que la base Kubernetes contient :
 
 | Ressource | Rôle |
 |---|---|
 | StatefulSet `monapp-postgres`, un pod | Jamais deux PostgreSQL sur le même volume. Image figée par empreinte, UID du projet, racine en lecture seule |
 | Volume `monapp-postgres` | Les données. Distinct de `monapp-data`, qui garde la clé des liens visiteurs |
-| Service interne et certificat | Le certificat et son autorité viennent du cluster (« service serving certificates ») |
+| Service interne et certificat | Sur OpenShift, le certificat et son autorité viennent du cluster (« service serving certificates ») ; ailleurs, le Job les fabrique |
 | Règles réseau | Canevif et la sauvegarde joignent la base, personne d’autre ; la base ne joint personne |
-| Tâche `monapp-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. `--backup-size`, `--backup-schedule`, `--backup-days`, ou `--without-backup` |
+| Tâche `monapp-postgres-sauvegarde` et son volume | Une archive chaque nuit à 2 h 17 UTC, relue en entier, gardée 14 jours. Son compte, `canevif_sauvegarde`, lit toute la base et n’y écrit pas. Heure et durée se changent par un patch ; la pièce `sans-sauvegarde` la retire |
 | Init `schema` du pod Canevif | Installe l’étape de schéma qui manque, avec le compte propriétaire. Le service ne voit pas ce mot de passe |
 
 **Avec une base que l’organisation fournit**, aucun PostgreSQL n’est déployé :
 
-```bash
-node openshift/render-postgres.mjs --secret-name canevif-base --host pg.exemple.ch --port 5432 --database canevif \
-  --service-user canevif --owner-user canevif_proprietaire --ca-config-map autorite-base < monapp-resources.json > monapp-postgres-resources.json
+```yaml
+components: [../components/base-fournie, ../components/adresse]
+patches:
+  - target: { kind: Deployment, name: monapp }
+    patch: |
+      - op: replace
+        path: /spec/template/spec/initContainers/0/env/0/value
+        value: postgres://canevif_proprietaire@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: postgres://canevif@pg.exemple.ch:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/monapp
 ```
 
-`autorite-base` contient `ca.crt`. Si un rendu précédent a posé une règle de sortie, ajouter `--egress-to 10.0.0.8/32:5432`. L’équipe des bases prépare :
+Créer le Secret `canevif-base` avec `owner-password` et `service-password`, et la ConfigMap `autorite-base` avec `ca.crt`. Avec `sortie-fermee`, y ajouter l’adresse de la base. L’équipe des bases prépare :
 
 ```sql
 CREATE ROLE canevif_proprietaire LOGIN PASSWORD '…';
@@ -151,7 +167,7 @@ set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les dro
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Le rendu planifie aussi une archive par nuit, dans le volume `monapp-postgres-sauvegarde`. Dans un Secret d’avant ce compte, ajouter `backup-password` avant d’appliquer le rendu : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. Une archive se fait aussi chaque nuit, dans le volume `monapp-postgres-sauvegarde`. Dans un Secret d’avant ce compte, [ajouter `backup-password`](../../kubernetes/README.md#reprendre-une-installation-faite-avec-les-anciens-rendus) avant d’appliquer : sinon PostgreSQL ne redémarre pas. **Elle reste dans le cluster** : la perte du stockage emporterait la base et ses archives. La copier ailleurs, chiffrée, revient à l’exploitation ; la fréquence et la durée sont à décider par le propriétaire. Vérifier qu’elle a lieu, et en demander une tout de suite :
 
 ```bash
 oc get cronjob/monapp-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
@@ -213,7 +229,7 @@ oc patch deployment/monapp --type=json -p '[{"op":"replace","path":"/spec/templa
 - **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
 - **Changer un mot de passe** : modifier le Secret, redémarrer `monapp-postgres`, puis `monapp`.
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
-- **Image de PostgreSQL** : l’empreinte se change dans `openshift/render-postgres.mjs` et `compose.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
+- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/` et `compose.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
 
 ## Changer le schéma
 

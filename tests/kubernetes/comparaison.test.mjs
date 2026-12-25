@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compare, modes } from './comparaison.mjs';
+
+// Le rendu d’avant Kustomize (scripts retirés, sorties gelées dans avant/) contre celui d’aujourd’hui. Toute différence est voulue, et écrite ici.
+const pod = 'Deployment/monapp.spec.template.spec';
+const wanted = [
+  ['Les mots de passe et le certificat se fabriquent dans le cluster', /^(?:Job|Role|RoleBinding|ServiceAccount|NetworkPolicy|ConfigMap)\/canevif-cles(?:-script)?[.]/u],
+  ['Les textes montés sont rangés à part et étiquetés autrement', /^ConfigMap\/monapp-postgres(?:-sauvegarde)?[.](?:metadata[.]labels|apiVersion|kind|metadata[.]name|data[.](?:sauvegarder[.]sh|canevif[.]conf))/u],
+  ['Un nom par contenu remplace l’empreinte écrite sur le pod', /^StatefulSet\/monapp-postgres.*annotations[.]canevif\/reglages$/u],
+  ['Un volume déjà au bon groupe n’est pas relu à chaque démarrage', new RegExp(`^${pod}[.]securityContext[.]fsGroupChangePolicy$`, 'u')],
+  ['Les noms du cluster se demandent là où Kubernetes ou OpenShift les tient', /^NetworkPolicy\/(?:monapp-postgres-sauvegarde|monapp-egress|monapp-schema)[.]spec[.]egress\[0\]/u],
+  ['Valeur par défaut du serveur, inutile à écrire', /env\[MONAPP_OIDC_AUTO_LOGIN\]/u, ['sso']],
+  ['Le Secret ne contient que la clé : le monter entier sert aussi aux en-têtes', new RegExp(`^${pod}[.]volumes\\[canevif-ai\\][.]secret[.]items`, 'u'), ['ia']],
+  ['La sortie vers l’IA s’ajoute après la base ; le port des pods est ouvert d’avance entre eux', /^NetworkPolicy\/monapp-egress[.]spec[.]egress\[[123]\]/u, ['ia']],
+  ['Le programme des appels est un fichier monté, plus un texte recopié dans le manifeste', /^ConfigMap\/canevif-appels[.]|initContainers\[call-(?:socket-init|wait)\][.](?:args|command|volumeMounts\[\/run\/canevif-appels\]|env\[MONAPP_RELAY_RECOVERY\])|volumes\[call-init\]/u, ['appels', 'appels-reprise']],
+  ['Une variable de plus, sans effet quand la base est ailleurs', /env\[CANEVIF_PROJET\]/u, ['base-fournie']],
+  ['Le Job de schéma a un nom fixe', /^Job\/monapp-schema(?:-[a-f0-9]{12})?[.]/u, ['plusieurs-pods']],
+  ['Sans OpenShift, l’autorité de la base est dans le même Secret que son certificat', /volumes\[canevif-postgres-ca\][.](?:configMap|secret)[.]/u, ['kubernetes']],
+];
+
+const used = new Set();
+for (const mode of Object.keys(modes)) {
+  test(`${mode} : rien ne change sans raison écrite`, () => {
+    const unexpected = compare(mode).filter(([path]) => {
+      const found = wanted.find(([, pattern, only]) => pattern.test(path) && (!only || only.includes(mode)));
+      if (found) used.add(found[0]);
+      return !found;
+    });
+    assert.deepEqual(unexpected, []);
+  });
+}
+test('chaque raison sert encore', () => assert.deepEqual(wanted.map(([reason]) => reason).filter(reason => !used.has(reason)), []));

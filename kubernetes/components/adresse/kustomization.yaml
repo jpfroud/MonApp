@@ -1,0 +1,27 @@
+# Recopie MONAPP_PUBLIC_ORIGIN partout où il faut son nom : l’adresse ne s’écrit qu’une fois. À lister dans la dernière surcouche, celle qui la choisit.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  # Avec une adresse publique, Canevif refuse tout autre nom : les sondes doivent le porter.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: monapp }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: monapp
+                startupProbe: { httpGet: { httpHeaders: [{ name: Host, value: a-remplir }] } }
+                readinessProbe: { httpGet: { httpHeaders: [{ name: Host, value: a-remplir }] } }
+                livenessProbe: { httpGet: { httpHeaders: [{ name: Host, value: a-remplir }] } }
+replacements:
+  - source: { kind: ConfigMap, name: canevif, fieldPath: data.MONAPP_PUBLIC_ORIGIN, options: { delimiter: /, index: 2 } }
+    targets:
+      - select: { kind: Deployment, name: monapp }
+        fieldPaths:
+          - spec.template.spec.containers.[name=monapp].startupProbe.httpGet.httpHeaders.[name=Host].value
+          - spec.template.spec.containers.[name=monapp].readinessProbe.httpGet.httpHeaders.[name=Host].value
+          - spec.template.spec.containers.[name=monapp].livenessProbe.httpGet.httpHeaders.[name=Host].value
+      - { select: { kind: Route, name: monapp }, fieldPaths: [spec.host] }
+      - { select: { kind: Ingress, name: monapp }, fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0] }
