@@ -30,6 +30,13 @@ export async function openPdf(browser, bytes) {
     });
     return {
       pages,
+      /** Textes que le lecteur sait chercher et copier : leurs mots, et leur place dans l’unité du PDF, du haut de la page. */
+      texts: number => page.evaluate(async number => {
+        const sheet = await window.reader.getPage(number);
+        const { height } = sheet.getViewport({ scale: 1 });
+        return (await sheet.getTextContent()).items.filter(({ str }) => str.trim())
+          .map(({ str, transform, width }) => ({ text: str, x: transform[4], y: height - transform[5], width }));
+      }, number),
       /** Couleurs lues sur la page affichée à `scale`, en des points donnés dans l’unité du PDF. */
       colors: (number, points, scale = 1) => page.evaluate(async ({ number, points, scale }) => {
         const sheet = await window.reader.getPage(number);

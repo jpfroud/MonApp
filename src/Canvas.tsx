@@ -62,6 +62,7 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
+import { hidesTexts, recordTexts, textBox, textInside, type PageText } from './pdf-text';
 import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon, wholeIconPlace } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
@@ -2424,7 +2425,9 @@ export type BoardImageLook = { scale?: number; fill?: string | null; ink?: strin
   /** Tableaux dynamiques à dessiner en vue « Colonnes ». */
   lanes?: ReadonlySet<string>;
   /** Rend à part les icônes que rien ne recouvre, pour un format qui sait les tracer. Le choix, noté ici, vaut pour toutes les images d’un même export. */
-  iconsApart?: IconsApart };
+  iconsApart?: IconsApart;
+  /** Rend aussi les textes lisibles sur l’image, pour un format où ils se cherchent. */
+  textsApart?: boolean };
 type IconsApart = Map<readonly BoardObject[], Promise<ReadonlyMap<string, PageIcon>>>;
 
 /** Au-delà, les icônes suivantes restent dans l’image de la page. */
@@ -2460,9 +2463,15 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
   return apart;
 }
 
+/** Ce que chaque objet du tableau peut cacher aux objets d’avant, dans l’ordre du dessin. */
+function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>, backgrounds?: ReadonlyMap<string, string>) {
+  return lanesLast(orderObjects([...objects]), lanes).map(object => ({ id: object.id,
+    hides: hidesTexts(object, exportedObjectBounds(object, indexed, lanes), backgrounds?.has(object.id)) }));
+}
+
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, iconsApart: separate }: BoardImageLook = {}) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, iconsApart: separate, textsApart }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error(t('La zone d’export doit avoir une largeur et une hauteur positives.'));
   }
@@ -2502,6 +2511,10 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
     context.clip();
   }
+  const recorded = textsApart ? recordTexts(context, bounds, scale) : undefined;
+  const above = recorded ? textCovers(objects, indexed, lanes, textBackgrounds) : [];
+  const ranks = new Map(above.map(({ id }, rank) => [id, rank]));
+  const texts: PageText[] = [];
   // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
   const areas = paintedAreas(objects);
   for (const object of lanesLast(orderObjects(visible), lanes)) {
@@ -2511,11 +2524,16 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     if (!table?.lanes) drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, page), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
     if (table) drawExportedTable(context, table, paperUnderName(object, areas, page), object.opacity);
+    for (const text of recorded?.take() ?? []) {
+      if (!textInside(text, bounds)) continue;
+      const box = textBox(text), rank = ranks.get(object.id) ?? -1;
+      if (!above.some(({ hides }, index) => index > rank && hides?.(box))) texts.push(text);
+    }
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
   canvas.width = canvas.height = 0;
   if (image?.type !== type) throw new Error(t('L’export d’image a échoué.'));
-  return { image, width, height, ...(apart?.size && { icons: visible.flatMap(({ id }) => {
+  return { image, width, height, ...(texts.length && { texts }), ...(apart?.size && { icons: visible.flatMap(({ id }) => {
     const icon = apart.get(id);
     // Une icône voisine de la page n’entre pas dans le fichier.
     return icon && intersects(icon.clip ?? { x: icon.x, y: icon.y, width: icon.side, height: icon.side }, bounds) ? [icon] : [];
@@ -2530,7 +2548,7 @@ export async function renderBoardImage(objects: BoardObject[], formats?: Readonl
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[] }> {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[]; texts?: readonly PageText[] }> {
   return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look);
 }
 

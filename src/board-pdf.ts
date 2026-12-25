@@ -1,5 +1,6 @@
 import type { BoardObject } from './model';
 import type { PageIcon } from './icon-library/pdf-icons.ts';
+import type { PageText, WideFont } from './pdf-text.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameBox } from '../server/frame-appearance.mjs';
@@ -11,7 +12,7 @@ type PageRenderer = (
   area: PageArea,
   referenceScene: readonly BoardObject[],
   maxSide: number,
-) => Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[] }>;
+) => Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[]; texts?: readonly PageText[] }>;
 export type PdfProgress = (done: number, total: number) => void;
 type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
@@ -90,10 +91,12 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
     const page = layouts[index];
     let ratio = 0;
     const icons = new Map<string, PageIcon>();
+    const texts: PageText[] = [];
     for (const [position, tile] of page.tiles.entries()) {
       progress?.(done++, total);
-      const { image, width, height, icons: apart = [] } = await render(tile.area, Math.max(tile.width, tile.height));
+      const { image, width, height, icons: apart = [], texts: written = [] } = await render(tile.area, Math.max(tile.width, tile.height));
       for (const icon of apart) icons.set(icon.id, icon);
+      texts.push(...written);
       if (image.type !== 'image/jpeg' || image.size === 0 ||
         !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(t('Le rendu d’une page PDF est indisponible.'));
@@ -119,6 +122,11 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
       pdf!.addImage(new Uint8Array(await image.arrayBuffer()), 'JPEG', place.x * ratio, place.y * ratio,
         place.width * ratio, place.height * ratio, `page-${index}-${position}`, 'NONE');
     }
+    if (texts.length) {
+      const { drawPdfTexts, needsWideFont } = await import('./pdf-text.ts');
+      const { area } = pages[index];
+      drawPdfTexts(pdf!, texts, area, pdf!.internal.pageSize.getWidth() / area.w, needsWideFont(texts) ? await wideFont() : undefined);
+    }
     // Par-dessus toutes les images de la page : une icône peut en chevaucher plusieurs.
     if (icons.size) {
       const { drawPdfIcons } = await import('./icon-library/pdf-icons.ts');
@@ -127,4 +135,13 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
     }
   }
   return pdf!.output('blob');
+}
+
+/** Une police de plus seulement quand un texte l’exige. Sans elle, le fichier part quand même : l’image montre tout. */
+async function wideFont(): Promise<WideFont | undefined> {
+  try {
+    const { documentFont, knownCharacter, selectDocumentFont } = await import('./board-document-pdf.ts');
+    const font = await documentFont(AbortSignal.timeout(10_000));
+    return { select: pdf => selectDocumentFont(pdf, font), keeps: knownCharacter };
+  } catch { return undefined; }
 }

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { renderBoardPdf } from '../../src/board-pdf.ts';
+import { hidesTexts, recordTexts, textBox, textInside } from '../../src/pdf-text.ts';
+
+const jpeg = new Blob([Uint8Array.of(255, 216, 255, 192, 0, 17, 8, 0, 100, 0, 200, 3, 1, 17, 0, 2, 17, 0, 3, 17, 0, 255, 217)], { type: 'image/jpeg' });
+const line = (text, x = 10, y = 20, fields) => ({ text, x, y, width: 60, size: 12, angle: 0, ...fields });
+const box = (x, y, width, height) => ({ x, y, width, height });
+
+test('a drawn line keeps its place on the board, whatever its alignment, its rotation and the picture’s scale', () => {
+  const drawn = [];
+  const context = { font: '650 12px sans-serif', textAlign: 'left', textBaseline: 'alphabetic', globalAlpha: 1, transform: { a: 2, b: 0, c: 0, d: 2, e: 200, f: 100 },
+    fillText: (...parts) => drawn.push(parts), measureText: text => ({ width: text.length * 10 }), getTransform() { return this.transform; } };
+  const recorded = recordTexts(context, { x: -100, y: -50 }, 2);
+  context.fillText('Idée', 5, 7);
+  context.textAlign = 'center';
+  context.fillText('Idée', 5, 7, 20);
+  context.transform = { a: 0, b: 4, c: -4, d: 0, e: 200, f: 100 };
+  context.textAlign = 'left';
+  context.fillText('Idée', 0, 0);
+  context.fillText('   ', 0, 0);
+  context.globalAlpha = 0;
+  context.fillText('Invisible', 0, 0);
+  assert.equal(drawn.length, 5);
+  assert.deepEqual(recorded.take(), [line('Idée', 5, 7, { width: 40 }), line('Idée', -5, 7, { width: 20 }), line('Idée', 0, 0, { width: 80, size: 24, angle: 90 })]);
+  assert.deepEqual(recorded.take(), []);
+});
+
+test('what an object covers is not written in the file', () => {
+  const text = textBox(line('Secret')), outline = box(0, 0, 200, 100);
+  const hides = (fields, background) => Boolean(hidesTexts({ id: 'a', x: 0, y: 0, w: 200, h: 100, ...fields }, outline, background)?.(text));
+  for (const type of ['sticky', 'rect', 'image', 'table', 'frame']) assert.equal(hides({ type }), true, type);
+  assert.equal(hides({ type: 'text' }), false);
+  assert.equal(hides({ type: 'text' }, true), true, 'un texte posé sur un fond');
+  assert.equal(hides({ type: 'rect', fill: '#ffffff00' }), false);
+  assert.equal(hides({ type: 'image', fill: '#ffffff00' }), true, 'une image sans fond');
+  assert.equal(hides({ type: 'rect', opacity: 0 }), false);
+  assert.equal(hides({ type: 'connector' }), false);
+  const stroke = (points, fields) => hides({ type: 'pen', strokeWidth: 4, points, ...fields });
+  assert.equal(stroke([{ x: 0, y: 16 }, { x: 200, y: 16 }]), true, 'rayé');
+  assert.equal(stroke([{ x: 0, y: 40 }, { x: 200, y: 40 }]), false, 'souligné');
+  assert.equal(stroke([{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 0, y: 100 }, { x: 0, y: 0 }]), false, 'entouré');
+  assert.equal(stroke([{ x: 0, y: 16 }, { x: 200, y: 16 }], { opacity: 0.4 }), false, 'surligné');
+  assert.equal(textInside(line('Secret'), box(0, 0, 40, 40)), false);
+  assert.equal(textInside(line('Secret'), box(40, 0, 40, 40)), true);
+});
+
+test('the text of a page is searchable in place, and characters no font knows never spoil it', async () => {
+  const texts = [line('L’été, cœur à 5 €'), line('Привет', 10, 60), line('Go 🚀 日本', 10, 90)];
+  const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 200, h: 100 }, async () => ({ image: jpeg, width: 200, height: 100, texts }));
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const page = await (await getDocument({ data: new Uint8Array(await pdf.arrayBuffer()), verbosity: 0 }).promise).getPage(1);
+  const items = (await page.getTextContent()).items.filter(({ str }) => str.trim());
+  // Node n’a pas de serveur pour la police large : les lettres courantes restent, le reste ne casse rien.
+  assert.deepEqual(items.map(({ str }) => str.trim()), ['L’été, cœur à 5 €', 'Go']);
+  const [{ transform, width }] = items, { width: sheet, height } = page.getViewport({ scale: 1 }), scale = sheet / 200;
+  assert.ok(Math.abs(transform[4] - 10 * scale) < 0.1 && Math.abs(height - transform[5] - 20 * scale) < 0.1, JSON.stringify(transform));
+  // jsPDF mesure « œ » un peu trop étroit : le reste tombe juste.
+  assert.ok(Math.abs(width - 60 * scale) < 3, `${width}`);
+});
