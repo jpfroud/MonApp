@@ -74,5 +74,5 @@ Chromium sans carte graphique, avant puis après.
 ## Contrôles
 
 - Essais : `canvas-sticky-text-scale` et `canvas-selection-stretch` (deux personnes, Maj, côté, liaison, téléphone, formats), plus les essais unitaires de composition, d'échelle, de mouvement et de conversion.
-- Une série large sur Chromium : 133 fichiers, 774 essais réussis. Les échecs dus au lot sont corrigés ; deux restent, déjà présents sur la branche distante avant ce lot : `canvas-sticky-sketch` et `canvas-sticky-sequence-input` (au toucher). Ils viennent du recadrage de la note suivante introduit par `d6494598` (lot 79).
+- Une série large sur Chromium : 133 fichiers, 774 essais réussis. Les échecs dus au lot sont corrigés ; deux restent, déjà présents sur la branche distante avant ce lot : `canvas-sticky-sketch` et `canvas-sticky-sequence-input` (au toucher). Ils viennent du recadrage de la note suivante introduit par `d6494598` (lot 79), qui les corrige avec le lot 77.
 - Deux relectures indépendantes, aucun point bloquant ; points importants corrigés, sauf la police système de Mac et Windows, à regarder sur ces machines.
