@@ -41,10 +41,20 @@ const storageOf = ({ storage }: LastViewPlace) => storage === 'local' ? window.l
 /** Vues effacées par un départ : la page qui se ferme ne doit pas les réécrire. */
 const forgotten = new Set<string>();
 
+/** Dernier contenu écrit par cet onglet, pour le reconnaître s’il croise un départ. */
+const written = new Map<string, string>();
+
+/**
+ * À appeler à chaque ouverture d’un tableau, même si un lien décide de la vue : la place existe alors dans le navigateur,
+ * et sa disparition dit plus tard à cet onglet que le compte a été quitté ailleurs, même sans aucune vue à effacer.
+ */
 export function readLastView(place: LastViewPlace, boardId: string): BoardView | undefined {
   forgotten.delete(place.key);
   try {
-    const views = parseLastViews(storageOf(place).getItem(place.key));
+    const storage = storageOf(place);
+    const raw = storage.getItem(place.key);
+    if (raw === null) storage.setItem(place.key, '{}');
+    const views = parseLastViews(raw);
     if (!Object.hasOwn(views, boardId)) return;
     const [x, y, zoom] = views[boardId];
     return { x, y, zoom };
@@ -55,13 +65,26 @@ function saveLastView(place: LastViewPlace, boardId: string, view: BoardView) {
   if (forgotten.has(place.key)) return;
   try {
     const storage = storageOf(place);
-    storage.setItem(place.key, JSON.stringify(addLastView(parseLastViews(storage.getItem(place.key)), boardId, view, Date.now())));
+    const raw = storage.getItem(place.key);
+    if (raw === null) { forgotten.add(place.key); return; }
+    const next = JSON.stringify(addLastView(parseLastViews(raw), boardId, view, Date.now()));
+    written.set(place.key, next);
+    storage.setItem(place.key, next);
   } catch { /* Sans stockage, le tableau s’ouvre sur sa vue de départ. */ }
 }
 
 export function forgetLastViews(place: LastViewPlace) {
   forgotten.add(place.key);
   try { storageOf(place).removeItem(place.key); } catch { /* Rien à effacer. */ }
+}
+
+/** Le compte a été quitté dans un autre onglet. Une vue écrite ici au même instant, avant d’en être averti, s’efface aussi. */
+function leftElsewhere(place: LastViewPlace) {
+  forgotten.add(place.key);
+  try {
+    const storage = storageOf(place), raw = storage.getItem(place.key);
+    if (raw !== null && raw === written.get(place.key)) storage.removeItem(place.key);
+  } catch { /* Rien à effacer. */ }
 }
 
 /**
@@ -95,9 +118,9 @@ export function useLastView({ storage, key }: LastViewPlace, boardId: string | u
     window.addEventListener('pagehide', flush, { signal: controller.signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }, { signal: controller.signal });
     // Une déconnexion dans un autre onglet efface les vues : celui-ci ne doit pas les réécrire.
-    window.addEventListener('storage', event => { if (event.key === key && event.newValue === null) forgotten.add(key); }, { signal: controller.signal });
+    window.addEventListener('storage', event => { if (event.key === key && event.newValue === null) leftElsewhere({ storage, key }); }, { signal: controller.signal });
     return () => { controller.abort(); flush(); };
-  }, [flush, key]);
+  }, [flush, key, storage]);
 
   return useCallback((view: BoardView) => {
     if (!moved.current || isPaused.current) return;

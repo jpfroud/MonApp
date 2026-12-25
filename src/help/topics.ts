@@ -176,6 +176,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('Relier deux objets'), lines: [
           t('Sélectionnez un objet, puis tirez un des quatre points qui l’entourent jusqu’à un autre objet.'),
           t('Lâché dans le vide, le trait propose de créer l’objet qui manque.'),
+          t('Un clic sur un de ces points crée le même objet, vide, de ce côté, déjà relié. Au clavier : `Alt` + `Maj` et une flèche.'),
           t('Maintenez `C` et glissez d’un objet à l’autre pour en relier plusieurs à la suite.'),
           t('Sur un tableau, lâchez le trait dans une cellule : il la suit quand les lignes et les colonnes changent. Sur un point du bord, il tient le tableau entier.'),
           t('Une zone, un objet verrouillé ou une idée de carte mentale n’ont pas ces points. Ailleurs, vérifiez « Points de connexion », en bas de « Formes et connecteurs ».'),

@@ -204,7 +204,7 @@ test('a Shift-selected pair of mind-map nodes receives complete scalar styling w
       revision += 2;
       await expect.poll(board.read).toEqual({ revision, objects });
     }
-    expect(writes).toHaveLength((history.length - 1) * 3);
+    await expect.poll(() => writes.length).toBe((history.length - 1) * 3);
     for (const packet of writes) {
       expect(packet.type).toBe('op-batch');
       expect(packet.operations).toHaveLength(2);
@@ -487,7 +487,8 @@ test('a prior server receives the common controls as one ordinary operation per 
   await expect.poll(board.read).toEqual({ revision: before.revision + 4, objects: before.objects });
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(board.read).toEqual({ revision: before.revision + 6, objects: changed });
-  expect(writes.map(packet => packet.type)).toEqual(Array(6).fill('op'));
+  // Playwright peut annoncer un envoi après que le serveur l’a appliqué.
+  await expect.poll(() => writes.map(packet => packet.type)).toEqual(Array(6).fill('op'));
   expect(writes.some(({ op }) => op.expectedFrameLayout?.mindMapStyle)).toBe(false);
 });
 
