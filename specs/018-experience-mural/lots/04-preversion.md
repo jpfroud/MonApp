@@ -8,43 +8,57 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
-## Huitième préversion, en préparation
+## Huitième préversion : `52b40a9d`, 25 décembre 2026
 
-**Pas figée.** Le commit se choisit quand la session de pilotage écrit « fige », après la fin du [lot 70](70-retours-septieme.md). Elle reste sur SQLite et remplacera `c2e490e9`.
+**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. Elle remplace `c2e490e9` et reste sur SQLite.
 
-**Contenu depuis `c2e490e9`**, relu dans le code : lots 70 à 76, et du lot 44 la passation sans refus et PostgreSQL en option. Entre les deux, `openshift/monapp-template.json`, `Dockerfile` et `compose.yaml` ne changent pas, ni le schéma SQLite.
+**Où est l’image.** [Passe 51691852207](https://github.com/jpfroud/MonApp/actions/runs/51691852207), artefact 17810962208, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:a4f79a531ec74766f4142651261778f46eefca8c214228fda47d2f9c2e059905`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `c2e490e9`** : lots 70 à 76, et du lot 44 la passation sans refus et PostgreSQL en option. Entre les deux, `openshift/monapp-template.json`, `Dockerfile` et `compose.yaml` ne changent pas, ni le schéma SQLite.
+
+### Trois gels
+
+| Commit | Pourquoi il a été remplacé |
+|---|---|
+| `b1354600` | Relecture : le serveur perdait l’heure du laser d’un membre. Corrigé par `82735b17`, avec un essai |
+| `82735b17` | Lecture de la CI : une *vue suivie dépassée* s’appliquait après la plus récente, et la page restait en arrière jusqu’au mouvement suivant. Venu du lot 73, absent de `c2e490e9` ; reproduit 6 fois sur 263 avec WebKit. Corrigé par `52b40a9d`, avec deux essais. Sa passe, `51683398500`, était pourtant verte |
 
 ### CI remise au vert
 
 | Rouge | Cause | Correction |
 |---|---|---|
-| `board-mermaid-export:152`, trois moteurs | Voulu par le lot 72 : la recherche et l’insertion déplacent la vue, et le rechargement la rend. L’essai attendait la vue de départ. Il passe sur `08bdbfdf~1`, juste avant ce lot | L’essai repart d’une première visite ; délai inchangé |
-| `linux-container`, étape PostgreSQL | *Vrai défaut* : sans ses privilèges, `root` ne peut pas changer les droits d’un fichier du compte hôte. La commande du guide échouait aussi sous Linux | L’archive change de propriétaire, dans l’essai, le script OpenShift et le guide PostgreSQL. 22 contrôles sur 22 |
-| `board-files:230`, WebKit, une fois | La trace montre `Ctrl+A` 70 ms après `Ctrl+D`, avant l’affichage de la copie. *Non reproduit ici*, 28 sur 28 avant comme après | L’essai attend la fin de la copie |
+| `board-mermaid-export:152`, trois moteurs | Voulu par le lot 72 : la recherche et l’insertion déplacent la vue, et le rechargement la rend. L’essai attendait la vue de départ | L’essai repart d’une première visite ; délai inchangé |
+| `linux-container`, étape PostgreSQL | *Vrai défaut* : sans ses privilèges, `root` ne peut pas changer les droits d’un fichier du compte hôte. La commande du guide échouait aussi sous Linux | L’archive change de propriétaire, dans l’essai, le script OpenShift et le guide PostgreSQL |
+| `visitor-presence:131` et `:151`, WebKit | *Vrai défaut* : la vue suivie dépassée, plus haut | `52b40a9d` |
+| `people-follow:360`, WebKit | Le clic visait « Les libérer » à x = 676 ; la barre s’est élargie au retour d’une personne, et le bouton commence alors vers 706 | L’essai attend la liste à jour |
+| `board-files:230`, WebKit | `Ctrl+A` 70 ms après `Ctrl+D`, avant l’affichage de la copie | L’essai attend la fin de la copie |
+| `facilitator-v3-placement:50`, WebKit | La requête attendue est partie, mais l’essai la comptait avant d’en être averti | L’essai attend le compte |
+| `organization-guests:23`, WebKit | Contraste relevé pendant un fondu de 120 ms | L’essai attend la fin des animations |
 
-### Répété avec les vraies images, `c2e490e9` et `b974ed92`
+### Contrôles de `52b40a9d`
 
-`b974ed92` est un commit de travail, pas la préversion : tout est à rejouer sur l’image figée.
+- *Passe complète* [`51691819358`](https://github.com/jpfroud/MonApp/actions/runs/51691819358), **entièrement verte** : Chromium 2 823 réussis, 0 échec, 3 non joués ; Firefox 2 787, 0 et 39 ; WebKit 2 789, 0 et 37. Serveur : 3 668, 0 et 68.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Retours* : 106 essais sur sept versions, 95 conformes, aucune erreur de page. Les onze autres sont attendus. Sept supposent une version qui ignore des contenus qu’elle connaît : `retour-lots`, `retour-consignes` et `retour-verrous … terminee` vers `c2e490e9` et `7d206f30`, `retour-lots` vers `7fd81eda`. Quatre cherchent un modèle publié sous une version qui n’en a pas : `retour-recadrage` vers `63cd2828` et les trois plus anciennes.
+- *Bascules* : 24 remplacements avec quatre versions, dans les deux sens, 13 892 demandes, **aucun refus**, coupure de la liaison en direct de 289 ms au plus.
+- *Windows*, PowerShell 7 sous Linux : `script-windows.mjs … neuf`, `… retours` (80 sur 80) et `guide-windows.mjs` réussis.
+- *Deux langues*, *PostgreSQL*, *visiteurs*, *guide* : `deux-langues.mjs` aux deux largeurs, `check-compose-postgres.sh`, `postgres.mjs`, `visiteur-modele`, `visiteur-sso`, `guide.sh` pour sept départs. Tous réussis.
+- *Non rejoués* : `deux-images.mjs` (dépôt privé), les 120 personnes, un vrai modèle d’IA, un vrai Windows, un vrai cluster.
 
-- *Bascule*, dans les deux sens : aucune demande refusée, textes gardés.
-- *Retour puis nouvelle mise à jour*, avec le nouvel essai `retour-recadrage.mjs` : icône recadrée et recolorée, suite créée d’un clic, tableau né d’un modèle, modèle publié en « Agile », dernière vue. Base relue à l’identique dans les deux sens.
-- *Windows*, PowerShell 7 sous Linux : installation neuve, mise à jour et retour depuis `c2e490e9`, avec et sans Caddy, et les blocs du guide : conformes. Pannes et coupures à chaque commande de `-Retour`, dans les deux sens : 80 contrôles sur 80.
-- *Commandes OpenShift du nouveau guide* (`guide.sh`, `oc` et `skopeo` imités), au départ de `c2e490e9`, `7d206f30`, `63cd2828` et `856a63a` : 10 contrôles sur 10 chaque fois.
-- *Autres retours*, vers `c2e490e9` : 18 essais, 15 à 0. Les trois autres supposent une version qui ignore ces contenus, or `c2e490e9` les connaît : `retour-verrous … terminee`, `retour-consignes` et `retour-lots`.
-- *Erreur du guide, corrigée* : il disait que toute version d’avant refuse de démarrer en mode roulant une fois l’administration installée. Joué avec tous ses contrats : `c2e490e9` et `7d206f30` démarrent. `63cd2828` refuse, essayé sans celui de l’administration générale. `7fd81eda` n’a pas été jouée.
+### Relecture de sécurité, `c2e490e9` à `b1354600`
 
-### À faire au gel
+Par deux agents, dans le code seulement : **aucun défaut bloquant ni important**. `82735b17` et `52b40a9d` sont venus après. Pas relus : dépendances, textes des 28 modèles, marquages PostgreSQL. La relecture humaine reste à faire.
 
-1. Choisir le commit, puis [la marche à suivre](#préversion-suivante--marche-à-suivre). `docs/operations/page-preversion-suivante.md` remplace la page actuelle ; y mettre `@COMMIT@`, `@COURT@` et `@VERIFICATIONS@`.
-2. Installer par `canevif.ps1` depuis les quatre fichiers vraiment remis : installation neuve, mise à jour depuis `c2e490e9` avec et sans Caddy, retour.
-3. Rejouer les retours vers les sept versions, puis remplacer dans le guide les chiffres de bascule, qui sont ceux de `c2e490e9`.
-4. Relecture de sécurité de `c2e490e9` au commit figé, ligne EXC-02 avec le nouveau commit et l’empreinte.
+| Défaut mineur | À reprendre par |
+|---|---|
+| Après une déconnexion, un autre onglet du même compte peut réécrire la dernière vue : identifiants de tableaux, position, zoom. Aucun contenu | Lot 72 |
+| La vue d’un visiteur peut partir jusqu’à 125 ms après le début d’un vote ; le serveur la refuse ou arrête le suivi. Antérieur | Lot 73 |
 
-### Décisions prises
+### Décisions prises pour `52b40a9d`
 
 | Choix | Raison | Retour arrière |
 |---|---|---|
-| `guide-preversion.md` modifié sur place, la page à côté | La septième est en ligne avec son guide ; seule la page doit rester celle de `PREVERSION_COMMIT` | Reprendre le guide de `c2e490e9` |
+| Refaire le gel pour un défaut rare, malgré une passe verte | Suivre une vue est au cœur d’un atelier, et la septième n’a pas ce défaut | Reprendre `82735b17`, dont l’image est gardée |
 | `c0af0de1` retirée des versions de départ | Jamais publiée ; ses nouveautés sont rangées avec celles de `c2e490e9` | La remettre dans les listes |
 
 ## Septième préversion : `c2e490e9`, 24 décembre 2026
@@ -297,7 +311,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `c2e490e9`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : la préversion que le bouton propose ne change pas. À l’étape 7, donner la même valeur à `PREVERSION_COMMIT` ; rien ne se reconstruit. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -343,7 +357,7 @@ Modèle à suivre : la préversion `c2e490e9`, plus haut. La préparer a pris un
 6. **Écrire le guide suivant** dans `docs/operations/guide-preversion-suivante.md`, à partir de `guide-preversion.md`, qu’il remplace à l’étape 7 : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Écrire de même `controles-preversion-suivante.md` et `page-preversion-suivante.md`.
 7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
