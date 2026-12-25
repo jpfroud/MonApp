@@ -101,7 +101,7 @@ function carried(raw, bodiless = false) {
   const kept = [];
   for (let at = 0; at < raw.length; at += 2) {
     const name = raw[at].toLowerCase();
-    if (!hop.has(name) && !(bodiless && name === 'content-length') && !name.startsWith('x-canevif-')) kept.push(raw[at], raw[at + 1]);
+    if (!hop.has(name) && !(bodiless && name === 'content-length') && name !== mark) kept.push(raw[at], raw[at + 1]);
   }
   return kept;
 }

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { createAssistant } from './assistant.mjs';
 import { diagnoseAi } from './diagnose.mjs';
+import { stopOnNextSettings } from '../former-name.mjs';
 
 // `node server/ai/check.mjs`, dans le conteneur, avec les mêmes variables que Canevif. Code de sortie : 0 si l’IA est utilisable.
+stopOnNextSettings();
 const assistant = createAssistant(process.env);
 const signs = { ok: '✓', warning: '!', error: '✗' };
 const { state, steps } = await diagnoseAi(assistant);

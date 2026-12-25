@@ -153,9 +153,9 @@ export function validateTableFieldCells(text, fields) {
   // Une version plus ancienne relit ces colonnes à l’ouverture du tableau : une grille qu’elle ne sait pas lire l’en empêcherait.
   if (isLargeTableText(text)) throw spokenError(phrase('Les colonnes typées de la fenêtre de données s’arrêtent à {rows} lignes, {columns} colonnes et 8 192 caractères.', { rows: ordinaryTable.rows, columns: ordinaryTable.columns }));
   const rows = parseTableText(text);
-  if (serializeTableText(rows) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
+  if (serializeTableText(rows, text) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
   if (rows[0].length !== fields.length) throw spokenError('Le nombre de types doit correspondre au nombre de colonnes de la grille.');
-  if (fields.some(field => field.formula) && serializeTableText(applyTableFormulas(rows, fields)) !== text) {
+  if (fields.some(field => field.formula) && serializeTableText(applyTableFormulas(rows, fields), text) !== text) {
     throw spokenError('Les cellules calculées doivent correspondre à leur formule et aux valeurs saisies.');
   }
 

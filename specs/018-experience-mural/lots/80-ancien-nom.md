@@ -2,7 +2,7 @@
 
 **But.** Tâche T95, onzième préversion. Demande du propriétaire, 25 décembre 2026 : « Quand l’application a été initialisée, elle a été initialisée avec le nom monapp et le nom canevif est venu après. Or, il reste encore des traces de monapp. Je vois ça par exemple dans les pods là, qui sont lancés. Il faut vraiment faire disparaître complètement cet ancien nom. »
 
-**État.** Temps A : inventaire, plan et outil faits en local, rien de poussé. Temps B : au signal de la session parente, après le gel de la dixième préversion.
+**État.** Temps A : inventaire, plan et outil poussés. Dans la dixième, avec l’accord de la session parente : nouveaux noms lus, réglages renommés refusés, relais entre pods corrigé. Temps B : au signal de la session parente, après le gel de la dixième. Passage des installations : à écrire et à essayer avant.
 
 ## Ce que l’inventaire a montré
 
@@ -42,7 +42,7 @@
 |---|---|---|
 | Variables | Au démarrage et dans chaque outil en ligne de commande, avant toute autre lecture : toute variable `MONAPP_*` arrête le programme, valeur vide comprise. Le message donne le nouveau nom, jamais la valeur. Une variable inconnue de la liste arrête aussi. Points d’entrée : serveur, `container-storage`, `container-healthcheck`, relais d’appels, `manage`, `manage-accounts`, `ai/check`, `prepare-organization-sso`, connecteur MCP | 13e |
 | Anciens réglages dans `.env` | Compose ne transmet que les variables nommées : un ancien `MONAPP_PASSWORD_REGISTRATION=0` serait ignoré et l’inscription rouverte. Chaque fichier compose transmet un témoin fait des seuls noms encore présents ; non vide, il arrête le démarrage | 13e |
-| Relais entre pods | `pod-relay.mjs:104` retire tout en-tête `x-canevif-*`. Ne retirer que `x-canevif-relay`, **avant** le renommage : sinon le compte affiché et l’échéance SSO disparaissent en silence entre deux pods | fait une fois |
+| Relais entre pods | Fait dans la dixième : seule la marque `x-canevif-relay` est retirée. Avant, le compte affiché et l’échéance SSO auraient disparu en silence entre deux pods | fait |
 | Scripts Windows | Lire `services.monapp` et les anciennes variables dans les réglages et conteneurs d’avant, écrire les nouveaux. Une inscription fermée reste fermée | 13e |
 | Contenu enregistré | Lire les deux préfixes, écrire `canevif/table`, `canevif/chart`, `canevif/document`. Un caractère de moins que l’ancien : un texte à la limite de taille reste accepté | jamais : les fichiers exportés s’importent toujours |
 | Refus de la base | `monapp_` devient `canevif_` là où l’erreur de PostgreSQL est traduite | avec un futur socle |
@@ -106,7 +106,15 @@ Une étape interrompue se relance. Avant l’étape 5, l’abandon remet l’anc
 
 **Ce qu’un retour rouvre.** Revenir aux données du jour du passage fait revivre membres retirés, comptes suspendus, liens et jetons révoqués depuis, anciens mots de passe et SSO levé. Le script liste ces écarts, compare inscription, SSO et liens, et demande un accord exprès, comme `-Rouvrir` sous Windows. Les réglages d’avant sont rendus tels quels, jamais reconvertis à la main.
 
-**À décider avant le gel : trois ajouts à la dixième**, sans rien écrire de nouveau : lire les nouveaux préfixes, accepter les nouveaux jetons, refuser de démarrer avec une variable `CANEVIF_*` renommée, qu’elle ignorerait sinon en silence. Quelques lignes dans `board-chart.mjs`, `board-document.mjs`, `table-text.mjs`, `library-search.mjs`, `board-note-grants.mjs` et `board-read-grants.mjs`, avec leurs essais. Sans cela, chaque retour abîme l’affichage des tableaux. Autre solution, moins bonne : la onzième lit les deux et écrit encore l’ancien, la douzième écrit le nouveau.
+**Ce que la dixième sait déjà, sans rien écrire de nouveau** (`server/former-name.mjs`, essais `tests/product/former-name.test.mjs`) :
+- lire les tableaux, graphiques et documents aux deux préfixes, accepter les deux noms de jeton ;
+- refuser de démarrer avec un réglage `CANEVIF_*` que la onzième renomme, en donnant le nom attendu sans la valeur ; Compose transmet le nom de ceux qu’il ne connaît pas (`CANEVIF_NON_LUS*`) ;
+- refuser par `409 page_outdated` une demande venue d’un onglet de la onzième, dont elle ne lirait pas le compte affiché ;
+- laisser passer d’un pod à l’autre les en-têtes `x-canevif-*`, sauf la marque du relais.
+
+**Limites de ce retour.** Un contenu exactement à la taille maximale se lit, mais demande un raccourci d’un caractère pour s’enregistrer. Le texte non envoyé que la onzième a repris dans son propre stockage n’est pas retrouvé par la dixième : l’annoncer, ou garder l’ancienne ligne. Le relais d’appels de groupe, éteint par défaut, ne vérifie pas ses deux réglages de reprise ; les ignorer n’ouvre aucun accès.
+
+**À tenir dans la onzième.** Le script Windows de la dixième lit `services.monapp` : la onzième doit lui faire refuser clairement un retour, jamais répondre « inscription ouverte » pour une inscription fermée. Tout réglage nouveau de la onzième s’ajoute à la liste, sinon la dixième l’ignore.
 
 ### 5. Essais
 
@@ -178,6 +186,10 @@ Quatre bloquants, sept importants, cinq mineurs. Tous repris ci-dessus ; rien n�
 
 Toutes les empreintes conservées en base ou détenues par des tiers étaient déjà repérées par l’outil.
 
+### Sécurité, ajouts à la dixième
+
+Relecture indépendante, lecture seule : aucun bloquant, un important, cinq mineurs. Corrigés : l’onglet de la onzième resté ouvert, et le lecteur oublié de `src/App.tsx`. Les autres sont dans « Limites » et « À tenir ».
+
 ### Technique (`plan-eng-review`)
 
 Aucune question posée au propriétaire, selon sa consigne d’autonomie : l’option recommandée est prise et notée. Mise à jour de GStack refusée, sa version est épinglée. La relecture de sécurité tient lieu d’avis extérieur ; aucun autre modèle n’a été consulté.
@@ -207,6 +219,9 @@ ancien volume intact du début à la fin ; retour = anciens objets reposés dess
 | Convertir les témoins visiteur et participant | Les perdre | Sans compte, ils ne retrouveraient pas leurs contributions | Retirer la couture |
 | Fermer toutes les sessions au passage | Les laisser expirer | Un ancien témoin ne doit pas revivre après un retour | Aucun besoin |
 | Refuser les demandes d’une ancienne page | Les accepter | Son contrôle de compte serait ignoré | Retirer la couture à la 13e |
+| Codes d’erreur traduits à la sortie de la base (accord de la session parente) | Étape de schéma | Aucune base changée | Retirer la traduction |
+| Textes d’empreinte gardés en exception, avec leur raison (accord de la session parente) | Les renommer | Liens et invitations déjà donnés resteraient sinon lettre morte ; rien n’en est visible | Aucun besoin |
+| La dixième refuse les onglets de la onzième | Les laisser agir | Trouvé en relecture : ils agiraient au nom d’un autre compte | Retirer une ligne de `index.mjs` |
 | Copie de fichiers, base arrêtée | Réplique PostgreSQL | Plus simple à vérifier et à abandonner | Ancien volume intact |
 
 ## GSTACK REVIEW REPORT
@@ -220,7 +235,6 @@ ancien volume intact du début à la fin ; retour = anciens objets reposés dess
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 - **OUTSIDE COVERAGE:** relecture de sécurité terminée ; aucun autre fournisseur consulté.
-- **VERDICT:** plan prêt pour le temps B une fois la décision ci-dessous prise.
+- **VERDICT:** plan prêt pour le temps B ; ses quatre bloquants de sécurité ont une réponse écrite, à rejuger sur le code. Les ajouts à la dixième sont faits et relus.
 
-**UNRESOLVED DECISIONS:**
-- Ajouter ou non à la dixième préversion, avant son gel, les trois lectures et refus décrits dans « Retour en arrière »
+NO UNRESOLVED DECISIONS

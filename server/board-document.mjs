@@ -1,6 +1,6 @@
+import { prefixOf, writtenPrefix } from './former-name.mjs';
 import { named, phrase, spokenError } from './phrase.mjs';
 
-const prefix = 'monapp-document/1\n';
 const blockId = /^[A-Za-z0-9_-]{1,64}$/u;
 const blockKinds = new Set(['paragraph', 'heading', 'bullet', 'checklist']);
 const blockKeys = ['id', 'kind', 'text'];
@@ -32,7 +32,7 @@ function boundedText(value, limit, label) {
   return text;
 }
 
-export function encodeBoardDocument(document) {
+function normalizeDocument(document) {
   if (!isRecord(document) || !hasExactKeys(document, ['title', 'blocks']) || !Array.isArray(document.blocks)) {
     throw spokenError('Le format du document est invalide.', TypeError);
   }
@@ -56,7 +56,11 @@ export function encodeBoardDocument(document) {
     const text = boundedText(block.text, boardDocumentLimits.block, 'Le texte d’un bloc');
     blocks.push(isChecklist ? { id, kind, text, checked: block.checked } : { id, kind, text });
   }
-  const encoded = prefix + JSON.stringify({ title, blocks });
+  return { title, blocks };
+}
+
+export function encodeBoardDocument(document) {
+  const encoded = writtenPrefix('document') + JSON.stringify(normalizeDocument(document));
   if (encoded.length > boardDocumentLimits.encoded) {
     throw spokenError('Le contenu total du document dépasse la taille disponible. Raccourcissez quelques blocs.', RangeError);
   }
@@ -64,10 +68,12 @@ export function encodeBoardDocument(document) {
 }
 
 export function decodeBoardDocument(value) {
-  if (typeof value !== 'string' || value.length > boardDocumentLimits.encoded || !value.startsWith(prefix)) return null;
+  const prefix = prefixOf('document', value);
+  if (!prefix || value.length > boardDocumentLimits.encoded) return null;
   try {
-    const document = JSON.parse(value.slice(prefix.length));
-    return encodeBoardDocument(document) === value ? document : null;
+    const written = value.slice(prefix.length);
+    const document = JSON.parse(written);
+    return JSON.stringify(normalizeDocument(document)) === written ? document : null;
   } catch {
     return null;
   }

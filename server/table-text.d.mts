@@ -8,4 +8,4 @@ export const tableCellLimit: 1024;
 
 export function parseTableText(text?: string): TableRows;
 export function isLargeTableText(text: unknown): boolean;
-export function serializeTableText(rows: TableRows): string;
+export function serializeTableText(rows: TableRows, like?: string): string;
