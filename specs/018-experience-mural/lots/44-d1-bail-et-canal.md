@@ -146,7 +146,7 @@ Relecture de sécurité indépendante : aucun bloquant ; trois constats importan
 - Un pod dont le fil principal se bloque garde ses tableaux jusqu’à 45 s : la sonde de vie de D7 peut l’arrêter plus tôt.
 - Si seule la liaison du fil principal à la base ne revient pas, ce pod garde ses tableaux jusqu’à la sonde de vie.
 - `guard` ne suit pas la file commune des écritures d’atelier (`activity-write-queue.mjs`) : elle réunit des gestes de plusieurs tableaux. D4 ou D5 doit les séparer par tableau.
-- Pendant le service, seule une étape déclarée additive s’installe. Ajouter une colonne à une table existante demande encore un arrêt.
+- Pendant le service, seule une étape déclarée additive s’installe. La première colonne ajoutée demande que la version en service nomme déjà ses colonnes, donc une version au moins aussi récente que celle-ci.
 - Pendant l’arrêt d’un pod, 28 s au plus, les tâches de fond qu’il tenait attendent.
 - Les réactions déjà signalées d’un commentaire (`comment-places.mjs`) et les couvertures rétablies restent en mémoire dans chaque pod.
 - Un ancien `migrate` lancé après coup rend au compte de l’application le droit d’écrire dans `cv_steps` ; la nouvelle version refuse alors de démarrer jusqu’à son propre `migrate`.

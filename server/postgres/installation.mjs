@@ -1,7 +1,8 @@
 /** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté, sauf une étape additive. */
 import { setTimeout as pause } from 'node:timers/promises';
 import { operatorActor } from '../organization-ownership-recovery.mjs';
-import { additive, inOrder, installedSql, migrations, plan, requireInstalled, step } from './frozen.mjs';
+import { addsColumns, toComplete, trialOfDefaults, withoutIndexes } from './additive.mjs';
+import { additive, inOrder, installedSql, migrations, namedColumns, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
 
@@ -58,7 +59,9 @@ export async function inTransaction(client, work, keep = () => true) {
 
 export async function installStep(client, name) {
   const { sql, digest } = step(name);
-  await client.query(sql);
+  if (addsColumns(sql)) await requireNamedColumns(client);
+  for (const trial of trialOfDefaults(sql)) await client.query(trial);
+  await client.query(withoutIndexes(sql));
   const later = migrations.indexOf(name) > 0;
   await client.query(`INSERT INTO ${later ? 'cv_steps' : 'cv_schema'} (name, digest) VALUES ($1, $2)`, [name, digest]);
 }
@@ -114,18 +117,60 @@ async function addBeside(client, work) {
   }
 }
 
+/**
+ * Construit les index et valide les contraintes que les étapes laissent pour après. Aucun des deux ne retient une écriture, mais chacun attend les
+ * transactions déjà ouvertes, une sauvegarde par exemple. Coupé en route, il reprend au `migrate` suivant.
+ */
+async function complete(client, names) {
+  const left = names.map(name => toComplete(step(name).sql));
+  if (!left.some(({ constraints, indexes }) => constraints.length || indexes.length)) return;
+  await client.query("SET lock_timeout = '60s'; SET statement_timeout = '20min'");
+  try {
+    for (const { constraints, indexes } of left) {
+      for (const { table, name } of constraints) {
+        const { rowCount } = await client.query("SELECT 1 FROM pg_constraint WHERE conname = $1 AND connamespace = 'public'::regnamespace AND NOT convalidated", [name]);
+        if (rowCount) await client.query(`ALTER TABLE ${table} VALIDATE CONSTRAINT ${name}`);
+      }
+      for (const { name, sql } of indexes) {
+        const { rows: [found] } = await client.query('SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)', [`public.${name}`]);
+        if (found?.valid) continue;
+        if (found) await client.query(`DROP INDEX CONCURRENTLY ${name}`); // Reste d’une construction coupée.
+        await client.query(sql);
+      }
+    }
+  } catch (error) {
+    if (!contended.has(error.code) && error.code !== '57014') throw error;
+    throw refusal('postgres_in_use', 'L’étape est posée et le service continue, mais un index ou une contrainte n’a pas pu s’achever. Relancer migrate avant de démarrer la nouvelle version.');
+  } finally { await client.query("SET lock_timeout = '10s'; RESET statement_timeout").catch(() => {}); }
+}
+
+/**
+ * Une version d’avant la marque lit « * » : elle ne doit ni servir quand une colonne s’ajoute, ni démarrer ensuite. Dans la transaction de l’étape :
+ * une ancienne version déjà connectée se voit, une autre attend cv_schema, puis y lit la marque.
+ */
+async function requireNamedColumns(client) {
+  if ((await client.query('SELECT 1 FROM cv_schema WHERE name = $1', [namedColumns])).rowCount) return;
+  await client.query('LOCK TABLE cv_schema IN ACCESS EXCLUSIVE MODE');
+  const { rowCount } = await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'canevif' LIMIT 1");
+  if (rowCount) throw refusal('postgres_in_use', 'La version de Canevif qui sert cette base ne supporte pas une colonne de plus. Arrêter le service, ou passer d’abord par une version intermédiaire. Rien n’a changé.');
+  // Personne ne sert : une version coupée de la base ne doit pas reprendre après. Sinon, les versions qui servent s’annoncent toutes.
+  const { rows: [{ alone }] } = await client.query('SELECT pg_try_advisory_xact_lock(2) AND pg_try_advisory_xact_lock(3) AS alone');
+  if (alone) await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
+  await client.query('INSERT INTO cv_schema (name, digest) VALUES ($1, $1)', [namedColumns]);
+}
+
 /** Installe ce qui manque. Des étapes additives, ou rien à poser : le service peut continuer. Toute autre étape demande son arrêt, et se pose dans sa transaction. */
 export async function migrate(location, { contracts = [], account }) {
   return maintenance(location, async client => {
     const before = await installedSteps(client);
     const known = before.length ? requireInstalled([...before, ...migrations.filter(name => !before.some(item => item.name === name)).map(name => step(name))]) : [];
     const added = plan([...known.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
-    const finish = async () => {
-      await grant(client, account);
+    const whole = async options => {
       const names = requireInstalled(await installedSteps(client)).map(({ name }) => name);
-      requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
+      requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows, options);
       return names;
     };
+    const finish = async () => { await grant(client, account); return whole({ complete: false }); };
     const heavy = added.find(name => !additive.includes(name));
     let installed;
     if (heavy) {
@@ -138,6 +183,8 @@ export async function migrate(location, { contracts = [], account }) {
       });
       installed = await inTransaction(client, finish);
     } else installed = await addBeside(client, async () => { for (const name of added) await installStep(client, name); return finish(); });
+    await complete(client, installed);
+    await whole();
     // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
     const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
       WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);

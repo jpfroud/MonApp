@@ -53,7 +53,8 @@ async function outlast(client, limit) {
  * donc de servir en même temps. Le premier pod attend que l’ancien soit parti, ses postes compris, puis fait avancer le numéro de service ;
  * les suivants le rejoignent sous le même numéro. Un nom de machine n’a jamais de deux-points.
  */
-const together = 'canevif:pods';
+// « colonnes » : un pod d’une version qui lit « * » (session.mjs) ne rejoint pas ceux-ci, même au retour d’une coupure.
+const together = 'canevif:pods:colonnes';
 async function join(connection, client) {
   const limit = performance.now() + succession;
   for (;;) {

@@ -5,7 +5,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { altered, frozen, frozenFiles, stepFiles } from '../../scripts/postgres-schema.mjs';
 import { openScratchDatabase } from '../../server/database.mjs';
-import { additive, contracts, migrations, plan, requireInstalled, step } from '../../server/postgres/frozen.mjs';
+import { addsColumns, beyondAdding, statementsIn, toComplete, withoutIndexes } from '../../server/postgres/additive.mjs';
+import { additive, contracts, migrations, plan, requireInstalled, step, witness } from '../../server/postgres/frozen.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 import { certainRefusal } from '../../server/postgres/refusals.mjs';
 
@@ -20,26 +21,33 @@ test('the frozen PostgreSQL schema says exactly what the server gives a new data
   assert.deepEqual([...files.keys()].filter(name => name.endsWith('.sql')).map(name => name.slice(0, -4)).toSorted(), [...migrations, ...contracts].toSorted());
 });
 
-/** Ce qu’une étape additive a le droit de dire, fonctions et commentaires mis à part. Ajouter une colonne n’en est pas : un « SELECT * » déjà préparé par la version qui sert échouerait. */
-function beyondAdding(sql, earlier = migrations) {
-  const statements = sql.replace(/(\$\w*\$)[^]*?\1/gu, '').replace(/^\s*--.*$/gmu, '').replace(/'(?:[^']|'')*'/gu, "''").split(';').map(text => text.trim()).filter(Boolean);
-  const created = new Set(statements.flatMap(text => /^CREATE TABLE (\w+) \(/u.exec(text)?.[1] ?? []));
-  // Une surcharge ou une clé vers une table existante changerait ce que la version qui sert appelle ou peut supprimer.
-  const taken = new Set([...earlier, ...contracts].map(name => step(name).sql).flatMap(text => [...text.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (\w+)/gmu)].map(([, name]) => name)));
-  return statements.filter(text => {
-    if ([...text.matchAll(/\bREFERENCES\s+"?(\w+)/giu)].some(([, target]) => !created.has(target)) || /\bON CONFLICT\b/u.test(text)) return true;
-    const called = /^CREATE FUNCTION (\w+)\(/u.exec(text)?.[1];
-    if (called) return taken.has(called);
-    if (/^CREATE (?:TABLE \w+ \(|SEQUENCE \w+)/u.test(text)) return false;
-    const on = /^CREATE (?:UNIQUE )?INDEX \w+ ON (\w+)/u.exec(text) ?? /^CREATE TRIGGER \w+ [^]*? ON (\w+)/u.exec(text) ?? /^ALTER TABLE (\w+) (?:ADD FOREIGN KEY|SET UNLOGGED$)/u.exec(text) ?? /^INSERT INTO (\w+)/u.exec(text);
-    return !on || !(created.has(on[1]) || on[1] === 'cv_meta' && text.startsWith('INSERT'));
-  });
-}
-test('a step declared additive only adds beside what the previous version uses', () => {
-  for (const name of additive) { assert.ok(migrations.indexOf(name) > 0, name); assert.deepEqual(beyondAdding(step(name).sql, migrations.slice(0, migrations.indexOf(name))), [], name); }
-  for (const sql of ['ALTER TABLE boards ADD COLUMN essai bigint', 'CREATE INDEX essai ON boards (id)', 'CREATE OR REPLACE FUNCTION cv_parsed(x text) RETURNS text', "SELECT cv_drop_trigger('essai')", 'DROP TABLE boards', 'ALTER TABLE boards SET UNLOGGED',
-    'CREATE TABLE essais (id text REFERENCES boards (id))', 'CREATE TABLE essais (id text references\n "boards" (id))', 'CREATE FUNCTION cv_parsed(x bigint) RETURNS text', 'INSERT INTO cv_meta (slot) VALUES (1) ON CONFLICT (slot) DO UPDATE SET value = 0',
-    'CREATE TRIGGER essai BEFORE INSERT ON boards FOR EACH ROW EXECUTE FUNCTION essai()', "UPDATE boards SET name = 'x'"]) assert.equal(beyondAdding(sql).length, 1, sql);
+test('a step declared additive leaves everything the previous version uses as it was', () => {
+  const functionsOf = names => new Set(names.flatMap(item => [...step(item).sql.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (\w+)/gmu)].map(([, called]) => called)));
+  const columnsOf = names => { const { shadow } = witness(plan(contracts).filter(name => names.includes(name))); return new Set(shadow.prepare("SELECT DISTINCT lower(c.name) AS name FROM sqlite_schema t, pragma_table_info(t.name) c WHERE t.type = 'table'").all().map(({ name }) => name)); };
+  const earlier = name => [...migrations.slice(0, migrations.indexOf(name)), ...contracts];
+  for (const name of additive) { assert.ok(migrations.indexOf(name) > 0, name); assert.deepEqual(beyondAdding(step(name).sql, { functions: functionsOf(earlier(name)), columns: columnsOf(earlier(name)) }), [], name); }
+  // Une contrainte écrite à la main dans une étape doit être reconnue : sans quoi elle ne serait jamais validée.
+  for (const name of migrations) assert.equal(toComplete(step(name).sql).constraints.length, statementsIn(step(name).sql).filter(text => /\bNOT\s+VALID\b/iu.test(text)).length, name);
+  const taken = { functions: new Set(['cv_parsed']), columns: columnsOf(earlier(migrations.at(-1))) };
+  const column = 'ALTER TABLE boards ADD COLUMN essai bigint;\n';
+  for (const sql of [column, "ALTER TABLE boards ADD COLUMN genre text NOT NULL DEFAULT 'libre'", 'ALTER TABLE boards ADD COLUMN n bigint NOT NULL DEFAULT 0', 'CREATE INDEX essai ON boards (id)', 'CREATE INDEX essai ON boards ((owner_id), name DESC NULLS LAST)',
+    `${column}ALTER TABLE boards ADD CONSTRAINT cv_0004_essai CHECK (essai IS NULL OR essai > 0) NOT VALID;`,
+    `${column}ALTER TABLE boards ADD CONSTRAINT cv_0004_essai FOREIGN KEY (essai) REFERENCES users (id) ON DELETE SET NULL NOT VALID;`]) assert.deepEqual(beyondAdding(sql, taken), [], sql);
+  for (const sql of ['ALTER TABLE boards ADD COLUMN essai bigint NOT NULL', 'ALTER TABLE boards ADD COLUMN essai bigint DEFAULT random()', 'ALTER TABLE boards ADD COLUMN essai bigint CHECK (essai > 0)', 'ALTER TABLE boards ADD COLUMN essai timestamptz DEFAULT now()',
+    'ALTER TABLE boards ADD COLUMN essai text REFERENCES users (id)', 'ALTER TABLE boards ADD COLUMN essai bigint GENERATED ALWAYS AS (1) STORED', 'ALTER TABLE boards ADD COLUMN essai bigint UNIQUE', 'ALTER TABLE boards DROP COLUMN name', 'ALTER TABLE boards ALTER COLUMN name SET NOT NULL',
+    'ALTER TABLE boards ADD COLUMN email text', 'ALTER TABLE boards ADD essai bigint', 'CREATE INDEX essai ON boards ((name::bigint))', 'CREATE INDEX essai ON boards (lower(name))',
+    "ALTER TABLE boards ADD COLUMN essai text NOT NULL DEFAULT '';\nALTER TABLE boards ADD CONSTRAINT cv_0004_essai FOREIGN KEY (essai) REFERENCES users (id) ON DELETE SET NULL NOT VALID",
+    'CREATE UNIQUE INDEX essai ON boards (id)', 'CREATE OR REPLACE FUNCTION cv_parsed(x text) RETURNS text', "SELECT cv_drop_trigger('essai')", 'DROP TABLE boards', 'ALTER TABLE boards SET UNLOGGED',
+    'CREATE TABLE essais (id text REFERENCES boards (id))', 'CREATE TABLE essais (id text references\n "boards" (id))', 'CREATE FUNCTION cv_parsed(x bigint) RETURNS text', 'INSERT INTO cv_meta (slot) VALUES (1) ON CONFLICT (slot) DO UPDATE SET writes = 0',
+    'CREATE TRIGGER essai BEFORE INSERT ON boards FOR EACH ROW EXECUTE FUNCTION essai()', "UPDATE boards SET name = 'x'",
+    `${column}ALTER TABLE boards ADD CONSTRAINT cv_0004_essai CHECK (essai > 0 AND name <> 'x') NOT VALID`, `${column}ALTER TABLE boards ADD CONSTRAINT cv_0004_essai CHECK (essai > 0)`, `${column}ALTER TABLE boards ADD CONSTRAINT autre CHECK (essai > 0) NOT VALID`,
+    `${column}ALTER TABLE boards ADD CONSTRAINT cv_0004_essai FOREIGN KEY (essai) REFERENCES users (id) NOT VALID`]) assert.equal(beyondAdding(sql, taken).length, 1, sql);
+  // Les mêmes instructions, écrites autrement, restent reconnues.
+  const loose = "-- un ; ici\n  alter  table boards\n add  column essai bigint; ALTER TABLE boards ADD CONSTRAINT cv_0004_essai\n CHECK (essai > 0)\n not valid; create index essai on boards (essai);";
+  assert.ok(addsColumns(loose) && addsColumns('ALTER TABLE boards ADD essai bigint') && !addsColumns(step('0002-pods').sql));
+  assert.deepEqual([toComplete(loose).constraints, toComplete(loose).indexes.map(({ name }) => name)], [[{ table: 'boards', name: 'cv_0004_essai' }], ['essai']]);
+  assert.doesNotMatch(withoutIndexes(loose), /index/iu);
+  assert.equal(withoutIndexes(step('0002-pods').sql), step('0002-pods').sql);
   assert.equal(beyondAdding('CREATE TABLE essais (id text PRIMARY KEY); ALTER TABLE essais ADD FOREIGN KEY (id) REFERENCES boards (id)').length, 1);
   assert.ok(beyondAdding(step('facilitator-lock-v3').sql).length > 0);
 });
