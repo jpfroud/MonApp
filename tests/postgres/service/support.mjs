@@ -1,5 +1,5 @@
 /** Bases de service d’essai : le serveur y entre par MONAPP_DB=postgres://…, sans pont. Se joue par tests/postgres/run.sh. */
-import { execFile } from 'node:child_process';
+import { execFile, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -69,4 +69,22 @@ export async function until(ready, limit = 15_000) {
     if (performance.now() > end) throw new Error('Attente trop longue');
     await pause(100);
   }
+}
+
+/** Un pod d’essai dans son propre processus (pod-process.mjs), prêt à servir. */
+export async function pod(t, database, name, env = {}) {
+  const child = fork(new URL('./pod-process.mjs', import.meta.url), { env: { ...process.env, POD_DATABASE: database, POD_NAME: name, NODE_NO_WARNINGS: '1', ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
+  const events = [];
+  const waiting = new Map();
+  let rank = 0;
+  let said = '';
+  child.stderr.setEncoding('utf8').on('data', text => { said += text; });
+  child.on('message', message => { if (message.event) events.push(message); else { waiting.get(message.rank)(message); waiting.delete(message.rank); } });
+  const run = (action, ...args) => new Promise((resolve, reject) => {
+    waiting.set(++rank, ({ value, error }) => error ? reject(Object.assign(new Error(error.message), error)) : resolve(value));
+    child.send({ rank, name: action, args });
+  });
+  await until(() => { if (child.exitCode !== null) throw new Error(said); return events.some(({ event }) => event === 'ready'); }, 25_000);
+  return { child, name, run, events, said: () => said, heard: name => events.filter(({ event }) => event === name).map(({ value }) => value) };
 }

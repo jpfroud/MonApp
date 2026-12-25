@@ -3,7 +3,7 @@
  * celui qui l’a perdu n’y écrit plus, quoi qu’il croie.
  */
 import assert from 'node:assert/strict';
-import { execFile, fork, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { rm, symlink } from 'node:fs/promises';
@@ -17,27 +17,11 @@ import { createNewsReader } from '../../../server/pod-news.mjs';
 import { openPods, podSettings } from '../../../server/pods.mjs';
 import { openDatabase } from '../../../server/database.mjs';
 import { createStore } from '../../../server/store.mjs';
-import { folder, query, relay, root, serviceBase, until } from './support.mjs';
+import { folder, pod, query, relay, root, serviceBase, until } from './support.mjs';
 
 const options = { timeout: 90_000 };
 const exec = promisify(execFile);
 
-async function pod(t, database, name, env = {}) {
-  const child = fork(new URL('./pod-process.mjs', import.meta.url), { env: { ...process.env, POD_DATABASE: database, POD_NAME: name, NODE_NO_WARNINGS: '1', ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-  t.after(() => { child.kill('SIGCONT'); child.kill('SIGKILL'); });
-  const events = [];
-  const waiting = new Map();
-  let rank = 0;
-  let said = '';
-  child.stderr.setEncoding('utf8').on('data', text => { said += text; });
-  child.on('message', message => { if (message.event) events.push(message); else { waiting.get(message.rank)(message); waiting.delete(message.rank); } });
-  const run = (action, ...args) => new Promise((resolve, reject) => {
-    waiting.set(++rank, ({ value, error }) => error ? reject(Object.assign(new Error(error.message), error)) : resolve(value));
-    child.send({ rank, name: action, args });
-  });
-  await until(() => { if (child.exitCode !== null) throw new Error(said); return events.some(({ event }) => event === 'ready'); }, 25_000);
-  return { child, name, run, events, said: () => said, heard: name => events.filter(({ event }) => event === name).map(({ value }) => value) };
-}
 const objects = async (base, board) => Number((await query(base.name, 'SELECT count(*) AS total FROM board_objects WHERE board_id = $1', [board]))[0].total);
 const holder = async (base, board) => (await query(base.name, 'SELECT p.name, l.number::text FROM cv_leases l JOIN cv_pods p ON p.number = l.pod WHERE l.subject = $1 AND p.expires > clock_timestamp()', [board]))[0];
 /** Deux pods, une personne et un tableau tenu par le premier. */
@@ -484,7 +468,8 @@ test('un Canevif seul et des pods ne servent jamais ensemble ; la version préc�
   const a = await pod(t, base.address(), 'pod-a');
   // Dans son propre processus : `openPods` attend 15 s sans rendre la main, ce qui figerait les essais voisins.
   await assert.rejects(pod(t, base.address(), 'pod-a'), /pod_name_taken/u);
-  await assert.rejects(base.manage('migrate'), /Canevif sert cette base/u);
+  await assert.rejects(base.manage('repair'), /Canevif sert cette base/u);
+  await assert.rejects(base.manage('migrate', '--contract', 'visitor-options'), /ne s’installe que service arrêté/u);
   const former = join(folder, `avant-${randomUUID()}`);
   await exec('git', ['worktree', 'add', '--detach', former, 'c44e148f'], { cwd: root });
   t.after(async () => { await exec('git', ['worktree', 'remove', '--force', former], { cwd: root }); await rm(former, { recursive: true, force: true }); });
