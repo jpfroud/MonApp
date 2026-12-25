@@ -156,6 +156,7 @@ try {
   await visitor.goto(address);
   await button(visitor, 'Entrer en visiteur').click();
   await expect(visitor.getByRole('heading', { name: 'Atelier commun', exact: true })).toBeVisible();
+  await expect(visitor.locator('#connection-status')).toContainText('En direct');
   await shot(visitor, '5-visiteur');
   note('entré sans page d’identité', attempts === before);
   note('sans compte', (await (await visitor.request.get('/api/auth/me')).json()).user === null);

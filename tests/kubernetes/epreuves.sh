@@ -73,6 +73,8 @@ YAML
   k -n canevif wait --for=condition=complete job/monapp-schema --timeout=600s
   k -n canevif rollout status deployment/monapp --timeout=600s
   k -n kube-system rollout status deployment/metrics-server --timeout=300s
+  # Il démarre parfois sans pouvoir répondre : l’autoscaler n’ajouterait alors jamais de pod. Mieux vaut le savoir ici.
+  k wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=90s
 }
 joue() {
   local ip pont prefixe rang

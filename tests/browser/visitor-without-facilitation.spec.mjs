@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { planBoard } from './planned-board.mjs';
-import { registerByApi } from './support.mjs';
+import { presentInWindow, registerByApi } from './support.mjs';
 import { canvasStage, enterVisit, newId, phoneContext, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -158,12 +158,13 @@ test('a guest keeps presenting apart while the host presents to the room, then j
     const host = await board.animator();
     await host.present();
     await button(guest, 'Masquer l’invitation à présenter').click();
-    await button(guest, 'Présenter').click();
+    await presentInWindow(guest);
     await expect(button(guest, 'Étape suivante')).toBeVisible();
     await guest.keyboard.press('ArrowRight');
+    await expect(guest.locator('.presentation')).toContainText('Décision');
     expect(host.frames.findLast(({ type }) => type === 'shared-presentation').presentation.index).toBe(0);
     await guest.keyboard.press('Escape');
-    if (await guest.locator('.presentation').count()) await guest.keyboard.press('Escape');
+    await expect(guest.locator('.presentation')).toHaveCount(0);
     await button(guest, 'Rejoindre la présentation').click();
     // Le visiteur suit désormais l’animateur : il ne change plus d’étape lui-même.
     await expect(button(guest, 'Étape suivante')).toBeDisabled();

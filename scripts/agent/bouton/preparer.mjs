@@ -97,7 +97,7 @@ if (controlled) {
     result = `[Passe ${pass.id}](${site}/actions/runs/${pass.id}) : **${state}**${merged}. Tâches : ${count('success')} en réussite, ${count('failure')} en échec, ${others} non terminées ou non jouées.`
       + (failed.length ? ` En échec : ${failed.join(', ')}. Les causes n’ont pas été cherchées.` : '');
   }
-  const warning = `**Version non contrôlée**, prise dans le développement en cours le ${day}. Personne ne l’a essayée avant cette mise en ligne. À n’installer que sur une base neuve ou une copie, avec des données d’essai.${ownGuide ? ' **Elle part d’une base PostgreSQL vide : les comptes et les tableaux d’une version d’avant n’y seront pas. Ils restent entiers dans l’ancienne installation.**' : ''}`;
+  const warning = `**Version non contrôlée**, prise dans le développement en cours le ${day}. Personne ne l’a essayée avant cette mise en ligne. À n’installer que sur une base neuve ou une copie, avec des données d’essai. **Après \`52b40a9\` ou une version plus ancienne, elle part d’une base PostgreSQL vide : les comptes et les tableaux d’avant n’y seront pas. Ils restent entiers dans l’ancienne installation.**`;
   const unchecked = `**Non vérifié sur cette version :**
 
 - **le retour à une version plus ancienne** : il n’a pas été essayé, et peut perdre des contenus ;

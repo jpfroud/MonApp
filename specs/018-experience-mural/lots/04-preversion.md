@@ -8,6 +8,69 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Neuvième préversion : `aa058e7f`, 25 décembre 2026
+
+**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. Première sur PostgreSQL : elle part d’une base vide, selon son accord A-023, et laisse la huitième et ses données en place.
+
+**Où est l’image.** [Passe 51772373066](https://github.com/jpfroud/MonApp/actions/runs/51772373066), artefact 17843566182, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:8d53f70805b9f604ee458f659ee00535b8dd9461d099b8a275ee6d10911effa2`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `52b40a9d`** : lots 77 et 78 ; du lot 44, le retrait de SQLite (B2) et plusieurs pods au choix (D1 à D8). Aucune option éteinte n’a été allumée.
+
+**Deux gels.** Le premier, `7fcf24da`, avait deux rouges sous WebKit, dus aux essais. `aa058e7f` n’en diffère que par un essai de navigateur. Les deux images ont été comparées fichier par fichier : 19 354 fichiers, mêmes droits ; quatre diffèrent, des relevés de construction, par leur date. Les ZIP ne diffèrent que par le commit et les empreintes. Les essais longs faits sur `7fcf24da` valent donc pour `aa058e7f`, et l’essentiel a été rejoué sur l’image et le ZIP exacts.
+
+### CI depuis `608c4818`
+
+Tout rouge a été lu.
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `new-release:85`, WebKit | *Vrai défaut* : un fichier manquant avant le premier affichage était oublié | `dc770944` |
+| `kubernetes-windows` | *Vrai défaut* : `Get-FileHash` manque dans certaines sessions PowerShell 5.1 | `e172f24e`, `5b8507a3` |
+| `live-fluidity`, Chromium | L’essai prenait un demi-tour de la main pour un à-coup | `7511915b` |
+| `languages-help:40` | Une seconde zone « status » dans la page | `b80b47f8` |
+| `pod-relay`, `visitor-stage:197` | Essais : trop de messages par seconde ; vue immobile quand les images tardent | `b550da44`, `f4e5f0c8` |
+| `visitor-live-projection` | Course de l’essai | `408a928f` |
+| `pace`, deux essais | L’essai attendait 4 s ; sur deux cœurs partagés la réponse en prend 3,4 à 3,6, et jusqu’à 5,5 sur un. Mêmes durées sur `e75ddd7a` : pas de ralentissement | `7f7d3de4` |
+| `external-board-paste:313`, trois moteurs | L’essai collait avant que la page ait lu le message : `live-silence.ts` écoute désormais avant elle | `78f21544` |
+| `live-fluidity:151`, WebKit, trois fois sur neuf | Machine lente : 34, 34 et 35 images, l’essai en veut plus de 40. Le nombre suit la vitesse de la machine : quand le curseur simple en montre 121 à 136, le laser en montre 55 à 57 ; à 88 à 101, 34 à 45. Mouvement régulier, aucun arrêt | Seuil gardé, voir les décisions |
+| `visitor-without-facilitation:156`, WebKit | WebKit garde Échap pour quitter le plein écran, et avalait les deux appuis trop rapprochés de l’essai : 13 fois sur 14. Un appui de plus quitte toujours. Cause retrouvée aussi par la session du lot 77 | `aa058e7f` |
+| `new-area-table-typing:262`, WebKit, sur `d440308b` | L’essai pressait `n` dès que le serveur avait annulé la note, avant que la page ferme l’éditeur. Canevif a gardé la lettre dans « Texte non ajouté », comme prévu | L’essai attend la fermeture, après le gel |
+| `pods-live`, une fois | **Cause non prouvée** : le rapport ne la montrait pas. Sans doute la course à la création des comptes PostgreSQL, corrigée par `b80b47f8`. Plus revu depuis | `04550ca6` rend le rapport lisible |
+
+### Contrôles de `aa058e7f`
+
+- *Passe complète* [`51772311495`](https://github.com/jpfroud/MonApp/actions/runs/51772311495), **entièrement verte** : 2 856 parcours réussis sous Chromium, 2 819 sous Firefox, 2 821 sous WebKit, aucun échec ; 3 773 essais du serveur réussis, cinq écarts attendus ([liste](../../../tests/postgres/ecarts.mjs)), 58 non joués.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Windows et Docker*, PowerShell 7 sous Linux : `guide-windows.mjs` (les dix blocs du guide) et `script-windows.mjs` : `neuf` 19 contrôles, `suite` (depuis la vraie huitième, retour, reprise) 28, `versions` (étapes 0002 à 0005) 3, `pannes` 36 (32 pannes), `coupures` 36 (32 coupures), `remises` 13.
+- *Windows et Kubernetes*, même PowerShell, cluster kind : `script-kubernetes.mjs`, nouveau. **La mise à jour entre deux versions PostgreSQL y est jouée pour la première fois.** À un pod, étapes 0002 à 0005 ajoutées ; de 15 à 25 s sans réponse selon la charge de la machine, puis 7 à 9 s aux retours. À deux pods, étape 0005 ajoutée, retour, démonstration : **aucun refus** sur 1 867 lectures et 392 tableaux créés, 0,3 s sans réponse au plus. Désinstallation puis reprise : mêmes données.
+- *Plusieurs pods* : `epreuves.sh` à 120 personnes, seule sur la machine : troisième pod ajouté par l’autoscaler en 59 s ; puis ajout, retrait, pod tué, figé, isolé, base coupée, mise à jour et retour : 29 255 écritures confirmées, 0 perdue, 0 doublée, 0 refus pendant la mise à jour et le retour, 21,8 s d’attente au plus (pod isolé), 8 droits retirés pendant ces pannes, aucune rentrée. Un premier passage, à côté d’autres essais, avait montré une écriture en attente 75 s : 4,8 s au plus au calme. Corrigés dans l’essai : l’ajout d’un pod quand l’autoscaler est déjà à son plafond, et un cluster dont le serveur de mesures ne répond pas est refusé dès la préparation. `sous-groupes.mjs`, nouveau, quatre fois sur quatre : des sous-groupes repris après 4 min 50 restent connus de l’autre pod, qui refuse l’archive (correction de D6).
+- *Séance à deux langues* sur l’image, avec vote, mode privé, zone et visiteur : Chromium aux deux largeurs, Firefox et WebKit. `postgres.mjs`, `https-postgres.sh`, `visiteur-modele`, `visiteur-sso`, `guide.sh` : réussis. Captures regardées.
+- *Rejoués sur l’image et le ZIP exacts de `aa058e7f`* : `image.sh`, `guide.sh`, `https-postgres.sh`, `postgres`, `visiteur-modele`, `visiteur-sso`, `deux-langues` sous trois moteurs, `guide-windows`, `script-windows neuf`, `script-kubernetes` à un et deux pods, `epreuves.sh`, `sous-groupes`. *Sur `7fcf24da` seulement* : `suite`, `versions`, `pannes`, `coupures`, `remises`, et la largeur inverse des deux langues.
+- *ZIP seul* : empreintes justes, les quatre modules se chargent, les six installations Kustomize et les quatre Compose se rendent.
+- *Non rejoués* : un vrai Windows, Docker Desktop, OpenShift, plusieurs nœuds, un vrai Safari, un vrai téléphone, un vrai modèle d’IA, un vrai fournisseur d’identité, un appel de groupe avec cette image. `new-release` et l’identité renouvelée n’ont été joués que par la passe, pas sur l’image. La mise à jour sur place d’une huitième installée avec son option PostgreSQL ne l’a été que par la fiche 78.
+
+### Relecture de sécurité
+
+Chaque étape du lot 44 et le lot 78 ont eu la leur, par des agents, dans le code. Au gel, une de plus sur l’attente de 6,5 s du lot 77 : rien de bloquant ni d’important, deux mineurs notés dans sa [fiche](77-saisie-et-retours.md#limites). La correction de D6 a été relue ici aussi. **La relecture humaine reste à faire**, comme l’accord du propriétaire sur les risques à plusieurs pods.
+
+### Décisions prises en autonomie
+
+| Choix | Raison | Retour arrière |
+|---|---|---|
+| Image construite pendant la passe, pas après | Gagner l’attente de la CI ; elle ne vaut que si la passe finit verte | Construire après |
+| Nouveau gel pour un essai, sans toucher au produit | Une passe rouge ne sert pas de gel, et relancer la même jusqu’au vert n’aurait rien corrigé | Revenir à `7fcf24da`, dont l’image est gardée |
+| Seuil du laser laissé à 40, décidé par la session de pilotage | Pas d’essai assoupli pendant un gel ; elle fait chercher si le produit peut mieux faire | Sur une machine lente seulement, demander au laser 30 % des images du curseur simple |
+| Passe lancée à la main sur le commit gelé | Celle de la PR attendait une passe plus ancienne, et un push l’aurait annulée | Attendre celle de la PR |
+| Guide raccourci : les nouveautés d’avant la huitième n’y sont plus | Personne ne passe d’une version plus ancienne à celle-ci en gardant ses données | Le guide de la huitième reste en ligne avec elle |
+| Port 8444 conseillé pour Kubernetes sur un PC | 8443 est pris si l’installation Docker tourne | Enlever `-Port 8444` |
+| Dans `banc.mjs`, sous WebKit, une lecture coupée par un changement de page n’est plus une erreur | WebKit la nomme « access control checks », même à la même adresse ; tracé : 3 ms avant la navigation | Retirer `cut` |
+
+### Limites
+
+- **Image de PostgreSQL, désormais obligatoire** : Trivy n’a pas de relevé pour CentOS Stream 9. Son résultat vide ne prouve rien ; ses failles restent à évaluer autrement avant la production.
+- Des liens relatifs des documents du ZIP visent des documents qu’il n’emporte pas. Le guide, lui, mène au dépôt.
+- `script-kubernetes.mjs` part de versions intermédiaires, jamais publiées : aucune préversion sur PostgreSQL ne l’a été avant celle-ci.
+
 ## Huitième préversion : `52b40a9d`, 25 décembre 2026
 
 **Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. Elle remplace `c2e490e9` et reste sur SQLite.
@@ -311,39 +374,39 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `52b40a9d`, plus haut. La préparer a pris une heure.
+Modèle à suivre : la neuvième, `aa058e7f`, plus haut.
 
-**La neuvième est la première sur PostgreSQL.** Son guide d’installation est prêt : [guide-preversion-suivante.md](../../../docs/operations/guide-preversion-suivante.md). Le bouton le joint déjà au dernier état du développement, et garde à la huitième le sien. Le jour où `PREVERSION_COMMIT` change, il remplace `guide-preversion.md`, avec les nouveautés et les défauts connus, puis disparaît. Les essais de retour vers les versions sur SQLite ont été retirés : aucune donnée ne passe d’une base à l’autre. Un retour entre deux versions PostgreSQL s’éprouve avec `script-windows.mjs … suite` ; `banc.mjs` sait faire servir une même base PostgreSQL par plusieurs images.
-
-1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
-2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : la préversion que le bouton propose ne change pas. À l’étape 7, donner la même valeur à `PREVERSION_COMMIT` ; rien ne se reconstruit. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
-3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre toutes les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
-4. **Jouer les essais.** Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
+1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
+2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
+3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
+4. **Jouer les essais** sur l’image et le ZIP de l’étape 2. Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
 
    ```bash
-   TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/preversion-essais/image.sh <dossier de preversion.sh>
-   eval "$(scripts/agent/tls-certs.sh)"
-   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 1440 390
-   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 390 1440
-   node scripts/agent/preversion-essais/postgres.mjs <nouvelle image> <dossier de preversion.sh>/paquet <captures>
-   node scripts/agent/preversion-essais/visiteur-modele.mjs <nouvelle image> openshift/monapp-template.json <captures>
-   node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
-   scripts/agent/preversion-essais/https-postgres.sh <nouvelle image>
-   scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh>
-   node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> canevif:recette-52b40a9
-   for cas in neuf suite pannes coupures; do
-     node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> $cas <dossier des fichiers de 52b40a9d>
-   done
+   eval "$(scripts/agent/tls-certs.sh)"                       # dans chaque terminal
+   e=scripts/agent/preversion-essais; image=canevif:recette-<sha7>
+   TRIVY_IMAGE=… TRIVY_CACHE=… $e/image.sh <dossier>
+   $e/guide.sh <dossier>
+   $e/https-postgres.sh $image
+   node $e/deux-langues.mjs $image <captures> 1440 390        # puis 390 1440
+   node $e/postgres.mjs $image <dossier>/paquet <captures>
+   node $e/visiteur-modele.mjs $image kubernetes/exemple <captures>
+   node $e/visiteur-sso.mjs $image <captures>
+   node $e/guide-windows.mjs <dossier> canevif:recette-52b40a9
+   node $e/script-windows.mjs <dossier> neuf                  # puis suite, pannes, coupures, remises, avec <dossier de 52b40a9d>
+   node $e/script-windows.mjs <dossier> versions <dossier d’une version PostgreSQL plus ancienne>
+   KUBECONFIG=… node $e/script-kubernetes.mjs <dossier> <dossier d’une version PostgreSQL plus ancienne>        # puis avec « pods »
+   IMAGE=$image NODE_IMAGE=kindest/node:v1.34.3 tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
    ```
 
-   Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien`, `script-windows` et les bascules échouent. Ne rien lancer d’autre pendant `script-windows.mjs` : il compte les conteneurs `canevif`. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
+   - Chaque commande sort avec 0. Un seul essai Windows à la fois : ils partagent le port 8443, et comptent les conteneurs `canevif`.
+   - `script-kubernetes.mjs` demande un cluster kind dont le contexte s’appelle `docker-desktop`, avec l’image de PostgreSQL déjà copiée. `epreuves.sh` fabrique le sien, et demande la commande `ip` (paquet `iproute2`).
+   - Pour kind, prendre `kindest/node:v1.34.3`.
+   - Vers une version sur SQLite, seul le retour à l’ancienne installation s’éprouve : aucune donnée ne passe d’une base à l’autre. Les essais de bascule et `deux-images.mjs` ne servent plus.
+5. **Vérifier le ZIP seul.** Sur ses seuls fichiers : chaque module `.mjs` se charge, chaque Compose et chaque surcouche se rendent.
+6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes.
+7. **Pousser ensemble** le guide, `controles-preversion.md`, `page-preversion.md`, la ligne EXC-02 et `PREVERSION_COMMIT`, égal à `PREVERSION_SUIVANTE`. Vérifier d’abord avec `preparer.mjs` en local, sans rien publier. Le propriétaire appuie ensuite sur [son bouton](../../../docs/operations/bouton-preversion.md). Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda`, `7d206f30` et `c0af0de1` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
-5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
-6. **Écrire le guide suivant** dans `docs/operations/guide-preversion-suivante.md`, à partir de `guide-preversion.md`, qu’il remplace à l’étape 7 : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Écrire de même `controles-preversion-suivante.md` et `page-preversion-suivante.md`.
-7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
-
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, tous deux jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 

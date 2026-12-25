@@ -9,9 +9,11 @@ import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import * as playwright from '@playwright/test';
 
 const installed = '/opt/pw-browsers/chromium';
+/** MOTEUR=firefox ou webkit rejoue la même séance dans un autre moteur. */
+const engine = process.env.MOTEUR || 'chromium';
 export const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 export const remove = (...args) => { try { docker(...args); } catch { /* Déjà retiré. */ } };
 export const freePort = () => new Promise((resolve, reject) => {
@@ -93,7 +95,7 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
   let serving = false, store;
   mkdirSync(out, { recursive: true });
   docker('volume', 'create', tag);
-  const browser = await chromium.launch(existsSync(installed) ? { executablePath: installed } : {});
+  const browser = await playwright[engine].launch(engine === 'chromium' && existsSync(installed) ? { executablePath: installed } : {});
 
   // Une page ouverte retiendrait l'arrêt du serveur.
   const leave = () => Promise.all(people.map(({ page }) => page.goto('/api/health').catch(() => {})));
@@ -141,7 +143,9 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
       const context = await contextFor(pages[index]);
       const page = await context.newPage();
       const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
+      // WebKit nomme ainsi une lecture coupée parce que la page change d’adresse ; à la même origine, aucun contrôle d’accès ne peut la refuser.
+      const cut = message => engine === 'webkit' && message.startsWith(`${base.replace(/^https?:\//u, '')}/api/`) && message.endsWith(' due to access control checks.');
+      page.on('pageerror', error => { if (!cut(error.message)) errors.push(error.message); });
       const registered = await page.request.post('/api/auth/register', { data: { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } });
       people.push({ page, errors, user: (await registered.json()).user });
       await page.goto('/api/health');

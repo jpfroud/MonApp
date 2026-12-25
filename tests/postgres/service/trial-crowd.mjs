@@ -126,8 +126,9 @@ export async function crowd({ entries, from, people, board, count = 120, pace = 
     });
     return Object.assign(page, { note: randomUUID(), created: [], confirmed: 0, last: undefined, pending: undefined });
   });
-  const until = async (ready, limit, what) => { for (const end = performance.now() + limit; !ready();) { if (performance.now() > end) throw new Error(`${what} : trop long`); await pause(50); } };
-  await until(() => pages.every(({ scope }) => scope), 60_000, 'entrée des pages');
+  const until = async (ready, limit, what) => { for (const end = performance.now() + limit; !ready();) { if (performance.now() > end) throw new Error(`${typeof what === 'function' ? what() : what} : trop long`); await pause(50); } };
+  const absent = () => pages.filter(({ scope }) => !scope);
+  await until(() => !absent().length, 60_000, () => `entrée des pages, ${absent().length} sur ${count} absentes, fermetures ${JSON.stringify(phase.codes)}`);
 
   let writing = true;
   const writers = pages.map(async page => {

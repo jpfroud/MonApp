@@ -82,7 +82,8 @@ const steps = {
   },
   async ajout() {
     const count = (await pods()).length + 1;
-    await kube('patch', 'hpa', 'monapp', '--type', 'merge', '-p', JSON.stringify({ spec: { minReplicas: count } }));
+    // La charge a pu mener l’autoscaler à son plafond de 4 pods : le relever, pour qu’il en vienne toujours un de plus.
+    await kube('patch', 'hpa', 'monapp', '--type', 'merge', '-p', JSON.stringify({ spec: { minReplicas: count, maxReplicas: Math.max(4, count) } }));
     await several(count);
     await pause(8000);
   },
