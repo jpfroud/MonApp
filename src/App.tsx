@@ -12963,8 +12963,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     create: (tile, aimed) => {
       const bounds = declaredCanvasBoundsRef.current;
       const kept = bounds ? { ...tile, x: Math.max(bounds.x, Math.min(bounds.x + bounds.w - tile.w, tile.x)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.h - tile.h, tile.y)) } : tile;
-      if (aimed) return createObjects([kept]);
-      const { made, show } = landing.land(landing.imported({ x: kept.x + kept.w / 2, y: kept.y + kept.h / 2 }),
+      if (aimed === true) return createObjects([kept]);
+      const middle = { x: kept.x + kept.w / 2, y: kept.y + kept.h / 2 };
+      const { made, show } = landing.land(aimed ? landing.underMouse(middle) : landing.imported(middle),
         at => ({ ...kept, x: at.x - kept.w / 2, y: at.y - kept.h / 2 }), object => [object]);
       if (!createObjects([made])) return false;
       show();
@@ -16004,7 +16005,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (batch && breakout) return;
     if (frameId && (navigationFrame?.id !== frameId || parent?.type !== 'frame' || parent.locked)) return;
     const bounds = parent ?? declaredCanvasBoundsRef.current;
-    if (bounds && !canvasBoundsContainPoint(bounds, point)) return;
+    // Une souris dans la marge désigne tout de même le tableau : la place trouvée ramène les images dans le canevas.
+    if (bounds && !landing.isUnderMouse(point) && !canvasBoundsContainPoint(bounds, point)) return;
     try {
       if (batch) {
         if (!acceptsLocalImages(files)) throw new Error(localImageBatchNotice);
@@ -16087,7 +16089,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : !sync.ready || socket.current?.readyState !== WebSocket.OPEN ? t('Reconnectez-vous au tableau pour ajouter des fichiers.')
         : !sync.fileTiles || !fileScope() ? t('Ce tableau ne peut pas recevoir de fichier pour l’instant.') : undefined;
       if (refusal) { setNotice(refusal); return; }
-      const left = boardFiles.add(others, images.length ? { x: point.x, y: point.y + 480 } : point, !landing.isUnaimed(point));
+      const left = boardFiles.add(others, images.length ? { x: point.x, y: point.y + 480 } : point, landing.isUnderMouse(point) ? 'mouse' : !landing.isUnaimed(point));
       if (left) setNotice(t('{filesAtOnce} fichiers au plus à la fois : {left} n’ont pas été ajoutés.', { filesAtOnce, left }));
     };
   });

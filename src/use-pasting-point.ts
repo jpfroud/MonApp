@@ -19,6 +19,8 @@ export function usePastingPoint(board: RefObject<{ pointAt: (clientX: number, cl
   }, []);
   return () => {
     const { current: at } = mouse;
-    return at && holdsBoardFocus(document.elementFromPoint(at.x, at.y)) ? board.current?.pointAt(at.x, at.y) : undefined;
+    const under = at && document.elementFromPoint(at.x, at.y);
+    // Une note privée est posée par-dessus le tableau : la souris y est encore.
+    return at && under && (holdsBoardFocus(under) || under.closest('[data-private-note]')) ? board.current?.pointAt(at.x, at.y) : undefined;
   };
 }

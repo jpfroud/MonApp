@@ -8,7 +8,7 @@ import { WidthControl } from '../object-bar/LineControls';
 import ColorControl from '../object-bar/ColorControl';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
-import { unaimedPlace } from '../unaimed-place';
+import { inside, unaimedPlace } from '../unaimed-place';
 import { defaultStickyDimensions, nextStickyX, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
 import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
@@ -288,7 +288,7 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
     const bounds = limit();
     const next = { ...note, id: crypto.randomUUID(), x: Math.round(nextStickyX(asObject(note), others)), text: '' };
     // Au bord d’un canevas borné, la suivante prend la place libre la plus proche : au-delà, on écrirait sans voir.
-    if (bounds && next.x + next.w > bounds.x + bounds.w) Object.assign(next, unaimedPlace(others, next, { limit: bounds }));
+    if (bounds && !inside(bounds, next)) Object.assign(next, unaimedPlace(others, next, { limit: bounds }));
     if (!mode.add([next])) return;
     mode.select(next.id, true);
     reveal(next);

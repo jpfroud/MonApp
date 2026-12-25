@@ -1047,6 +1047,21 @@ test('Tab chains private notes as on the board, and leaves an empty one without 
     await page.keyboard.press('Escape');
     await page.keyboard.press('ControlOrMeta+z');
     await expect(mine(page)).toHaveCount(4);
-    await expect(mine(page).filter({ hasText: 'Troisième idée bis' })).toHaveCount(1);
+    const edited = mine(page).filter({ hasText: 'Troisième idée bis' });
+    await expect(edited).toHaveCount(1);
+    // Souris restée sur sa note : le texte collé se range à côté, sans la couvrir.
+    await edited.click();
+    await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'Texte collé');
+      const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      document.activeElement.dispatchEvent(event);
+    });
+    const pair = page.getByRole('group', { name: /(?:Troisième idée bis|Texte collé)$/u });
+    await expect(pair).toHaveCount(2);
+    const [first, second] = await pair.evaluateAll(notes => notes.map(note => note.getBoundingClientRect().toJSON()));
+    expect(first.right <= second.left || second.right <= first.left || first.bottom <= second.top || second.bottom <= first.top).toBe(true);
+    expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeLessThan(400);
   });
 });

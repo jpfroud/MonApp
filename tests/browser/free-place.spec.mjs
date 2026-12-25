@@ -158,6 +158,59 @@ test.describe('sur un écran large', () => {
     expect(f.errors).toEqual([]);
   });
 
+  test('deux flèches collées sans bouger ne se cachent pas', async ({ page }) => {
+    const f = await open(page, [{ id: randomUUID(), type: 'arrow', x: -400, y: -100, w: 200, h: 0, text: '' }]);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2 - 300, box.y + box.height / 2 - 100);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2 + 100, { steps: 3 });
+    await page.keyboard.press('ControlOrMeta+v');
+    await f.count(2);
+    await page.keyboard.press('ControlOrMeta+v');
+    const [, first, second] = await f.count(3);
+    expect(Math.round(first.x + first.w / 2)).toBe(150);
+    expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeGreaterThan(10);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('plusieurs images collées, souris dans la marge du canevas, entrent dans le canevas', async ({ page }) => {
+    const f = await open(page);
+    const id = new URL(page.url()).searchParams.get('board');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const path = `/api/boards/${id}/appearance/canvas-bounds`;
+    const headers = { 'X-MonApp-Account': user.id };
+    const { canvasBounds } = await (await page.request.get(path, { headers })).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const changed = await page.request.patch(path, { headers, data: { expectedVersion: canvasBounds.version, bounds: { width: 1000, height: 600 }, draftScope } });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await button(page, 'Tout afficher (0)').click();
+    const canvas = page.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    await canvas.focus();
+    await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 3 });
+    await canvas.evaluate(async target => {
+      const data = new DataTransfer();
+      for (const [name, color] of [['a', 'red'], ['b', 'blue']]) {
+        const drawn = document.createElement('canvas');
+        [drawn.width, drawn.height] = [40, 40];
+        const pen = drawn.getContext('2d');
+        pen.fillStyle = color;
+        pen.fillRect(0, 0, 40, 40);
+        data.items.add(new File([await new Promise(done => drawn.toBlob(done))], `${name}.png`, { type: 'image/png' }));
+      }
+      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      if (event.clipboardData !== data) Object.defineProperty(event, 'clipboardData', { value: data });
+      target.dispatchEvent(event);
+    });
+    for (const { x, y, w, h } of await f.count(2)) {
+      expect(x).toBeGreaterThanOrEqual(-500); expect(x + w).toBeLessThanOrEqual(500);
+      expect(y).toBeGreaterThanOrEqual(-300); expect(y + h).toBeLessThanOrEqual(300);
+    }
+    expect(f.errors).toEqual([]);
+  });
+
   test('« Coller ici » garde la place du pointeur, même occupée', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'La lecture du presse-papiers par le menu demande une permission propre à Chromium.');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
