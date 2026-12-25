@@ -201,6 +201,30 @@ test('leaving the account erases its last views from the browser', async ({ page
   expect(await kept()).toBe(0);
 });
 
+test('a board opened in another tab writes no view after the account is left, even when nothing had been kept yet', async ({ page }) => {
+  await registerByApi(page, 'Départ sans vue');
+  const board = await importBoard(page, [mark]);
+  const other = await page.context().newPage();
+  // La fin de la session arrive plus tard dans cet onglet, comme sur une liaison lente : il se croit encore connecté.
+  let left = false;
+  await other.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(wire => { if (!left) socket.send(wire); });
+    server.onClose((code, reason) => { if (!left) void socket.close({ code, reason }); });
+  });
+  await other.goto(`/?board=${board.id}`);
+  await live(other);
+  await page.goto('/');
+  left = true;
+  await chooseAccountCommand(page, 'Se déconnecter');
+  await expect(button(page, 'Se connecter').first()).toBeVisible();
+  await other.mouse.move(400, 300);
+  await other.mouse.wheel(0, 120);
+  await other.waitForTimeout(600);
+  await other.close();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp:last-views:')))).toEqual([]);
+});
+
 for (const [size, context] of [['1440', { viewport: { width: 1440, height: 900 } }], ['390', phoneContext]]) {
   test(`a visitor returns to the same place after reloading, until they leave, at ${size} px`, async ({ browser, browserName }) => {
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');

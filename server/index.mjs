@@ -117,6 +117,7 @@ import { createStore } from './store.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
+import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
 import { newProcessSecret } from './process-keys.mjs';
 import { withPageLanguage } from './board-words.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
@@ -326,7 +327,7 @@ async function fileInfo(path) {
   }
 }
 
-async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies } = {}) {
+async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies, previousRoot } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
@@ -334,6 +335,11 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
   let path = resolve(root, `.${pathname}`);
   if (path !== root && !path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) return failNotFound();
   let info = await fileInfo(path);
+  if (!info && previousRoot) {
+    const previous = previousAsset(previousRoot, pathname);
+    const found = previous && await fileInfo(previous);
+    if (found) [path, info] = [previous, found];
+  }
   if (!info && (!extname(pathname) || request.headers.accept?.includes('text/html'))) {
     path = resolve(root, 'index.html');
     info = await fileInfo(path);
@@ -357,7 +363,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
 }
 
 export function createMonAppServer({
-  dbPath = configuredDatabase(), staticDir = defaultStaticDir,
+  dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.MONAPP_PREVIOUS_STATIC,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv,
@@ -551,6 +557,7 @@ export function createMonAppServer({
     try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
+  const previousRoot = previousStaticRoot(previousStaticDir);
   const limitVisitors = visitorOrigin ? createVisitorRateLimits({ reads: 1200 }) : null;
   const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
@@ -792,7 +799,7 @@ export function createMonAppServer({
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
       response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
-      return serveStatic(request, response, url, staticRoot, memberPage, { defaultLanguage, secureCookies });
+      return serveStatic(request, response, url, staticRoot, memberPage, { defaultLanguage, secureCookies, previousRoot });
     }
     if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
       const { location, previous } = ingress.allowsHost(request)
@@ -3707,6 +3714,7 @@ export function createMonAppServer({
     return failNotFound();
   }
 
+  let leaving = false;
   let draining = false;
   const revealTurns = new Map();
   /** Une part de révélation à la fois par tableau : demandées ensemble, elles se suivraient sans laisser passer le reste du travail. */
@@ -3726,18 +3734,20 @@ export function createMonAppServer({
   }
   const responses = new Set();
   const handlers = new Set();
-  const ready = () => !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
+  const ready = () => !leaving && !draining && !closing && (!pods || pods.alive()) && store.isDatabaseReady();
   const server = (https ? https.createServer : createServer)((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
     // A partial header may have arrived before admission was paused.
-    if (draining) {
+    // Après `leave`, seules restent des connexions déjà ouvertes : la leur se ferme, sans refus.
+    if (draining && (!leaving || closing)) {
       response.setHeader('Connection', 'close');
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('Retry-After', '1');
       return json(response, 503, { ok: false, code: 'service_draining' });
     }
+    if (leaving) response.setHeader('Connection', 'close');
     responses.add(response);
     const finished = () => responses.delete(response);
     response.once('finish', finished);
@@ -3775,7 +3785,9 @@ export function createMonAppServer({
   // so it stays at 60 s against slow headers.
   server.keepAliveTimeout = 310_000;
   server.on('upgrade', (request, socket, head) => {
-    if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
+    // Node n’écoute plus cette connexion : une coupure du client, sans personne pour l’entendre, arrêterait tout le processus.
+    socket.on('error', () => socket.destroy());
+    if (leaving || draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n', () => socket.destroy());
     if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
       void groupSignals.upgrade(request, socket, head).catch(() => socket.destroy());
       return;
@@ -3789,6 +3801,16 @@ export function createMonAppServer({
       socket.destroy();
     }
   });
+
+  /**
+   * À plusieurs pods, avant `drain`. Le Service et la Route n’envoient plus de connexion ici, mais celles déjà ouvertes portent encore des demandes :
+   * chacune est servie une dernière fois et l’apprend par sa réponse, au lieu de recevoir un refus.
+   */
+  async function leave() {
+    leaving = true;
+    for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
 
   async function drain() {
     draining = true;
@@ -3856,8 +3878,29 @@ export function createMonAppServer({
     }
     return closing;
   }
-  return { server, close, ready, drain, desksReady: desks.ready, pods };
+  /** L’arrêt entier. Seul, Canevif refuse aussitôt ; à plusieurs pods, il finit d’abord ce que ses connexions portent encore. */
+  let stopping;
+  function stop({ severalPods = false } = {}) {
+    stopping ??= (async () => {
+      let drained = false;
+      try {
+        if (severalPods) await leave();
+        await drain();
+        drained = true;
+      } finally {
+        const closed = close();
+        // Once drained, only connections without a complete request are left. Node does not count them as idle.
+        if (drained) (https ?? server).closeAllConnections();
+        await closed;
+      }
+    })();
+    return stopping;
+  }
+  return { server, close, ready, stop, drain, desksReady: desks.ready, pods };
 }
+
+/** Arrêt forcé, en millisecondes après le signal, si rien ne retient le fil principal : un appel bloqué à la base le retarde, et le délai de grâce du pod tranche. */
+export const forcedExit = 28_000;
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const groupCallRuntime = await startBoardCallGroup();
@@ -3869,28 +3912,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
-  const { server, close } = app;
+  const { server } = app;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
   server.listen(port, host, () => console.log(`MonApp · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
-  let stopping;
+  let forced;
   async function stop() {
-    const forced = setTimeout(() => process.exit(1), 28000).unref();
-    let drained = false;
-    try {
-      await app.drain();
-      drained = true;
-    } finally {
-      const closed = close();
-      // Once drained, only connections without a complete request are left. Node does not count them as idle.
-      if (drained) (https ?? server).closeAllConnections();
-      await closed;
-      clearTimeout(forced);
-    }
+    forced ??= setTimeout(() => process.exit(1), forcedExit).unref();
+    await app.stop({ severalPods: Boolean(process.env.MONAPP_POD_PORT) });
+    clearTimeout(forced);
   }
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, () => { stopping ??= stop().catch(() => { process.exitCode = 1; }); });
+    process.on(signal, () => { stop().catch(() => { process.exitCode = 1; }); });
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { followEndedNotice, heldLeaveDelay } from '../board-panels/follow-state';
 import { useFollowedView, type ShowFollowedView } from '../board-panels/use-followed-view';
 import { createCursorLayer } from '../live-playback/cursors';
@@ -73,6 +73,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   latestSaving.current = saving;
   /** Ce que cette page ne montre pas d’elle : son curseur et sa frappe, puis sa vue. */
   const quiet = useRef({ cursor: false, view: false });
+  // Dès ce rendu : le canevas annonce sa vue avant les effets de cette page.
+  quiet.current.view = silent;
   const [typing] = useState(() => {
     const received = createTypingOverlay();
     const sender = createTypingSender({
@@ -245,12 +247,14 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
     if (view.current) shareView(view.current, true);
   }, [channel, identity, shareView]);
 
-  useEffect(() => {
-    quiet.current = { cursor: silent || cursorHidden, view: silent };
+  // Une vue qui attend son tour ne doit pas partir pendant le vote.
+  useLayoutEffect(() => {
+    quiet.current.cursor = silent || cursorHidden;
+    if (silent) viewPace.cancel();
     if (quiet.current.cursor) sharePointer(null);
     typing.refresh();
     if (!silent && view.current) shareView(view.current);
-  }, [silent, cursorHidden, sharePointer, shareView, typing]);
+  }, [silent, cursorHidden, sharePointer, shareView, typing, viewPace]);
 
   /** Un geste de navigation rend sa vue à la personne, sauf si quelqu’un guide le groupe. */
   const navigate = useCallback(() => {
