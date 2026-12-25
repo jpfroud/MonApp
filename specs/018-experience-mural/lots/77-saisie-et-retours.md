@@ -1,0 +1,50 @@
+# Lot 77 · Saisie sûre, vues privées, suite reliée au clavier
+
+**But.** Traiter les échecs intermittents vus en CI comme de vrais défauts, fermer les deux points mineurs de sécurité notés au [gel de la huitième](04-preversion.md), et lever la limite du [lot 70](70-retours-septieme.md) : créer l’objet suivant, relié, sans souris. Les retours du propriétaire sur la huitième préversion (52b40a9d) passent en premier dès qu’ils arrivent ; aucun n’est arrivé à ce jour.
+
+## Résultat
+
+Écrit le 25 décembre 2026.
+
+### 1. Défauts intermittents
+
+Les traces gardées par les deux passes donnent la cause des trois. Aucun n’est propre à Firefox : les deux premiers se reproduisent à coup sûr sous Chromium.
+
+| Vu en CI | Cause | Correction |
+|---|---|---|
+| Passe 51693525026, « noteéchéance » dans la première cellule | **Produit.** Tab enregistre « note » en demandant au serveur les colonnes du tableau. Si le serveur n’a pas encore reçu le tableau, il répond « Grille introuvable ». La page y voyait un refus : elle rouvrait la première cellule et la suite s’y écrivait | L’enregistrement attend que le tableau soit créé (`changeTable`) |
+| Passe 51653224695, saisie perdue après une annulation | **Produit.** Après l’annulation d’une note vide, le serveur a répondu mais l’image suivante n’est pas encore peinte. La touche « N » s’écrivait dans la note déjà supprimée, puis « Texte non ajouté » s’ouvrait | Un objet retiré ne reçoit plus la frappe, même encore affiché (`awaitsRemoval`) |
+| Passe 51693525026, écritures inattendues avec un ancien serveur | **Essai.** La trace montre les six écritures attendues, dans l’ordre. Playwright a annoncé les deux dernières après la lecture du serveur | L’essai attend ces six écritures, toujours exactement six. Même correction pour l’autre comptage du fichier |
+
+**Trouvés en chemin.** Tableau dynamique : si la première lettre était tapée avant l’affichage du modèle choisi, le texte partait dans la dernière colonne au lieu de la première. La référence de la saisie était corrigée sans repeindre le champ, et la lettre suivante remettait l’ancienne (`TableCellLayer.tsx`). Défaut plus ancien que ce lot, rendu plus fréquent par la première correction.
+
+Chez un visiteur, la touche tapée après l’annulation d’une note vide s’y écrivait pendant tout l’aller-retour. Corrigé, pour les seuls objets que l’annulation retire.
+
+### 2. Vues privées
+
+- **Dernière vue.** Un onglet n’apprenait la déconnexion que si une vue existait déjà. Désormais, ouvrir un tableau crée la place ; sa disparition interdit toute écriture. Une vue écrite au même instant que le départ s’efface aussi.
+- **Visiteur qui vote.** La vue qui attendait son tour est abandonnée quand il commence à voter. `server/live.mjs` n’est pas touché.
+
+### 3. Suite reliée au clavier
+
+`Alt` + `Maj` + une flèche crée le même objet, vide, de ce côté, relié et choisi : on recommence, ou on écrit. Mêmes règles, mêmes refus et même annulation que le clic sur un point, pour un membre et pour un visiteur. Pour un objet tourné, la flèche suit ce que l’on voit, au quart de tour près. Le raccourci figure dans la liste (`?`) et dans l’aide « Flèches et liens », en français et en anglais.
+
+## Décisions prises en autonomie
+
+- **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
+- **Points de connexion masqués** : le raccourci marche quand même, le réglage ne retire que les points.
+
+## Vérifications
+
+- **Essais qui échouent sans la correction** : tableau sur liaison lente et note retirée (Chromium, Firefox), modèle de tableau dynamique et dernière vue après déconnexion (au moins Chromium et Firefox), note retirée chez un visiteur (Chromium). Celui du visiteur qui vote n’échoue sans elle que sous Firefox. Tous passent avec, sous les trois moteurs.
+- **Parcours** : 15 fichiers sur trois moteurs (tableaux, points de connexion, visiteur, dernière vue, carte mentale, aide et raccourcis) : Chromium 176 réussis ; Firefox 174 et 2 ignorés d’origine ; WebKit 172, 2 ignorés d’origine et 2 échecs. Le premier venait du nouvel essai du tableau dynamique, resserré puis rejoué : 8 sur 8 sous charge, fichier entier 15 sur 15 par moteur. Le second, `help-paths`, avait dépassé ses 120 s sur la machine chargée ; seul, il passe en 45 s.
+- **Suite produit** : 3 633 essais, 3 570 réussis, 58 ignorés, 5 échecs qui sont les écarts attendus et documentés du passage à PostgreSQL.
+- **Écrans** : liste des raccourcis à 1440 et 390 px, objet relié à 1440 px.
+
+Relecture indépendante de sécurité : aucun défaut bloquant. Le point important, un garde-fou trop large chez le visiteur, est corrigé et essayé.
+
+## Limites
+
+- Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.
+- Un tableau déjà téléchargé qui s’ouvrirait juste après une déconnexion dans un autre onglet pourrait recréer la place des vues, jusqu’à la perte de session. Hypothèse de la relecture, non reproduite.
+- Un visiteur n’entend pas « Objet relié créé », annoncé aux membres.

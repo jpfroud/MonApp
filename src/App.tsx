@@ -3373,9 +3373,9 @@ function awaitsCreation(state: SyncState, id: string) {
   return awaitsBatch(state, id) || Array.from(state.pendingByObject.get(id)?.values() ?? []).some(({ kind }) => kind === 'create');
 }
 
-/** Un objet retiré peut rester à l’écran jusqu’à la réponse du serveur. */
+/** Un objet retiré peut rester à l’écran jusqu’à la réponse du serveur, puis jusqu’à l’image suivante. */
 function awaitsRemoval(state: SyncState, id: string) {
-  return Array.from(state.pendingByObject.get(id)?.values() ?? []).some(({ kind }) => kind === 'delete');
+  return state.publishedIndices.has(id) && !state.objects.has(id) && !state.pendingByObject.has(id) || Array.from(state.pendingByObject.get(id)?.values() ?? []).some(({ kind }) => kind === 'delete');
 }
 
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
@@ -4936,8 +4936,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     pictureExport.current = null;
   }, []);
   /** Un lien vers un objet ou un commentaire l’emporte ; sinon, l’endroit quitté, puis la vue de départ du tableau. */
-  const [openingView] = useState(() => linkedObject && linkedObject.generation === undefined || linkedComment ? undefined
-    : readLastView(accountViews(user.id), board.id) ?? initialSnapshot.startView ?? undefined);
+  const [openingView] = useState(() => {
+    const kept = readLastView(accountViews(user.id), board.id);
+    return linkedObject && linkedObject.generation === undefined || linkedComment ? undefined : kept ?? initialSnapshot.startView ?? undefined;
+  });
   const [zoomPercent, setZoomPercent] = useState(() => Math.round((openingView?.zoom ?? 1) * 100));
   const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
@@ -13581,7 +13583,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const refuse = (message?: string, order?: number) => refused(message || t('Le tableau n’a pas pu être modifié. Réessayez.'), order);
     setTableWrites(count => count + 1);
     try {
-      const readFields = () => sync.tableFieldEdits && status === 'live' ? currentTableFields(id) : undefined;
+      const readFields = async () => {
+        // Le serveur ne connaît pas encore un tableau tout juste posé : il répondrait « introuvable », et la saisie paraîtrait refusée.
+        if (sync.tableFieldEdits && status === 'live' && awaitsCreation(sync, id)) await objectSettled(sync, id);
+        return sync.tableFieldEdits && status === 'live' ? currentTableFields(id) : undefined;
+      };
       let state = await readFields();
       // Un tableau garni part d’un bloc avec ses objets : leurs envois en cours passent d’abord, une annulation toute fraîche comprise.
       const underWay = () => { const units = tableUnits(id); const links = linkedToCells(id);

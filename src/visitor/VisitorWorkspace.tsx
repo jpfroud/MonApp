@@ -675,7 +675,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         }}>
         <Canvas dynamicTables={visitorTables} objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.shownFormats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
-          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onIdleEscape={focused ? leaveFocusMode : following?.held && tool === 'select' ? leaveHeld : undefined}
+          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts}
+          awaitsRemoval={editing.awaitsRemoval} onIdleEscape={focused ? leaveFocusMode : following?.held && tool === 'select' ? leaveHeld : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}

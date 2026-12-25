@@ -194,6 +194,34 @@ test('a private round ends the presentation, and a vote opened meanwhile welcome
   });
 });
 
+test('a view still waiting to leave is dropped when the guest starts voting', async ({ browser }) => {
+  await session(browser, async ({ guest, board }) => {
+    // La vue bouge sans arrêt : au début du vote, un envoi attend toujours son tour.
+    await guest.evaluate(() => {
+      globalThis.sentViews = [];
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (wire) {
+        if (JSON.parse(wire).type === 'visitor-view') globalThis.sentViews.push(document.querySelector('.voting-bar[data-joined]') !== null);
+        return send.call(this, wire);
+      };
+      const canvas = document.querySelector('[data-testid="board-canvas"]');
+      const { x, y, width, height } = canvas.getBoundingClientRect();
+      let turn = 0;
+      globalThis.moving = setInterval(() => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: turn++ % 2 ? 30 : -30,
+        clientX: x + width / 2, clientY: y + height / 2, bubbles: true, cancelable: true })), 15);
+    });
+    await expect.poll(() => guest.evaluate(() => globalThis.sentViews.length)).toBeGreaterThan(2);
+    const response = await board.owner.request.post(`${board.boardPath}/voting`, { headers: board.headers,
+      data: { action: 'start', id: newId(), name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null } });
+    expect(response.status(), await response.text()).toBeLessThan(300);
+    await guest.locator('.voting-invitation').getByRole('button', { name: 'Commencer à voter', exact: true }).click();
+    await expect(guest.locator('.voting-bar[data-joined]')).toBeVisible();
+    await guest.waitForTimeout(400);
+    const sent = await guest.evaluate(() => { clearInterval(globalThis.moving); return globalThis.sentViews; });
+    expect(sent.filter(voting => voting)).toEqual([]);
+  });
+});
+
 test('at 390 px, the invitation, the timer and the presentation leave each other room', async ({ browser }) => {
   await session(browser, async ({ guest, host, timer }) => {
     await timer({ action: 'timer-start', durationSeconds: 600 });

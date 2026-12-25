@@ -243,6 +243,9 @@ const objectNavigationShortcuts = new Map<string, ObjectNavigationStep>([
   ['ArrowUp', { direction: 'previous', byType: true }], ['ArrowDown', { direction: 'next', byType: true }],
 ]);
 const mindMapArrows = new Map<string, MindMapSide>([['ArrowLeft', 'left'], ['ArrowRight', 'right'], ['ArrowUp', 'top'], ['ArrowDown', 'bottom']]);
+/** Dans l’ordre d’un tour : un objet tourné d’un quart décale ses côtés d’un rang. */
+const linkArrows = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
+const linkSides = ['n', 'e', 's', 'w'] as const;
 const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
   ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
@@ -8648,9 +8651,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return !active || active.object.id === object.id && !active.connectorLabel && !active.rich?.conflicted;
   }
 
+  /** Masquer les points de connexion ne retire que les points : le clavier relie toujours. */
   function canStartConnector(object: BoardObject) {
-    const { connectionPoints: enabled, canEdit, tool, selectedIds, prototypeLink, notePlacement, notePermissions, selectedMindMapBranchId, workshopCreation } = current.current;
-    return enabled !== false && canEdit && tool === 'select' && !prototypeLink && !notePlacement && writingAllowsConnector(object) && !selectedMindMapBranchId
+    return current.current.connectionPoints !== false && canLinkFrom(object);
+  }
+
+  function canLinkFrom(object: BoardObject) {
+    const { canEdit, tool, selectedIds, prototypeLink, notePlacement, notePermissions, selectedMindMapBranchId, workshopCreation } = current.current;
+    return canEdit && tool === 'select' && !prototypeLink && !notePlacement && writingAllowsConnector(object) && !selectedMindMapBranchId
       && selectedIds.length === 1 && selectedIds[0] === object.id && !object.locked && !lineObject(object) && !isMindMapNode(object)
       && workshopCreation?.allows('connector') !== false && (!notePermissions || Boolean(notePermissions.connector?.anchor(object.id)));
   }
@@ -8710,6 +8718,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!pair || !current.current.linkedObjects!.create(pair)) return;
     current.current.onSelection([pair[0].id]);
     if (revealBox(shownPlaces([pair[0]])[0])) current.current.onManualNavigate?.();
+    return true;
+  }
+
+  /** Alt, Maj et une flèche : la même suite que d’un clic sur le point de ce côté, tel qu’on le voit. */
+  function linkByKeyboard(arrow: number) {
+    const { selectedIds, linkedObjects, onKeyboardNavigationAnnouncement: announce } = current.current;
+    const source = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+    if (!source || !linkedObjects || editing.current || interaction.current || !canLinkFrom(source)) return;
+    const quarters = Math.round(shapeRotationDegrees(source) / 90);
+    if (createLinked(source, linkSides[((arrow - quarters) % 4 + 4) % 4])) announce?.(t('Objet relié créé.'));
   }
 
   /** L’aperçu reste pendant un appui immobile ; tirer montre la flèche qui suit le pointeur. */
@@ -10646,6 +10664,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     // Même quand le parcours est inactif, Alt et une flèche ne quittent jamais la page.
     if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
+    const linkArrow = linkArrows.indexOf(event.key);
+    if (linkArrow >= 0 && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !space.current && !zoomKey.current && activePointer.current === null && !touchGesture.current.navigating) linkByKeyboard(linkArrow);
+      return;
+    }
     const objectStep = objectNavigationShortcuts.get(event.key);
     const announceContent = event.code === 'KeyC' || key === 'c';
     const announceObject = (announceContent || event.code === 'KeyD' || key === 'd') && current.current.onAnnounceObject;

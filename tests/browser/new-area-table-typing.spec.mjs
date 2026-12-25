@@ -53,6 +53,64 @@ test('la première cellule d’un tableau neuf reçoit la frappe, puis Tab passe
   await expect.poll(firstCells).toEqual([['note', 'échéance', '']]);
 });
 
+test('sur une liaison lente, la frappe passe à la cellule suivante avant même que le serveur connaisse le tableau', async ({ page }) => {
+  const late = [];
+  let slow = false;
+  let live;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    live = socket.connectToServer();
+    socket.onMessage(wire => { if (slow) late.push(wire); else live.send(wire); });
+  });
+  const { firstCells } = await open(page);
+  slow = true;
+  await button(page, 'Tableaux et zones').click();
+  await button(panel(page), 'Tableau').click();
+  await expect(cell(page)).toBeFocused();
+  await page.keyboard.type('note');
+  await page.keyboard.press('Tab');
+  await expect(cell(page)).toHaveAccessibleName('Cellule B1');
+  await expect.poll(() => late.some(wire => JSON.parse(String(wire)).op?.kind === 'create')).toBe(true);
+  // Le temps qu’une demande partie trop tôt reçoive son refus.
+  await page.request.get('/api/health');
+  await page.keyboard.type('éch');
+  slow = false;
+  late.splice(0).forEach(wire => live.send(wire));
+  await page.keyboard.type('éance');
+  await expect(cell(page)).toHaveAccessibleName('Cellule B1');
+  await expect(cell(page)).toHaveValue('échéance');
+  await page.keyboard.press('Escape');
+  await expect.poll(firstCells).toEqual([['note', 'échéance', '']]);
+  await expect(page.getByText('Grille introuvable')).toHaveCount(0);
+});
+
+test('une touche tapée juste après l’annulation d’une note vide choisit un outil, elle ne s’écrit pas dans la note retirée', async ({ page }) => {
+  const received = [];
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+  const { texts } = await open(page);
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  // L’image qui retire la note tarde, comme sur une machine chargée : le serveur a déjà répondu.
+  await page.evaluate(() => {
+    const real = window.requestAnimationFrame.bind(window), held = [];
+    window.requestAnimationFrame = draw => { held.push(draw); return -held.length; };
+    window.drawAgain = () => { window.requestAnimationFrame = real; held.forEach(draw => real(draw)); };
+  });
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+  await expect.poll(() => received.some(wire => wire.includes('"kind":"delete"'))).toBe(true);
+  await page.keyboard.press('n');
+  await expect(title(page)).toHaveCount(0);
+  await page.evaluate(() => window.drawAgain());
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Idée']);
+  await expect(page.getByRole('dialog', { name: 'Texte non ajouté' })).toHaveCount(0);
+});
+
 test('Annuler, sans avoir rien écrit, retire le tableau à peine posé ; après une frappe, il revient sur la frappe', async ({ page }) => {
   const { firstCells } = await open(page);
   const add = async () => {
@@ -246,6 +304,31 @@ test('Tableau dynamique : la frappe suit le choix de départ, dans la première 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
   }
+});
+
+test('Tableau dynamique : une frappe commencée avant l’affichage du modèle reste dans la première colonne', async ({ page }) => {
+  const { texts } = await open(page);
+  await button(page, 'Tableaux et zones').click();
+  await panel(page).getByRole('button', { name: /^Tableau dynamique/ }).click();
+  const start = page.getByRole('group', { name: 'Commencer le tableau', exact: true }).getByRole('button', { name: /^Suivre des tâches/ });
+  await expect(start).toBeVisible();
+  // L’image qui montre le modèle tarde, comme sur une machine chargée : la cellule est déjà ouverte.
+  await start.evaluate(async choice => {
+    const real = window.requestAnimationFrame.bind(window), held = [];
+    window.requestAnimationFrame = draw => { held.push(draw); return -held.length; };
+    window.drawAgain = () => { window.requestAnimationFrame = real; held.forEach(draw => real(draw)); };
+    // Une image demandée avant la retenue passe d’abord.
+    await new Promise(resolve => { real(() => real(resolve)); });
+    choice.click();
+  });
+  await expect(cell(page)).toBeFocused();
+  await page.keyboard.type('b');
+  await expect(start).toHaveCount(1);
+  await page.evaluate(() => window.drawAgain());
+  await expect(start).toHaveCount(0);
+  await page.keyboard.type('ilan net');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await texts()).map(text => JSON.parse(text.slice(text.indexOf('\n'))))[0][1]).toEqual(['bilan net', '', '', '']);
 });
 
 test('Tableau dynamique : après « Passer », la saisie suit sa colonne quand quelqu’un en insère une avant', async ({ page, baseURL }) => {
