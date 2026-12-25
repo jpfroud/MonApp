@@ -4493,6 +4493,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function fit(toScale?: number, animate = false) {
+    // Une barre arrivée après le tableau, comme celle d’un visiteur, n’a pas encore été mesurée.
+    measureControls.current?.();
     const { width, height } = dimensions.current;
     const frame = current.current.navigationFrame ?? activeBoardBounds();
     if (frame) {
@@ -4541,13 +4543,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { ...toWorld({ x: x + 8, y: y + 8 }, view), w: (width - 16) / zoom, h: (height - 16) / zoom };
   }
 
-  /** Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge. */
-  function revealBox(box: FrameBounds) {
+  /**
+   * Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge.
+   * `whole` : ce que l’on va écrire se montre en entier.
+   */
+  function revealBox(box: FrameBounds, whole = false) {
     if (current.current.viewLocked) return false;
     // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
     const view = cameraTarget('command');
     const shown = shownArea(view);
-    const seen = (start: number, size: number, from: number, span: number) =>
+    const seen = (start: number, size: number, from: number, span: number) => whole ? start >= from && start + size <= from + span :
       Math.min(start + size, from + span) - Math.max(start, from) >= Math.min(size / 2, 96 / view.zoom);
     const slide = (start: number, size: number, from: number, span: number) => seen(start, size, from, span) ? 0
       : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
@@ -5132,10 +5137,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     positionedSelection.current = selectionToolbarKey;
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
-      const topBounds = topControls?.getBoundingClientRect();
-      const rightBounds = rightControls?.getBoundingClientRect();
-      const bottomBounds = bottomControls?.getBoundingClientRect();
-      const sideBounds = sideControls?.getBoundingClientRect();
+      const topBounds = props.selectionToolbarTopBoundary?.current?.getBoundingClientRect();
+      const rightBounds = props.selectionToolbarRightBoundary?.current?.getBoundingClientRect();
+      const bottomBounds = props.selectionToolbarBottomBoundary?.current?.getBoundingClientRect();
+      const sideBounds = props.selectionToolbarSideBoundary?.current?.getBoundingClientRect();
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
       const leftInset = sideBounds?.width && sideBounds.height ? Math.max(0, Math.ceil(sideBounds.right - canvasBounds.left)) : 0;
@@ -5526,10 +5531,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
       && ownerDocument.activeElement !== editor.current && ownerDocument.activeElement !== nextField.current) return;
-    const { width, height } = dimensions.current;
-    const topLeft = toScreen(note, viewport.current);
-    const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
-    if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(note);
+    revealBox(note, true);
     openAtOnce(() => beginEditing(note));
   }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
@@ -10786,11 +10788,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
     } else if ((event.ctrlKey || event.metaKey) && key === 'a' && !event.altKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      // Le tableau a déjà repris le curseur : un texte qui finit de s’enregistrer ne retient pas la sélection.
-      if (activePointer.current === null && !touchGesture.current.navigating && (!editing.current || editing.current.rich?.saving)
-        && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
-        onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
-      }
+      selectAll(event.shiftKey);
     } else if (event.key === 'Enter' && tool === 'comment') {
       event.preventDefault();
       const object = selectedIds.length === 1 && objectsById.current.get(selectedIds[0]);
@@ -10956,7 +10954,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  function selectAll(withLocked: boolean) {
+    // Un vote, un dessin ou un déplacement en cours garde le tableau : la sélection n’y paraîtrait pas.
+    const { voting, notePlacement, stickySketchMode, prototypeLink } = current.current;
+    if (voting || notePlacement || stickySketchMode || prototypeLink) return;
+    // Le tableau a déjà repris le curseur : un texte qui finit de s’enregistrer ne retient pas la sélection.
+    if (activePointer.current === null && !touchGesture.current.navigating && (!editing.current || editing.current.rich?.saving)
+      && (!withLocked || current.current.selectAllIncludesLocked)) {
+      current.current.onSelection(selectableCanvasObjects(current.current.objects, withLocked, true).map(object => object.id));
+    }
+  }
+
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, selectAll, pointAt: (clientX, clientY) => {
+    const bounds = surface.current?.getBoundingClientRect();
+    return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
+  }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;

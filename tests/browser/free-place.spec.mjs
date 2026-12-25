@@ -107,6 +107,108 @@ test.describe('sur un écran large', () => {
     expect(f.errors).toEqual([]);
   });
 
+  test('Ctrl+V pose sous la souris, à côté de l’original et de la copie d’avant', async ({ page }) => {
+    const source = note({ x: -500, y: -200, w: 160, h: 160, text: 'Origine' });
+    // Assez grand pour recevoir la copie : la souris le vise, elle s’y pose.
+    const card = { id: randomUUID(), type: 'rect', x: 100, y: -350, w: 500, h: 500, text: '' };
+    const f = await open(page, [source, card]);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    const over = (x, y) => page.mouse.move(box.x + box.width / 2 + x, box.y + box.height / 2 + y, { steps: 3 });
+    const at = ({ x, y, w, h }) => ({ x: Math.round(x + w / 2), y: Math.round(y + h / 2) });
+    await over(-420, -120);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+c');
+    // Souris restée sur l’original : la copie se range à côté.
+    await page.keyboard.press('ControlOrMeta+v');
+    expectApart(await f.count(3).then(all => all.filter(({ type }) => type === 'sticky')));
+    // Souris déplacée : la copie arrive dessous, puis la suivante à côté.
+    await over(-300, 200);
+    await page.keyboard.press('ControlOrMeta+v');
+    let notes = (await f.count(4)).filter(({ type }) => type === 'sticky');
+    expect(at(notes.at(-1))).toEqual({ x: -300, y: 200 });
+    await page.keyboard.press('ControlOrMeta+v');
+    notes = (await f.count(5)).filter(({ type }) => type === 'sticky');
+    expectApart(notes);
+    await over(350, -100);
+    await page.keyboard.press('ControlOrMeta+v');
+    expect(at((await f.count(6)).at(-1))).toEqual({ x: 350, y: -100 });
+    // Souris sur une barre : place libre près du milieu, comme avant.
+    await page.mouse.move(box.x + 36, box.y + box.height / 2);
+    await page.keyboard.press('ControlOrMeta+v');
+    const last = (await f.count(7)).at(-1);
+    expect(Math.abs(at(last).x)).toBeLessThan(400);
+    expectApart((await f.scene()).filter(({ type }) => type === 'sticky'));
+    expect(f.errors).toEqual([]);
+  });
+
+  test('des lignes collées proposent d’abord un post-it par ligne, sous la souris', async ({ page }) => {
+    const f = await open(page);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2 - 250, box.y + box.height / 2 + 150);
+    await paste(page, 'Un\nDeux\nTrois');
+    const options = page.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en post-it')).toBeFocused();
+    await expect(options.getByRole('listitem').first()).toContainText('Coller en post-it');
+    await page.keyboard.press('Enter');
+    const notes = await f.count(3);
+    expect(notes.map(({ type, text }) => `${type} ${text}`).sort()).toEqual(['sticky Deux', 'sticky Trois', 'sticky Un']);
+    const middle = notes.reduce((total, { x, w }) => total + x + w / 2, 0) / 3;
+    expect(Math.abs(middle + 250)).toBeLessThan(160);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('deux flèches collées sans bouger ne se cachent pas', async ({ page }) => {
+    const f = await open(page, [{ id: randomUUID(), type: 'arrow', x: -400, y: -100, w: 200, h: 0, text: '' }]);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2 - 300, box.y + box.height / 2 - 100);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2 + 100, { steps: 3 });
+    await page.keyboard.press('ControlOrMeta+v');
+    await f.count(2);
+    await page.keyboard.press('ControlOrMeta+v');
+    const [, first, second] = await f.count(3);
+    expect(Math.round(first.x + first.w / 2)).toBe(150);
+    expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeGreaterThan(10);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('plusieurs images collées, souris dans la marge du canevas, entrent dans le canevas', async ({ page }) => {
+    const f = await open(page);
+    const id = new URL(page.url()).searchParams.get('board');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const path = `/api/boards/${id}/appearance/canvas-bounds`;
+    const headers = { 'X-MonApp-Account': user.id };
+    const { canvasBounds } = await (await page.request.get(path, { headers })).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const changed = await page.request.patch(path, { headers, data: { expectedVersion: canvasBounds.version, bounds: { width: 1000, height: 600 }, draftScope } });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    await button(page, 'Tout afficher (0)').click();
+    const canvas = page.getByTestId('board-canvas');
+    const box = await canvas.boundingBox();
+    await canvas.focus();
+    await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 3 });
+    await canvas.evaluate(async target => {
+      const data = new DataTransfer();
+      for (const [name, color] of [['a', 'red'], ['b', 'blue']]) {
+        const drawn = document.createElement('canvas');
+        [drawn.width, drawn.height] = [40, 40];
+        const pen = drawn.getContext('2d');
+        pen.fillStyle = color;
+        pen.fillRect(0, 0, 40, 40);
+        data.items.add(new File([await new Promise(done => drawn.toBlob(done))], `${name}.png`, { type: 'image/png' }));
+      }
+      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      if (event.clipboardData !== data) Object.defineProperty(event, 'clipboardData', { value: data });
+      target.dispatchEvent(event);
+    });
+    for (const { x, y, w, h } of await f.count(2)) {
+      expect(x).toBeGreaterThanOrEqual(-500); expect(x + w).toBeLessThanOrEqual(500);
+      expect(y).toBeGreaterThanOrEqual(-300); expect(y + h).toBeLessThanOrEqual(300);
+    }
+    expect(f.errors).toEqual([]);
+  });
+
   test('« Coller ici » garde la place du pointeur, même occupée', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'La lecture du presse-papiers par le menu demande une permission propre à Chromium.');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);

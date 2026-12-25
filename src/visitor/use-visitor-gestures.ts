@@ -421,7 +421,9 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
       if ('refusal' in gesture) throw new Error(gesture.refusal);
       if (!create(laid, undefined, placed.formats)) throw new Error(t('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.'));
       setExternalPaste(undefined);
-      show(bounds);
+      // Sous la souris, la vue ne bouge que si le collage en dépasse.
+      if (landing.isUnderMouse(externalPaste.point)) reveal(bounds);
+      else show(bounds);
     } catch (error) { setExternalPaste({ ...externalPaste, error: text(error) }); }
   }
 
