@@ -2,7 +2,7 @@
 
 PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **Un seul Canevif sert une base**, sauf si l’exploitation choisit [plusieurs pods](plusieurs-pods.md).
 
-À 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms).
+À 120 éditeurs sur un tableau, une modification est confirmée en 0,1 à 0,2 s (p95, réseau de 1 ms vers la base, 80 ms vers les pages) ; 0,3 s dans une passe lancée juste après le remplissage de la base.
 
 **Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit. Avec le même projet Compose, l’ancien fichier `monapp.sqlite` reste dans le volume `monapp-data` : il garde les anciennes données. Le supprimer à la main, une fois sûr de ne plus en avoir besoin.
 
