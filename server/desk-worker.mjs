@@ -3,7 +3,10 @@ import { workerData } from 'node:worker_threads';
 import { deskWork, hearNews, isLost, sentError, sentValue } from './desk-work.mjs';
 import { createStore } from './store.mjs';
 
-const { port, bell, dbPath, options: [versions, archives, deletedObjects, rest], epoch, slot } = workerData;
+const { port, bell, dbPath, options: [versions, archives, deletedObjects, rest], epoch, slot, passport } = workerData;
+/** Sous quel numéro de pod et de bail ce poste écrit : ceux du travail en cours. Sans `passport`, un seul pod sert. */
+let current = { ...passport };
+const fence = passport && { get seat() { return current.seat; }, pod: () => current.pod, lease: board => board === current.board ? current.lease : undefined };
 /** Ce que ce fil vient d’apprendre et que les autres doivent savoir ; part avec la réponse, donc avant tout travail suivant. */
 let news = [];
 const answer = message => {
@@ -16,7 +19,7 @@ const answer = message => {
 let store;
 try {
   store = createStore(dbPath, versions, archives, deletedObjects, {
-    ...rest, desk: { epoch, slot },
+    ...rest, desk: { epoch, slot }, fence,
     // Le plan d’un regroupement par mots-clés arrive tout fait ; l’avoir préparé reste l’affaire du fil principal.
     keywordPlanner: { plan() { throw new Error('Un poste reçoit un plan déjà préparé.'); }, checkCapacity() {} },
     onPassages: passages => news.push(['passages', passages]),
@@ -27,13 +30,15 @@ try {
     // Une salle vit dans le fil principal : aucun travail d’un poste ne doit en dépendre.
     visitorBreakoutActive() { throw new Error('Un poste ne connaît pas les sous-groupes en cours.'); },
   });
+  store.onPodNews(() => news.push(['wake']));
   store.onDatabaseLost(error => answer({ lost: sentError(error) }));
   answer({ ready: true });
 } catch (error) { answer({ failed: sentError(error) }); }
 
-port.on('message', ({ rank, name, boardId, args, hear, close }) => {
+port.on('message', ({ rank, name, boardId, args, hear, close, passport: given }) => {
   if (hear) { if (store) hearNews(store, hear); return; }
   if (close) { store?.close(); port.close(); return; }
+  if (given) current = { ...given, board: boardId };
   try { answer({ rank, value: sentValue(name, deskWork[name](store, boardId, ...args)) }); }
   catch (error) { answer({ rank, error: sentError(error), lostLink: isLost(error) }); }
 });

@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
 import { createBoardDesks } from './board-desks.mjs';
+import { isLeaseLost } from './database.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
@@ -176,7 +177,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store })) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store }), pods) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -607,6 +608,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
+      room.lease?.();
       cursorPaths.forget(client.boardId);
       livePace.forget(client.boardId);
       visitorPresence?.members(client.boardId, []);
@@ -1865,6 +1867,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       closeExpiredSso(client);
       return;
     }
+    // Le tableau est passé à un autre pod et rien n’a été écrit : la page se reconnecte, puis renvoie ce geste. Le refuser le ferait perdre.
+    if (isLeaseLost(error)) {
+      pods?.doubt();
+      return closeBoard(client.boardId);
+    }
     if (!expected) console.error('MonApp live operation:', error.code ?? error.name);
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
@@ -1872,6 +1879,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
+
+  /** Le tableau n’est plus à ce pod : ses pages repartent, sans que rien ne s’enregistre ici. */
+  function closeBoard(boardId) {
+    scenes.delete(boardId);
+    for (const client of [...rooms.get(boardId)?.clients ?? []]) disconnect(client, 'Board moved', 1012, false);
+  }
+  pods?.onLost(boards => boards.forEach(closeBoard));
+  // Un autre pod a pu y écrire entre-temps : rien de ce que ce processus gardait de lui ne vaut plus, postes compris.
+  pods?.onTaken(boardId => { scenes.delete(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
 
   /** Toute écriture du fil principal peut montrer ou cacher un objet : les aperçus reprennent leur tour derrière elle. */
   function settleDesks() {
@@ -2561,7 +2577,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       known = scenes.get(boardId);
       return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision };
     };
-    openBoard(boardId, asked, (error, opened) => {
+    const finish = (error, opened) => {
       if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
       else opening.delete(accountId);
       if (error) return refuseUpgrade(socket, error);
@@ -2577,7 +2593,26 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       try { wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened)); }
       catch (failure) { socket.destroy(); throw failure; }
-    });
+    };
+    if (!pods) return openBoard(boardId, asked, finish);
+    enterBoard(boardId, session, ssoPrincipal).then(({ leave, lease }) => openBoard(boardId, asked, (error, opened) => {
+      try {
+        // Le bail a pu passer, et même revenir, pendant la lecture : ce qui a été lu ne vaut alors plus rien.
+        if (!error && !opened.ended && (lease === undefined || pods.lease(boardId) !== lease)) finish(movedBoard());
+        else finish(error, opened);
+      } finally { leave(); }
+    }), finish).catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
+  }
+  const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
+  /**
+   * Prend le tableau pour ce pod avant de le lire, et le garde tant que sa salle est ouverte. Le droit de lire se vérifie d’abord : à qui ne
+   * l’a pas, rien ne dit que le tableau est ouvert ailleurs, ni même qu’il existe. D4 relaiera la connexion au lieu de la refuser.
+   */
+  async function enterBoard(boardId, session, principal) {
+    if (!store.stillReadable([boardId], session.user.id, principal).has(boardId)) return { leave() {} };
+    const { held, leave } = await pods.enter(boardId);
+    if (!held) throw movedBoard();
+    return { leave, lease: pods.lease(boardId) };
   }
 
   /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
@@ -2585,6 +2620,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refuseUpgrade(socket, error) {
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
+    if (error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
     console.error('MonApp live upgrade:', error.code ?? error.name);
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
@@ -2603,6 +2639,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
       };
       rooms.set(boardId, room);
+      room.lease = pods?.hold(boardId);
     }
     Object.assign(client, {
       socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
@@ -2646,7 +2683,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);
   const recoveryTimer = setInterval(() => {
-    if (versionOptions?.maintenanceAllowed?.() === false) return;
+    if (versionOptions?.maintenanceAllowed?.() === false || versionOptions?.tends?.() === false) return;
     try { store.pruneDeletedObjects(); } catch (error) {
       console.error('MonApp deleted-object recovery cleanup:', error.code ?? error.name);
     }

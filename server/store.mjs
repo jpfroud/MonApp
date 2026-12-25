@@ -673,7 +673,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   generalAccessAccounts = false, visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
   visitorBreakoutActive = () => false, publishComments = () => {},
   /** Un poste du serveur (board-desks.mjs) : `desk` ouvre une connexion de plus ; le reste annonce ce que ce fil retient aux autres. */
-  desk, processSecret, onPassages, onRestoredCovers, onObjectsForgotten, onLinkUsage,
+  desk, fence, processSecret, onPassages, onRestoredCovers, onObjectsForgotten, onLinkUsage,
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -682,7 +682,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
-  const db = openDatabase(dbPath, { serves: desk ?? true });
+  const db = openDatabase(dbPath, { serves: desk ?? true, fence });
   const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
@@ -8505,6 +8505,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
       }
     }, 'DEFERRED'),
+    /** Cette personne a un droit sur ce tableau, connexion de l’organisation à part. */
+    reaches: (boardId, userId) => transaction(() => Boolean(access(boardId, userId)), 'DEFERRED'),
     /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
     stillReadable: (boardIds, userId, principal) => transaction(() => new Set(boardIds.filter(id => {
       const board = access(id, userId);
@@ -8512,6 +8514,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     })), 'DEFERRED'),
     /** Numéro de service sous lequel d’autres connexions peuvent seconder celle-ci ; undefined pour un fichier SQLite. */
     serviceEpoch: () => db.epoch,
+    /** Annonce aux autres pods, enregistrée avec la transaction en cours (pod-news.mjs) ; sans effet quand un seul pod sert. */
+    tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
+    onPodNews(listener) { if ('onNews' in db) db.onNews = listener; },
     onDatabaseWrite(listener) { if ('beforeWrite' in db) db.beforeWrite = listener; },
     forgetObjects: boardId => { objectSnapshots.delete(boardId); },
     recallPassages: passages => objectThreads.recall(passages),

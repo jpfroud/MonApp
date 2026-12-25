@@ -1,6 +1,6 @@
 /** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté. */
 import { operatorActor } from '../organization-ownership-recovery.mjs';
-import { migrations, plan, requireInstalled, step } from './frozen.mjs';
+import { inOrder, installedSql, migrations, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
 
@@ -32,7 +32,9 @@ async function requireFitDatabase(client) {
 
 export async function installedSteps(client) {
   const { rows: [{ present }] } = await client.query("SELECT to_regclass('public.cv_schema') IS NOT NULL AS present");
-  return present ? (await client.query('SELECT name, digest FROM cv_schema ORDER BY rank')).rows : [];
+  if (!present) return [];
+  const { rows: [{ present: later }] } = await client.query(installedSql.hasLater);
+  return inOrder([...(await client.query(installedSql.kept)).rows, ...later ? (await client.query(installedSql.later)).rows : []]);
 }
 
 export async function inTransaction(client, work, keep = () => true) {
@@ -47,7 +49,8 @@ export async function inTransaction(client, work, keep = () => true) {
 export async function installStep(client, name) {
   const { sql, digest } = step(name);
   await client.query(sql);
-  await client.query('INSERT INTO cv_schema (name, digest) VALUES ($1, $2)', [name, digest]);
+  const later = migrations.indexOf(name) > 0;
+  await client.query(`INSERT INTO ${later ? 'cv_steps' : 'cv_schema'} (name, digest) VALUES ($1, $2)`, [name, digest]);
 }
 
 /** Lire et écrire des lignes, rien d’autre : ni schéma, ni comptes, ni marques d’installation. */
@@ -60,7 +63,9 @@ export async function grant(client, account) {
     GRANT USAGE ON SCHEMA public TO "${account}";
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, "${account}";
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${account}";
-    REVOKE INSERT, UPDATE, DELETE ON cv_schema FROM "${account}";
+    REVOKE INSERT, UPDATE, DELETE ON cv_schema, cv_steps FROM "${account}";
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, "${account}";
+    GRANT USAGE ON SEQUENCE cv_numbers TO "${account}";
     REVOKE INSERT, DELETE ON cv_service, cv_meta FROM "${account}"`);
 }
 
@@ -75,8 +80,8 @@ async function requireCurrentReactions(client) {
 export async function migrate(location, { contracts = [], account }) {
   return maintenance(location, async client => {
     const before = await installedSteps(client);
-    if (before.length) requireInstalled([...before, ...migrations.filter(name => !before.some(item => item.name === name)).map(name => step(name))]);
-    const added = plan([...before.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
+    const known = before.length ? requireInstalled([...before, ...migrations.filter(name => !before.some(item => item.name === name)).map(name => step(name))]) : [];
+    const added = plan([...known.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
     for (const name of added) await inTransaction(client, async () => {
       await installStep(client, name);
       if (name === 'sticky-reaction-counters') await requireCurrentReactions(client);
@@ -88,7 +93,7 @@ export async function migrate(location, { contracts = [], account }) {
     const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
       WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);
     if (unknown) await client.query(`ANALYZE ${unknown}`);
-    const installed = (await installedSteps(client)).map(({ name }) => name);
+    const installed = requireInstalled(await installedSteps(client)).map(({ name }) => name);
     requireWhole(installed, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
     return { added, installed };
   });
@@ -106,9 +111,7 @@ const leftOpen = `SELECT (SELECT count(*) FROM public.sessions WHERE user_id ${s
  */
 export async function repairAdministration(location) {
   return maintenance(location, async client => {
-    const installed = await installedSteps(client);
-    requireInstalled(installed);
-    const names = installed.map(({ name }) => name);
+    const names = requireInstalled(await installedSteps(client)).map(({ name }) => name);
     const whole = async () => requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
     if (!names.includes(administration)) {
       await whole(); // Une étiquette perdue n’est pas un contrat absent.

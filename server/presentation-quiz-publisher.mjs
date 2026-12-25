@@ -35,7 +35,9 @@ async function* captureScores(databasePath, scope, signal) {
   } finally { await worker.terminate(); }
 }
 
-export function createPresentationQuizPublisher({ databasePath: database, store, queue, capture = captureScores, report }) {
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms).unref());
+
+export function createPresentationQuizPublisher({ databasePath: database, store, queue, capture = captureScores, report, enter }) {
   const active = new Map();
   const lifetime = new AbortController();
   let cleanup;
@@ -57,9 +59,11 @@ export function createPresentationQuizPublisher({ databasePath: database, store,
       return;
     }
     if (next) {
-      cleanup = queue.write(() => {
+      // Plusieurs pods : une publication en cours ailleurs n’est pas un reste. Seul le pod du tableau, ou celui qui peut le prendre, l’efface.
+      const clear = () => queue.write(() => {
         if (sweeping && !lifetime.signal.aborted && !active.has(key(next))) store.publicationCleanup(next);
-      }).then(() => schedule(35), () => { report?.('write'); schedule(1000); })
+      });
+      cleanup = (enter ? enter(next.boardId).then(({ held, leave }) => held ? clear().finally(leave) : wait(1000)) : clear()).then(() => schedule(35), () => { report?.('write'); schedule(1000); })
         .finally(() => { cleanup = undefined; });
     }
   }

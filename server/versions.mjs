@@ -533,7 +533,7 @@ function scheduleAutomaticTick(tick, interval) {
 }
 
 export function startAutomaticVersions(versions, {
-  now = Date.now, schedule = scheduleAutomaticTick, onChange, captureExecutor, maintenanceAllowed = () => true,
+  now = Date.now, schedule = scheduleAutomaticTick, onChange, captureExecutor, maintenanceAllowed = () => true, tends = () => true,
 }) {
   const departures = new Map();
   const lifetime = captureExecutor ? new AbortController() : null;
@@ -541,7 +541,8 @@ export function startAutomaticVersions(versions, {
   let inFlight;
 
   function select(time) {
-    const dueBoard = versions.nextAutomatic(time);
+    // Plusieurs pods : un seul suit les échéances communes ; chacun garde les départs de ses propres salles.
+    const dueBoard = tends() ? versions.nextAutomatic(time) : undefined;
     if (dueBoard) return { boardId: dueBoard, departure: departures.get(dueBoard), early: false };
     for (const [boardId, departure] of departures) {
       if (departure.readyAt <= time) return { boardId, departure, early: true };
@@ -556,7 +557,7 @@ export function startAutomaticVersions(versions, {
 
   function finishTick(time, changed) {
     try {
-      const expiredBoard = versions.expireAutomatic(time);
+      const expiredBoard = tends() ? versions.expireAutomatic(time) : undefined;
       if (expiredBoard) changed.add(expiredBoard);
     } catch (error) {
       console.error('MonApp automatic version cleanup:', error.code ?? error.name);
