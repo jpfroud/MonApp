@@ -12,8 +12,8 @@ export function doubleScrolls() {
   const root = document.scrollingElement;
   for (const element of document.body.querySelectorAll('*')) {
     if (!(element instanceof HTMLElement) || !shown(element)) continue;
-    // Un champ de texte garde sa propre barre : son contenu n’a pas de hauteur prévisible.
-    if (element.localName !== 'textarea' && moves(element)) {
+    // Un champ de texte et la grille de l’éditeur de tableau gardent leur propre barre : leur contenu n’a pas de hauteur prévisible.
+    if (!element.matches('textarea, [contenteditable], .table-editor-scroll') && moves(element)) {
       for (let outer = element.parentElement; outer; outer = outer.parentElement) {
         if (outer !== document.body && outer !== root && moves(outer)) found.add(`${name(outer)} défile autour de ${name(element)}`);
         // Une fenêtre, un panneau ou un menu fixe ne fait pas défiler ce qui est derrière lui.

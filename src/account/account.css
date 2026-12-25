@@ -8,7 +8,7 @@
 .account-profile form + form { padding-top: 16px; border-top: 1px solid #e6eef3; }
 .account-profile .stack-form .button { justify-self: start; }
 .inbox-period { margin: 10px 0 6px; color: #45637c; font-size: 12px; font-weight: 700; }
-.inbox-groups { max-height: min(56dvh, 480px); overflow: auto; }
+.inbox-groups { position: relative; max-height: min(56dvh, 480px); overflow: auto; }
 .inbox-groups .inbox-list { max-height: none; overflow: visible; }
 .inbox-list > .inbox-request { flex-wrap: wrap; }
 .inbox-request .inbox-entry { flex-basis: 220px; cursor: default; }

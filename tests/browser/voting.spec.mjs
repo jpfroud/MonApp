@@ -894,6 +894,7 @@ test('terminer coupe seulement quand personne d’autre n’a de vote à placer,
     // Sans réponse sur ce nombre, la question se pose aussi.
     await press(member, offline);
     await button(bar(member), 'Revenir au tableau').click();
+    await button(bar(owner), 'Participer').click();
     await expect(bar(owner)).toContainText('tout le monde a fini');
     const silent = route => route.request().method() === 'GET' ? route.abort() : route.continue();
     await owner.route('**/voting', silent);
