@@ -64,7 +64,7 @@ export const families = [
   { name: 'variables', match: new RegExp(`\\bMONAPP_(?:${[...variables].sort((a, b) => b.length - a.length).join('|')})(?![A-Z0-9_])`, 'u'), to: name => name.replace('MONAPP', 'CANEVIF') },
   { name: 'préfixe de variables', match: /\bMONAPP_(?=(?:AI_|OIDC_)?(?![A-Z0-9]))/u, to: 'CANEVIF_' },
   { name: 'en-têtes', match: /x-monapp-(?=[a-z])/iu, to: name => name[0] === 'X' ? 'X-Canevif-' : 'x-canevif-' },
-  { name: 'contenu enregistré', match: /monapp-(?:table|chart|document)(?=\\?\/)/u, to: name => name.replace('monapp-', 'canevif-') },
+  { name: 'contenu enregistré', match: /monapp-(?:table|chart|document)\\?\/1/u, to: name => name.replace(/monapp-(\w+)(\\?\/)1/u, 'canevif$2$1') },
   { name: 'interface', match: /monapp-(?=canvas|minimap|rich-text|text-links|text-caret)/u, to: 'canevif-' },
   { name: 'fonctions', match: /(?<=create|start|has|Test)MonApp(?=[A-Z]|\b)|MonApp(?=DocumentSans)/u, to: 'Canevif' },
   { name: 'nom écrit', match: /MonApp(?![A-Za-z])/u, to: 'Canevif' },
