@@ -30,10 +30,10 @@
 
 | | Avant | Première écriture, une connexion | Livré, une à quatre connexions |
 |---|---|---|---|
-| Connexion d’entreprise, 1 500 personnes, 60 à la fois | 136 par seconde | 52 | 95 |
-| La même, seule | 8 ms | non mesuré | 20 ms, huit allers-retours |
-| Mot de passe, 400 personnes, 60 à la fois | 103 par seconde | 96 | 91 |
-| Le même, seul | 44 ms | non mesuré | 46 ms, deux allers-retours |
+| Connexion d’entreprise, 1 500 personnes, 60 à la fois | 136 par seconde | 52 | 104 |
+| La même, seule | 8 ms | non mesuré | 22 ms, huit allers-retours |
+| Mot de passe, 400 personnes, 60 à la fois | 103 par seconde | 96 | 95 |
+| Le même, seul | 44 ms | non mesuré | 49 ms, deux allers-retours |
 
 Au rythme livré, 3 000 personnes entrent en une demi-minute par un seul pod. La base compte environ 24 000 essais serrés par seconde, chaque personne ayant ses lignes : elle n’est pas le goulot, le calcul du pod l’est. Chiffres d’une machine d’essai, pas d’un cluster.
 
