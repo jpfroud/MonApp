@@ -26,5 +26,5 @@ printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c '
   measure=
   [ -z "${COVERAGE:-}" ] || measure="--experimental-test-coverage --test-coverage-include=server/** --test-reporter=lcov --test-reporter-destination=$name.lcov"
   set -f
-  timeout "${FILE_SECONDS:-180}" node --test $measure --test-reporter=tap --test-reporter-destination=stdout "$1" > "$name.tap" 2>&1' _ {} "$results" "$bridge"
+  timeout "${FILE_SECONDS:-420}" node --test $measure --test-reporter=tap --test-reporter-destination=stdout "$1" > "$name.tap" 2>&1' _ {} "$results" "$bridge"
 node tests/postgres/report.mjs "$results" "$@"

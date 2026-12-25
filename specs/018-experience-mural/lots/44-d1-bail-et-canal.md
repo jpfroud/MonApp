@@ -131,7 +131,15 @@ Demandée par le pilotage après le premier envoi, pour la mise à jour sans cou
 
 Preuves (`tests/postgres/service/schema-serving.test.mjs`) : la version `c44e148f` écrit sans une demande perdue pendant que `0002` se pose, deux migrations lancées ensemble ; mêmes droits qu’une installation à l’arrêt ; étape échouée, droits de trop repris, verrou occupé ; deux pods écrivent pendant qu’une étape suivante se pose.
 
-Relecture de sécurité indépendante : aucun bloquant ; trois constats importants et deux mineurs, corrigés puis relus ; la seconde passe a laissé trois mineurs, corrigés aussi.
+**Colonne, règle et index sur une table existante.** Règles exactes : [changer le schéma](../../../docs/operations/postgresql.md#changer-le-schéma) ; principe dans l’ADR 0007.
+
+- **Le danger trouvé** : chaque `*` partait tel quel à PostgreSQL. Une colonne de plus dans `boards` prenait la place du rôle lu juste après, et les requêtes déjà préparées échouaient. Le traducteur nomme désormais chaque colonne.
+- **Les versions écrites avant** (`069c1543` et plus anciennes) ne le font pas. L’ajout est refusé pendant qu’elles servent. La marque `colonnes-nommees` les empêche ensuite de démarrer : plus de retour vers elles après la première colonne ajoutée.
+- **Index et validation** s’achèvent après l’étape, hors de sa transaction. « Toutes ou aucune » vaut donc pour l’étape ; un achèvement coupé reprend au `migrate` suivant, et la nouvelle version ne démarre pas avant.
+- **Preuves**, avec des étapes fictives : deux pods écrivent sans refus pendant l’ajout de trois colonnes, d’une règle, d’une clé et de deux index, puis redémarrent et lisent les mêmes rôles. Avec `*` remis, l’essai échoue. Les essais du service, rejoués avec une colonne de plus dans chaque table, donnent les mêmes résultats que sans : 15 échecs identiques, propres à ce mode d’essai.
+- **Relecture de sécurité**, deux tours de plus : quatre constats importants corrigés avec leurs essais, le dernier sans nouveau tour.
+
+Première partie. Relecture de sécurité indépendante : aucun bloquant ; trois constats importants et deux mineurs, corrigés puis relus ; la seconde passe a laissé trois mineurs, corrigés aussi.
 
 ## Contrôles
 
@@ -146,7 +154,7 @@ Relecture de sécurité indépendante : aucun bloquant ; trois constats importan
 - Un pod dont le fil principal se bloque garde ses tableaux jusqu’à 45 s : la sonde de vie de D7 peut l’arrêter plus tôt.
 - Si seule la liaison du fil principal à la base ne revient pas, ce pod garde ses tableaux jusqu’à la sonde de vie.
 - `guard` ne suit pas la file commune des écritures d’atelier (`activity-write-queue.mjs`) : elle réunit des gestes de plusieurs tableaux. D4 ou D5 doit les séparer par tableau.
-- Pendant le service, seule une étape déclarée additive s’installe. Ajouter une colonne à une table existante demande encore un arrêt.
+- Pendant le service, seule une étape déclarée additive s’installe. La première colonne ajoutée demande que la version en service nomme déjà ses colonnes, donc une version au moins aussi récente que celle-ci.
 - Pendant l’arrêt d’un pod, 28 s au plus, les tâches de fond qu’il tenait attendent.
 - Les réactions déjà signalées d’un commentaire (`comment-places.mjs`) et les couvertures rétablies restent en mémoire dans chaque pod.
 - Un ancien `migrate` lancé après coup rend au compte de l’application le droit d’écrire dans `cv_steps` ; la nouvelle version refuse alors de démarrer jusqu’à son propre `migrate`.

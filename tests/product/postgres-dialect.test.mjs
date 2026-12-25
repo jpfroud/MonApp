@@ -12,6 +12,14 @@ const schema = new Schema();
 translate(`CREATE TABLE notes (id TEXT PRIMARY KEY, rank INTEGER NOT NULL, hidden INTEGER, payload TEXT NOT NULL, email TEXT COLLATE NOCASE) STRICT`, { schema });
 const one = (sql, parameterKinds) => translate(sql, { schema, ...(parameterKinds && { parameterKinds }) }).statements[0];
 
+test('a star names every column, so that a column added by a later version never shifts what follows it', () => {
+  assert.equal(one('SELECT n.*, 1 AS role FROM notes n'), 'SELECT n.id, n.rank, n.hidden, n.payload, n.email, 1 AS role FROM notes AS n');
+  assert.match(one('SELECT * FROM (SELECT * FROM notes) x'), /^SELECT x\.id, .* FROM \(SELECT notes\.id, [^*]*\) AS x$/u);
+  assert.match(one('UPDATE notes SET rank = 1 RETURNING *'), /RETURNING notes\.id, notes\.rank/u);
+  assert.equal(one('SELECT count(*) FROM notes'), 'SELECT count(*) FROM notes');
+  assert.throws(() => one('SELECT * FROM notes a JOIN notes b USING (id)'), UntranslatableSql);
+});
+
 test('conditions and integers are told apart the way SQLite mixes them', () => {
   assert.equal(one('SELECT id FROM notes WHERE hidden'), 'SELECT id FROM notes WHERE (hidden) <> 0');
   assert.equal(one('SELECT rank = 1 AS first FROM notes'), 'SELECT ((rank = 1))::integer::bigint AS first FROM notes');

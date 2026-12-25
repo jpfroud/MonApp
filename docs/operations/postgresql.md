@@ -288,6 +288,18 @@ node scripts/postgres-schema.mjs --freeze  # gèle ce qui est écrit, avant de p
 - **Ce que seul PostgreSQL connaît** (tables et fonctions `cv_…`) s’écrit dans le champ `service` de l’étape, comme `server/postgres/pods.sql` pour `0002-pods`.
 - **Les étapes d’après le socle se notent dans `cv_steps`**, pas dans `cv_schema` : la version précédente les ignore et sert encore la base. La colonne `needs` nomme la plus ancienne étape qu’une version doit connaître ; une étape qui ne fait qu’ajouter garde `0001-socle`.
 - Une étape ajoute des tables, des index, des déclencheurs et des colonnes, ou remplace un déclencheur. Le démarrage refuse une base dont une étape manque ou dont l’empreinte diffère.
-- **Une étape qui ne fait qu’ajouter à côté se pose pendant le service.** La nommer aussi dans `additive` de `server/postgres/frozen.mjs`. Un essai relit son texte : tables, suites et fonctions neuves, index et déclencheurs sur ces seules tables. Une colonne de plus dans une table existante n’en fait pas partie : la version qui sert pourrait échouer sur ses requêtes déjà préparées.
+- **Une étape qui ne fait qu’ajouter à côté se pose pendant le service.** La nommer aussi dans `additive` de `server/postgres/frozen.mjs`. `beyondAdding` (`server/postgres/additive.mjs`) relit son texte, et un essai refuse le reste :
+
+| Pendant le service | À l’arrêt seulement |
+|---|---|
+| Table, suite, fonction neuves ; index et déclencheurs sur ces tables | Déclencheur sur une table existante, fonction remplacée |
+| Colonne ajoutée à une table existante, facultative ou à valeur par défaut constante | Colonne obligatoire sans défaut, défaut calculé, colonne retirée ou changée |
+| Règle sur les seules colonnes ajoutées, que leur valeur par défaut respecte : `ADD CONSTRAINT cv_0004_nom … NOT VALID`, dans le champ `after` de l’étape. Une clé vers une autre table porte `ON DELETE CASCADE` ou `SET NULL`, sur une colonne facultative sans défaut | Règle sur une colonne existante |
+| Index ordinaire de colonnes sur une table existante | Index d’unicité, ou d’une expression, sur une table existante |
+
+- **Ajouter, puis retirer deux versions plus tard.** La version N ajoute la colonne et l’écrit, en gardant l’ancienne à jour. La version N+1 ne lit plus l’ancienne. La version N+2 la retire, service arrêté. Entre deux versions voisines, chacune sert ainsi la base de l’autre.
+- **Ce que l’outil ne voit pas.** L’ancienne version recopie, restaure ou recrée une ligne sans la colonne nouvelle : elle reprend alors sa valeur par défaut. La nouvelle version doit l’accepter. Prendre un nom de colonne qu’aucune table n’emploie : l’essai le vérifie, pas pour les alias des requêtes. Un index ordinaire refuse aussi une valeur de plus de 2 700 octets : ne pas indexer un texte libre.
+- **Index et règles s’achèvent après l’étape** : l’index se construit par `CREATE INDEX CONCURRENTLY`, puis la règle se valide, sans retenir une écriture. Chacun attend les transactions déjà ouvertes, une sauvegarde par exemple. Si cela échoue, `migrate` sort en erreur, l’ancienne version continue, la nouvelle refuse de démarrer ; relancer `migrate` achève le travail.
+- **Première colonne ajoutée : pas de retour vers les anciennes versions.** Celles d’avant cette règle lisent `*`, et une colonne de plus décalerait ce qu’elles lisent, un rôle compris. `migrate` refuse donc l’ajout pendant qu’elles servent, puis pose la marque `colonnes-nommees` qui les empêche de démarrer.
 - Pendant le service, `migrate` pose toutes les étapes additives demandées ou aucune, sans arrêter un pod. Il n’attend un verrou qu’une demi-seconde, puis recommence, une minute au plus. S’il manque une autre étape, il refuse avec le code 1 et rien ne change. Relancé une fois l’étape posée, il constate et finit avec le code 0.
 - `tests/postgres/run.sh <essai>` joue un essai sur un PostgreSQL jetable, avec la version 16 installée sur le poste.

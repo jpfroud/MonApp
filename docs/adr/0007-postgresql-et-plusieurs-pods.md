@@ -48,6 +48,7 @@ A supporte mieux la perte d’un pod, et peut répartir un tableau géant. B l�
 7. Les annonces partent hors des transactions d’écriture : dedans, le débit de la base passe de 14 900 à 4 700 transactions par seconde.
 8. Le relais entre pods passe par un port interne, fermé à la Route, avec authentification entre pods. Le pod du tableau revérifie la session lui-même.
 9. À la fin, une seule base : PostgreSQL. Les petites installations la reçoivent dans `compose.yaml`. Deux dialectes entretenus pour toujours coûteraient plus.
+10. **Le schéma s’étend pendant le service : ajouter, puis retirer deux versions plus tard.** Deux versions voisines servent toujours la même base. Une étape n’ajoute que ce que la version précédente peut ignorer ; ce qui ne sert plus se retire deux versions après, service arrêté. Règles exactes : [changer le schéma](../operations/postgresql.md#changer-le-schéma).
 
 ## Ce qui peut tout faire échouer
 
