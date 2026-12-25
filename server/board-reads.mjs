@@ -4,6 +4,7 @@
  * réponse déjà écrite. Avant de l’envoyer, le fil principal relit la session et l’accès : un droit retiré pendant la lecture la retient.
  * Sans poste, chacune se joue sur place, comme avant.
  */
+import { readAt } from './asker.mjs';
 import { RequestError } from './validation.mjs';
 
 const written = value => ({ body: Buffer.from(JSON.stringify(value)) });
@@ -11,6 +12,7 @@ const written = value => ({ body: Buffer.from(JSON.stringify(value)) });
 /**
  * `long` : peut prendre une seconde, parfois selon la demande ; une partie des postes seulement s’en charge.
  * `right`, ou `right(demande)` : ce que la lecture exige de plus que l’accès, relu à l’envoi : `owner`, `edit`, `replicate` ou `open` (aucun mode privé). Une salle vit dans le fil principal : ce qu’elle dit arrive en argument.
+ * `lists` : rend des tableaux que personne ne relit ensuite un à un ; un retrait pendant la lecture la fait refaire.
  */
 export const reads = {
   board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
@@ -22,7 +24,7 @@ export const reads = {
       ...(grants && { boardNoteGrants }),
       ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
   } },
-  boards: { play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
+  boards: { lists: true, play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
   preview: { play: (store, { boardId, userId, principal }) => ({ body: store.boardPreview(boardId, userId, principal) }) },
   versions: { right: 'owner', play: (store, { boardId, userId, principal }) => written({ versions: store.versions.list(boardId, userId, principal), manage: true }) },
   version: { long: true, right: 'owner', play: (store, { boardId, userId, versionId, principal, options }) => written(store.versions.preview(boardId, userId, versionId, principal, options)) },
@@ -51,7 +53,8 @@ export function readFor(store, _line, name, sessionHash, input) {
 /** Demandes d’un compte qui attendent déjà : au-delà, il insiste sans rien gagner. */
 const mostWaiting = 100;
 
-export function createBoardReads({ store, desks }) {
+/** `epoch()` : change à chaque droit retiré, sur quelque pod que ce soit (pod-rights.mjs). */
+export function createBoardReads({ store, desks, epoch = () => 0 }) {
   const waiting = new Map();
   function release(userId) {
     const left = waiting.get(userId) - 1;
@@ -61,7 +64,15 @@ export function createBoardReads({ store, desks }) {
    * `input` ou `input()` : ce que la lecture demande, lu à son départ. Rend undefined si la page n’attend plus. Une personne n’a qu’une
    * lecture à la fois : ses autres attendent derrière, pas celles de ses voisins.
    */
-  return async function read(name, { response, userId, sessionHash }, input) {
+  return async function read(name, reader, input) {
+    for (let turn = 0; ; turn++) {
+      const began = epoch();
+      const value = await readOnce(name, reader, input);
+      if (!desks.parallel || !reads[name].lists || value === undefined || epoch() === began) { readAt(epoch()); return value; }
+      if (turn === 4) throw Object.assign(new RequestError(503, 'read_interrupted', 'Les droits changent en ce moment. Réessayez dans un instant.'), { retryAfter: 1 });
+    }
+  };
+  async function readOnce(name, { response, userId, sessionHash }, input) {
     const { long, right } = reads[name];
     const asked = typeof input === 'function' ? input : () => input;
     if (!desks.parallel) return reads[name].play(store, { ...asked(), userId });
@@ -81,5 +92,5 @@ export function createBoardReads({ store, desks }) {
     // Écrit depuis : une session fermée, un accès retiré, un tableau rendu ou archivé.
     store.confirmRead({ userId, sessionHash, boardId: given.boardId, principal: given.principal, right: typeof right === 'function' ? right(given) : right });
     return value;
-  };
+  }
 }

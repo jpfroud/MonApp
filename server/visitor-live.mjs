@@ -54,7 +54,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, presence, audience, places = maximumConnections }) {
+  visitorComments, canWatchComments, presence, audience, places = maximumConnections, alive = () => true }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -98,7 +98,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   function send(client, message) {
     const { socket } = client;
     const limit = client.wide ? maximumWideBufferedBytes : maximumBufferedBytes;
-    if (socket.readyState !== WebSocket.OPEN || !fits(socket, message, limit)) {
+    if (socket.readyState !== WebSocket.OPEN || !alive() || !fits(socket, message, limit)) {
       socket.terminate();
       forget(client);
       return false;
@@ -113,7 +113,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
    */
   function offer(client, message) {
     const { socket } = client;
-    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
+    if (socket.readyState !== WebSocket.OPEN || !alive() || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
     if (!client.sending) {
       client.sending = true;
       queueMicrotask(() => { client.sending = false; });
@@ -442,6 +442,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
+    /** Relit aussitôt ce que valent ces visites, et ferme les autres avant de revenir (pod-rights.mjs). */
+    review() {
+      if (closed) return;
+      clearTimeout(timer);
+      refresh();
+    },
     /** Une révélation par parts : les visiteurs relisent le tableau une fois à la fin, et non à chaque part. Rend de quoi reprendre. */
     hold(boardId) {
       held.set(boardId, (held.get(boardId) ?? 0) + 1);

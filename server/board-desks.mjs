@@ -20,6 +20,7 @@
  */
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
+import { unasked } from './asker.mjs';
 import { deskWork, hearNews, lostWith, receivedError, receivedValue } from './desk-work.mjs';
 
 /** Un poste rend toujours une réponse avant ce délai, plus long que celui de sa liaison ; au-delà, son fil est perdu. */
@@ -62,9 +63,10 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     line.held++;
     const outer = line.urgent;
     line.urgent = [];
-    // Une réponse peut arriver pendant qu’un autre tableau écrit : elle ne se juge pas sur le bail de celui-là.
+    // Une réponse peut arriver pendant qu’un autre tableau écrit : elle ne se juge pas sur le bail de celui-là, ni sur la session
+    // de qui écrivait.
     const answer = () => job.done(error, value, job.stale);
-    try { if (pods) pods.guard(undefined, answer); else answer(); }
+    try { unasked(() => { if (pods) pods.guard(undefined, answer); else answer(); }); }
     catch (thrown) { report(thrown); }
     line.held--;
     line.jobs.unshift(...line.urgent);

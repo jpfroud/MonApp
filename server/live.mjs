@@ -378,8 +378,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
+  /** Un pod sans bail ne sait plus qui a encore quel droit : il n’envoie rien, et la page repart au lieu de manquer la suite. */
+  function served(client) {
+    if (!pods || pods.alive()) return true;
+    client.accessRevoked = true;
+    queueMicrotask(() => disconnect(client, 'Board moved', 1012, false));
+    return false;
+  }
+
   function deliveryOpen(client) {
-    return !client.closed && !client.accessRevoked && client.socket.readyState === WebSocket.OPEN;
+    return !client.closed && !client.accessRevoked && client.socket.readyState === WebSocket.OPEN && served(client);
   }
 
   function canDeliver(client) {
@@ -2595,13 +2603,31 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       catch (failure) { socket.destroy(); throw failure; }
     };
     if (!pods) return openBoard(boardId, asked, finish);
-    enterBoard(boardId, session, ssoPrincipal).then(({ leave, lease }) => openBoard(boardId, asked, (error, opened) => {
+    enterBoard(boardId, session, ssoPrincipal).then(({ leave, lease }) => openCurrent({ boardId, userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal }, asked, (error, opened) => {
       try {
         // Le bail a pu passer, et même revenir, pendant la lecture : ce qui a été lu ne vaut alors plus rien.
         if (!error && !opened.ended && (lease === undefined || pods.lease(boardId) !== lease)) finish(movedBoard());
         else finish(error, opened);
       } finally { leave(); }
     }), finish).catch(error => { console.error('MonApp live upgrade:', error.code ?? error.name); socket.destroy(); });
+  }
+  /** Un droit changé sur un autre pod pendant la lecture : la relire. La page n’était pas encore là pour être revue (pod-rights.mjs). */
+  let rightsRead = 0;
+  for (const kind of ['rights', 'rights-again']) pods?.news.on(kind, () => { rightsRead++; });
+  pods?.news.onMissed(() => { rightsRead++; });
+  function openCurrent(page, asked, done) {
+    const began = rightsRead;
+    openBoard(page.boardId, asked, (error, opened) => {
+      if (error || opened.ended || rightsRead === began) return done(error, opened);
+      // La page entre aussitôt après cette relecture : un changement sur un autre tableau ne la retarde donc pas.
+      let same;
+      try {
+        const { open, access, barred } = store.standing([page]);
+        const [role, scope] = access[page.boardId]?.[page.userId] ?? [];
+        same = open.length && !barred.length && role === opened.snapshot.board.role && (scope ?? undefined) === opened.snapshot.draftScope;
+      } catch (failure) { return done(failure); }
+      if (same) done(undefined, opened); else openCurrent(page, asked, done);
+    });
   }
   const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
   /**
@@ -2782,6 +2808,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       if (room) refreshSharedOutline(room);
     },
+    closeBoard,
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishWorkshopTools(boardId, workshopTools) {
       const messages = new Map();
@@ -2890,6 +2917,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     publishAccessRequests(userId, boardId) { sendToUser(userId, '{"type":"access-requests-changed"}', boardId); },
+    /** Les pages membres ouvertes ici, avec le droit que chacune croit avoir (pod-rights.mjs). */
+    pages: () => [...rooms.values()].flatMap(({ boardId, clients }) => [...clients].map(({ session, role, draftScope, ssoPrincipal: principal }) => ({
+      boardId, userId: session.user.id, sessionHash: session.hash, role, draftScope, principal }))),
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
     /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
     renameAccount(userId, name, boardIds) {

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { clientOf } from '../../../server/postgres/session.mjs';
 import { postgresLocation } from '../../../server/postgres/location.mjs';
 import { openPods } from '../../../server/pods.mjs';
+import { askedBy } from '../../../server/asker.mjs';
+import { deskWork } from '../../../server/desk-work.mjs';
 import { createStore } from '../../../server/store.mjs';
 
 const { POD_DATABASE: database, POD_NAME: name } = process.env;
@@ -17,6 +19,7 @@ pods.news.onMissed(() => process.send({ event: 'missed' }));
 
 const sticky = () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 80, h: 60, text: name } });
 const write = (board, user, scope) => store.applyOperation(board, user, sticky(), scope).revision ?? true;
+const moved = new Map();
 const actions = {
   async enter(board) {
     const { leave, ...answer } = await pods.enter(board);
@@ -32,6 +35,7 @@ const actions = {
   guarded: (board, user, scope) => { pods.guard(board, () => write(board, user, scope)); return true; },
   board(user) { const { id } = store.createBoard(user, 'Atelier'); return { id, scope: store.snapshot(id, user, { metadataOnly: true }).draftScope }; },
   name: (board, user) => store.snapshot(board, user, { metadataOnly: true }).board.name,
+  directory(user) { const id = randomUUID(); const { id: organization } = store.organizations.create(user, 'Espace'); return { id, organization }; },
   user: () => store.createUser('Mae', `${randomUUID()}@example.test`, 'x').id,
   touch(board) { pods.hold(board)(); },
   doubt(times) { for (let time = 0; time < times; time++) pods.doubt(); },
@@ -48,6 +52,48 @@ const actions = {
       await new Promise(setImmediate);
     }
     return { done, refused };
+  },
+  /** Ce que demande une personne, sa session relue comme pour une vraie demande (pod-races.test.mjs). */
+  comment: (board, { userId, sessionHash }) => { deskWork.request(store, board, 'createComment', { userId, sessionHash }, { text: name, objectId: null, parentId: null }); },
+  /** Un post-it créé seul, puis déplacé par l’envoi groupé, comme depuis une page. */
+  gesture(board, { userId, sessionHash, scope }) {
+    const principal = { kind: 'member', accountId: userId, sessionHash, accountPins: [userId] };
+    const objectId = moved.get(userId);
+    if (!objectId) {
+      const operation = sticky();
+      deskWork.command(store, board, 'applyMemberOperation', userId, sessionHash, operation, scope, principal);
+      moved.set(userId, operation.object.id);
+      return;
+    }
+    const operation = { id: randomUUID(), kind: 'update', objectId, patch: { x: Math.round(Math.random() * 900) } };
+    const [answer] = deskWork.group(store, board, [{ boardId: board, userId, sessionHash, operation, scope, principal }]);
+    if (!answer.ok) throw answer.error;
+    if (answer.value.rejection) throw answer.value.rejection;
+    if (answer.value.alone) throw new Error('Ce geste devait partir groupé.');
+  },
+  ownBoard: (_board, { userId, sessionHash }) => { askedBy({ userId, sessionHash }, () => store.createBoard(userId, 'À moi')); },
+  async repeat(action, board, person, ms) {
+    const end = performance.now() + ms;
+    const refused = {};
+    let done = 0;
+    while (performance.now() < end) {
+      try { actions[action](board, person); done++; } catch (error) { refused[error.code] = (refused[error.code] ?? 0) + 1; }
+      await new Promise(next => setTimeout(next, 5));
+    }
+    return { done, refused };
+  },
+  endSession: hash => { store.deleteSession(hash); },
+  /** Retire puis rend l’accès de ces personnes, sans relâche. */
+  async stir(board, owner, people, ms) {
+    const end = performance.now() + ms;
+    let done = 0;
+    while (performance.now() < end) {
+      const user = people[done++ % people.length];
+      store.boardSharing.changeRole(board, owner, user, 'viewer', 'editor');
+      store.boardSharing.changeRole(board, owner, user, 'editor', 'viewer');
+      await new Promise(setImmediate);
+    }
+    return done;
   },
   /** Les réglages d’une liaison ouverte comme celles du serveur. */
   async settings() {

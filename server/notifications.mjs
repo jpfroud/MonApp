@@ -136,6 +136,8 @@ const repeatedDirectMentions = 10;
 const maxPerRecipient = 1000;
 const maxPageSize = 100;
 const defaultPageSize = 30;
+/** Comptes nommés par une annonce entre pods, de 1000 caractères au plus. */
+const peoplePerNews = 25;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function invalidMentions() {
@@ -179,7 +181,7 @@ function summary(row) {
   };
 }
 
-export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor, choices = () => false }) {
+export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor, choices = () => false, tellPods = () => {} }) {
   const liveBoard = 'JOIN boards b ON b.id = n.board_id AND b.archived = 0';
   const notificationDetails = `
     SELECT n.id, n.kind, n.board_id, n.comment_id, n.read, b.name AS board_name, c.object_id, c.created_at,
@@ -334,11 +336,22 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
     return recipients;
   }
 
+  /**
+   * Les pages de ces personnes, sur les autres pods, relisent leur boîte (pod-rights.mjs). L’annonce s’enregistre avec le changement :
+   * jamais l’une sans l’autre, et un travail rejoué n’en laisse qu’une. Ce pod-ci prévient les siennes lui-même.
+   */
+  function tell(boardId, people) {
+    for (let from = 0; from < people.length; from += peoplePerNews) tellPods('inbox', boardId, people.slice(from, from + peoplePerNews).join(' '));
+  }
+
   return {
     recipientsFor,
     commentRecipients(boardId, commentId, { remove = false } = {}) {
       const recipients = statement.commentRecipients.all(commentId, boardId).map(({ recipient_id }) => recipient_id);
-      if (remove && recipients.length) statement.discardComment.run(commentId, boardId);
+      if (remove && recipients.length) {
+        statement.discardComment.run(commentId, boardId);
+        tell(boardId, recipients);
+      }
       return recipients;
     },
     deliver(boardId, commentId, recipients) {
@@ -346,11 +359,13 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
         statement.insert.run(randomUUID(), userId, boardId, commentId, kind);
         statement.trim.run(userId, userId, maxPerRecipient - 1);
       }
+      tell(boardId, [...recipients.keys()]);
     },
     deliverCardAssignment({ boardId, objectId, generation, revision, authorId, recipientId, time }) {
       const inserted = statement.insertCardAssignment.run(randomUUID(), recipientId, boardId, objectId, generation, revision, authorId, time).changes;
       if (!inserted) return false;
       statement.trimCardAssignments.run(recipientId, recipientId, maxPerRecipient - 1);
+      tell(boardId, [recipientId]);
       return true;
     },
     /** Retire qui a coupé ce type d’avis. L’auteur n’en est pas averti. */
@@ -365,9 +380,11 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       if (!installed || installed.refuses.get(recipientId, kind)) return;
       // Venue par invitation puis revenue par l’adresse : la même arrivée.
       if (kind !== 'facilitator' && installed.arrived.get(recipientId, boardId, authorId)) return;
-      if (installed.insert.run(randomUUID(), recipientId, boardId, kind, authorId, time).changes) installed.trim.run(recipientId, recipientId, maxPerRecipient - 1);
+      if (!installed.insert.run(randomUUID(), recipientId, boardId, kind, authorId, time).changes) return;
+      installed.trim.run(recipientId, recipientId, maxPerRecipient - 1);
+      tell(boardId, [recipientId]);
     },
-    discardNotice(boardId, kind, recipientId) { extra()?.discard.run(recipientId, boardId, kind); },
+    discardNotice(boardId, kind, recipientId) { if (extra()?.discard.run(recipientId, boardId, kind).changes) tell(boardId, [recipientId]); },
     /** `choices` n’est là que si ces choix existent sur cette installation. */
     preferences,
     setPreferences(userId, cardAssignments) {
@@ -381,8 +398,11 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       return preferences(userId);
     },
     cardAssignmentBoardRecipients: boardId => statement.cardAssignmentBoardRecipients.all(boardId).map(({ recipient_id }) => recipient_id),
-    discardCardAssignments: (boardId, objectId) => [...new Set(
-      statement.discardCardAssignments.all(boardId, objectId).map(({ recipient_id }) => recipient_id))],
+    discardCardAssignments(boardId, objectId) {
+      const recipients = [...new Set(statement.discardCardAssignments.all(boardId, objectId).map(({ recipient_id }) => recipient_id))];
+      tell(boardId, recipients);
+      return recipients;
+    },
     list(userId, { limit, unread, cursor, boardId }, principal) {
       return transaction(() => {
         const { queries, parameters } = reader(userId, principal);
@@ -401,7 +421,10 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
         const row = queries.select.get({ ...parameters, id });
         if (!row) throw new RequestError(404, 'notification_not_found', 'Notification introuvable.');
         const changed = Boolean(row.read) !== read;
-        if (changed) (row.lane === 2 ? extra().setRead : row.lane === 1 ? statement.setCardAssignmentRead : statement.setRead).run(Number(read), userId, id);
+        if (changed) {
+          (row.lane === 2 ? extra().setRead : row.lane === 1 ? statement.setCardAssignmentRead : statement.setRead).run(Number(read), userId, id);
+          tell(row.board_id, [userId]);
+        }
         return { notification: summary({ ...row, read }), unreadCount: queries.unread.get(parameters).unread, changed };
       });
     },
@@ -409,13 +432,16 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       const recipients = statement.boardRecipients.all(boardId).map(({ recipient_id }) => recipient_id);
       statement.discardBoard.run(boardId);
       statement.discardBoardCooldowns.run(boardId);
+      tell(boardId, recipients);
       return recipients;
     },
     discardRecipient(boardId, recipientId) {
       const comments = statement.discardRecipient.run(boardId, recipientId).changes;
       const assignments = statement.discardBoardCardAssignments.run(boardId, recipientId).changes;
       const notices = extra()?.discardRecipient.run(recipientId, boardId).changes ?? 0;
-      return comments + assignments + notices > 0;
+      const changed = comments + assignments + notices > 0;
+      if (changed) tell(boardId, [recipientId]);
+      return changed;
     },
     hasRecipientOnBoards: (recipientId, boards) => Boolean(statement.recipientOnBoards.get(recipientId, boards)
       || statement.cardAssignmentRecipientOnBoards.get(recipientId, boards) || extra()?.recipientOnBoards.get(recipientId, boards)),
