@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
 
 test('a user closes selected and remaining remote sessions without losing the current session', async ({ page, browser, baseURL }) => {
@@ -92,4 +92,33 @@ test('an older session with no recorded method displays the fallback label', asy
     await app?.close();
     await database.close();
   }
+});
+
+test('a page cut before it could read why it was closed still says what happened', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Nour Lien');
+  const created = await page.request.post('/api/boards', { data: { name: 'Réseau lent' } });
+  expect(created.status()).toBe(201);
+  const { board } = await created.json();
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  try {
+    const views = await Promise.all(contexts.map(context => context.newPage()));
+    // Une liaison coupée net, comme le fait le serveur quand la page ne lit plus : le navigateur dit 1006, sans motif.
+    for (const view of views) await view.addInitScript(() => {
+      Object.defineProperties(CloseEvent.prototype, { code: { get: () => 1006 }, reason: { get: () => '' } });
+    });
+    const guests = await Promise.all(views.map(async (view, rank) => {
+      await grantByApi(page, board.id, await registerByApi(view, `Invité ${rank}`), 'viewer');
+      return (await (await view.request.get('/api/auth/me')).json()).user;
+    }));
+    const [removed, signedOut] = views;
+    for (const view of views) {
+      await view.goto(`/?board=${board.id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }
+    expect((await page.request.delete(`/api/boards/${board.id}/share?member=${guests[0].id}`)).ok()).toBeTruthy();
+    expect((await signedOut.request.post('/api/auth/logout', { data: {} })).ok()).toBeTruthy();
+    await expect(removed.getByRole('alert')).toContainText('Vous n’avez plus accès à ce tableau.');
+    await expect(signedOut.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible();
+    await expect(signedOut.getByText('Votre session est terminée. Reconnectez-vous pour continuer.', { exact: true })).toBeVisible();
+  } finally { await Promise.all(contexts.map(context => context.close())); }
 });

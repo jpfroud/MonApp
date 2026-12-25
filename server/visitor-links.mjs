@@ -262,6 +262,9 @@ const contributionScope = sessionHash => hash('contribution-continuity', session
 const readingScope = sessionHash => hash('reading-continuity', sessionHash);
 const liveScope = (session, sessionHash) => session.contribution ? contributionScope(sessionHash) : readingScope(sessionHash);
 
+/** Une réponse déjà demandée vaut encore : même droit (`scope`), commentaires toujours ouverts (`comments`) ; sans eux, lire le tableau suffit. */
+export const visitHolds = (state, { scope, comments }) => Boolean(state && (scope === undefined || state.scope === scope) && (!comments || state.comments));
+
 export function visitorSessionHash(request) {
   const cookies = request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
   const scoped = cookies.filter(part => part.startsWith(`${cookieName}=`));
@@ -1175,7 +1178,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
             state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id) };
             boards.set(session.id, state);
           }
-          return { ...state, contribution: Boolean(session.contribution), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
+          return { ...state, contribution: Boolean(session.contribution), comments: Boolean(session.note_comments), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
       }, 'DEFERRED');
     },
