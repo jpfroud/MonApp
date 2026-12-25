@@ -212,23 +212,31 @@ test('a gesture made just after the tab comes back is saved', async ({ browser }
   });
 });
 
-test('a cell someone else rewrote keeps their text and gives the guest’s back', async ({ browser }) => {
+// L’autre écriture paraît en direct pendant la frappe, ou se croise avec celle de l’invité : même issue.
+for (const crossing of [false, true]) test(`a cell someone else rewrote ${crossing ? 'meanwhile' : 'before'} keeps their text and gives the guest’s back`, async ({ browser }) => {
   const table = { id: newId(), type: 'table', x: -240, y: -80, w: 480, h: 160, text: serializeTableText([['A', 'B'], ['C', 'D']]) };
-  await visiting(browser, { objects: [table] }, async ({ board, guest, writes, object, stage, member }) => {
+  await visiting(browser, { objects: [table] }, async ({ board, guest, object, stage, member }) => {
     await stage.click(-120, 40);
     await stage.dblclick(-120, 40);
     const cell = guest.getByRole('textbox', { name: 'Cellule A2', exact: true });
     await expect(cell).toBeFocused();
     await guest.keyboard.press('Control+a');
     await guest.keyboard.insertText('Le mien');
-    // La page ne lit pas encore l’autre écriture : les deux se croisent.
-    const reading = board.holdNextRead();
     const theirs = serializeTableText([['A', 'B'], ['Le leur', 'D']]);
-    await member.write(table.id, { text: theirs }, { expectedText: table.text });
-    await guest.keyboard.press('Tab');
-    await expect.poll(() => writes.length).toBeGreaterThan(0);
-    await expect.poll(() => reading.arrived).toBe(true);
-    reading.release();
+    const rewrite = () => member.write(table.id, { text: theirs }, { expectedText: table.text });
+    if (crossing) {
+      const held = board.holdNextWrite();
+      await guest.keyboard.press('Tab');
+      await expect.poll(() => held.arrived).toBe(true);
+      await rewrite();
+      held.release();
+    } else {
+      await rewrite();
+      // Cette note arrive après l’autre écriture, sur la même liaison.
+      await member.create(note('', 300, -240, { color: '#cbdcfa' }));
+      await expect.poll(() => stage.painted(314, -226)).toBe('#cbdcfa');
+      await guest.keyboard.press('Tab');
+    }
     await expect(lost(guest)).toHaveValue('Le mien');
     expect((await object(table.id)).text).toBe(theirs);
   });

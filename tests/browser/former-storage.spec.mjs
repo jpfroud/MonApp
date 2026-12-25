@@ -59,6 +59,13 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type(text);
   };
+  // Ouverte avant la coupure : Firefox n’ouvre aucune adresse hors ligne.
+  await context.route('**/vide', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  const next = await context.newPage();
+  next.on('dialog', dialog => dialog.accept());
+  await next.setViewportSize({ width: 1300, height: 840 });
+  await next.goto('/vide');
+  await page.bringToFront();
   await context.setOffline(true);
   await write(' hors ligne');
   await page.keyboard.press('Escape');
@@ -66,26 +73,26 @@ test('un brouillon, une saisie jamais finie et les préférences d’avant se re
   await write(' et la suite');
   await page.waitForTimeout(700);
   expect(await saved()).toBe('Idee');
-  // Une page vide de la même adresse : plus aucun code de Canevif ne tient ces bases.
-  await page.route('**/vide', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
-  await page.goto('/vide');
-  expect(await age(page)).toEqual({ typing: 1, drafts: 1 });
+  // La page d’avant se ferme encore hors ligne : plus aucun code de Canevif ne tient ces bases.
+  await page.close();
+  expect(await age(next)).toEqual({ typing: 1, drafts: 1 });
   await context.setOffline(false);
+  expect(await saved()).toBe('Idee');
 
-  await page.goto(`/?board=${id}`);
-  await expect(field(page)).toHaveValue('Idee hors ligne et la suite');
+  await next.goto(`/?board=${id}`);
+  await expect(field(next)).toHaveValue('Idee hors ligne et la suite');
   await expect.poll(saved).toBe('Idee hors ligne');
-  expect(await left(page)).toEqual({ typing: 0, drafts: 0 });
-  await page.keyboard.press('Escape');
+  expect(await left(next)).toEqual({ typing: 0, drafts: 0 });
+  await next.keyboard.press('Escape');
   await expect.poll(saved).toBe('Idee hors ligne et la suite');
-  expect(await page.evaluate(() => [localStorage.getItem('canevif:essai'), localStorage.getItem('monapp:essai'), localStorage.getItem('canevifartement')])).toEqual(['choisi', 'choisi', null]);
+  expect(await next.evaluate(() => [localStorage.getItem('canevif:essai'), localStorage.getItem('monapp:essai'), localStorage.getItem('canevifartement')])).toEqual(['choisi', 'choisi', null]);
 
   // Un choix effacé depuis ne revient pas.
-  await page.evaluate(() => localStorage.removeItem('canevif:essai'));
-  await page.reload();
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  expect(await page.evaluate(() => localStorage.getItem('canevif:essai'))).toBeNull();
-  await expect(field(page)).toHaveCount(0);
+  await next.evaluate(() => localStorage.removeItem('canevif:essai'));
+  await next.reload();
+  await expect(next.locator('#connection-status')).toContainText('En direct');
+  expect(await next.evaluate(() => localStorage.getItem('canevif:essai'))).toBeNull();
+  await expect(field(next)).toHaveCount(0);
 });
 
 test('une saisie qu’un ancien onglet écrit encore lui reste', async ({ page, context }) => {
