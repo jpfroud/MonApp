@@ -11,7 +11,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { connectBoard, request, temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
-import { armTool } from './support.mjs';
+import { armTool, presentTogether } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 
@@ -61,7 +61,7 @@ function deniedUpgrade(endpoint, origin, cookie) {
   });
 }
 
-async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false) {
+async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false, renewWhilePresenting = false) {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -237,6 +237,50 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       revision, objects: expect.arrayContaining([expect.objectContaining({ id: noteId, type: 'sticky', text: noteText })]),
     });
 
+    if (renewWhilePresenting) {
+      const { draftScope } = snapshot;
+      const operations = ['Accueil', 'Budget'].map((text, index) => ({ id: randomUUID(), kind: 'create',
+        object: { id: randomUUID(), text, type: 'frame', x: index * 480, y: 430, w: 420, h: 270 } }));
+      peer.send({ type: 'op-batch-create', id: randomUUID(), draftScope, operations });
+      await peer.next(message => message.type === 'op' && message.op?.id === operations.at(-1).id, 7500);
+      // Une autre session, vérifiée de son côté, suit la présentation.
+      const watching = await newContext();
+      expect((await watching.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } })).status()).toBe(200);
+      const watcher = await watching.newPage();
+      await watcher.goto(boardUrl);
+      await watcher.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
+      await expect(watcher.locator('#connection-status')).toContainText('En direct');
+      await presentTogether(page);
+      await watcher.getByRole('button', { name: 'Rejoindre la présentation', exact: true }).click();
+      const controls = view => view.getByRole('region', { name: 'Commandes de présentation', exact: true });
+      const shown = view => controls(view).getByRole('combobox', { name: 'Zone présentée', exact: true });
+      await expect(shown(watcher)).toBeDisabled();
+      const kept = await Promise.all([page, watcher].map(view => view.evaluateHandle(() => {
+        const seen = { gone: 0 };
+        const look = () => { if (!document.querySelector('[aria-label="Commandes de présentation"]')) seen.gone++; };
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
+        return seen;
+      })));
+      const [before, opened] = [(await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session').value, boardSockets.length];
+
+      const other = await browserContext.newPage();
+      await other.goto('/');
+      const target = await other.evaluate(async account => {
+        const response = await fetch('/api/auth/oidc/verify', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': account } });
+        return (await response.json()).authorizationUrl;
+      }, owner.id);
+      await Promise.all([other.waitForResponse(response => response.url() === origin + '/api/auth/oidc/complete-verification' && response.ok()), other.goto(target)]);
+      expect((await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session').value === before).toBe(false);
+      await expect.poll(() => boardSockets.length).toBeGreaterThan(opened);
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+      // La même présentation, encore commandée par le même onglet.
+      const next = operations[1].object.id;
+      await expect(shown(page)).toBeEnabled();
+      await shown(page).selectOption(next);
+      await expect(shown(watcher)).toHaveValue(next);
+      for (const seen of kept) expect((await seen.jsonValue()).gone, 'la présentation s’est arrêtée').toBe(0);
+      return;
+    }
     if (!verifyTimedQuiz) return;
     await test.step('retiring the verified session stops access before the quiz deadline', async () => {
       const frames = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
@@ -341,4 +385,8 @@ test('un secret OIDC monté permet la liaison et la préparation de la politique
 
 test('a timed organization quiz loses read, answer and live access when its verified session is retired', async ({ browser }) => {
   await exerciseOrganizationSso(browser, true);
+});
+
+test('renewing the proof from another tab keeps the presentation for the presenter and for those who follow', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false, false, true);
 });

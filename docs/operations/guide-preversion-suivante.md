@@ -141,6 +141,8 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateu
 - **« Reset Kubernetes Cluster », dans Docker Desktop, peut effacer ces données.** Aucune commande du script ne le fait.
 - Le script avertit si d’autres PC du réseau peuvent ouvrir Canevif. Dans ce cas, fermer le port dans le pare-feu de Windows.
 
+**Voir Canevif continuer quand un pod tombe** : ajouter `-PlusieursPods`, puis `-PlusieursPods -Demonstration`. C’est une installation à part, vide, sur <https://localhost:8445>. [Pas à pas](../../kubernetes/README.md#plusieurs-pods-sur-docker-desktop).
+
 [Le reste, et ce qui n’est pas prévu](../../kubernetes/README.md#docker-desktop-sous-windows).
 
 ## Installer sur OpenShift
@@ -225,8 +227,7 @@ Entre deux versions sur PostgreSQL, `-Retour` garde au contraire vos données d�
 ## Limites
 
 - **La reprise des anciens tableaux n’existe pas**, sauf en les exportant puis en les important un par un.
-- **Un seul pod Canevif**, et un seul PostgreSQL, sans secours automatique.
-- **Une confirmation d’enregistrement prend plus de temps qu’avant** : environ 0,5 seconde quand 120 personnes écrivent sur un même tableau, contre 0,1. À quelques personnes, cela ne se voit pas.
+- **Un seul pod Canevif, sauf si vous en choisissez plusieurs** : [quand et comment](plusieurs-pods.md). Éprouvé sur un Kubernetes jetable, jamais sur OpenShift ; les appels de groupe demandent un seul pod. PostgreSQL reste seul, sans secours automatique.
 - **Restent désactivés jusqu’à votre décision** : l’entrée d’une personne extérieure à l’espace par l’accès général, l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale.
 - **Pas essayé** : Windows, Docker Desktop et son pare-feu, le Kubernetes de Docker Desktop, un vrai cluster OpenShift, un vrai Safari.
 

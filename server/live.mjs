@@ -716,9 +716,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   /** Fermées avec des données encore en file : sorties de leur salle, plus rien ne les revoit. Un retrait ou un bail perdu les coupe (pod-rights.mjs). */
   const unsent = new Set();
   function cutUnsent() { for (const { socket } of unsent) if (socket.bufferedAmount) socket.terminate(); }
-  function disconnect(client, reason, code = 1008, editingDeparture = true) {
+  /** `returns` : la page revient d’elle-même, bien que le serveur la ferme. */
+  function disconnect(client, reason, code = 1008, editingDeparture = true, returns = false) {
     if (client.adrift) [reason, code] = ['Board moved', 1012];
-    detach(client, editingDeparture, comesBack(code));
+    detach(client, editingDeparture, returns || comesBack(code));
     // Une page qui a elle-même demandé la fin lit encore sa file pendant 30 s.
     if (client.socket.readyState !== WebSocket.OPEN && !client.socket.bufferedAmount) return;
     if (client.socket.readyState !== WebSocket.OPEN && pods) return client.socket.terminate();
@@ -2863,12 +2864,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession) breakouts.attach(client);
   }
 
+  /** `renewed` : la même personne vient de prouver de nouveau son identité. Sa page revient avec sa nouvelle session ; sa place l’attend, ses droits se relisent à son retour. */
   function endSession(hash, { renewed = false } = {}) {
     const connections = sessions.get(hash);
     if (!connections) return;
     const reason = renewed ? 'Session renewed' : 'Session ended';
     for (const client of connections) client.accessRevoked = true;
-    for (const client of connections) disconnect(client, reason);
+    for (const client of connections) disconnect(client, reason, 1008, true, renewed);
   }
 
   const timer = setInterval(flushPresence, presenceInterval);

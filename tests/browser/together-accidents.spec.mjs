@@ -151,24 +151,27 @@ test('losing the network shows at once and the work resumes as soon as it return
   } finally { await board.close(); }
 });
 
-test('signing out on purpose never says the session was lost, even when the live link closes first', async ({ page }) => {
-  await registerByApi(page, 'Camille Martin');
-  await page.goto(`/?board=${await createBoardByApi(page, 'Départ voulu')}`);
-  await expect(live(page)).toBeAttached();
-  await page.route('**/api/auth/logout', async route => {
-    const response = await route.fetch();
-    await expect(button(page, 'Se connecter')).toBeVisible();
-    await route.fulfill({ response });
-  });
-  await button(page, 'Mon compte').click();
-  await page.getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
-  await expect(button(page, 'Se connecter')).toBeVisible();
-  await expect(page.getByText('Votre session est terminée.', { exact: false })).toHaveCount(0);
-});
-
-test.describe('relay failure', () => {
+test.describe('session answers held by the test', () => {
   // WebKit laisse le service worker demander la session hors de portée des réponses simulées.
   test.use({ serviceWorkers: 'block' });
+
+  test('signing out on purpose never says the session was lost, even when the live link closes first', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    await page.goto(`/?board=${await createBoardByApi(page, 'Départ voulu')}`);
+    await expect(live(page)).toBeAttached();
+    const answered = Promise.withResolvers();
+    await page.route('**/api/auth/logout', async route => {
+      const response = await route.fetch();
+      await expect(button(page, 'Se connecter')).toBeVisible();
+      await route.fulfill({ response });
+      answered.resolve();
+    });
+    await button(page, 'Mon compte').click();
+    await page.getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
+    await expect(button(page, 'Se connecter')).toBeVisible();
+    await answered.promise;
+    await expect(page.getByText('Votre session est terminée.', { exact: false })).toHaveCount(0);
+  });
 
   test('a relay failure while the session renews never signs out; only the server ends the session', async ({ page }) => {
     await registerByApi(page, 'Camille Martin');
@@ -200,6 +203,27 @@ test.describe('relay failure', () => {
     await expect(page.getByText('Votre session est terminée.', { exact: false })).toBeVisible();
   });
 
+  test('a renewed session whose cookie comes late keeps the board', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const board = await createBoardByApi(page, 'Preuve en route');
+    let current;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      current = route;
+      const upstream = route.connectToServer();
+      route.onMessage(message => upstream.send(message));
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board}`);
+    await expect(live(page)).toBeAttached();
+    // Un pod isolé retient la réponse qui porte le nouveau cookie : l’ancien ne désigne plus personne.
+    const late = Date.now() + 3000;
+    await page.route('**/api/auth/me', route => Date.now() < late ? route.fulfill({ json: { user: null } }) : route.continue());
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    await expect(live(page)).toHaveCount(0);
+    await expect(live(page)).toBeAttached({ timeout: 15_000 });
+    await expect(button(page, 'Se connecter')).toHaveCount(0);
+  });
+
   test('a live outage while the session renews keeps the board and resumes with the same account', async ({ page }) => {
     await registerByApi(page, 'Camille Martin');
     const board = await createBoardByApi(page, 'Direct en panne');
@@ -223,6 +247,73 @@ test.describe('relay failure', () => {
     await expect(page.getByTestId('board-canvas')).toBeVisible();
     held = false;
     await expect(live(page)).toBeAttached({ timeout: 20_000 });
+  });
+
+  const typedIn = {
+    sticky: { text: 'Avant', field: 'canvas-text-editor', saved: ' un deux' },
+    frame: { text: 'Avant', field: 'canvas-text-editor', saved: ' un deux' },
+    table: { text: 'Avant', field: 'table-cell-editor', saved: 'Avant un deux' },
+  };
+  const leaves = [['sticky', 'blur'], ['sticky', 'Escape'], ['sticky', 'Control+Enter'], ['sticky', 'bold'], ['frame', 'blur'], ['frame', 'Escape'], ['table', 'blur'], ['table', 'paste']];
+  for (const [type, leave] of leaves) test(`typing in a ${type}, left by ${leave}, goes on while the session renews`, async ({ page }) => {
+    const { text, field, saved } = typedIn[type];
+    const styled = leave === 'bold'; // La mise en forme change seule, sans une lettre.
+    const sent = [];
+    await registerByApi(page, 'Camille Martin');
+    const object = { id: randomUUID(), type, text, x: 0, y: 0, w: 320, h: 200 };
+    const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Session renouvelée', objects: [object] } })).json();
+    let current;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      current = route;
+      const upstream = route.connectToServer();
+      route.onMessage(message => { sent.push(String(message)); upstream.send(message); });
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board.id}`);
+    await expect(live(page)).toBeAttached();
+    await page.getByTestId('board-canvas').click();
+    await page.keyboard.press('Control+a');
+    await expect(page.locator('.object-bar, [data-object-bar]').first()).toBeVisible();
+    await page.keyboard.press('Enter');
+    const editor = page.getByTestId(field);
+    await expect(editor).toBeFocused();
+    if (!styled) await page.keyboard.type(' un');
+    const session = Promise.withResolvers();
+    await page.route('**/api/auth/me', async route => { await session.promise; await route.continue(); });
+    // La page attend de savoir qui est connecté.
+    const asked = page.waitForRequest('**/api/auth/me');
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    await asked;
+    await expect(live(page)).toHaveCount(0);
+    if (!styled) await page.keyboard.type(' deux', { delay: 20 });
+    await expect(editor).toBeFocused();
+    // Quitter le champ avant la fin ne perd rien : le texte s’enregistre dès que l’écriture se rouvre.
+    if (leave === 'blur') await editor.evaluate(input => input.blur());
+    else if (leave === 'paste') await editor.evaluate(input => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'Un\tDeux\nTrois\tQuatre');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      input.dispatchEvent(event);
+    });
+    else if (styled) {
+      await editor.press('ControlOrMeta+a');
+      await editor.press('ControlOrMeta+b');
+      await page.keyboard.press('Escape');
+    } else await page.keyboard.press(leave);
+    // Partir maintenant perdrait ce texte : la page le retient.
+    expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+    session.resolve();
+    await expect(live(page)).toBeAttached();
+    const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].text;
+    await expect.poll(read).toContain(styled ? text : leave === 'paste' ? 'Quatre' : saved);
+    if (styled) await expect.poll(() => sent.some(message => message.includes('"bold":true'))).toBe(true);
+    await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    // La sélection est restée.
+    if (type !== 'table') {
+      await page.keyboard.press('Delete');
+      await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(0);
+    }
   });
 });
 

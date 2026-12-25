@@ -4688,3 +4688,109 @@ for (const lostRole of ['host', 'publisher']) {
     { status: 'published', scoreVersion: 1, ranked: count });
   });
 }
+
+/** Présenter, tenir la vue et animer des groupes sous une connexion d’organisation : `renew` prouve de nouveau l’identité, comme depuis un autre onglet. */
+async function hostedWorkshop(t) {
+  const h = await protectedSharingFixture(t);
+  const member = await activityParticipant(h, 'editor');
+  const query = tab => [['presentationVeil', '1'], ['followControls', '1'], ['tab', tab]];
+  const open = async (actor, tab = randomUUID()) => {
+    const connection = await contributionSocket(h, actor, query(tab));
+    const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(10_000) });
+    closed.catch(() => {});
+    return { ...connection, actor, tab, closed,
+      send: (type, input) => connection.socket.send(JSON.stringify({ type, draftScope: connection.snapshot.draftScope, ...input })) };
+  };
+  async function renew(page) {
+    const actor = await h.verify(page.actor);
+    const [code, reason] = await page.closed;
+    assert.deepEqual([code, reason.toString()], [1008, 'Session renewed']);
+    return actor;
+  }
+  return { h, member, open, renew };
+}
+const presents = frame => frame.type === 'shared-presentation';
+
+test('renewing an organization proof keeps the shared presentation, its veil and everyone in it', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [host, guest] = [await open(h.owner), await open(member)];
+  await workshopFrames(host, ['Accueil', 'Budget']);
+  host.send('shared-presentation-start');
+  const { id, step } = (await host.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  host.send('shared-presentation-veil', { id, step, veiled: true });
+  await guest.waitForFrame(frame => presents(frame) && frame.presentation?.veiled);
+  const seen = guest.frames.length;
+
+  const owner = await renew(host);
+  // Personne ne prend la place, pas même un autre onglet du même compte.
+  const second = await open(owner);
+  const other = (await second.waitForFrame(presents)).presentation;
+  assert.deepEqual([other.id, other.veiled, other.canControl], [id, true, undefined]);
+  const back = await open(owner, host.tab);
+  const state = (await back.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  assert.deepEqual([state.id, state.veiled], [id, true]);
+  // Une personne qui suit renouvelle aussi la sienne : elle retrouve la même présentation, sans la commander.
+  const returned = await open(await renew(guest), guest.tab);
+  const followed = (await returned.waitForFrame(presents)).presentation;
+  assert.deepEqual([followed.id, followed.veiled, followed.canControl], [id, true, undefined]);
+  back.send('shared-presentation-veil', { id, step: state.step, veiled: false });
+  await returned.waitForFrame(frame => presents(frame) && frame.presentation && !frame.presentation.veiled);
+  assert.ok(guest.frames.slice(seen).filter(presents).every(({ presentation }) => presentation?.veiled), 'la présentation s’est arrêtée ou découverte');
+});
+
+test('renewing an organization proof keeps the held view and the breakout rooms', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [host, guest] = [await open(h.owner), await open(member)];
+  const rooms = await workshopFrames(host, ['Groupe A', 'Groupe B']);
+  guest.send('follow', { userId: h.owner.id });
+  await host.waitForFrame(({ type, count }) => type === 'followers' && count === 1);
+  host.send('follow-hold', { active: true });
+  await guest.waitForFrame(({ type, active }) => type === 'follow-hold' && active);
+  let owner = await renew(host);
+  let back = await open(owner, host.tab);
+  await back.waitForFrame(({ type, count, hold }) => type === 'followers' && count === 1 && hold);
+  assert.ok(!guest.frames.some(({ type }) => type === 'follow-ended'), 'le suivi s’est arrêté');
+
+  back.send('breakout-start', { rooms, assignments: [{ userId: member.id, frameId: rooms[1].frameId }] });
+  await guest.waitForFrame(({ type, session }) => type === 'breakout-state' && session?.frameId === rooms[1].frameId);
+  owner = await renew(back);
+  back = await open(owner, host.tab);
+  await back.waitForFrame(({ type, session }) => type === 'breakout-state' && session?.canControl && session.assignments.length === 1);
+  const returned = await open(await renew(guest), guest.tab);
+  assert.equal((await returned.waitForFrame(({ type }) => type === 'breakout-state')).session?.frameId, rooms[1].frameId);
+  assert.ok(!guest.frames.some(({ type, session }) => type === 'breakout-state' && !session), 'les groupes se sont arrêtés');
+});
+
+test('a presenter whose right or session really ends does not keep the presentation by renewing a proof', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [watcher, host] = [await open(h.owner), await open(member)];
+  await workshopFrames(watcher, ['Accueil', 'Budget']);
+  const present = async page => {
+    page.send('shared-presentation-start');
+    return (await page.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  };
+  const stoppedFor = id => {
+    const from = watcher.frames.findIndex(frame => presents(frame) && frame.presentation?.id === id);
+    return watcher.waitForFrame(frame => presents(frame) && frame.presentation === null && watcher.frames.indexOf(frame) > from);
+  };
+  let { id } = await present(host);
+  await watcher.waitForFrame(frame => presents(frame) && frame.presentation?.id === id);
+  const renewed = await renew(host);
+  assert.ok(!watcher.frames.some(frame => presents(frame) && frame.presentation === null));
+  const role = async (value, expectedRole) => {
+    assert.equal((await h.call(h.owner, `${h.boardPath}/share`, { method: 'PATCH', body: { userId: member.id, role: value, expectedRole } })).status, 200);
+  };
+  await role('viewer', 'editor');
+  const back = await open(renewed, host.tab);
+  await stoppedFor(id);
+  assert.ok(!back.frames.some(frame => presents(frame) && frame.presentation?.canControl), 'la main est revenue sans le droit');
+
+  await role('editor', 'viewer');
+  const again = await open(renewed, host.tab);
+  ({ id } = await present(again));
+  await watcher.waitForFrame(frame => presents(frame) && frame.presentation?.id === id);
+  // Une déconnexion n’est pas un renouvellement.
+  assert.equal((await h.call(renewed, '/api/auth/logout', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await again.closed)[1].toString(), 'Session ended');
+  await stoppedFor(id);
+});

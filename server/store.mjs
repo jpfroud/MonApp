@@ -7329,6 +7329,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const user = statement.oidcUser.get(proof.issuer, subject);
         if (user?.id !== userId) return null;
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, 'oidc', proof);
+        db.tellPods?.('renewed', null, previous); // L’empreinte d’une session qui n’existe plus.
         return userSummary(user);
       });
     },

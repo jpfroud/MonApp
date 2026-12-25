@@ -99,6 +99,24 @@ describe('courses entre un retrait et une écriture', { concurrency: 2 }, () => 
     }
   });
 
+  test('une identité prouvée de nouveau s’annonce avec la fin de l’ancienne session ; une session fermée, non', options, async t => {
+    const f = await scene(t);
+    const [person, leaving] = [await f.person(), await f.person()];
+    const issuer = 'https://identity.example.test/realm';
+    await f.sql('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES ($1, $2, $3, $4)', [issuer, 'sujet-essai', person.userId, Date.now()]);
+    await f.b.run('heard');
+    assert.equal(await f.a.run('renewSession', person, randomBytes(32).toString('hex'), issuer, 'sujet-essai'), person.userId);
+    const renewed = await until(async () => { const heard = await f.b.run('heard'); return heard.some(({ kind }) => kind === 'renewed') && heard; });
+    const at = renewed.findIndex(({ kind }) => kind === 'renewed');
+    assert.equal(renewed[at].detail, person.sessionHash);
+    // Lues d’un trait : l’autre pod sait que la page revient avant de relire la session.
+    assert.ok(renewed.some(({ kind, detail, at: time }) => kind === 'rights' && detail && Math.abs(time - renewed[at].at) < 5), JSON.stringify(renewed));
+    await f.a.run('endSession', leaving.sessionHash);
+    await until(async () => (await f.b.run('heard')).length > renewed.length);
+    await pause(200);
+    assert.equal((await f.b.run('heard')).filter(({ kind }) => kind === 'renewed').length, 1);
+  });
+
   test('écritures et retraits sans relâche sur deux pods : aucun interblocage', options, async t => {
     const f = await scene(t);
     const people = await Promise.all(Array.from({ length: 6 }, () => f.person()));

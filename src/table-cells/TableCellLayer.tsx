@@ -83,6 +83,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   latestSize.current = `${table.rows.length}:${table.columns}`;
   const latest = useRef(write);
   latest.current = write;
+  const latestEdit = useRef(control.edit);
+  latestEdit.current = control.edit;
   const latestDraft = useRef(control.onDraft);
   latestDraft.current = control.onDraft;
   const latestTyping = useRef(typing);
@@ -226,7 +228,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Après l’enregistrement d’une saisie, le contenu de référence est celui que cette saisie vient de donner.
     let expected = after ? undefined : object.text;
     const { length } = table.rows, { columns } = table;
-    const write = () => control.edit(object.id, (current, rows, fields) => {
+    const write = () => latestEdit.current(object.id, (current, rows, fields) => {
       if (rows.length !== length || rows[0].length !== columns || expected !== undefined && current.text !== expected) return t('Le tableau vient de changer. Réessayez.');
       expected = current.text;
       return next(current, rows, fields);

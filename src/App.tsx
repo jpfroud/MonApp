@@ -5745,7 +5745,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const pending = connectorStepRetry.current;
     return Boolean(pending && pending.input.draftScope === sync.draftScope && !sync.terminal);
   }, [sync]);
-  const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
+  /** Cellules quittées pendant que l’écriture était fermée : elles s’enregistrent à sa réouverture, ou leur texte revient à son auteur. */
+  const cellsToWrite = useRef<(() => void)[]>([]);
+  const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 || filesOnTheirWay.current ||
     noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
@@ -6306,6 +6308,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let renewalSnapshotTimer: number | undefined;
     let renewalAttempt = 0;
     const renewalDelays = [0, 125, 350, 750, 0];
+    // À plusieurs pods, le nouveau cookie attend que les autres aient appris la fin de l’ancienne session, au plus la durée d’un bail (5 s).
+    const cookieTravel = 6500;
+    let renewedAt = -cookieTravel;
     let delay = 500;
     const state = sync;
 
@@ -6785,7 +6790,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (!answered) {
+          if (answered && !accountId && performance.now() - renewedAt < cookieTravel) {
+            renewalAttempt = Math.min(renewalAttempt, renewalDelays.length - 2);
+            resumeRenewedSession();
+          } else if (!answered) {
             // Seul le serveur dit qu’une session est finie : ni une absence de réponse, ni une panne du relais ne comptent.
             retryRenewal();
           } else if (accountId === user.id && !finalCheck) {
@@ -6805,6 +6813,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const sessionRenewed = event.code === 1008 && event.reason === 'Session renewed';
         if (sessionRenewed) {
           renewalAttempt = 0;
+          renewedAt = performance.now();
           suspendProtectedOutbox();
           updateReplicationAccess({ renewingSession: true });
           setRenewingSession(true);
@@ -6828,7 +6837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         diagramPresentation.current.offerId = null;
         clearSharedOutlineCue();
         // La page va revenir d’elle-même : elle garde sa place dans l’atelier, que le serveur garde aussi le même temps.
-        const returns = workshopComesBack(event.code);
+        const returns = sessionRenewed || workshopComesBack(event.code);
         if (returns) {
           setSharedPresentation(current => current && withoutPresentationComments(current));
           workshopWait ??= window.setTimeout(forgetWorkshop, workshopReturnDelay);
@@ -8869,6 +8878,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const refusals = textsToRevise.current.splice(0);
     for (const refusal of refusals) if (sync.pending.has(refusal[0].id)) reviseText.current(...refusal);
     if (refusals.length) refresh();
+    for (const write of cellsToWrite.current.splice(0)) write();
   }, [editingOpens, refresh, sync]);
   recreateOutsideArea.current = operation => {
     // Les modifications déjà saisies sur l’objet repartent avec lui.
@@ -13735,9 +13745,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
-  async function writeTableCells(id: string, edits: readonly TableCellEdit[]) {
+  const latestCellWrite = useRef(writeTableCells);
+  latestCellWrite.current = writeTableCells;
+  async function writeTableCells(id: string, edits: readonly TableCellEdit[]): Promise<boolean> {
     let kept = true;
     if (!edits.length) return kept;
+    if (editingOpens) {
+      await new Promise<void>(resolve => cellsToWrite.current.push(resolve));
+      return latestCellWrite.current(id, edits);
+    }
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
       const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
@@ -19409,7 +19425,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
-  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
+  const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
     write: writeTableCells, edit: changeTable, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
@@ -21590,7 +21606,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
-          tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
+          writingReturns={editingOpens} tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
           stickyReactionCounts={stickyReactionCounts} stickyReactionLimit={stickyReactionLimit}
