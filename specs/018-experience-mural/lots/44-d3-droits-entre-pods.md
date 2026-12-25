@@ -69,6 +69,8 @@
 
 Le banc demande 250 ms au 95e centile. **Aucun passage ne le tient ici, avant D3 compris** : l’écart vient de cette machine ou d’un changement antérieur, à départager par la CI.
 
+**Contrôles de fin d’étape, le 2026-12-25.** Suite de 137 fichiers avant le premier push, puis 94 fichiers après la correction à un seul pod : les échecs dus à la charge de la machine passent rejoués seuls, `pod-visits` quatre fois sur quatre. `comment-follows` garde un cas propre à SQLite, attendu. Types, traductions et construction : bons. Douze parcours sous Chromium, Firefox et WebKit ; trois échecs WebKit sur machine chargée, 33 réussites sur 33 rejoués seuls. La suite complète revient à la CI.
+
 ## Avec le relais (D4)
 
 - Une demande de tableau se joue sur le pod qui le tient : c’est lui qui relit les droits et retient la réponse. Le pod d’entrée ne fait que porter.
