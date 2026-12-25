@@ -6,6 +6,7 @@ import { applicationAdministrationContract, inspectApplicationAdministrationObje
 import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
 import { openDatabase as openAddress, runTransaction } from './database.mjs';
+import { stopOnNextSettings } from './former-name.mjs';
 import { oidcOptions } from './oidc.mjs';
 import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
 import { createScimDirectory, reissueDraftScopes } from './scim-directory.mjs';
@@ -204,5 +205,6 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  stopOnNextSettings();
   await main().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
