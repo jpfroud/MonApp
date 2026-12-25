@@ -291,6 +291,17 @@ function sceneView(camera: Viewport, width: number, height: number, margin = 65)
   };
 }
 
+/** Fenêtre du calque des curseurs : des cases entières avec une marge, pour ne pas la déplacer à chaque image. */
+const cursorCell = 128;
+function cursorSurfaceWindow({ left, top, right, bottom }: { left: number; top: number; right: number; bottom: number }, { width, height, ratio }: { width: number; height: number; ratio: number }): Box {
+  // Hors d’un pixel entier de l’écran, le calque serait flou.
+  if (!Number.isInteger(cursorCell * ratio)) return { x: 0, y: 0, width, height };
+  const start = (place: number) => Math.max(0, Math.floor((place - cursorCell / 2) / cursorCell) * cursorCell);
+  const end = (place: number, limit: number) => Math.min(limit, Math.ceil((place + cursorCell / 2) / cursorCell) * cursorCell);
+  const [x, y] = [start(left), start(top)];
+  return { x, y, width: Math.max(1, end(right, width) - x), height: Math.max(1, end(bottom, height) - y) };
+}
+
 function dragBox(start: Vector, end: Vector): Box {
   return {
     x: Math.min(start.x, end.x),
@@ -2807,6 +2818,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const sceneDirty = useRef<'full' | Box | null>('full');
   const lastOverviewPaint = useRef<OverviewPaint | null>(null);
   const cursorInk = useRef<Box | null>(null);
+  /** Partie de l’écran que couvre le calque des curseurs et du laser ; rien quand il est vide. */
+  const cursorWindow = useRef<Box | null>(null);
   const space = useRef(false);
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
@@ -3783,6 +3796,32 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return ink;
   }
 
+  /** Sans carte graphique, un navigateur recompose tout le calque pour un curseur : il ne couvre donc que ce qu’il montre.
+   * Vrai s’il vient de changer de place : il est alors vide. */
+  function moveCursorSurface(canvas: HTMLCanvasElement, ink: Box | null) {
+    const { width, height, ratio } = dimensions.current;
+    if (!ink) {
+      if (cursorWindow.current) {
+        canvas.hidden = true;
+        canvas.width = canvas.height = 0; // Rend aussi la mémoire.
+      }
+      cursorWindow.current = null;
+      return false;
+    }
+    const needed = { left: Math.max(0, ink.x), top: Math.max(0, ink.y), right: Math.min(width, ink.x + ink.width), bottom: Math.min(height, ink.y + ink.height) };
+    const held = cursorWindow.current;
+    const next = cursorSurfaceWindow(needed, dimensions.current);
+    if (held && held.x <= needed.left && held.y <= needed.top && held.x + held.width >= needed.right && held.y + held.height >= needed.bottom
+      && held.width * held.height <= 3 * next.width * next.height) return false;
+    cursorWindow.current = next;
+    canvas.hidden = false;
+    // Écrire la taille efface aussi le calque.
+    canvas.width = Math.round(next.width * ratio);
+    canvas.height = Math.round(next.height * ratio);
+    Object.assign(canvas.style, { left: `${next.x}px`, top: `${next.y}px`, width: `${next.width}px`, height: `${next.height}px` });
+    return true;
+  }
+
   function unionBoxes(first: Box | null, second: Box | null) {
     if (!first || !second) return first ?? second;
     return dragBox({ x: Math.min(first.x, second.x), y: Math.min(first.y, second.y) },
@@ -3947,25 +3986,27 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const overlay = cursorSurface.current?.getContext('2d');
     if (!overlay) return;
     const { width, height, ratio } = dimensions.current;
-    overlay.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const paint = () => {
+      const { x, y } = cursorWindow.current ?? { x: 0, y: 0 };
+      overlay.setTransform(ratio, 0, 0, ratio, -x * ratio, -y * ratio);
+      const drawn = paintCursors ? drawPeers(overlay, camera, width, height, ratio, peers, now) : undefined;
+      const trails = laserOverlay?.trails.length ? [...laserOverlay.trails, ...localLaser.current] : localLaser.current;
+      cursorInk.current = unionBoxes(drawn?.ink ?? null, paintLasers ? drawLasers(overlay, trails, camera, now, { x: 0, y: 0, width, height }) : null);
+      return drawn?.moving;
+    };
     const ink = cursorInk.current;
-    if (ink) overlay.clearRect(Math.floor(ink.x), Math.floor(ink.y), Math.ceil(ink.width) + 1, Math.ceil(ink.height) + 1);
-    if (paintCursors) {
-      const drawn = drawPeers(overlay, camera, width, height, ratio, peers, now);
-      cursorInk.current = drawn.ink;
-      cursorOverlay?.drawn?.(now);
-      if (drawn.moving) requestDraw(false);
-    } else {
-      cursorInk.current = null;
+    if (ink && cursorWindow.current) {
+      overlay.setTransform(ratio, 0, 0, ratio, -cursorWindow.current.x * ratio, -cursorWindow.current.y * ratio);
+      overlay.clearRect(Math.floor(ink.x), Math.floor(ink.y), Math.ceil(ink.width) + 1, Math.ceil(ink.height) + 1);
+    }
+    const moving = paint();
+    if (moveCursorSurface(overlay.canvas, cursorInk.current)) paint();
+    if (paintCursors) cursorOverlay?.drawn?.(now);
+    else {
       cursorSprites.current.clear();
       cursorStamps.current.clear();
     }
-    if (paintLasers) {
-      const view = { x: 0, y: 0, width, height };
-      const trails = laserOverlay?.trails.length ? [...laserOverlay.trails, ...localLaser.current] : localLaser.current;
-      cursorInk.current = unionBoxes(cursorInk.current, drawLasers(overlay, trails, camera, now, view));
-      requestDraw(false);
-    }
+    if (moving || paintLasers) requestDraw(false);
   }
 
   function requestDraw(scene = true) {
@@ -4858,8 +4899,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       if (cursorSurface.current) {
-        cursorSurface.current.width = canvas.width;
-        cursorSurface.current.height = canvas.height;
+        cursorWindow.current = null;
+        cursorSurface.current.hidden = true;
+        cursorSurface.current.width = cursorSurface.current.height = 0;
       }
       if (heldFit.current && width && height && activePointer.current === null && !touchGesture.current.navigating) {
         const [held, view] = [heldFit.current, cameraTarget('command')];
@@ -11254,7 +11296,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} allows={props.workshopCreation?.allows} more={Boolean(props.linkedObjects)} figures={props.linkedObjects?.figures} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <div className="moving-images" ref={movingControls}/>
-      <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
+      <canvas className="monapp-canvas__surface" aria-hidden="true" hidden ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&
         <TextPalette controls={paletteControls} place={placePaletteText} placeComment={props.onPlaceComment && placePaletteComment}

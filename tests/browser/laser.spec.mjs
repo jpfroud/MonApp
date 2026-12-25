@@ -85,15 +85,20 @@ test('the presenter points on the shared canvas and the reader sees only tempora
     const painted = async () => {
       const atMs = elapsed();
       const sample = await overlays.evaluate((canvas, { x, y, captureStage }) => {
-        const ratio = canvas.width / canvas.clientWidth;
+        // Le calque ne couvre que ce qu’il montre, et disparaît quand il est vide : les places se comptent depuis tout le tableau.
+        const { clientWidth, clientHeight } = canvas.parentElement;
+        const main = canvas.parentElement.querySelector('[data-testid="board-canvas"]');
+        const ratio = main.width / main.clientWidth;
+        const [pixelWidth, pixelHeight] = [Math.round(clientWidth * ratio), Math.round(clientHeight * ratio)];
         const context = canvas.getContext('2d');
         const centerX = Math.round(x * ratio);
         const centerY = Math.round(y * ratio);
         const left = Math.max(0, centerX - Math.ceil(140 * ratio));
         const top = Math.max(0, centerY - Math.ceil(24 * ratio));
-        const width = Math.min(canvas.width - left, centerX + Math.ceil(140 * ratio) + 1 - left);
-        const height = Math.min(canvas.height - top, centerY + Math.ceil(24 * ratio) + 1 - top);
-        const { data } = context.getImageData(left, top, width, height);
+        const width = Math.min(pixelWidth - left, centerX + Math.ceil(140 * ratio) + 1 - left);
+        const height = Math.min(pixelHeight - top, centerY + Math.ceil(24 * ratio) + 1 - top);
+        const { data } = canvas.hidden ? new ImageData(width, height)
+          : context.getImageData(left - Math.round(canvas.offsetLeft * ratio), top - Math.round(canvas.offsetTop * ratio), width, height);
         let center = false;
         let count = 0;
         let minX = width, minY = height, maxX = 0, maxY = 0;

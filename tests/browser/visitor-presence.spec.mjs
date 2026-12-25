@@ -39,9 +39,10 @@ async function together(browser, run, { objects = [note('', -80, -80)], context 
 const cursorAt = (page, x, y) => page.evaluate(point => {
   const layer = document.querySelector('canvas.monapp-canvas__surface[aria-hidden="true"]');
   if (!layer?.width) return false;
+  const { clientWidth, clientHeight } = layer.parentElement;
   const ratio = layer.width / layer.clientWidth;
   const size = Math.ceil(8 * ratio);
-  const { data } = layer.getContext('2d').getImageData(Math.floor(layer.width / 2 + (point.x + 1) * ratio), Math.floor(layer.height / 2 + (point.y + 4) * ratio), size, size);
+  const { data } = layer.getContext('2d').getImageData(Math.floor((clientWidth / 2 + point.x + 1 - layer.offsetLeft) * ratio), Math.floor((clientHeight / 2 + point.y + 4 - layer.offsetTop) * ratio), size, size);
   return data.some((value, index) => index % 4 === 3 && value >= 128);
 }, { x, y });
 async function point(page, { at }, x, y) {

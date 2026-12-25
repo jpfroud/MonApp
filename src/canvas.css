@@ -24,6 +24,8 @@
   -webkit-user-select: none;
 }
 
+.monapp-canvas__surface[hidden] { display: none; }
+
 .monapp-canvas__sticky-sketch {
   position: absolute;
   z-index: 3;
