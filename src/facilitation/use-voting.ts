@@ -287,7 +287,7 @@ export function useVoting(access: VotingAccess | null) {
   }
 
   /**
-   * Relit, au moment de terminer, à combien d’autres personnes il reste des votes ; `undefined` si le serveur ne le dit pas.
+   * Relit, au moment de terminer, à combien d’autres personnes il reste des votes et combien ont voté ; `undefined` si le serveur ne le dit pas.
    * `counted` : le serveur compte aussi celle qui lit, tant que sa page est en direct. Il partage ce compte pendant une
    * seconde : juste après un vote d’ici, une seconde lecture départage.
    */
@@ -301,7 +301,7 @@ export function useVoting(access: VotingAccess | null) {
         // Le serveur compte aussi les voix portées par un objet supprimé depuis.
         const unfinished = (active.mine.spent ?? active.mine.votes.length) < active.votes;
         const others = Math.max(0, active.remaining - (counted && unfinished ? 1 : 0));
-        if (again || Date.now() - votedAt.current > 3_000 || !unfinished && !others) return others;
+        if (again || Date.now() - votedAt.current > 3_000 || !unfinished && !others) return { others, voters: active.voters };
         await new Promise(resolve => window.setTimeout(resolve, 1_100));
       }
     } catch { return undefined; }

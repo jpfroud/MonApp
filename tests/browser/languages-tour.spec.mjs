@@ -56,6 +56,10 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     const vote = page.getByRole('region', { name: 'Voting session in progress', exact: true });
     await seen('vote');
     await button(vote, 'End').click();
+    // Personne n’a voté : la question se pose toujours à moins de trois votants.
+    const ending = page.getByRole('dialog', { name: 'End the voting session?', exact: true });
+    await seen('vote-fin');
+    await button(ending, 'End').click();
     await expect(page.getByRole('dialog', { name: 'Voting session results' })).toBeVisible();
     await seen('vote-resultats');
     await page.keyboard.press('Escape');

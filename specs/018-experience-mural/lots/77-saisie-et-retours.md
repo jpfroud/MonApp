@@ -60,7 +60,7 @@ Retour du propriétaire sur la huitième : page des résultats fermée, les voix
 | Régler | Volet latéral, 3 votes par défaut | Fenêtre au centre, sans défiler, 1 vote par défaut, « Tout décocher » |
 | Entrer dans le vote | L’animateur entrait sans invitation | Invitation à trois dessins pour tous, animateur compris |
 | Voter | Barre flottante, outils toujours là | Bande pleine largeur, barre d’outils masquée, contour bleu au survol, pastille rouge |
-| Terminer | 2 clics, toujours une confirmation | 1 clic ; une question seulement si d’autres ont encore des votes, ou si leur nombre ne peut pas être lu |
+| Terminer | 2 clics, toujours une confirmation | 1 clic à partir de trois votants ; une question à un ou deux (ADR-0003, point 6, rétabli au lot 04), si d’autres ont encore des votes, ou si leur nombre ne peut pas être lu |
 | Résultats | Liste de textes | Objets sous leur vraie apparence, groupés par nombre de voix |
 | Page fermée | Plus aucune voix chez l’animateur et le membre | Les voix restent, avec une bande : une puce par vote, « Résultats », « Masquer les votes » |
 | Revoir les voix ensuite | 4 clics | 0 |

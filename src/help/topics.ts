@@ -656,7 +656,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('Le lancer'), lines: [
           t('Dans « Animer », ouvrez « Vote », puis « Lancer un vote » : un nom, le nombre de votes par personne, puis « Lancer le vote ».'),
           t('« Où voter » limite le vote à la sélection, ou à « Une partie du tableau » que vous tracez. Le reste s’estompe pendant le vote.'),
-          t('« Terminer », dans la barre du vote, l’arrête pour tout le monde. Une question s’affiche seulement si d’autres ont encore des votes à placer.'),
+          t('« Terminer », dans la barre du vote, l’arrête pour tout le monde. Une question s’affiche s’il y a moins de trois votants, ou si d’autres ont encore des votes à placer.'),
         ] },
         { title: t('Voter'), lines: [
           t('Une fenêtre s’ouvre chez chacun : « Commencer à voter », puis cliquez un objet pour lui donner une voix. Cliquez sa pastille pour la reprendre.'),

@@ -220,7 +220,7 @@ for (const size of Object.keys(sizes)) {
         // Une seule rangée : les commandes sont en face du texte.
         if (size === '1440') expect((await bar(view).boundingBox()).height).toBeLessThan(64);
       }
-      // Les autres ont placé tous leurs votes : un clic termine, et la page des résultats s’ouvre chez chacun.
+      // Trois votants, et les autres ont placé tous leurs votes : un clic termine, et la page des résultats s’ouvre chez chacun.
       await expect(bar(owner)).toContainText('1 personne vote encore');
       await button(bar(owner), 'Terminer').click();
       for (const view of [member, visitor]) await button(view.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
@@ -832,6 +832,10 @@ test('les voix suivent un objet déplacé, restent lisibles de loin et pendant u
     for (const view of [member, visitor]) await view.close();
     await launch(await openSetup(), 1);
     await expect(bar(owner)).toContainText('1 personne vote encore');
+    // Personne n’a encore voté : la question prévient déjà.
+    await button(bar(owner), 'Terminer').click();
+    await expect(owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true })).toContainText(warning);
+    await owner.keyboard.press('Escape');
     // Sous la souris, l’objet que le clic désignerait se cerne ; la touche Maj retire.
     await press(owner, home);
     await expect(mark(owner, home)).toHaveText('1');
@@ -839,8 +843,12 @@ test('les voix suivent un objet déplacé, restent lisibles de loin et pendant u
     await expect(mark(owner, home)).toHaveCount(0);
     await press(owner, home);
     await expect(bar(owner)).toContainText('Tous vos votes sont placés');
-    // Seule à voter, un clic termine, même aussitôt après son vote.
+    // Seule à voter, elle a fini : la question se pose quand même, car le total serait son choix.
     await button(bar(owner), 'Terminer').click();
+    const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
+    await expect(closing).toContainText(warning);
+    await expect(closing).not.toContainText('des votes à placer');
+    await button(closing, 'Terminer').click();
     await button(owner.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
 
     const badge = mark(owner, home);
@@ -907,7 +915,11 @@ test('terminer coupe seulement quand personne d’autre n’a de vote à placer,
     await member.keyboard.press('Control+f');
     const field = member.getByRole('dialog').or(member.getByRole('search')).getByRole('searchbox').or(member.locator('input:focus')).first();
     await field.fill('Mode');
+    // Tout le monde a fini, mais à deux votants chacun déduit le choix de l’autre : la question prévient avant de terminer.
     await button(bar(owner), 'Terminer').click();
+    await expect(closing).toContainText(warning);
+    await expect(closing).not.toContainText('des votes à placer');
+    await button(closing, 'Terminer').click();
     await expect(mark(member, offline)).toHaveText('1');
     await member.waitForTimeout(600);
     await expect(member.getByRole('dialog', { name: 'Résultats des votes', exact: true })).toHaveCount(0);

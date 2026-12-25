@@ -6,7 +6,7 @@ import type { BoardObject } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
 import type { ShownVotes } from './use-shown-votes';
-import { fewVotersWarning, stillVoting, voteCount, voteKindLabels, voterCount } from './voting-text';
+import { fewVoters, fewVotersWarning, stillVoting, voteCount, voteKindLabels, voterCount } from './voting-text';
 import VotingInvitation from './VotingInvitation';
 import './voting.css';
 import { locale, plural, t } from '../i18n/text.ts';
@@ -86,13 +86,13 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
   /** Autres personnes à qui il reste des votes, comptées au clic : elles seules peuvent être coupées par la fin. */
   const [waiting, setWaiting] = useState<number>();
   const [checking, setChecking] = useState(false);
-  /** Un clic suffit quand tout le monde a fini ; sinon, ou sans réponse, une question protège les votes à placer. */
+  /** Un clic suffit à partir de trois votants, quand tout le monde a fini. Sinon, ou sans réponse, une question protège les votes à placer et prévient qu’un petit total peut trahir un choix. */
   async function ask(id: string, anchor: HTMLElement) {
     setChecking(true);
-    const others = await voting.othersVoting(live);
+    const present = await voting.othersVoting(live);
     setChecking(false);
-    if (others === 0) return void finish(id);
-    setWaiting(others);
+    if (present?.others === 0 && !fewVoters(present.voters)) return void finish(id);
+    setWaiting(present?.others);
     if (anchor.isConnected) setCloseAnchor(anchor);
   }
   async function finish(id: string) {
