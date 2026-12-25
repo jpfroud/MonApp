@@ -47,7 +47,7 @@ Défaut signalé par D3, reproduit : prouver de nouveau son identité d’organi
 
 La place attend 30 s, comme après une coupure. Pendant ce temps, personne ne commande, et la pause reste posée. Les droits se relisent au retour : un droit retiré ou une déconnexion arrête la présentation. Une preuve **expirée** retire toujours l’accès, donc la place.
 
-À plusieurs pods, l’autre pod fermait la page comme une session finie. Une annonce `renewed`, écrite avec le retrait de l’ancienne session, lui dit que la page revient. Elle porte l’empreinte d’une session déjà supprimée.
+À plusieurs pods, l’autre pod fermait la page comme une session finie. Une annonce `renewed`, écrite avec le retrait de l’ancienne session, lui dit que la page revient. Elle porte l’empreinte d’une session déjà supprimée. La page patiente 6,5 s après la fermeture, au lieu d’1,2 s : le nouveau cookie peut attendre la confirmation d’un pod isolé, 5 s au plus.
 
 ## Décisions prises en autonomie
 
@@ -65,8 +65,8 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 
 ### Identité prouvée de nouveau
 
-- **Échouent sans la correction** : trois essais serveur ; sous Chromium, le parcours avec le fournisseur d’identité d’essai et trois parcours de frappe.
-- **Parcours sur trois moteurs** : `together-accidents` 18 sur 18 par moteur ; neuf fichiers voisins (saisie, tableaux, visiteurs, identité) 87 sur 87 par moteur.
+- **Échouent sans la correction** : trois essais serveur ; sous Chromium, le parcours avec le fournisseur d’identité d’essai et quatre parcours (frappe, cookie tardif).
+- **Parcours sur trois moteurs** : `together-accidents` 19 sur 19 par moteur ; neuf fichiers voisins (saisie, tableaux, visiteurs, identité) 87 sur 87 par moteur.
 - **Serveur et pods** : 214 essais lancés ensemble, 212 réussis, 1 ignoré d’origine, 1 échec. L’échec, la reprise d’un atelier de 120 personnes, a dépassé son attente ; joué seul, il réussit trois fois sur trois en 9 s, avec comme sans ce changement. Cause probable : la charge de la machine.
 - **Relecture de sécurité indépendante** : aucun droit gagné. Cinq pertes de texte ou de mise en forme corrigées et essayées ; le reste figure dans les limites.
 - **Essai corrigé en chemin** : la déconnexion volontaire ne vérifiait rien sous WebKit, où le service worker cachait la demande à l’essai.
@@ -74,7 +74,7 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 ## Limites
 
 - Droit retiré pendant que l’animateur renouvelle : la présentation reste affichée, sans pilote, 30 s au plus. Même règle qu’après une coupure (D5).
-- À plusieurs pods, encore refusés hors essai : si la confirmation des autres pods tarde plus d’une seconde environ, ou si un pod constate la fin de la session avant d’avoir lu l’annonce, la page peut demander de se reconnecter, et la frappe en cours se perd. Aucun droit n’est gagné. Trouvé à la relecture, non reproduit.
+- À plusieurs pods, si un pod constate la fin de la session avant d’avoir lu l’annonce (une relecture déjà en cours), la page demande de se reconnecter et la frappe en cours se perd. Aucun droit n’est gagné. Trouvé à la relecture, non reproduit.
 
 - Si la création d’un tableau met plus de 8 secondes à arriver, la première cellule peut encore se rouvrir avec un message ; le texte est gardé.
 - Un tableau déjà téléchargé qui s’ouvrirait juste après une déconnexion dans un autre onglet pourrait recréer la place des vues, jusqu’à la perte de session. Hypothèse de la relecture, non reproduite.

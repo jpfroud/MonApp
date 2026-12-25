@@ -203,6 +203,27 @@ test.describe('session answers held by the test', () => {
     await expect(page.getByText('Votre session est terminée.', { exact: false })).toBeVisible();
   });
 
+  test('a renewed session whose cookie comes late keeps the board', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const board = await createBoardByApi(page, 'Preuve en route');
+    let current;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      current = route;
+      const upstream = route.connectToServer();
+      route.onMessage(message => upstream.send(message));
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board}`);
+    await expect(live(page)).toBeAttached();
+    // Un pod isolé retient la réponse qui porte le nouveau cookie : l’ancien ne désigne plus personne.
+    const late = Date.now() + 3000;
+    await page.route('**/api/auth/me', route => Date.now() < late ? route.fulfill({ json: { user: null } }) : route.continue());
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    await expect(live(page)).toHaveCount(0);
+    await expect(live(page)).toBeAttached({ timeout: 15_000 });
+    await expect(button(page, 'Se connecter')).toHaveCount(0);
+  });
+
   test('a live outage while the session renews keeps the board and resumes with the same account', async ({ page }) => {
     await registerByApi(page, 'Camille Martin');
     const board = await createBoardByApi(page, 'Direct en panne');

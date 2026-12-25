@@ -6308,6 +6308,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let renewalSnapshotTimer: number | undefined;
     let renewalAttempt = 0;
     const renewalDelays = [0, 125, 350, 750, 0];
+    // À plusieurs pods, le nouveau cookie attend que les autres aient appris la fin de l’ancienne session, au plus la durée d’un bail (5 s).
+    const cookieTravel = 6500;
+    let renewedAt = -cookieTravel;
     let delay = 500;
     const state = sync;
 
@@ -6787,7 +6790,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (!answered) {
+          if (answered && !accountId && performance.now() - renewedAt < cookieTravel) {
+            renewalAttempt = Math.min(renewalAttempt, renewalDelays.length - 2);
+            resumeRenewedSession();
+          } else if (!answered) {
             // Seul le serveur dit qu’une session est finie : ni une absence de réponse, ni une panne du relais ne comptent.
             retryRenewal();
           } else if (accountId === user.id && !finalCheck) {
@@ -6807,6 +6813,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const sessionRenewed = event.code === 1008 && event.reason === 'Session renewed';
         if (sessionRenewed) {
           renewalAttempt = 0;
+          renewedAt = performance.now();
           suspendProtectedOutbox();
           updateReplicationAccess({ renewingSession: true });
           setRenewingSession(true);
