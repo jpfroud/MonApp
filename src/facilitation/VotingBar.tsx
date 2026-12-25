@@ -6,7 +6,7 @@ import type { BoardObject } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
 import type { ShownVotes } from './use-shown-votes';
-import { fewVoters, fewVotersWarning, stillVoting, voteCount, voteKindLabels, voterCount } from './voting-text';
+import { fewVotersWarning, stillVoting, voteCount, voteKindLabels, voterCount } from './voting-text';
 import VotingInvitation from './VotingInvitation';
 import './voting.css';
 import { locale, plural, t } from '../i18n/text.ts';
@@ -42,7 +42,7 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
 /** Bande du vote, visible de tous : invitation, session en cours, puis votes posés sur le tableau. */
 export default function VotingBar({ voting, votes, objects, touch, live = true, openResults }: {
   voting: Voting;
-  votes: Pick<ShownVotes, 'page' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
+  votes: Pick<ShownVotes, 'page' | 'withheld' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
   objects: readonly BoardObject[]; touch: boolean;
   /** Page en direct : le serveur la compte alors parmi les personnes présentes. */
   live?: boolean;
@@ -99,11 +99,11 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
     moveFocus.current = true;
     if (!await voting.perform({ action: 'close', id })) { moveFocus.current = false; return; }
     setCloseAnchor(null);
-    openResults?.(id);
   }
   const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title={t('Terminer le vote ?')} align="center" close={restore => { setCloseAnchor(null); if (restore) closeAnchor.focus(); }}>
     <p className="field-hint">{waiting ? `${plural(waiting, '{count} autre personne a encore des votes à placer.', '{count} autres personnes ont encore des votes à placer.', { count: waiting })} ` : ''}{t('Il ne sera plus possible de voter ensuite.')}</p>
-    {fewVoters(round.voters) && <p className="field-hint"><strong>{fewVotersWarning}</strong></p>}
+    {/* Toujours dit : des objets supprimés pendant le vote peuvent laisser moins de votants que le nombre affiché. */}
+    <p className="field-hint"><strong>{fewVotersWarning}</strong></p>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="facilitation-actions">
       <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>{t('Annuler')}</button>
@@ -145,7 +145,7 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
       <p role="status"><strong className={several ? 'sr-only' : undefined}>{shown.name}</strong><span>{shown.voters === null ? t('Vote terminé') : t('Vote terminé · {voters}', { voters: voterCount(shown.voters) })}{unconfirmed}</span></p>
       {several && <div className="voting-band__sessions" role="group" aria-label={t('Sessions de vote')}>{sessions.map(({ id, name }) =>
         <button key={id} type="button" aria-pressed={id === shown.id} title={name} onClick={() => votes.show(id)}>{name}</button>)}</div>}
-      <div>{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>{t('Résultats')}</button>}
+      <div>{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(votes.withheld ?? shown.id)}>{votes.withheld ? t('Voir les résultats') : t('Résultats')}</button>}
         <button type="button" className="voting-bar__quiet voting-band__hide" onClick={hide}><X size={18} aria-hidden="true"/><span>{t('Masquer les votes')}</span></button></div>
     </section>;
   }

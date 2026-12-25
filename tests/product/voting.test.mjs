@@ -135,7 +135,7 @@ test('a deleted object gives its votes back and never reaches the results', asyn
   assert.deepEqual(entries.map(entry => [entry.objectId, entry.count]), [['beta', 3]]);
 });
 
-test('the number of voters forgets ballots left without an object, so one or two voters are always announced', async t => {
+test('deleting an object never changes the number of voters, which would tell who had chosen it', async t => {
   const f = await fixture(t);
   const [owner, ...others] = await Promise.all(['Nour', 'Luc', 'Mina', 'Robin', 'Zoé'].map(f.account));
   const board = await f.board(owner);
@@ -147,12 +147,10 @@ test('the number of voters forgets ballots left without an object, so one or two
   for (const [index, user] of others.entries()) await f.voting(user, board, ballot(session.id, [index % 2 ? 'alpha' : 'beta']));
   assert.equal(await voters(), 4);
   f.remove(board, 'alpha');
-  assert.equal(await voters(), 2);
+  assert.equal(await voters(), 4);
   f.remove(board, 'beta');
-  assert.equal(await voters(), 0);
-  // Les autres objets supprimés, ce bulletin est seul : c’est ce que l’écran doit annoncer avant de terminer.
-  assert.equal((await f.voting(owner, board, ballot(session.id, ['gamma']))).data.active.voters, 1);
-  // Trois bulletins comptent à nouveau : plus rien à annoncer, et le nombre affiché est celui des bulletins déposés.
+  assert.equal(await voters(), 4);
+  assert.equal((await f.voting(owner, board, ballot(session.id, ['gamma']))).data.active.voters, 5);
   f.remove(board, 'alpha', 0);
   assert.equal(await voters(), 5);
   f.remove(board, 'alpha');

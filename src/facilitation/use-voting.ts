@@ -44,7 +44,7 @@ export function useVoting(access: VotingAccess | null) {
   const [state, setState] = useState<VotingState | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [joinedId, setJoinedId] = useState<string>();
-  const [ended, setEnded] = useState<{ id: string; name: string; joined: boolean; unconfirmed: boolean }>();
+  const [ended, setEnded] = useState<{ id: string; name: string; unconfirmed: boolean }>();
   const [closed, setClosed] = useState<VisitorVotingResults | null>(null);
   /** Résultats montrés à un visiteur : relus au signal, car le vote a pu être effacé. Suivi à l’écriture, sans attendre le rendu. */
   const shownClosed = useRef<string>(undefined);
@@ -52,15 +52,11 @@ export function useVoting(access: VotingAccess | null) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const joined = useRef(joinedId);
-  joined.current = joinedId;
   /** Vote dont un objet exclu a déjà été signalé : une fois suffit. */
   const refusedIn = useRef<string>(undefined);
   const votedAt = useRef(0);
   /** Dernier vote lancé d’ici. */
   const [startedId, setStartedId] = useState<string>();
-  /** Vote où cette personne est entrée ou garde des voix, même revenue au tableau depuis. */
-  const tookPart = useRef<string>(undefined);
   const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
 
   /** Une relecture sans changement ne redessine pas le tableau. */
@@ -71,7 +67,7 @@ export function useVoting(access: VotingAccess | null) {
     const { active } = next;
     if (previous && previous.id !== active?.id) {
       // Une session supprimée ou d’un autre tableau n’a pas de résultat à montrer.
-      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, joined: tookPart.current === previous.id, unconfirmed: Boolean(draft.current?.unanswered) });
+      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, unconfirmed: Boolean(draft.current?.unanswered) });
       if (draft.current?.unanswered) setError('');
       setJoinedId(undefined);
       draft.current = null;
@@ -79,7 +75,6 @@ export function useVoting(access: VotingAccess | null) {
     lastActive.current = active ? { id: active.id, name: active.name } : undefined;
     if (active) {
       followed.current = active.id;
-      if (joined.current === active.id || active.mine.votes.length) tookPart.current = active.id;
       setEnded(undefined);
       showClosed(null);
       const current = draft.current;
@@ -317,7 +312,7 @@ export function useVoting(access: VotingAccess | null) {
     changed,
     available: Boolean(path && state), pending: Boolean(path && !state), state, round, mine, ended, closed, error, busy,
     joined: Boolean(round && joinedId === round.id), launched: Boolean(round && startedId === round.id),
-    join: () => { setError(''); setJoinedId(round?.id); tookPart.current = round?.id; }, leave: () => setJoinedId(undefined),
+    join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
     dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''), press, refuse, perform, othersVoting,
   };
 }

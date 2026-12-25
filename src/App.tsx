@@ -21766,12 +21766,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
-          objects={objects} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
+          objects={withoutCovered(objects, coveredSteps.hidden)} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
           openResults={votes.openPage}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
         {privateRoundActive && !loggingOut && !accessLost && !presenting && canEdit && !privateMode.editingId && <PrivateNoteBar mode={privateMode} focusCanvas={focusBoardSurface}/>}
-        {votes.page && !loggingOut && !accessLost && <VotingResults access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canManage={facilitating} voteOpen={Boolean(voting.round)}
-          exists={id => Boolean(getProjectedObject(sync, id))} close={votes.closePage}
+        {votes.page && !loggingOut && !accessLost && <VotingResults key={votes.page.id ?? ''} access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canManage={facilitating} voteOpen={Boolean(voting.round)}
+          exists={id => Boolean(getProjectedObject(sync, id))} covered={id => coveredSteps.hidden.has(id)} close={votes.closePage}
           picture={id => votedPicture(canvasModule, withoutCovered(objects, coveredSteps.hidden), id, scene.richTextFormats, tagColors)}
           show={results => {
             votes.choose(results);

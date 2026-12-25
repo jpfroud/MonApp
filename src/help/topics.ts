@@ -663,7 +663,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Voter depuis une liste » fait la même chose au clavier. « Revenir au tableau » vous rend la main.'),
         ] },
         { title: t('Lire le résultat'), lines: [
-          t('Le vote est anonyme. À la fin, la page des résultats s’ouvre chez les personnes qui votent, et le nombre de voix reste affiché sur les objets, pour tout le monde.'),
+          t('Le vote est anonyme. À la fin, la page des résultats s’ouvre chez tout le monde, sauf chez qui écrit ou présente, et le nombre de voix reste affiché sur les objets.'),
           t('À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.'),
           t('« Masquer les votes », dans la barre du haut, les retire de votre écran seulement. « Afficher les votes », dans le menu « Vote », les remet. Après plusieurs votes, cliquez un nom dans cette barre pour voir ses voix.'),
           t('« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans les « Réglages du tableau », rubrique « Atelier ».'),

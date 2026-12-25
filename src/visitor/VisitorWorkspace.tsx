@@ -209,7 +209,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
   const own = useOwnPresentation({ linkId: contributionLink, scope: votingScope, scene, covered, stopped: paused || !contributes, say });
   const presenting = stage.shown !== null || own.shown !== undefined;
-  const votes = useVisitorVotes({ access: votesAccess, linkId: snapshot.linkId, voting, observe: observeRoom, paused, stayOnBoard: presenting, say });
+  const votes = useVisitorVotes({ access: votesAccess, linkId: snapshot.linkId, voting, observe: observeRoom, paused, contributes: Boolean(votingAccess), stayOnBoard: presenting, say });
   const voteMarks = useVoteMarks(voting, votes.shown?.entries);
   const keepLastView = useLastView(visitorViews, snapshot.linkId, presenting, cameraCommand);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -773,7 +773,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
         : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
           votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
-      {votes.page && votes.access && !paused && <VotingResults access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
+      {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
         textOf={id => voteText(objects.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}
         close={votes.closePage} picture={id => votedPicture(module, objects, id)}
         show={results => { votes.choose(results); votes.closePage(); command('fit'); }}

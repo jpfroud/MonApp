@@ -79,8 +79,13 @@ Aucun gain quand 128 px ne tombent pas sur des pixels entiers (zoom du navigateu
 
 - **Touches.** Nous n’avons pas trouvé d’équivalent chez Mural, d’après une liste tierce et ancienne ; sa page officielle et celles de Miro refusent la lecture automatique. [draw.io](https://www.drawio.com/docs/reference/shortcuts/shortcut-clone-connect/) documente ce geste avec ces touches. Autre option : `Ctrl` + `Entrée`, comme FigJam, déjà pris par le menu de la sélection. Retour en arrière : retirer `linkByKeyboard` de `src/Canvas.tsx`.
 - **Points de connexion masqués** : le raccourci marche quand même, le réglage ne retire que les points.
-- **Vote, « Masquer »** : vaut pour soi seulement. Mural ne le documente pas ; c’est un choix supposé. Il tient au rechargement (navigateur d’un membre, onglet d’un visiteur), et un vote suivant se montre de nouveau.
-- **Vote, page des résultats** : elle s’ouvre chez qui a voté. Mural documente qu’elle s’ouvre chez tous ; l’imposer à qui a répondu « Plus tard » couvrirait son travail. Les voix, elles, se posent chez tous.
+- **Vote, « Masquer »** : vaut pour soi seulement. **Supposé** : Mural ne le documente pas. Le choix tient au rechargement (navigateur d’un membre, onglet d’un visiteur), et un vote suivant se montre de nouveau.
+- **Vote, question avant de terminer** s’il reste des votes aux autres. **Supposé** pour sa forme ; Mural prévient aussi.
+- **Vote, image exportée** : sans les voix. **À décider** par le propriétaire.
+- **Vote, page des résultats** : elle s’ouvre à la fin chez toutes les personnes présentes, votantes ou non, visiteurs et liens en lecture compris. Qui écrit garde son texte et trouve « Voir les résultats » dans la bande ; un objet tenu se pose d’abord ; une présentation se termine d’abord. La fermer rend la vue et la sélection d’avant.
+- **Secret du vote** : le nombre de votants compte les bulletins déposés et ne baisse plus quand un objet est supprimé, ce qui aurait dit qui l’avait choisi. L’avertissement à un ou deux votants est donc toujours dit dans la question de fin.
+- **Annuler la pose d’un contenu pendant un vote** : refusé pour tout objet du vote, avec ou sans voix. Avant, seul un objet déjà choisi était refusé, ce qui révélait une voix. Le supprimer à la main reste possible.
+- **Étape masquée** : un membre lit « Contenu masqué » dans la page des résultats et dans l’export CSV, et la liste de vote ne la propose plus.
 - **Vote supprimé** : le précédent reprend sa place sur les objets. Supposé.
 - **Vote, gardés de Canevif** : « Plus tard », « Revenir au tableau », le vote depuis une liste (clavier), le nom vide accepté, les zones non cochées (sinon un clic dans le vide voterait pour la zone), l’avertissement à un ou deux votants.
 - **Export** : seul le CSV porte les voix, comme chez Mural ; une image du tableau ne les montre pas.
@@ -124,6 +129,8 @@ Relecture indépendante de sécurité : aucun défaut bloquant. Le point importa
 ### Vote
 
 - La bande ne nomme ni qui a lancé le vote, ni qui vote encore : le serveur ne donne qu’un nombre, pour ne suivre personne.
-- Un lien en lecture seule ne sait pas qu’un vote est ouvert : les voix du précédent y restent affichées pendant ce temps. Il ne peut pas voter.
+- Un lien en lecture seule relit la liste des votes toutes les 4 secondes : les voix du vote précédent s’effacent, et la page des résultats s’ouvre, avec ce retard. Il apprend seulement qu’un vote est ouvert, ni son nom ni un nombre. Environ 1 800 lectures par minute pour 120 liens en lecture, calculées et non mesurées.
+- Un visiteur peut déduire qu’une étape masquée a reçu des voix, en comparant le nombre de votants pendant le vote au classement ; ni l’objet, ni le texte, ni une personne ne sont donnés. Les totaux du vote qu’il vient de suivre restent lisibles pendant un mode privé.
+- Le serveur envoie encore aux membres le texte des étapes masquées, comme pour le tableau : c’est l’affichage qui les cache.
 - Qui rejoint pendant la seconde où l’on termine peut ne pas être compté.
 - La vidéo ne montre qu’un animateur seul : ce que voient les autres vient de la documentation publique.

@@ -30,7 +30,7 @@ function Picture({ id, draw }: { id: string; draw: (objectId: string) => Promise
 }
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, picture, removing, close, show, locate, remove }: {
+export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, covered, picture, removing, close, show, locate, remove }: {
   access: VotingAccess;
   /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
   changes: number;
@@ -40,6 +40,8 @@ export default function VotingResults({ access, changes, initialId, canManage, t
   /** Un vote en cours cache les totaux des précédents sur le tableau. */
   voteOpen: boolean;
   exists: (objectId: string) => boolean;
+  /** Membre : cet objet est dans une étape masquée, son texte ne se montre pas. Un visiteur ne reçoit pas ces lignes. */
+  covered?: (objectId: string) => boolean;
   /** Image d’un objet, dessiné comme sur le tableau. */
   picture: (objectId: string) => Promise<Blob> | undefined;
   /** Ouverte pour supprimer : chaque vote se coche. */
@@ -108,9 +110,11 @@ export default function VotingResults({ access, changes, initialId, canManage, t
     <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>{removeLabel}</button></span>;
 
   const entries = results?.entries ? ranked(results.entries).map(entry => textOf ? { ...entry, label: exists(entry.objectId) ? textOf(entry.objectId) || t('Objet sans texte') : '' } : entry) : [];
+  // Une étape masquée garde son secret ici comme sur le tableau, et dans l’export.
+  const shownEntries = entries.map(entry => covered?.(entry.objectId) ? { ...entry, label: t('Contenu masqué') } : entry);
   const highest = entries[0]?.count ?? 1;
   // Un bloc par nombre de voix : les ex æquo se lisent ensemble.
-  const groups = [...new Set(entries.map(({ count }) => count))].map(count => entries.filter(entry => entry.count === count));
+  const groups = [...new Set(entries.map(({ count }) => count))].map(count => shownEntries.filter(entry => entry.count === count));
   return <dialog ref={dialog} className="voting-results" aria-labelledby="voting-results-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="voting-results-title">{t('Résultats des votes')}</h2>
       <button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={close}><X size={20} aria-hidden="true"/></button></header>
@@ -137,7 +141,7 @@ export default function VotingResults({ access, changes, initialId, canManage, t
               <div className="voting-results__actions">
                 {results.entries && results.entries.length > 0 && <>
                   <button type="button" className="button button-secondary" disabled={voteOpen} title={voteOpen ? t('Possible après le vote en cours') : undefined} onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>{t('Afficher sur le tableau')}</button>
-                  {!textOf && <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv(results)], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>{t('Exporter en CSV')}</button>}</>}
+                  {!textOf && <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv({ entries: shownEntries })], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>{t('Exporter en CSV')}</button>}</>}
                 {canManage && !checked.size && (confirming ? confirmation
                   : <button type="button" className="facilitation-icon" aria-label={t('Supprimer ce vote')} title={t('Supprimer ce vote')} onClick={() => setConfirming(true)}><Trash2 size={18} aria-hidden="true"/></button>)}
               </div></div>
@@ -146,9 +150,9 @@ export default function VotingResults({ access, changes, initialId, canManage, t
               : !entries.length ? <p className="voting-results__empty">{results.voters === null ? t('Aucun total à montrer pour ce vote.') : t('Personne n’a voté pendant cette session.')}</p>
               : <table><thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Objet')}</th><th scope="col">{t('Votes')}</th><th scope="col">{t('Votants uniques')}</th></tr></thead>
                 {groups.map(group => <tbody key={group[0].count}>{group.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>
-                  <td><div className="voting-results__entry">{exists(entry.objectId) && <Picture id={entry.objectId} draw={picture}/>}
+                  <td><div className="voting-results__entry">{exists(entry.objectId) && !covered?.(entry.objectId) && <Picture id={entry.objectId} draw={picture}/>}
                     <span className="voting-results__words"><span className="voting-results__kind">{voteKindLabels[entry.kind]}</span>
-                    {exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{shownLabel(entry.label)}</button>
+                    {covered?.(entry.objectId) ? <span className="voting-results__object">{entry.label}</span> : exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{shownLabel(entry.label)}</button>
                       : <span className="voting-results__object">{shownLabel(entry.label)}<em>{t('Objet supprimé')}</em></span>}
                     <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></span></div></td>
                   <td><strong>{entry.count}</strong></td><td>{entry.voters}</td></tr>)}</tbody>)}</table>}

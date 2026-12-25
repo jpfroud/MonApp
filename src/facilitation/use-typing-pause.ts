@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { writesInField } from '../typing/typed-keys';
 
-const typing = () => document.activeElement?.matches('textarea, input, select, [contenteditable="true"]') ?? false;
+const typing = () => writesInField(document.activeElement);
 
 /** Vrai dès que la personne n’écrit pas : une fenêtre qui s’ouvre d’elle-même ne coupe pas une saisie. `delay` : première lecture, puis rythme. */
 export function useTypingPause(delay: number, immediate = false) {

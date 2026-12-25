@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
@@ -76,6 +77,8 @@ for (const [size, context] of [['1440', undefined], ['390', phoneContext]]) {
       await voting({ action: 'close', id });
 
       for (const [page, own] of people) {
+        // La page des résultats s’ouvre d’elle-même ; le menu la rouvre.
+        await button(page.getByRole('dialog', { name: 'Résultats des votes' }), 'Fermer').click();
         await expect(page.locator('.voting-bar')).toContainText('Vote terminé');
         await expect(page.locator('.voting-bar')).toBeVisible();
         await voteMenu(page, own);
@@ -177,6 +180,8 @@ test('a reading guest sees finished votes, and can neither vote nor present', as
     await expect(button(guest, 'Présenter')).toHaveCount(0);
     const id = await open();
     await voting({ action: 'close', id });
+    // Arrivé après la fin : la page des résultats ne s’ouvre pas toute seule.
+    await guest.reload();
     // Ouvrir le menu relit les votes : les voix se posent sans rien demander d’autre.
     await button(guest, 'Vote').click();
     await expect(guest.locator('.voting-bar')).toContainText('Vote terminé');
@@ -186,6 +191,33 @@ test('a reading guest sees finished votes, and can neither vote nor present', as
     const results = guest.getByRole('dialog', { name: 'Résultats des votes' });
     await expect(results.getByRole('row').nth(1)).toContainText('Vélo');
     await expect(button(guest, 'Participer')).toHaveCount(0);
+  }, { role: 'read' });
+});
+
+test('a reading guest loses the previous totals while a vote is open, then gets the new page', async ({ browser }) => {
+  await session(browser, async ({ guest, notes, voting, open }) => {
+    await voting({ action: 'close', id: await open('Premier') });
+    await guest.reload();
+    const marks = guest.getByTestId('canvas-vote-mark');
+    await expect(marks).toHaveText(['2', '1']);
+    const id = randomUUID();
+    await voting({ action: 'start', id, name: 'Second', votes: 4, closers: 'owner', kinds: ['sticky'], objectIds: null });
+    await voting({ action: 'vote', id, expectedVersion: 0, votes: [notes[1].id] });
+    await expect(marks).toHaveCount(0);
+    // Une lecture en échec passager n’arrête pas les suivantes.
+    const history = '**/api/visitors/voting/history';
+    let refused = 0;
+    await guest.route(history, route => { refused++; return route.fulfill({ status: 503, json: { error: 'Indisponible' } }); });
+    await expect.poll(() => refused, { timeout: 15_000 }).toBeGreaterThan(0);
+    await guest.unroute(history);
+    await guest.waitForResponse(response => response.url().endsWith('/voting/history') && response.ok(), { timeout: 15_000 });
+    // Rien du vote ouvert n’est arrivé, ni son nom.
+    await expect(guest.locator('body')).not.toContainText('Second');
+    await voting({ action: 'close', id });
+    const results = guest.getByRole('dialog', { name: 'Résultats des votes' });
+    await expect(results.getByRole('heading', { name: 'Second' })).toBeVisible({ timeout: 15_000 });
+    await button(results, 'Fermer').click();
+    await expect(marks).toHaveText(['1']);
   }, { role: 'read' });
 });
 
@@ -222,6 +254,7 @@ test('the vote menu, its results and the presentation read in English for a gues
     const id = await open('Priorities');
     await button(guest, 'Later').click();
     await voting({ action: 'close', id });
+    await button(guest.getByRole('dialog'), 'Close').click();
     await expect(guest.locator('.voting-bar')).toContainText('Voting ended');
     await button(guest, 'Voting session').click();
     await item(guest, 'Show results page').click();
@@ -233,4 +266,26 @@ test('the vote menu, its results and the presentation read in English for a gues
     await expect(button(guest, 'Next step')).toBeEnabled();
     await expect(button(guest, 'End the presentation')).toBeVisible();
   });
+});
+
+test('a member never reads a hidden step in the results page nor its export', async ({ browser }) => {
+  await session(browser, async ({ colleague, areas, voting }) => {
+    const id = randomUUID();
+    await voting({ action: 'start', id, name: 'Zones', votes: 2, closers: 'owner', kinds: [areas[2].type], objectIds: null });
+    await voting({ action: 'vote', id, expectedVersion: 0, votes: [areas[1].id, areas[2].id] });
+    await button(colleague, 'Participer').or(button(colleague, 'Commencer à voter')).last().click();
+    await button(colleague, 'Voter depuis une liste').click();
+    const list = colleague.getByRole('dialog', { name: 'Mes votes' });
+    await expect(list).toContainText('Décision');
+    await expect(list).not.toContainText('Budget secret');
+    await voting({ action: 'close', id });
+    const results = colleague.getByRole('dialog', { name: 'Résultats des votes' });
+    await expect(results).toContainText('Décision');
+    await expect(results).toContainText('Contenu masqué');
+    await expect(results).not.toContainText('Budget secret');
+    const [download] = await Promise.all([colleague.waitForEvent('download'), button(results, 'Exporter en CSV').click()]);
+    const csv = await readFile(await download.path(), 'utf8');
+    expect(csv).toContain('Contenu masqué');
+    expect(csv).not.toContain('Budget secret');
+  }, { member: 'viewer' });
 });

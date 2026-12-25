@@ -108,11 +108,14 @@ test('a guest reads finished votes: totals only, never a name, a text or a cover
     assert.equal(known.status, 200, `${role} ${JSON.stringify([known.data, guest.scope])}`);
     const before = known.data.sessions.length;
     const round = await f.vote(['alpha', 'alpha', 'beta', 'secret']);
-    assert.equal((await f.call(`${votes}/history`, guest)).data.sessions.length, before, 'un vote en cours ne figure pas');
+    assert.equal('open' in known.data, false);
+    // Un lien en lecture sait qu’un vote est ouvert, et rien d’autre.
+    assert.deepEqual((await f.call(`${votes}/history`, guest)).data, { ...known.data, open: true }, 'un vote en cours ne figure pas');
     assert.equal((await f.call(`${votes}/${round.id}`, guest)).status, 404, 'aucun total pendant le vote');
     await round.close();
 
-    const { sessions } = (await f.call(`${votes}/history`, guest)).data;
+    const { sessions, open } = (await f.call(`${votes}/history`, guest)).data;
+    assert.equal(open, undefined);
     assert.equal(sessions[0].id, round.id);
     assert.deepEqual(Object.keys(sessions[0]), ['id', 'name', 'openedAt', 'closedAt'], 'aucun nombre à comparer au classement');
     const answer = await f.call(`${votes}/${round.id}`, guest);
