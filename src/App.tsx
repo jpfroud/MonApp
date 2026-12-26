@@ -467,7 +467,7 @@ import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNat
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
-import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
@@ -13446,10 +13446,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     }
 
-    const x = nextStickyX(source, projectObjects(sync));
-    const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && source.y >= parent.y
-      && x + source.w <= parent.x + parent.w && source.y + source.h <= parent.y + parent.h ? parent.id : undefined;
-    const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y: source.y }, source.color),
+    const { x, y } = nextStickyPlace(source, projectObjects(sync), parent);
+    const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && y >= parent.y
+      && x + source.w <= parent.x + parent.w && y + source.h <= parent.y + parent.h ? parent.id : undefined;
+    const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y }, source.color),
       w: source.w, h: source.h, fill: source.fill, stroke: source.stroke, strokeWidth: source.strokeWidth, shape: source.shape, textColor: source.textColor,
       fontWeight: source.fontWeight, fontStyle: source.fontStyle, textAlign: source.textAlign, fontSize: source.fontSize,
       ...(frameParentId && { frameParentId }) };

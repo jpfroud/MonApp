@@ -4,7 +4,7 @@ import { projectEditableLabelFormat, type BoardLabelTextFormat } from '../../ser
 import { participantTools, type ParticipantToolId } from '../../server/participant-tools.mjs';
 import { isGridArea } from '../grid-area';
 import type { BoardObject, CanvasProps, CanvasRichTextResult } from '../model';
-import { nextStickyX } from '../sticky-appearance';
+import { nextStickyPlace } from '../sticky-appearance';
 import type { VisitorLiveConnection } from '../use-visitor-live';
 import { visitorRequest, VisitorRequestError, type VisitorSnapshot } from '../visitor-board-api';
 import { editedObject, projectVisitorEdits, visitorEditLimit, visitorEditOperations, visitorRefusal, type VisitorEdit,
@@ -419,8 +419,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     if (signal.aborted || source?.type !== 'sticky' || source.locked || (source.text ?? '') !== savedText) return undefined;
     const area = objects.find(object => object.id === source.frameParentId);
     if (isGridArea(area)) return undefined;
-    const x = nextStickyX(source, objects);
-    const { y, w, h, color, fill, stroke, strokeWidth, shape, textColor, fontWeight, fontStyle, textAlign, fontSize } = source;
+    const { x, y } = nextStickyPlace(source, objects, area);
+    const { w, h, color, fill, stroke, strokeWidth, shape, textColor, fontWeight, fontStyle, textAlign, fontSize } = source;
     if (objects.some(object => object.locked && isGridArea(object) && object.x < x + w && object.x + object.w > x
       && object.y < y + h && object.y + object.h > y)) return undefined;
     const contained = area && x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;

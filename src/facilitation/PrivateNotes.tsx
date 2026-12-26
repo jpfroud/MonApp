@@ -8,8 +8,9 @@ import { WidthControl } from '../object-bar/LineControls';
 import ColorControl from '../object-bar/ColorControl';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
+import { isGridArea } from '../grid-area';
 import { inside, unaimedPlace } from '../unaimed-place';
-import { defaultStickyDimensions, nextStickyX, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
+import { defaultStickyDimensions, nextStickyPlace, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
 import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
 import type { PrivateMode } from './use-private-mode';
@@ -282,7 +283,9 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   function follow(note: PrivateNote) {
     const others = [...occupied(), ...privateObjects(mode.notes, mode.outlines)];
     const bounds = limit();
-    const next = { ...note, id: crypto.randomUUID(), x: Math.round(nextStickyX(asObject(note), others)), text: '' };
+    const area = others.filter(object => object.type === 'frame' && inside(object, note)).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    const place = nextStickyPlace(asObject(note), others, isGridArea(area) ? undefined : area);
+    const next = { ...note, id: crypto.randomUUID(), x: Math.round(place.x), y: Math.round(place.y), text: '' };
     // Au bord d’un canevas borné, la suivante prend la place libre la plus proche : au-delà, on écrirait sans voir.
     if (bounds && !inside(bounds, next)) Object.assign(next, unaimedPlace(others, next, { limit: bounds }));
     if (!mode.add([next])) return;
