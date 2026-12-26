@@ -25,6 +25,13 @@ Tout existait dans la 1.0.0 et existe dans la 1.0.1. Huit commits, un par défau
 - La flèche à côté du cadenas, dans la barre d’objet, fait 18 px de large ; la règle d’accessibilité en demande 24. L’élargir déplace toute la barre.
 - Journal d’activité : « Révision 16 » et « #16 » sont des mots de travail.
 
+- **`Tab` du visiteur, cas rares** (relectures) : si le post-it suivant est caché par une étape masquée, le clavier peut encore se perdre ; un post-it vide mais déjà mis en forme est choisi puis refusé ; un post-it vide placé avant n’est pas cherché.
+- Un CSV en Windows-1252 dont presque tous les accents ressemblent à de l’UTF-8 abîmé est encore refusé.
+
+## Correctif du visiteur et 1.0.1
+
+Le pilotage et le lot 91 l’avaient accepté pour la 1.0.1 : un seul commit sur `b8e63e13`, essai rouge sans lui, 32 parcours sur 32 dans chaque moteur, relecture neuve bonne. L’envoi a été refusé par le contrôle automatique de la session, sans contournement. La 1.0.1 le note dans ses défauts connus ; le correctif est pour la version suivante.
+
 ## Choix du propriétaire
 
 1. **`Tab` dans un modèle à remplir** : ajouter un post-it, comme aujourd’hui, ou passer au post-it vide suivant ? Aujourd’hui la grille grandit et peut couvrir la zone d’en dessous. Conseil : passer au suivant s’il est vide.
