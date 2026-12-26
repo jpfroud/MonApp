@@ -37,10 +37,10 @@ test('CSV rejects malformed quoting and the same limits as the grid', () => {
     assert.throws(() => parseTableCsv(invalid), /guillemets du CSV/);
   }
   assert.throws(() => parseTableCsv('\uFEFF'), /vide/);
-  assert.throws(() => parseTableCsv(Array(25).fill('x').join('\n')), /24 lignes/);
-  assert.throws(() => parseTableCsv(Array(11).fill('x').join(',')), /10 colonnes/);
+  assert.throws(() => parseTableCsv(Array(101).fill('x').join('\n')), /100 lignes/);
+  assert.throws(() => parseTableCsv(Array(27).fill('x').join(',')), /26 colonnes/);
   assert.throws(() => parseTableCsv('x'.repeat(1025)), /1024 caractères/);
-  assert.throws(() => parseTableCsv(Array(9).fill('x'.repeat(1024)).join('\n')), /texte total/);
+  assert.throws(() => parseTableCsv(Array(63).fill('x'.repeat(1024)).join('\n')), /texte total/);
 });
 
 test('a UTF-8 CSV file becomes one editable, centered grid', async () => {
@@ -54,5 +54,5 @@ test('a UTF-8 CSV file becomes one editable, centered grid', async () => {
   const validated = operationInput({ id: 'csv-import', kind: 'create', object: boardObject });
   assert.deepEqual(validated.object, boardObject);
   await assert.rejects(tableFromCsv(new File([new Uint8Array([0xc3, 0x28])], 'invalid.csv'), { x: 0, y: 0 }), /UTF-8/);
-  await assert.rejects(tableFromCsv(new File([new Uint8Array(csvFileByteLimit + 1)], 'too-large.csv'), { x: 0, y: 0 }), /32 Kio/);
+  await assert.rejects(tableFromCsv(new File([new Uint8Array(csvFileByteLimit + 1)], 'too-large.csv'), { x: 0, y: 0 }), /256 Kio/);
 });

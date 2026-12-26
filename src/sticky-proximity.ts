@@ -1,0 +1,38 @@
+import { rotateShapePoint } from '../server/shape-rotation.mjs';
+import { objectBodyFill } from './canvas-object-style.ts';
+import type { BoardObject, Point, StickyGeometry } from './model';
+import { defaultStickyDimensions, stickyFormat, stickySize } from './sticky-appearance.ts';
+
+const radius = defaultStickyDimensions.h / 2;
+
+type StickyContext = {
+  isVisible: (object: BoardObject) => boolean;
+  linkedCopyIds?: ReadonlySet<string>;
+  grid?: { id: string; roundNotes: boolean; noteAppearance: boolean };
+  size?: StickyGeometry;
+};
+
+export function nearbyStickyPaper(point: Point, ordered: readonly BoardObject[], context: StickyContext):
+  (StickyGeometry & { color: string }) | undefined {
+  let nearest: BoardObject | undefined;
+  let distanceSquared = radius * radius;
+  // Paint order is back to front. On a tie the last painted paper wins.
+  for (const note of ordered) {
+    if (note.type !== 'sticky' || note.opacity === 0 || (note.frameParentId ?? undefined) !== context.grid?.id
+      || context.linkedCopyIds?.has(note.id) || !context.isVisible(note)) continue;
+    const local = rotateShapePoint(note, point, true);
+    const dx = Math.max(note.x - local.x, 0, local.x - note.x - note.w);
+    const dy = Math.max(note.y - local.y, 0, local.y - note.y - note.h);
+    const squared = dx * dx + dy * dy;
+    if (squared <= distanceSquared) {
+      nearest = note;
+      distanceSquared = squared;
+    }
+  }
+  if (!nearest) return;
+  const format = stickyFormat(nearest);
+  const { w, h } = context.size ?? stickySize(format, 'original');
+  const { grid } = context;
+  const round = format === 'round' && (!grid || grid.roundNotes && (w === h || grid.noteAppearance));
+  return { color: objectBodyFill(nearest), w, h, ...(round && { shape: 'ellipse' }) };
+}

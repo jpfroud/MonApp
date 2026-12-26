@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { summarizeNotes } from './note-summary';
 import './note-summary.css';
+import { plural, t } from './i18n/text.ts';
 
 interface Props {
   notes: readonly { id: string; text?: string }[] | undefined;
@@ -23,21 +24,21 @@ export default function NoteSummaryDialog({ notes, canRefresh, onRefresh, onSour
   }, [canRefresh, summary]);
 
   return <section className="note-summary" aria-labelledby={title}>
-    <h3 ref={heading} id={title} tabIndex={-1}>{notes ? 'Extraits des notes sélectionnées' : 'Aperçu à recalculer'}</h3>
+    <h3 ref={heading} id={title} tabIndex={-1}>{notes ? t('Extraits des notes sélectionnées') : t('Aperçu à recalculer')}</h3>
     {!summary && <div>
-      <p className="field-hint" role="status">{canRefresh ? 'Une note a changé depuis le calcul de l’aperçu.'
-        : 'La sélection a changé ou se synchronise. Attendez la synchronisation ou sélectionnez de nouveau les notes.'}</p>
-      <button ref={refresh} className="button button-secondary" type="button" disabled={!canRefresh} onClick={onRefresh}>Recalculer l’aperçu</button>
+      <p className="field-hint" role="status">{canRefresh ? t('Une note a changé depuis le calcul de l’aperçu.')
+        : t('La sélection a changé ou se synchronise. Attendez la synchronisation ou sélectionnez de nouveau les notes.')}</p>
+      <button ref={refresh} className="button button-secondary" type="button" disabled={!canRefresh} onClick={onRefresh}>{t('Recalculer l’aperçu')}</button>
     </div>}
-    {summary && <p className="field-hint">Aperçu calculé dans ce navigateur. {cited} {cited === 1 ? 'note citée' : 'notes citées'} sur {count}.</p>}
-    {!!summary?.keywords.length && <p className="field-hint note-summary-keywords"><strong>Mots-clés communs</strong> {summary.keywords.join(' · ')}</p>}
-    {summary && !summary.excerpts.length && <p className="field-hint">La sélection ne contient aucun texte à citer.</p>}
-    {!!summary?.excerpts.length && <ol aria-label="Extraits et sources">
+    {summary && <p className="field-hint">{plural(cited, 'Aperçu calculé dans ce navigateur. 1 note citée sur {count}.', 'Aperçu calculé dans ce navigateur. {cited} notes citées sur {count}.', { cited, count })}</p>}
+    {!!summary?.keywords.length && <p className="field-hint note-summary-keywords"><strong>{t('Mots-clés communs')}</strong> {summary.keywords.join(' · ')}</p>}
+    {summary && !summary.excerpts.length && <p className="field-hint">{t('La sélection ne contient aucun texte à citer.')}</p>}
+    {!!summary?.excerpts.length && <ol aria-label={t('Extraits et sources')}>
       {summary.excerpts.map((excerpt, index) => <li key={index}>
         <blockquote>{excerpt.text}</blockquote>
         <div className="note-summary-sources">
           {excerpt.sourceIds.map(id => <button key={id} type="button" className="text-button"
-            aria-label={`Aller à la note source ${numbers.get(id)}`} onClick={() => onSource(id)}>Note {numbers.get(id)}</button>)}
+            aria-label={t('Aller à la note source {number}', { number: numbers.get(id) ?? '' })} onClick={() => onSource(id)}>{t('Note {number}', { number: numbers.get(id) ?? '' })}</button>)}
         </div>
       </li>)}
     </ol>}

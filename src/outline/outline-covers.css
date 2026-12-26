@@ -1,0 +1,28 @@
+/* Opaque : rien de ce que l’étape contient ne doit se deviner. Les gestes passent au tableau, qui ne connaît plus ces objets. */
+.outline-cover {
+  --unit: calc(1px / var(--canvas-zoom, 1));
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  container-type: size;
+  border: calc(1.5 * var(--unit)) solid #9db2c0;
+  border-radius: calc(6 * var(--unit));
+  background: repeating-linear-gradient(-45deg, #e3eaef 0 calc(9 * var(--unit)), #d9e2e9 calc(9 * var(--unit)) calc(18 * var(--unit)));
+}
+.outline-cover span {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  padding: .4em .8em;
+  color: #2b4356;
+  background: #fff;
+  border-radius: 999px;
+  /* Taille constante à l’écran, réduite quand le cache est petit. */
+  font-size: min(calc(13 * var(--unit)), 9cqw, 26cqh);
+  font-weight: 620;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.outline-cover svg { width: 1.25em; height: 1.25em; }
+@media (forced-colors: active) { .outline-cover { background: Canvas; } }

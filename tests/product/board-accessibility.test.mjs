@@ -77,13 +77,14 @@ test('the index respects paint order, overlay lines, alpha and ambiguous CSS col
     item('image-below', 'image', { x: 3600, imageAlt: 'Illustration' }),
     item('empty-geometry', 'rect', { x: 4200, text: 'Texte', w: 0, h: 0 }),
     item('linked-placeholder', 'rect', { x: 4800, text: 'Copie liée', fill: '#e6e2f2', stroke: '#7157a6' }),
+    item('linked-placeholder-en', 'rect', { x: 4800, y: 2_000_000, text: 'Linked copy', fill: '#e6e2f2', stroke: '#7157a6' }),
     item('ellipse-label', 'ellipse', { x: 5400, shape: 'ellipse', w: 220, h: 200, text: 'Ellipse', fill: '#fff', textColor: '#777' }),
   ], 'white', 'none');
   assert.deepEqual(findings(report), [
     ['frame-title', 'frame-below'], ['text-contrast', 'above-frame'], ['text-contrast', 'ellipse-label'],
   ]);
   assert.equal(report.measuredText, 2);
-  assert.equal(report.unmeasuredText, 8);
+  assert.equal(report.unmeasuredText, 9);
 });
 
 test('the on-demand index covers a sparse 5,000-object scene and gives up safely on a dense location', () => {

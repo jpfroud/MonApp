@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { constants } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { request as streamRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { copyBase } from '../support/copies.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 async function launch(dbPath) {
-  const app = createMonAppServer({ dbPath, authRateLimit: false });
+  const app = createCanevifServer({ dbPath, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return { ...app, url: `http://127.0.0.1:${app.server.address().port}` };
 }
 
-const attachHeaders = user => ({ Cookie: user.cookie, 'X-MonApp-Account': user.id });
+const attachHeaders = user => ({ Cookie: user.cookie, 'X-Canevif-Account': user.id });
 const uploadHeaders = (user, scope, name, bytes) => ({
-  ...attachHeaders(user), 'X-MonApp-Draft-Scope': scope, 'X-MonApp-File-Name': encodeURIComponent(name),
+  ...attachHeaders(user), 'X-Canevif-Draft-Scope': scope, 'X-Canevif-File-Name': encodeURIComponent(name),
   'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
 });
 
@@ -50,9 +48,9 @@ async function fixture(t, roles) {
     async restoreFromBackup() {
       const archivePath = join(dirname(database.path), 'attachments-backup.sqlite');
       const restoredPath = join(dirname(database.path), 'attachments-restored.sqlite');
-      await backupMonApp(database.path, archivePath);
+      await copyBase(database.path, archivePath);
       await app.close();
-      await copyFile(archivePath, restoredPath, constants.COPYFILE_EXCL);
+      await copyBase(archivePath, restoredPath);
       app = await launch(restoredPath);
     },
   };
@@ -92,8 +90,8 @@ test('real HTTP attachments preserve ACL, versions and bytes through copy, archi
   assert.equal(created.file.name, name);
   assert.deepEqual(await expectJson(await upload(editor), 200), { file: created.file, changed: false });
   await expectJson(await upload(reader), 403, 'forbidden');
-  await expectJson(await f.fetchFile(null, path, { headers: { 'X-MonApp-Account': reader.id } }), 401, 'unauthorized');
-  await expectJson(await f.fetchFile(reader, path, { headers: { 'X-MonApp-Account': owner.id } }), 403, 'attachment_account_changed');
+  await expectJson(await f.fetchFile(null, path, { headers: { 'X-Canevif-Account': reader.id } }), 401, 'unauthorized');
+  await expectJson(await f.fetchFile(reader, path, { headers: { 'X-Canevif-Account': owner.id } }), 403, 'attachment_account_changed');
   await expectJson(await f.fetchFile(outsider, path), 404, 'board_not_found');
   assert.deepEqual((await expectJson(await f.fetchFile(reader, f.attachments), 200)).files, [created.file]);
 
@@ -118,7 +116,7 @@ test('real HTTP attachments preserve ACL, versions and bytes through copy, archi
 
   const mutate = (method, version) => f.fetchFile(editor, path, {
     method,
-    headers: { 'If-Match': `"${version}"`, 'X-MonApp-Draft-Scope': scope, ...(method === 'PATCH' ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { 'If-Match': `"${version}"`, 'X-Canevif-Draft-Scope': scope, ...(method === 'PATCH' ? { 'Content-Type': 'application/json' } : {}) },
     ...(method === 'PATCH' ? { body: JSON.stringify({ action: 'restore' }) } : {}),
   });
   await expectJson(await mutate('DELETE', 2), 409, 'attachment_changed');

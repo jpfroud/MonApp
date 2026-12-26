@@ -1,4 +1,5 @@
 import { hasCardMirrorContent, invalid, RequestError, validateCardMirrorShape } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const sourceId = "json_extract(payload, '$.cardMirrorOf')";
 const liveMirrors = "deleted = 0 AND json_type(payload, '$.cardMirrorOf') = 'text'";
@@ -18,10 +19,10 @@ export const cardMirrorSchema = `
 `;
 
 const messages = new Map([
-  ['card_mirror_source', 'La carte d’origine doit être présente sur ce tableau.'],
-  ['card_mirror_immutable', 'La carte d’origine d’un miroir ne peut pas être changée.'],
-  ['card_mirror_content', 'Modifiez le contenu sur la carte d’origine.'],
-  ['card_has_mirrors', 'Retirez les miroirs de cette carte avant de la supprimer.'],
+  ['card_mirror_source', phrase('La carte d’origine doit être présente sur ce tableau.')],
+  ['card_mirror_immutable', phrase('La carte d’origine d’un miroir ne peut pas être changée.')],
+  ['card_mirror_content', phrase('Modifiez le contenu sur la carte d’origine.')],
+  ['card_has_mirrors', phrase('Retirez les miroirs de cette carte avant de la supprimer.')],
 ]);
 
 export const isCardMirrorRejection = code => messages.has(code);

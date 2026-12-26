@@ -4,7 +4,7 @@ const sessionHashPattern = /^[0-9a-f]{64}$/u;
 
 // Use only after ordinary authorization and scope resolution, within the caller's transaction.
 // Internal jobs operate through separate methods and must never be represented as member credentials.
-export function createOrganizationSsoGate({ readPolicy, readSessionEvidence, profile, now = Date.now }) {
+export function createOrganizationSsoGate({ readPolicy, readSessionEvidence, profile, ownerProblem = () => null, now = Date.now }) {
   function forPrincipal(principal) {
     let time;
     let evidence;
@@ -18,6 +18,8 @@ export function createOrganizationSsoGate({ readPolicy, readSessionEvidence, pro
       time ??= now();
       const preliminary = evaluateOrganizationSsoPolicy(policy, { profile, now: time });
       if (preliminary.reason !== 'verification-required') return { ...preliminary, validUntil: null };
+      // Before any proof: a valid session does not open a space held closed since startup.
+      if (ownerProblem(organizationId)) return { allowed: false, reason: 'owner-unavailable', validUntil: null };
       if (principal?.kind !== 'member' || typeof principal.accountId !== 'string' || !principal.accountId
         || typeof principal.sessionHash !== 'string' || !sessionHashPattern.test(principal.sessionHash)) {
         return { allowed: false, reason: 'member-session-required', validUntil: null };

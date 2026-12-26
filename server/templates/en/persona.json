@@ -1,0 +1,29 @@
+{
+ "name": "Persona",
+ "description": "A portrait of a typical user, based on interviews, to keep in mind when deciding.",
+ "keywords": "profile user portrait archetype customer needs",
+ "texts": {
+  "Persona": "Persona",
+  "Un personnage inventé, mais des besoins réels : appuyez chaque ligne sur au moins deux entretiens.": "A made-up character with real needs: back up each line with at least two interviews.",
+  "Qui est-ce ?": "Who is it?",
+  "Un prénom, un âge": "A first name, an age",
+  "Sa situation": "Situation",
+  "Métier, famille, lieu de vie": "Job, family, where they live",
+  "Son lien avec nous": "Link with us",
+  "Première demande ? Habitué ?": "First request? Regular visitor?",
+  "Comment nous joindre": "How they reach us",
+  "Au guichet, par téléphone, en ligne": "Front desk, phone, online",
+  "« Une phrase qui lui ressemble »": "“A sentence that sounds like them”",
+  "Ce qui compte pour cette personne": "What matters to this person",
+  "Obtenir une réponse sans se déplacer": "Get an answer without traveling",
+  "Ce qui la décourage": "What puts them off",
+  "Un courrier difficile à comprendre": "A letter that is hard to understand",
+  "Ses habitudes": "Habits",
+  "Demande de l’aide à un proche": "Asks a relative for help",
+  "En un coup d’œil": "At a glance",
+  "À l’aise avec le numérique": "Comfortable with digital tools",
+  "Connaît nos démarches": "Knows our procedures",
+  "A du temps": "Has time",
+  "Peut se déplacer": "Can travel"
+ }
+}

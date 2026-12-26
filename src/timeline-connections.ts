@@ -9,7 +9,7 @@ export function drawTimelineConnections(canvas: HTMLCanvasElement, connections: 
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
   context.scale(pixelRatio, pixelRatio);
-  context.strokeStyle = '#7051a7';
+  context.strokeStyle = '#33404b';
   context.lineWidth = 1.5;
   context.lineJoin = 'round';
   context.lineCap = 'round';

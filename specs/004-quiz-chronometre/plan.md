@@ -34,7 +34,7 @@ L’animateur peut ouvrir une manche sans limite ou de 15 à 120 secondes. La du
 | Exploitation et chaîne de production | Artefacts identifiés et preuve de garde au retour, intégrité SQLite, mesures de lecture et d’écriture sous charge. |
 | Traçabilité | Le plan, le contrat et le guide relient faits, décisions et tests. La revue et les résultats exécutés sont consignés séparément. |
 
-La conception conserve les frontières actuelles. La décision D-006 consigne déjà le fonctionnement consultatif de GStack sur Codex. L’état de ratification de la constitution et les portes de revue et de livraison restent ceux du projet. [Décisions du projet](../../docs/project/decisions.md) · [Constitution](../../.specify/memory/constitution.md)
+La conception conserve les frontières actuelles. La décision D-006 consigne déjà le fonctionnement consultatif de GStack sur Codex. L’état de ratification de la constitution et les portes de revue et de livraison restent ceux du projet. [Décisions du projet](../../docs/interne/decisions.md) · [Constitution](../../.specify/memory/constitution.md)
 
 ## Project Structure
 

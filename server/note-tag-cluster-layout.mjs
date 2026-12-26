@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
+import { boardWord } from './board-words.mjs';
 import { compareClusterKeys, placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumTags = 8;
 const maximumOperations = 200;
-const untaggedTitle = 'Sans étiquette';
 
 function canonicalTags(value) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(`Une note accepte au maximum ${stickyTagLimit} étiquettes.`);
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Une note accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
   const tags = new Map();
   for (const rawLabel of value) {
     // Some older notes have a valid icon-only label. Keep those labels when organizing existing notes.
@@ -24,15 +25,15 @@ function canonicalTags(value) {
 
 function groupByTag(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const groups = new Map();
   const ids = new Set();
   let memberships = 0;
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
@@ -40,21 +41,21 @@ function groupByTag(notes) {
     if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
     ids.add(id);
     const tags = canonicalTags(note.tags);
-    const entries = tags.length ? tags : [[null, untaggedTitle]];
+    const entries = tags.length ? tags : [[null, boardWord('noTag')]];
     const originalTag = entries[0][0];
     for (const [tag, label] of entries) {
       if (!groups.has(tag)) groups.set(tag, { tag, title: label, members: [] });
       const group = groups.get(tag);
       if (compareClusterKeys(label, group.title) < 0) group.title = label;
-      group.members.push({ id, x, y, w, h, copy: tag !== originalTag });
+      group.members.push({ id, x, y, w, h, parentId: note.frameParentId ?? null, copy: tag !== originalTag });
       memberships += 1;
     }
   }
   if (groups.size - Number(groups.has(null)) > maximumTags) {
-    throw invalid(`Sélectionnez des notes portant au maximum ${maximumTags} étiquettes distinctes.`);
+    throw invalid(phrase('Sélectionnez des notes portant au maximum {max} étiquettes distinctes.', { max: maximumTags }));
   }
   if (memberships + groups.size > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   const sorted = [...groups.values()].sort(({ tag: left }, { tag: right }) => {
     if (left === right) return 0;
@@ -70,7 +71,7 @@ export function planNoteTagClusters(notes, options) {
   const grouped = groupByTag(notes);
   function reserve(prefix, key) {
     const id = `${prefix}-${createHash('sha256').update(JSON.stringify(key)).digest('hex')}`;
-    if (grouped.ids.has(id)) throw invalid('Les cadres, les notes et les copies doivent avoir des identifiants distincts.');
+    if (grouped.ids.has(id)) throw invalid('Les zones, les notes et les copies doivent avoir des identifiants distincts.');
     grouped.ids.add(id);
     return id;
   }
@@ -86,7 +87,7 @@ export function planNoteTagClusters(notes, options) {
         copies.push({ id: reserve('tag-cluster-copy', [requestId, note.id, tag]), sourceId: note.id, x, y, parentId: frame.id });
         copyCount += 1;
       } else {
-        originals.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: null } });
+        originals.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: note.parentId } });
       }
     }
     groups.push({ tag, frame, originalCount: placements.length - copyCount, copyCount });

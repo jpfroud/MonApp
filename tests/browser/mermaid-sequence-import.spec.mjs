@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const boardName = 'Préparation de la livraison';
 const importPath = '/api/boards/import';
@@ -54,7 +54,7 @@ test('a sequence preview opens one editable private board after retrying a lost 
       if (request.method() === 'POST' && path.startsWith('/api/boards')) boardWrites.push(path);
     });
 
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });
     const preview = dialog.getByRole('img', { name: 'Aperçu du diagramme', exact: true });
@@ -118,6 +118,11 @@ test('a sequence preview opens one editable private board after retrying a lost 
     const actorUrl = `/?board=${id}#object=${actor.id}`;
     await Promise.all([page.goto(actorUrl), reader.goto(actorUrl)]);
     await Promise.all([page, reader].map(tab => expect(tab.locator('#connection-status')).toContainText('En direct')));
+    for (const tab of [page, reader]) {
+      await tab.bringToFront();
+      await expect(tab.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+      await showObjectProperties(tab);
+    }
     await page.bringToFront();
     const ownerText = propertiesText(page);
     const readerText = propertiesText(reader);
@@ -128,6 +133,8 @@ test('a sequence preview opens one editable private board after retrying a lost 
     await expect(readerText).toHaveValue(updatedActor);
 
     await reader.reload();
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader);
     await expect(readerText).toHaveValue(updatedActor);
     const reloaded = await reader.request.get(boardPath);
     expect(reloaded.status()).toBe(200);

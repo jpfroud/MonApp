@@ -4,6 +4,8 @@ import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import {
   bpmnContains, bpmnGeometry, bpmnObjectGeometry, bpmnOutlineAnchor, bpmnShapeKinds, bpmnShapeLabels, isBpmnShape,
 } from '../../src/bpmn-shape.ts';
+import { outsideLabelBounds, shapeLabelArea, shapeLabelInset, withOutsideLabel } from '../../src/shape-geometry.ts';
+import { plainCanvasLines } from '../../src/board-rich-text-canvas.ts';
 import { connectionEndpoints, connectionGeometry } from '../../src/connection-line.ts';
 
 const symbols = {
@@ -58,6 +60,56 @@ test('BPMN raster, SVG and endpoint callers share geometry and observe resized o
   assert.notEqual(moved, initial);
   assert.deepEqual(moved, bpmnGeometry(object.shape, object));
   assert.equal(bpmnObjectGeometry({ ...object, type: 'sticky' }), undefined);
+});
+
+test('a task placed at its default size shows whole label lines, two under the user marker and three without it', () => {
+  for (const [shape, lines] of [['bpmn-task', 3], ['bpmn-user-task', 2]]) {
+    const object = { id: shape, type: 'rect', shape, x: 40, y: -20, w: 160, h: 96, text: 'Vérifier le dossier' };
+    const area = shapeLabelArea(object, bpmnObjectGeometry(object).label);
+    const free = area.box.h - 2 * shapeLabelInset(area, 14);
+    assert.equal(Math.floor(free / (17 * 1.35)), lines, `${shape} : ${free}`);
+  }
+});
+
+test('a label under an event or a gateway shows every line, and its estimated place covers them all', () => {
+  // Largeurs proches de la police du tableau : une capitale occupe plus de place, une espace moins.
+  const widthAt = size => value => Array.from(value).reduce((total, letter) =>
+    total + (letter === ' ' ? 0.28 : letter === '→' ? 1 : letter === letter.toLowerCase() ? 0.56 : 0.7), 0) * size;
+  for (const shape of ['bpmn-start', 'bpmn-timer', 'bpmn-exclusive']) {
+    for (const text of ['Valider la commande avec le service juridique', 'VALIDER LA COMMANDE AVEC LE SERVICE', 'Reçu\nVérifié\nSigné',
+      'Demande document commande paiement manquant', 'Demande → accord → paiement → envoi']) {
+      for (const fontSize of [undefined, 48]) {
+        const size = fontSize ?? 17;
+        const object = { id: shape, type: 'rect', shape, x: 40, y: -20, w: 88, h: 88, text, ...(fontSize && { fontSize }) };
+        const area = shapeLabelArea(object, bpmnObjectGeometry(object).label);
+        const inset = shapeLabelInset(area, 14);
+        const lines = plainCanvasLines(text, { width: area.box.w - 2 * inset, height: area.box.h - 2 * inset }, size * 1.35, widthAt(size));
+        assert.deepEqual(lines.join(' ').split(/\s+/u), text.split(/\s+/u), `${shape} ${size}`);
+        assert.ok(lines.length >= 3, `${shape} ${size} : ${lines.length}`);
+        const place = outsideLabelBounds(object);
+        assert.ok(place.h >= lines.length * size * 1.35, `${shape} ${size} : ${place.h} pour ${lines.length} lignes`);
+        const frame = withOutsideLabel(object, object);
+        assert.deepEqual([frame.y, frame.y + frame.h >= place.y + place.h, frame.x <= place.x, frame.x + frame.w >= place.x + place.w],
+          [object.y, true, true, true]);
+      }
+    }
+  }
+  // Mesuré, le libellé se réduit à ses lignes : ce qui l’entoure reste au fond du tableau, quel que soit l’alignement.
+  const word = { type: 'rect', shape: 'bpmn-start', x: 40, y: -20, w: 88, h: 88, text: 'Début', fontSize: 36 };
+  const width = widthAt(36)('Début');
+  for (const [textAlign, x] of [[undefined, 84 - width / 2], ['left', 42], ['right', 126 - width]]) {
+    const painted = outsideLabelBounds({ ...word, textAlign }, widthAt(36));
+    assert.ok(Math.abs(painted.w - width) < 0.01 && Math.abs(painted.h - 36 * 1.35 - 4) < 0.01, `${textAlign} : ${painted.w} × ${painted.h}`);
+    assert.ok(Math.abs(painted.x - x) < 0.01, `${textAlign} : ${painted.x} au lieu de ${x}`);
+  }
+  // Un mot court ne prend pas les côtés du symbole : le fond du tableau y reste libre.
+  const short = { type: 'rect', shape: 'bpmn-end', x: 40, y: -20, w: 88, h: 88, text: 'Fin' };
+  assert.deepEqual(withOutsideLabel(short, short).x, 40);
+  assert.equal(withOutsideLabel(short, short).w, 88);
+  // Une tâche porte son libellé en elle : rien ne dépasse.
+  const task = { type: 'rect', shape: 'bpmn-task', x: 0, y: 0, w: 160, h: 96, text: 'Vérifier le dossier' };
+  assert.equal(outsideLabelBounds(task), undefined);
+  assert.equal(withOutsideLabel(task, task), task);
 });
 
 test('eight distinct BPMN symbols keep their labels and markers within the intended regions', () => {

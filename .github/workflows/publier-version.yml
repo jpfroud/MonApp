@@ -1,0 +1,12 @@
+name: Publier une version
+# Bouton du propriétaire. Aucune session ne le lance. Guide : docs/operations/publier-une-version.md.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  version:
+    uses: ./.github/workflows/publication-preversion.yml
+    with:
+      outils: ${{ github.sha }}

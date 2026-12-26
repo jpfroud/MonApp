@@ -8,8 +8,8 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 const chartObject = (id, text, fields = {}) => ({ id, type: 'chart', x: 10, y: 20, w: 410, h: 240, ...(text !== undefined && { text }), ...fields });
 const encode = (kind, title, rows) => encodeBoardChart({ ...blankBoardChart(), kind, title, rows });
 const update = (id, text, expectedText) => ({ id: randomUUID(), kind: 'update', objectId: id, patch: { text }, ...(expectedText !== undefined && { expectedText }) });
-const invalidPie = 'monapp-chart/1\n' + JSON.stringify({ ...blankBoardChart(), kind: 'pie', rows: [{ label: 'Valeur refusée', value: -1 }] });
-const noncanonical = 'monapp-chart/1\n{"title":"Refusé","kind":"line","series":"","unit":"","rows":[]}';
+const invalidPie = 'canevif/chart\n' + JSON.stringify({ ...blankBoardChart(), kind: 'pie', rows: [{ label: 'Valeur refusée', value: -1 }] });
+const noncanonical = 'canevif/chart\n{"title":"Refusé","kind":"line","series":"","unit":"","rows":[]}';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -129,9 +129,9 @@ test('FTS v6 reindexes only chart text under current board rights and copies pre
       assert.deepEqual((await f.search(f.owner, term)).map(hit => hit.boardId).sort(), [board.id, copyId].sort());
       const allowed = await f.search(f.reader, term);
       assert.deepEqual(allowed.map(hit => [hit.boardId, hit.kind, hit.sourceId]), [[board.id, 'object', source.id]]);
-      assert.doesNotMatch(allowed[0].excerpt, /monapp-chart|987654321/u);
+      assert.doesNotMatch(allowed[0].excerpt, /canevif-chart|987654321/u);
     }
-    for (const term of ['monapp', 'rows', 'kind', '987654321', 'pie']) assert.deepEqual(await f.search(f.owner, term), []);
+    for (const term of ['canevif', 'rows', 'kind', '987654321', 'pie']) assert.deepEqual(await f.search(f.owner, term), []);
     assert.deepEqual(await f.search(f.outsider, 'mesange'), []);
   }
   await checkSearch();

@@ -1,0 +1,491 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Causes et effet",
+ "description": "Un schéma en arête de poisson pour chercher toutes les causes d’un problème avant d’agir.",
+ "category": "solving",
+ "also": [
+  "reviewing"
+ ],
+ "keywords": "ishikawa arête de poisson 5m diagramme cause problème qualité",
+ "scene": {
+  "objects": [
+   {
+    "id": "d4e5462c-a288-54b9-a952-362a5a155672",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 2080,
+    "h": 80,
+    "text": "Causes et effet",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "a697ccc6-f46f-5731-a48e-ba4381c1d70c",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 2080,
+    "h": 37,
+    "text": "Écrivez le problème à droite. Cherchez des causes dans chaque famille, puis entourez les deux ou trois qui pèsent le plus.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "e3721699-017a-5034-a21b-89c75b698866",
+    "type": "line",
+    "x": 20,
+    "y": 500,
+    "w": 1664,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1664,
+      "y": 0
+     }
+    ],
+    "stroke": "#1f3547",
+    "strokeWidth": 8,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow"
+   },
+   {
+    "id": "67e3953a-ab8a-5b03-a6b3-498e8aa709c7",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1700,
+    "y": 370,
+    "w": 380,
+    "h": 260,
+    "text": "Le problème, en une phrase",
+    "fill": "#f9d3e0",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#8a1c46",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "8423873f-3e81-5dbd-aa38-acfad7dbe392",
+    "type": "line",
+    "x": 130,
+    "y": 56,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 260,
+      "y": 444
+     }
+    ],
+    "stroke": "#1c65c2",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "5e77d732-2533-587c-a22e-a586f8d10f43",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 10,
+    "y": 0,
+    "w": 260,
+    "h": 56,
+    "text": "Personnes",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "34cfd0a2-464d-57fe-a795-194271823a67",
+    "type": "sticky",
+    "x": 266,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Formation, effectif",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "c967e360-85a9-5ac2-af1d-306e329b6d36",
+    "type": "sticky",
+    "x": 374,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "5086a2d7-4ab6-5d83-adc2-0f3149b94b82",
+    "type": "sticky",
+    "x": 10,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "53018c60-001b-52e1-a64b-23c523a7ac30",
+    "type": "line",
+    "x": 694,
+    "y": 56,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 260,
+      "y": 444
+     }
+    ],
+    "stroke": "#6f45c9",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "b7c95b2a-0cce-583f-a001-e635b00032fa",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 574,
+    "y": 0,
+    "w": 260,
+    "h": 56,
+    "text": "Méthodes",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "dba2907d-250b-524c-a2be-c828e2621450",
+    "type": "sticky",
+    "x": 830,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Règle, étape, contrôle",
+    "fill": "#e2d6f9"
+   },
+   {
+    "id": "3d5a649c-4d2f-5f7d-ab99-778d23e70522",
+    "type": "sticky",
+    "x": 938,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9"
+   },
+   {
+    "id": "3327d507-0026-5a6b-a7df-a48ceefeaffb",
+    "type": "sticky",
+    "x": 574,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9"
+   },
+   {
+    "id": "9188088e-c9b1-560c-ae8a-1cc3196a42f0",
+    "type": "line",
+    "x": 1258,
+    "y": 56,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 260,
+      "y": 444
+     }
+    ],
+    "stroke": "#0e7a6f",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "437ccb37-f260-52d6-a0d1-bb9274b28108",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1138,
+    "y": 0,
+    "w": 260,
+    "h": 56,
+    "text": "Outils",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "1a1cf85c-ed24-5954-a905-dfbdfdb1b50d",
+    "type": "sticky",
+    "x": 1394,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Logiciel, matériel",
+    "fill": "#c2ece6"
+   },
+   {
+    "id": "4850e461-b257-5d41-a690-bcf3577d9d66",
+    "type": "sticky",
+    "x": 1502,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6"
+   },
+   {
+    "id": "5ce9b35c-4171-58a0-ac19-656618e8c1b9",
+    "type": "sticky",
+    "x": 1138,
+    "y": 272,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6"
+   },
+   {
+    "id": "23469c32-dafd-5bd4-aa67-74c69dc6b78a",
+    "type": "line",
+    "x": 130,
+    "y": 500,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 444
+     },
+     {
+      "x": 260,
+      "y": 0
+     }
+    ],
+    "stroke": "#c25700",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "5fbf1d0a-1824-5a4a-aa88-8b58810b8df8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 10,
+    "y": 944,
+    "w": 260,
+    "h": 56,
+    "text": "Information",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b1fc32eb-b8e1-5890-a8f6-d589cae08845",
+    "type": "sticky",
+    "x": 266,
+    "y": 752,
+    "w": 168,
+    "h": 168,
+    "text": "Donnée, consigne",
+    "fill": "#ffdcb8"
+   },
+   {
+    "id": "f3371cde-2b59-5f20-a227-22ac56df5d06",
+    "type": "sticky",
+    "x": 374,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8"
+   },
+   {
+    "id": "5941159d-0efa-5d3d-a145-a54d4ab87174",
+    "type": "sticky",
+    "x": 10,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8"
+   },
+   {
+    "id": "d6bd9880-ec22-5a10-a7c8-0f9801a4e612",
+    "type": "line",
+    "x": 694,
+    "y": 500,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 444
+     },
+     {
+      "x": 260,
+      "y": 0
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "2f5c4eef-4be5-5278-a6f9-52d3244c733a",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 574,
+    "y": 944,
+    "w": 260,
+    "h": 56,
+    "text": "Lieux et délais",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "67f67cb4-d867-5a29-a01f-2cbf114e0e03",
+    "type": "sticky",
+    "x": 830,
+    "y": 752,
+    "w": 168,
+    "h": 168,
+    "text": "Locaux, calendrier",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "09c6b093-38ab-5ee0-a9a9-1268eaa81161",
+    "type": "sticky",
+    "x": 938,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "cf706767-8dcf-5bc2-a359-3d0d6282d309",
+    "type": "sticky",
+    "x": 574,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf"
+   },
+   {
+    "id": "32e74a2d-d513-548d-ad41-00808116f330",
+    "type": "line",
+    "x": 1258,
+    "y": 500,
+    "w": 260,
+    "h": 444,
+    "points": [
+     {
+      "x": 0,
+      "y": 444
+     },
+     {
+      "x": 260,
+      "y": 0
+     }
+    ],
+    "stroke": "#5c4a00",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none"
+   },
+   {
+    "id": "6fba19d1-dd31-5916-a928-0f0a6e6e0515",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1138,
+    "y": 944,
+    "w": 260,
+    "h": 56,
+    "text": "Organisation",
+    "fill": "#5c4a00",
+    "stroke": "#5c4a00",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "97db119b-7477-5730-ab6e-5e5d20b1c3f4",
+    "type": "sticky",
+    "x": 1394,
+    "y": 752,
+    "w": 168,
+    "h": 168,
+    "text": "Décision, partage des rôles",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "059318e5-745f-5388-aaae-f5a7677459ae",
+    "type": "sticky",
+    "x": 1502,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8"
+   },
+   {
+    "id": "f28f7536-1461-568a-a1bb-5956b1ae0031",
+    "type": "sticky",
+    "x": 1138,
+    "y": 560,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8"
+   }
+  ]
+ }
+}

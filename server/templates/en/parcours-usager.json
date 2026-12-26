@@ -1,0 +1,24 @@
+{
+ "name": "User journey",
+ "description": "Follow a person from first need to final answer: what they do, how they feel, what gets in the way.",
+ "keywords": "customer journey map experience citizen emotions pain points",
+ "texts": {
+  "Parcours usager": "User journey",
+  "Choisissez une personne et une situation précises. Remplissez ligne par ligne, avec ce que vous avez entendu ou observé.": "Choose one specific person and situation. Fill in row by row, with what you have heard or observed.",
+  "Du premier besoin à la réponse": "From first need to answer",
+  "Avoir un besoin": "Has a need",
+  "Se renseigner": "Looks for information",
+  "Faire la demande": "Makes the request",
+  "Attendre": "Waits",
+  "Recevoir la réponse": "Gets an answer",
+  "Ce que fait la personne": "What the person does",
+  "Où, et avec qui": "Where, and with whom",
+  "Ce qu’elle ressent": "How the person feels",
+  "Ce qui la gêne": "What gets in the way",
+  "Nos idées": "Our ideas",
+  "Une action, avec un verbe": "An action, with a verb",
+  "Guichet, site, téléphone": "Front desk, website, phone",
+  "Un doute, une attente": "A doubt, a delay",
+  "Comment pourrions-nous…": "How might we…"
+ }
+}

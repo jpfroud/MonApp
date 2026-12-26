@@ -1,4 +1,6 @@
 import { invalid, RequestError } from './validation.mjs';
+import { mindMapDepthLimit, mindMapTooDeep } from './mind-map-link.mjs';
+import { omitRootMindMapBranchStyle } from './mind-map-branch-style.mjs';
 
 function isNode(object) {
   return object?.type === 'rect' && object.mindMapParentId !== undefined;
@@ -8,21 +10,21 @@ function cycleError() {
   return invalid('Une carte mentale ne peut pas contenir de cycle.');
 }
 
-export function validateMindMapCreation(object, readBoardObject) {
+/**
+ * `parentOf` rend le parent d’un nœud sans relire son contenu. Un nœud neuf s’arrête à la profondeur d’un rattachement : sans borne,
+ * chaque création remonterait toute la branche. Un nœud supprimé revient à sa place, même dans une carte plus profonde.
+ */
+export function validateMindMapCreation(object, readBoardObject, { parentOf = id => readBoardObject(id)?.mindMapParentId, restored = false } = {}) {
   if (!isNode(object) || object.mindMapParentId === null) return;
+  if (object.mindMapParentId === object.id) throw cycleError();
+  if (!isNode(readBoardObject(object.mindMapParentId))) {
+    throw new RequestError(409, 'object_not_found', 'Le nœud parent est indisponible sur ce tableau.');
+  }
   const seen = new Set([object.id]);
-  let parentId = object.mindMapParentId;
-  let direct = true;
-  while (parentId !== null) {
-    if (seen.has(parentId)) throw cycleError();
-    const parent = readBoardObject(parentId);
-    if (!isNode(parent)) {
-      if (direct) throw new RequestError(409, 'object_not_found', 'Le nœud parent est indisponible sur ce tableau.');
-      break;
-    }
-    seen.add(parentId);
-    parentId = parent.mindMapParentId;
-    direct = false;
+  for (let id = object.mindMapParentId; id != null; id = parentOf(id)) {
+    if (seen.has(id)) throw cycleError();
+    if (!restored && seen.size > mindMapDepthLimit) throw mindMapTooDeep();
+    seen.add(id);
   }
 }
 
@@ -33,7 +35,7 @@ export function normalizeMindMapArchive(objects, { parentsFirst = false } = {}) 
     if (!isNode(object) || object.mindMapParentId === null) return object;
     const parent = indexed.get(object.mindMapParentId);
     if (!parent) {
-      const root = { ...object, mindMapParentId: null };
+      const root = omitRootMindMapBranchStyle({ ...object, mindMapParentId: null });
       indexed.set(root.id, root);
       return root;
     }

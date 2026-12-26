@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const records = [
   ['Projet', 'Statut', 'Équipe', 'Rang'],
@@ -63,7 +63,7 @@ async function fixture(page, peer, role, typed, sourceRows = records, configureF
     return { revision, objects };
   }
   async function readFields() {
-    const result = await peer.request.get(endpoint + '/table-fields/' + object.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const result = await peer.request.get(endpoint + '/table-fields/' + object.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
     expect(result.status()).toBe(200);
     return await result.json();
   }
@@ -73,6 +73,7 @@ async function fixture(page, peer, role, typed, sourceRows = records, configureF
 async function open(page, url) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(panel(page).getByRole('table', { name: 'Cellules du tableau', exact: true })).toBeVisible();
   return panel(page);
 }
@@ -337,7 +338,12 @@ test('adds a card from an existing Kanban column without changing the saved grid
     await expect(card(column(read, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
     const expectedRows = sourceRows.map((row, index) => index === 3 ? [row[0], row[1], 'Équipe conservée', row[3]] : row);
     const published = serializeTableText([...expectedRows, ['Nouvelle carte', 'Terminé', '', ''], ['', '', '', '']]);
-    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published }] });
+    // Les deux lignes ajoutées agrandissent le tableau, dans la même écriture que leur contenu.
+    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published, h: expect.any(Number), points: expect.any(Array) }] });
+    const [{ h, points }] = (await f.snapshot()).objects;
+    expect(h).toBeGreaterThan(f.object.h);
+    expect(points.map(({ x }) => Math.floor(x / 256))).toEqual(Array.from({ length: expectedRows.length + 2 }, (_, row) => 9100 + row));
+    expect(points.reduce((sum, { y }) => sum + y, 0)).toBe(h);
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]).toMatchObject({ expectedText: f.object.text, expectedTableFields: initialFields });
     const persistedFields = await f.readFields();
@@ -347,7 +353,7 @@ test('adds a card from an existing Kanban column without changing the saved grid
     expect(persistedFields.rowLayout.edges).toEqual(f.rowLayout.edges);
 
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [f.object] });
+    await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [{ ...f.object, points: [] }] });
     expect(await f.readFields()).toEqual(initialFields);
   } finally { await context.close(); }
 });
@@ -473,7 +479,7 @@ test('renames a Kanban card in the local grid draft and keeps the guarded public
 
     await rename(current).click();
     await input.fill('Ne pas écrire dans le nouveau champ');
-    const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
     try {
       await writer.open;
@@ -509,7 +515,7 @@ async function openLastKanbanCard(page, peer) {
 
 async function replaceKanbanGrid(baseURL, peer, f, patch) {
   const expectedTableFields = await f.readFields();
-  const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await peer.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, f.boardId, `${cookie.name}=${cookie.value}`);
   try {
     await writer.open;

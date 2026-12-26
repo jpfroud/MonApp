@@ -17,7 +17,7 @@ test('a pinned board import is atomic and replays the same board through a resta
   const valid = { importId: id, name: 'Décision', objects };
   async function send(body, actor = owner, pin = actor.id) {
     const response = await fetch(`${app.url}/api/boards/import`, {
-      method: 'POST', headers: { Cookie: actor.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-MonApp-Account': pin }) },
+      method: 'POST', headers: { Cookie: actor.cookie, 'Content-Type': 'application/json', ...(pin && { 'X-Canevif-Account': pin }) },
       body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
     });
     return { status: response.status, data: await response.json() };

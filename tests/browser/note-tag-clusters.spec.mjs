@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const byId = objects => new Map(objects.map(object => [object.id, object]));
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 test('groups a multi-tag note with one copy and restores both original notes through history', async ({ page: owner, browser, baseURL }) => {
   test.setTimeout(95_000);
@@ -43,7 +51,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
       await action();
       const response = await observed;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(user.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 
@@ -62,16 +70,16 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     await owner.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([owner.goto(open), viewer.goto(open)]);
     for (const page of [owner, viewer]) await expect(page.locator('#connection-status')).toContainText('En direct');
-    const viewerOutline = viewer.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+    const viewerOutline = viewer.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
+    await openBoardSearch(viewer);
     await expect(viewerOutline.getByText(tagged.text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(owner.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
-    await button(owner.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par étiquette' });
-    const confirm = button(dialog, 'Créer les cadres et les copies');
+    const confirm = button(dialog, 'Créer les zones et les copies');
     await expect(confirm).toHaveCount(0);
     const prepared = await submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
     expect(Object.keys(prepared.input).sort()).toEqual(['draftScope', 'noteIds', 'requestId']);
@@ -83,7 +91,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     expect(copies).toHaveLength(1);
     const [copy] = copies;
     expect(copy).toMatchObject({ sourceId: tagged.id, parentId: groups[1].frame.id });
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres par étiquette', exact: true });
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones par étiquette', exact: true });
     await expect(preview.getByRole('heading')).toBeFocused();
     await expect(preview.getByRole('listitem')).toHaveCount(3);
     await expect(preview.getByText('Sans étiquette', { exact: true })).toBeVisible();
@@ -141,6 +149,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
       ...(object.frameParentId && { frameParentId: remapped.get(object.frameParentId) }) }))));
     await viewer.reload();
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     await expect(viewerOutline.getByText('Sans étiquette', { exact: true })).toBeVisible();
     expect(await scene()).toEqual(restored);
   } finally {

@@ -17,7 +17,7 @@ test('a pinned JSON import carries exactly fifty milestones into a private board
   async function call(path, { actor = owner, method = 'GET', body, pin = actor.id, status = 200, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
@@ -88,7 +88,7 @@ test('a pinned JSON import carries exactly fifty milestones into a private board
   assert.deepEqual(snapshot.members.map(member => member.userId), [owner.id]);
   await call(boardPath(copy.id), { actor: reader, status: 404, code: 'board_not_found' });
   await call(timelinePath(copy.id), { actor: reader, status: 404, code: 'board_not_found' });
-  assert.deepEqual(await call(`${boardPath(copy.id)}/versions`), { versions: [] });
+  assert.deepEqual(await call(`${boardPath(copy.id)}/versions`), { versions: [], manage: true });
   await call(`${boardPath(copy.id)}/versions/${historical.id}`, { status: 404, code: 'version_not_found' });
   assert.deepEqual((await call(`${orgPath}/audit?affected=${copy.id}`)).events, []);
   assert.ok((await call(`${orgPath}/audit?affected=${source.id}`)).events.length > 0);

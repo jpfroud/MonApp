@@ -158,6 +158,97 @@ test('a connected shape requires a live source incarnation and commits one pair 
   assert.ok(!state.objects.some(object => [disappeared, replaced].some(request => request.operations.some(op => op.object.id === object.id))));
 });
 
+test('a connector dropped on the background creates a blank styled target and replays one receipt', async t => {
+  const source = sticky('round-source', { shape: 'ellipse', w: 132, h: 132, strokeWidth: 3, color: '#b2efe1',
+    textColor: '#223355', fontWeight: 'bold', fontSize: 24, tags: ['À relire'], linkUrl: 'https://example.org/' });
+  const unrelated = sticky('other');
+  const f = await fixture(t, [source, unrelated]);
+  const [owner, editor, reader] = await Promise.all([f.open(f.owner), f.open(f.editor), f.open(f.reader)]);
+  const sourceRevision = (await f.snapshot()).revision;
+  const drop = { x: -220, y: 120, target: 'same' };
+  const pair = connectedShapePair(source, drop, randomUUID(), randomUUID());
+  const request = { ...batch(connectedShapeBatchType, editor.scope, pair.map(create)),
+    connectedShape: { sourceId: source.id, sourceRevision, drop } };
+  assert.equal((await rejectBatch(reader, request)).code, 'write_scope_changed');
+  assert.equal((await applySingle(owner, update(unrelated.id, { x: 920 }))).type, 'op');
+  const wire = observeOperations(reader);
+  const accepted = await applyBatch(editor, reader, request);
+  assertOnePacket(wire, request.operations, sourceRevision + 2, f.editor.id);
+  const after = await f.snapshot();
+  const [note, line] = after.objects.slice(-2);
+  assert.deepEqual(note, { id: pair[0].id, type: 'sticky', text: '', x: -286, y: 54, w: 132, h: 132,
+    shape: 'ellipse', strokeWidth: 3, color: '#b2efe1', textColor: '#223355', fontWeight: 'bold', fontSize: 24 });
+  assert.equal(line.fromId, source.id);
+  assert.equal(line.toId, note.id);
+  assert.equal(line.lineAnchors, 'outline');
+  assert.equal(line.lineEndArrow, 'arrow');
+  editor.live.send(request);
+  const replay = await Promise.all(request.operations.map(op => editor.live.next(event => event.type === 'ack' && event.opId === op.id)));
+  assert.deepEqual(replay.map(event => event.revision), accepted.map(event => event.revision));
+  assert.equal((await f.snapshot()).revision, after.revision);
+});
+
+test('a stale, altered or restricted connector drop cannot leave an orphan note', async t => {
+  const source = { id: 'rect-source', type: 'rect', shape: 'diamond', x: -40, y: -70, w: 120, h: 72, text: 'Départ' };
+  const f = await fixture(t, [source]);
+  const [owner, editor] = await Promise.all([f.open(f.owner), f.open(f.editor)]);
+  const before = await f.snapshot();
+  function command(sourceRevision = before.revision) {
+    const drop = { x: 400, y: -50, target: 'sticky' };
+    const pair = connectedShapePair(source, drop, randomUUID(), randomUUID());
+    return { ...batch(connectedShapeBatchType, editor.scope, pair.map(create)),
+      connectedShape: { sourceId: source.id, sourceRevision, drop } };
+  }
+  const invalid = command();
+  invalid.connectedShape.direction = 'right';
+  assert.equal((await rejectBatch(editor, invalid)).code, 'invalid_request');
+  const altered = command();
+  altered.operations[0].object.text = 'Insertion inattendue';
+  assert.equal((await rejectBatch(editor, altered)).code, 'object_replaced');
+  assert.equal((await applySingle(owner, update(source.id, { text: 'Revu' }))).type, 'op');
+  const stale = command();
+  assert.equal((await rejectBatch(editor, stale)).code, 'object_replaced');
+  assert.equal((await applySingle(owner, update(source.id, { text: source.text }))).type, 'op');
+  assert.equal((await rejectBatch(editor, command())).code, 'object_replaced');
+  const headers = { 'X-Canevif-Account': f.owner.id };
+  const tools = (version, shapes) => f.call(f.path + '/workshop/tools?shapeTools=1', 'PATCH',
+    { draftScope: owner.scope, expectedVersion: version, active: true, images: true, drawing: true, shapes }, f.owner, headers);
+  const restricted = command(before.revision + 2);
+  assert.equal((await tools(0, false)).status, 200);
+  assert.equal((await rejectBatch(editor, restricted)).code, 'workshop_tool_restricted');
+  assert.equal((await tools(1, true)).status, 200);
+  assert.equal((await rejectBatch(editor, restricted)).code, 'workshop_tool_restricted');
+  const workshop = f.path + '/private-workshop';
+  const started = await f.call(workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, f.owner, headers);
+  assert.equal(started.status, 200);
+  assert.equal((await rejectBatch(editor, command(before.revision + 2))).code, 'connected_shape_private_workshop');
+  const after = await f.snapshot();
+  assert.equal(after.revision, before.revision + 2);
+  assert.deepEqual(after.objects, before.objects);
+});
+
+test('a connector drop checks the current canvas bounds inside the transaction and retains rejections', async t => {
+  const source = sticky('root', { x: -180 });
+  const f = await fixture(t, [source]);
+  const [owner, editor] = await Promise.all([f.open(f.owner), f.open(f.editor)]);
+  const before = await f.snapshot();
+  const drop = { x: 390, y: 0, target: 'sticky' };
+  const request = { ...batch(connectedShapeBatchType, editor.scope, connectedShapePair(source, drop, randomUUID(), randomUUID()).map(create)),
+    connectedShape: { sourceId: source.id, sourceRevision: before.revision, drop } };
+  const resize = (expectedVersion, bounds) => f.call(f.path + '/appearance/canvas-bounds', 'PATCH',
+    { draftScope: owner.scope, expectedVersion, bounds }, f.owner, { 'X-Canevif-Account': f.owner.id });
+  assert.equal((await resize(0, { width: 900, height: 600 })).status, 200);
+  editor.live.send(request);
+  const verdict = await editor.live.next(frame => frame.id === request.id || frame.op?.id === request.operations[0].id);
+  assert.equal(verdict.type, 'batch-error');
+  assert.equal(verdict.code, 'connector_drop_out_of_bounds');
+  assert.equal((await resize(1, null)).status, 200);
+  assert.deepEqual(await rejectBatch(editor, request), verdict);
+  const after = await f.snapshot();
+  assert.equal(after.revision, before.revision);
+  assert.deepEqual(after.objects, before.objects);
+});
+
 test('a connected shape can replay a receipt while a private workshop blocks new pairs', { timeout: 16_000 }, async t => {
   const source = { id: 'public-shape', type: 'rect', x: -40, y: -70, w: 120, h: 72 };
   const f = await fixture(t, [source]);
@@ -173,7 +264,7 @@ test('a connected shape can replay a receipt while a private workshop blocks new
   const before = await f.snapshot();
 
   const workshop = f.path + '/private-workshop';
-  const headers = { 'X-MonApp-Account': f.owner.id };
+  const headers = { 'X-Canevif-Account': f.owner.id };
   const started = await f.call(workshop, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }, f.owner, headers);
   assert.equal(started.status, 200);
   assert.ok(started.data.round.id);

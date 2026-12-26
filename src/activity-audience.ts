@@ -1,7 +1,7 @@
 import { getApiError } from './model';
 
-export const audienceSessionKey = 'monapp-audience-session';
-export const audienceSessionHeader = 'X-MonApp-Activity-Session';
+export const audienceSessionKey = 'canevif-audience-session';
+export const audienceSessionHeader = 'X-Canevif-Activity-Session';
 
 const codePattern = /^(?:[0-9A-HJKMNP-TV-Z]{10}|[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5})$/u;
 const scopePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;

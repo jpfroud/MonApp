@@ -64,5 +64,5 @@ test('the exporter defaults unsafe decimals and old dates to literal cells while
   }
   assert.throws(() => gridToXlsx([['Texte'], ['\ud800']], null), /texte.*illisible/u);
   assert.throws(() => gridToXlsx([['A', 'B'], ['une cellule']], null), /structure/u);
-  assert.throws(() => gridToXlsx([Array(11).fill('')], null), /structure/u);
+  assert.throws(() => gridToXlsx([Array(27).fill('')], null), /structure/u);
 });

@@ -1,0 +1,391 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Analyse SWOT",
+ "description": "Forces, faiblesses, opportunités et menaces, puis ce que l’on décide d’en faire.",
+ "category": "strategy",
+ "also": [
+  "project"
+ ],
+ "keywords": "ffom forces faiblesses opportunités menaces diagnostic atouts",
+ "scene": {
+  "objects": [
+   {
+    "id": "20ceb58f-1142-590b-aa9a-59f91306946b",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1592,
+    "h": 80,
+    "text": "Analyse SWOT",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "84bd8fa8-49a7-513a-a39b-b0e16feee8c4",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1592,
+    "h": 37,
+    "text": "En haut, ce qui dépend de nous. Au milieu, ce qui vient de l’extérieur. En bas, ce que nous en faisons.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "type": "frame",
+    "x": 0,
+    "y": 53,
+    "w": 784,
+    "h": 208,
+    "text": "Forces",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6e371acb-e22b-5f0b-a34d-4737302fa47a",
+    "type": "sticky",
+    "x": 20,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Ce que nous faisons bien",
+    "fill": "#c9edcf",
+    "frameParentId": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "layer": 1
+   },
+   {
+    "id": "61ce512b-d213-51c8-acbd-f35ec7e7481c",
+    "type": "sticky",
+    "x": 212,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "layer": 1
+   },
+   {
+    "id": "78588256-4f9b-599a-aecf-ac90db9c7186",
+    "type": "sticky",
+    "x": 404,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "layer": 1
+   },
+   {
+    "id": "55dd2462-7226-5728-abf8-7dd7f39c6737",
+    "type": "sticky",
+    "x": 596,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "layer": 1
+   },
+   {
+    "id": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "type": "frame",
+    "x": 808,
+    "y": 53,
+    "w": 784,
+    "h": 208,
+    "text": "Faiblesses",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "7da24586-5588-5b3b-aff3-bbc465df9a6e",
+    "type": "sticky",
+    "x": 828,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui nous manque",
+    "fill": "#f9d3e0",
+    "frameParentId": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "layer": 1
+   },
+   {
+    "id": "a26012d9-f929-5a3b-a2d7-6f316cec82b0",
+    "type": "sticky",
+    "x": 1020,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "layer": 1
+   },
+   {
+    "id": "c75e04e5-8f5b-51bd-a72c-512bbb799646",
+    "type": "sticky",
+    "x": 1212,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "layer": 1
+   },
+   {
+    "id": "62ae31c5-0718-5c09-a0c6-d15cc5fa1a75",
+    "type": "sticky",
+    "x": 1404,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "layer": 1
+   },
+   {
+    "id": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "type": "frame",
+    "x": 0,
+    "y": 338,
+    "w": 784,
+    "h": 208,
+    "text": "Opportunités",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "545dcf73-3c8b-5dd2-a0ae-28e66213e1e5",
+    "type": "sticky",
+    "x": 20,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui pourrait nous aider",
+    "fill": "#cfe4fb",
+    "frameParentId": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "layer": 1
+   },
+   {
+    "id": "13daa0e2-a6a1-57b1-a8f9-100325604ba6",
+    "type": "sticky",
+    "x": 212,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "layer": 1
+   },
+   {
+    "id": "0fd5d26c-24aa-57a0-ac40-1e9f9a67d7b2",
+    "type": "sticky",
+    "x": 404,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "layer": 1
+   },
+   {
+    "id": "96788277-503c-53dd-ac2c-f15b5bb8985f",
+    "type": "sticky",
+    "x": 596,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "layer": 1
+   },
+   {
+    "id": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "type": "frame",
+    "x": 808,
+    "y": 338,
+    "w": 784,
+    "h": 208,
+    "text": "Menaces",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c9b9dc9a-95fb-5643-aeaa-c18ca29d771e",
+    "type": "sticky",
+    "x": 828,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui pourrait nous gêner",
+    "fill": "#ffdcb8",
+    "frameParentId": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "layer": 1
+   },
+   {
+    "id": "022bd29f-89f0-57af-a499-146d4f459405",
+    "type": "sticky",
+    "x": 1020,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "layer": 1
+   },
+   {
+    "id": "7da5a2fc-1e3d-5203-a971-13497b50ebb8",
+    "type": "sticky",
+    "x": 1212,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "layer": 1
+   },
+   {
+    "id": "2ae8d9d5-b1ba-5256-abe1-d898ee32e5eb",
+    "type": "sticky",
+    "x": 1404,
+    "y": 358,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "layer": 1
+   },
+   {
+    "id": "4c05bdc0-c96f-573f-ac48-1c7698acf250",
+    "type": "frame",
+    "x": 0,
+    "y": 578,
+    "w": 1592,
+    "h": 296,
+    "text": "Et maintenant ?",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "52ebc8f5-8add-5d5b-a3d6-7cbddb4824ad",
+    "type": "sticky",
+    "x": 32,
+    "y": 658,
+    "w": 364,
+    "h": 184,
+    "text": "Quelle force saisit cette opportunité ?",
+    "fill": "#e2d6f9",
+    "frameParentId": "4c05bdc0-c96f-573f-ac48-1c7698acf250",
+    "layer": 1
+   },
+   {
+    "id": "c3ed316f-3aae-5f15-a626-11f2dfbaf1b1",
+    "type": "sticky",
+    "x": 420,
+    "y": 658,
+    "w": 364,
+    "h": 184,
+    "text": "Quelle force répond à cette menace ?",
+    "fill": "#e2d6f9",
+    "frameParentId": "4c05bdc0-c96f-573f-ac48-1c7698acf250",
+    "layer": 1
+   },
+   {
+    "id": "c0458203-0c48-57ea-a02c-f361e685da6f",
+    "type": "sticky",
+    "x": 808,
+    "y": 658,
+    "w": 364,
+    "h": 184,
+    "text": "Quelle faiblesse corriger d’abord ?",
+    "fill": "#e2d6f9",
+    "frameParentId": "4c05bdc0-c96f-573f-ac48-1c7698acf250",
+    "layer": 1
+   },
+   {
+    "id": "f40058dd-3c57-576d-a42d-23212eff1e7f",
+    "type": "sticky",
+    "x": 1196,
+    "y": 658,
+    "w": 364,
+    "h": 184,
+    "text": "Quelle est la prochaine étape ?",
+    "fill": "#e2d6f9",
+    "frameParentId": "4c05bdc0-c96f-573f-ac48-1c7698acf250",
+    "layer": 1
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "f32daf75-b506-58c5-ae3e-0169b9ceae4e",
+    "noteIds": [
+     "6e371acb-e22b-5f0b-a34d-4737302fa47a",
+     "61ce512b-d213-51c8-acbd-f35ec7e7481c",
+     "78588256-4f9b-599a-aecf-ac90db9c7186",
+     "55dd2462-7226-5728-abf8-7dd7f39c6737"
+    ]
+   },
+   {
+    "objectId": "f4e39ae9-b05f-5ad4-ab6e-4fd9b4dc0f83",
+    "noteIds": [
+     "7da24586-5588-5b3b-aff3-bbc465df9a6e",
+     "a26012d9-f929-5a3b-a2d7-6f316cec82b0",
+     "c75e04e5-8f5b-51bd-a72c-512bbb799646",
+     "62ae31c5-0718-5c09-a0c6-d15cc5fa1a75"
+    ]
+   },
+   {
+    "objectId": "fb009c9c-6158-55ef-a158-642107c00d8b",
+    "noteIds": [
+     "545dcf73-3c8b-5dd2-a0ae-28e66213e1e5",
+     "13daa0e2-a6a1-57b1-a8f9-100325604ba6",
+     "0fd5d26c-24aa-57a0-ac40-1e9f9a67d7b2",
+     "96788277-503c-53dd-ac2c-f15b5bb8985f"
+    ]
+   },
+   {
+    "objectId": "d355fc98-5668-5b22-a8c3-1bc896a70d0b",
+    "noteIds": [
+     "c9b9dc9a-95fb-5643-aeaa-c18ca29d771e",
+     "022bd29f-89f0-57af-a499-146d4f459405",
+     "7da5a2fc-1e3d-5203-a971-13497b50ebb8",
+     "2ae8d9d5-b1ba-5256-abe1-d898ee32e5eb"
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "name": "Sailboat retrospective",
+ "description": "The wind that carries the team, the anchor that holds it back, the reefs to avoid and the island to reach.",
+ "keywords": "retrospective boat sail anchor wind island rocks retro project",
+ "texts": {
+  "Bilan en voilier": "Sailboat retrospective",
+  "Votre équipe est le bateau. Commencez par l’île, puis le vent, l’ancre et les récifs. Un post-it par idée.": "Your team is the boat. Start with the island, then the wind, the anchor and the reefs. One idea per note.",
+  "Notre traversée": "Our journey",
+  "Notre équipe": "Our team",
+  "Le vent : ce qui nous pousse": "The wind: what carries us",
+  "Une aide, un outil, une habitude": "Some help, a tool, a habit",
+  "L’île : notre but": "The island: our goal",
+  "Ce que nous voulons atteindre": "What we want to reach",
+  "L’ancre : ce qui nous retient": "The anchor: what holds us back",
+  "Un frein, une attente": "A brake, a delay",
+  "Les récifs : les risques devant nous": "The reefs: risks ahead",
+  "Ce qui pourrait mal tourner": "What could go wrong",
+  "Ce que nous décidons": "What we decide",
+  "Qui s’en charge": "Who takes it on",
+  "On en reparle le": "We check in on",
+  "Une action, pas une intention": "An action, not an intention"
+ }
+}

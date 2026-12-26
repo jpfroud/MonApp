@@ -1,3 +1,4 @@
+import { heldColumns, plannerColumnFields, plannerFrame } from './planner.mjs';
 import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 
@@ -12,13 +13,13 @@ export const presentationSequenceSchema = `
 `;
 
 export function presentationFramesInput(value) {
-  if (!Array.isArray(value) || value.length > frameLimit) throw invalid('Une séquence accepte jusqu’à 10 000 cadres.');
+  if (!Array.isArray(value) || value.length > frameLimit) throw invalid('Une séquence accepte jusqu’à 10 000 zones.');
   const ids = new Set();
   return value.map(item => {
     const { id: inputId, omitted } = requireRecord(item);
     const id = identifier(inputId);
     if (typeof omitted !== 'boolean' || Object.keys(item).length !== 2 || ids.has(id)) {
-      throw invalid('Chaque cadre de la séquence doit apparaître une seule fois avec son état de visibilité.');
+      throw invalid('Chaque zone de la séquence doit apparaître une seule fois avec son état de visibilité.');
     }
     ids.add(id);
     return { id, omitted };
@@ -46,7 +47,7 @@ export function authoritativeOrder(live, manifest) {
 }
 
 function allLiveFrames(live, requested) {
-  const mismatch = () => invalid('La séquence doit contenir exactement les cadres présents sur le tableau.');
+  const mismatch = () => invalid('La séquence doit contenir exactement les zones présentes sur le tableau.');
   if (live.length !== requested.length) throw mismatch();
   const remaining = new Map(live.map(frame => [frame.id, frame]));
   return requested.map(({ id, omitted }) => {
@@ -63,13 +64,13 @@ function publicSequence(boardId, frames) {
   return { version, frames: frames.map(({ id, omitted }) => ({ id, omitted })) };
 }
 
-export function createPresentationSequences(db, { requireBoard, requireWriteBoard, transaction }) {
+export function createPresentationSequences(db, { requireBoard, requireWriteBoard, canFacilitate, transaction }) {
   const liveFrames = `FROM board_objects
     WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'
     ORDER BY created_revision, id LIMIT ${frameLimit + 1}`;
   const liveRows = db.prepare(`SELECT id, created_revision AS generation ${liveFrames}`);
   const parentColumn = "json_extract(payload, '$.frameParentId') AS parentId";
-  const sharedRows = db.prepare(`SELECT id, created_revision AS generation, ${parentColumn} ${liveFrames}`);
+  const sharedRows = db.prepare(`SELECT id, created_revision AS generation, ${parentColumn}, ${plannerColumnFields} ${liveFrames}`);
   const oneFrame = db.prepare(`SELECT created_revision AS generation, ${parentColumn} FROM board_objects
     WHERE board_id = ? AND id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`);
   const readManifest = db.prepare('SELECT frames FROM board_presentation_sequences WHERE board_id = ?');
@@ -94,9 +95,11 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
   function readLiveFrames(boardId, statement = liveRows) {
     const frames = statement.all(boardId);
     if (frames.length > frameLimit) {
-      throw new RequestError(409, 'presentation_sequence_limit', 'La séquence accepte jusqu’à 10 000 cadres actifs.');
+      throw new RequestError(409, 'presentation_sequence_limit', 'La séquence accepte jusqu’à 10 000 zones actives.');
     }
-    return frames.map(frame => ({ ...frame, omitted: false }));
+    if (statement !== sharedRows) return frames.map(frame => ({ ...frame, omitted: false }));
+    const columns = heldColumns(frames.map(plannerFrame));
+    return frames.map(({ id, generation, parentId }) => ({ id, generation, parentId, column: columns.has(id), omitted: false }));
   }
 
   function currentFrames(boardId, live) {
@@ -113,19 +116,25 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
   }
 
   return {
+    captureNativeOrder(boardId) {
+      const live = readLiveFrames(boardId);
+      const current = currentFrames(boardId, live);
+      return current.some(({ id, omitted }, index) => omitted || id !== live[index].id)
+        ? current.map(({ id, omitted }) => ({ id, omitted })) : undefined;
+    },
     captureFrameOrder(boardId) {
       return currentFrames(boardId, readLiveFrames(boardId)).filter(frame => !frame.omitted).map(frame => frame.id);
     },
     editableRootOrder(boardId) {
       return publicSequence(boardId, currentFrames(boardId, readLiveFrames(boardId, sharedRows))
-        .filter(frame => frame.parentId == null && !frame.omitted));
+        .filter(frame => frame.parentId == null && !frame.omitted && !frame.column));
     },
     sharedDeck(boardId) {
       return transaction(() => {
         const frames = readLiveFrames(boardId, sharedRows);
         const frameIds = new Set(frames.map(frame => frame.id));
-        return currentFrames(boardId, frames).filter(({ id, parentId, omitted }) =>
-          !omitted && (parentId == null || parentId === id || !frameIds.has(parentId)))
+        return currentFrames(boardId, frames).filter(({ id, parentId, omitted, column }) =>
+          !omitted && !column && (parentId == null || parentId === id || !frameIds.has(parentId)))
           .map(({ id, generation }) => ({ id, generation }));
       }, 'DEFERRED');
     },
@@ -148,11 +157,13 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
     },
     set(boardId, userId, { expectedVersion, draftScope, frames }, principal) {
       return transaction(() => {
-        requireWriteBoard(boardId, userId, draftScope, principal);
+        if (!canFacilitate(requireWriteBoard(boardId, userId, draftScope, principal), userId)) {
+          throw new RequestError(403, 'presentation_sequence_facilitator_required', 'Seules les personnes qui animent le tableau changent l’ordre de présentation.');
+        }
         const live = readLiveFrames(boardId);
         const current = publicSequence(boardId, currentFrames(boardId, live));
         if (current.version !== expectedVersion) {
-          throw new RequestError(409, 'presentation_sequence_changed', 'La séquence de présentation a changé. Relisez les cadres avant de réessayer.');
+          throw new RequestError(409, 'presentation_sequence_changed', 'La séquence de présentation a changé. Relisez les zones avant de réessayer.');
         }
         const ordered = allLiveFrames(live, frames);
         const sequence = publicSequence(boardId, ordered);

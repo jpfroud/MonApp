@@ -1,17 +1,24 @@
+import './abort-signals.ts';
+import './former-storage.ts';
 import { createRoot } from 'react-dom/client';
 import { normalizeAudienceCode } from './activity-audience';
+import { startLanguage } from './i18n/language.ts';
+import { takeKept } from './i18n/reload-link.ts';
+import { t } from './i18n/text.ts';
+import NewRelease from './NewRelease.tsx';
 import './app.css';
 
 const container = document.getElementById('root');
 
 if (!container) {
-  throw new Error('Le conteneur de MonApp est indisponible.');
+  throw new Error('Le conteneur de Canevif est indisponible.'); // hors traduction : page mal livrée, lue dans la console.
 }
 
 const root = createRoot(container);
 if (/^\/participer\/?$/u.test(window.location.pathname)) {
   const readCode = () => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const kept = takeKept();
+    const fragment = new URLSearchParams(window.location.hash.slice(1) || (kept ?? ''));
     if (window.location.hash || window.location.search || window.location.pathname !== '/participer') {
       window.history.replaceState(window.history.state, '', '/participer');
     }
@@ -24,28 +31,68 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     code = readCode();
     render?.(code);
   });
-  root.render(<main className="loading-page"><p role="status">Ouverture de la participation…</p></main>);
-  void import('./AudienceParticipation').then(({ default: AudienceParticipation }) => {
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture de la participation…')}</p></main>);
+    return import('./AudienceParticipation');
+  }).then(({ default: AudienceParticipation }) => {
     render = initialCode => root.render(<AudienceParticipation initialCode={initialCode}/>);
     render(code);
   })
-    .catch(() => root.render(<main className="loading-page"><p role="alert">La participation n’a pas pu être chargée.</p><a href="/participer">Réessayer</a></main>));
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('La participation n’a pas pu être chargée.')}</p><a href="/participer">{t('Réessayer')}</a></main>));
 } else if (/^\/visiteur\/?$/u.test(window.location.pathname)) {
-  const receivedLink = Boolean(window.location.hash);
-  const tokens = new URLSearchParams(window.location.hash.slice(1)).getAll('visiteur');
-  if (receivedLink) window.history.replaceState(window.history.state, '', '/visiteur');
-  const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
-  root.render(<main className="loading-page"><p role="status">Ouverture du tableau…</p></main>);
-  void import('./VisitorBoard').then(({ default: VisitorBoard }) => root.render(<VisitorBoard initialToken={token} invalidLink={receivedLink && token === null}/>))
-    .catch(() => root.render(<main className="loading-page"><p role="alert">La visite n’a pas pu être chargée.</p><a href="/visiteur">Réessayer</a></main>));
+  function readVisit() {
+    const kept = takeKept();
+    const received = window.location.hash.slice(1) || kept;
+    const receivedLink = Boolean(window.location.hash || kept);
+    const fragment = new URLSearchParams(received ?? '');
+    const tokens = fragment.getAll('visiteur');
+    const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
+    if (receivedLink) window.history.replaceState({ ...window.history.state, canevifVisitorLink: null }, '', '/visiteur');
+    return { initialToken: token, boardId: token && fragment.get('tableau'), invalidLink: receivedLink && token === null };
+  }
+  let visit = readVisit();
+  let mount = 0;
+  let renderVisit: (() => void) | undefined;
+  window.addEventListener('hashchange', () => {
+    if (!/^\/visiteur\/?$/u.test(window.location.pathname) || !window.location.hash) return;
+    visit = readVisit();
+    mount++;
+    renderVisit?.();
+  });
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture du tableau…')}</p></main>);
+    return import('./VisitorBoard');
+  }).then(({ default: VisitorBoard }) => {
+    renderVisit = () => root.render(<VisitorBoard key={mount} {...visit}/>);
+    renderVisit();
+  })
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('La visite n’a pas pu être chargée.')}</p><a href="/visiteur">{t('Réessayer')}</a></main>));
+} else if (/^\/aide\/?$/u.test(window.location.pathname)) {
+  void startLanguage().then(() => {
+    document.title = t('Aide de Canevif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture de l’aide…')}</p></main>);
+    return import('./help/HelpPage');
+  }).then(({ default: HelpPage }) => root.render(<HelpPage/>))
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('L’aide n’a pas pu être chargée.')}</p>
+      <button type="button" className="text-button" onClick={() => window.location.reload()}>{t('Réessayer')}</button></main>));
 } else {
-  root.render(<main className="loading-page"><p role="status">Ouverture de MonApp…</p></main>);
-  void import('./App').then(({ default: App }) => root.render(<App/>))
-    .catch(() => root.render(<main className="loading-page"><p role="alert">MonApp n’a pas pu être chargé.</p><a href="/">Réessayer</a></main>));
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture de Canevif…')}</p></main>);
+    return import('./App');
+  }).then(({ default: App }) => root.render(<App/>))
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('Canevif n’a pas pu être chargé.')}</p><a href="/">{t('Réessayer')}</a></main>));
+}
+
+// À côté de l’application et dans le premier fichier chargé : l’annonce ne dépend ni d’elle, ni d’un fichier qui ne serait plus servi.
+if (import.meta.env.PROD) {
+  void startLanguage().then(() => createRoot(document.body.appendChild(document.createElement('div'))).render(<NewRelease/>)).catch(() => {});
 }
 
 if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
-    // The browser can keep using MonApp when installation is unavailable.
+    // The browser can keep using Canevif when installation is unavailable.
   });
 }

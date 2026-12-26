@@ -1,3 +1,4 @@
+import type { LaserReveal } from './live-playback/laser';
 import type { Point } from './model';
 
 export const laserPointLimit = 24;
@@ -10,6 +11,10 @@ export interface LaserTrail {
   userId: string;
   color: string;
   points: Point[];
+  /** Heure du geste, dite par un serveur récent. */
+  at?: number;
+  /** Avancée du tracé d’une autre personne. */
+  reveal?: LaserReveal;
 }
 
 export interface VisibleLaserTrail extends LaserTrail {

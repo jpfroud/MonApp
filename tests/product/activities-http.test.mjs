@@ -23,7 +23,7 @@ test('activities enforce the current HTTP identity and board scope, persist resu
 
   async function activity(user, body, accountId = user.id) {
     const headers = new Headers({ Cookie: user.cookie });
-    if (accountId) headers.set('X-MonApp-Account', accountId);
+    if (accountId) headers.set('X-Canevif-Account', accountId);
     if (body) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${app.url}${path}/activities`, {
       method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,

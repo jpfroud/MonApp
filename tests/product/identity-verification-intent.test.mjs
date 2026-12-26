@@ -8,7 +8,7 @@ import {
 const verificationTime = 4_000_000;
 const accountId = 'current-account';
 const boardId = '6dfd286c-c504-4feb-8aa2-1fa1bc5a94db';
-const origin = 'https://monapp.example.test';
+const origin = 'https://canevif.example.test';
 const expiresAt = verificationTime + identityVerificationLifetime;
 const parse = value => readIdentityVerificationIntent(JSON.stringify(value), verificationTime);
 

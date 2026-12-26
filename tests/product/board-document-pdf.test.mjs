@@ -36,8 +36,10 @@ test('published PDF uses embedded selectable text, follows A4 geometry and prese
   const title = 'Œuvre publiée «\u00a0A\u202f»';
   const heading = 'Décisions et actions';
   const longWord = 'Longmot'.repeat(32);
+  const typography = 'Relevé A‑3 · −12 ℃ · 8 ‰ · № 18 · 30 ₴, 45 ₺, 55 ₽.';
   const blocks = [
     { id: 'fr', kind: 'paragraph', text: 'Étude, été e\u0301, 23 € et œil.\nhttps://exemple.test <balise>&' },
+    { id: 'typography', kind: 'paragraph', text: typography },
     { id: 'fill', kind: 'paragraph', text: Array.from({ length: 44 }, (_, index) => 'Ligne de recette ' + (index + 1)).join('\n') },
     { id: 'heading', kind: 'heading', text: heading },
     { id: 'bullet', kind: 'bullet', text: 'Premier élément de liste.\nSuite au même retrait.' },
@@ -71,7 +73,7 @@ test('published PDF uses embedded selectable text, follows A4 geometry and prese
   }
   const text = pages.map(page => page.text).join(' ');
   for (const content of ['Œuvre publiée « A »', 'Étude, été é, 23 € et œil.', 'https://exemple.test <balise>&',
-    'Ligne de recette 44', heading, '• Premier élément de liste.', 'Suite au même retrait.',
+    typography, 'Ligne de recette 44', heading, '• Premier élément de liste.', 'Suite au même retrait.',
     '[x] Valider l’œuvre.', '[ ] Relire le compte rendu.', 'FIN DU DOCUMENT']) assert.ok(text.includes(content), content);
   assert.ok(text.replace(/\s+/gu, '').includes(longWord));
   assert.ok(text.indexOf(heading) > text.indexOf('Ligne de recette 44'));
@@ -86,6 +88,7 @@ test('unsupported characters stop the whole export and empty documents have a sa
   for (const [value, code] of [
     ['🧪', '1F9EA'], ['日', '65E5'], ['א', '05D0'], ['ع', '0639'], ['\u202e', '202E'], ['\u200D', '200D'],
     ['\u00ad', '00AD'], ['q\u0301', '0301'], ['A\ufe0f', 'FE0F'], ['Ϣ', '03E2'], ['\u0483', '0483'], ['\t', '0009'],
+    ['≤', '2264'], ['→', '2192'], ['☑', '2611'],
   ]) {
     assert.throws(() => encode({ title: 'Avant', blocks: [{ id: 'text', kind: 'paragraph', text: value + ' ensuite' }] }),
       error => error.message.includes('U+' + code) && error.message.includes('Markdown'));
@@ -112,14 +115,15 @@ function repertoire() {
     const character = String.fromCodePoint(point);
     return /\p{L}/u.test(character) && !/\p{Script=Coptic}/u.test(character) && character.normalize('NFC') === character;
   });
-  return [...new Set([...historical, ...letters])].sort((a, b) => a - b);
+  const typography = Array.from('‐‑‒―‚‛„‟†‡‰‱′″‴‹›⁄₴₺₽℃℉№™−', character => character.codePointAt(0));
+  return [...new Set([...historical, ...letters, ...typography])].sort((a, b) => a - b);
 }
 
 test('PDF text preserves the exact NFC repertoire, spaces and casing at the published document limit', async () => {
   const points = repertoire();
-  assert.equal(points.length, 1403);
+  assert.equal(points.length, 1429);
   assert.equal(createHash('sha256').update(points.map(point => hexadecimal(point) + '\n').join('')).digest('hex'),
-    'e9f3fd448c99eb0351f222e0e9b02077bbc4b0746fa5ccb217f99a12433b3cde');
+    '914334d9c2a5a908adc1e11982d984d1fe8192a91bd3eb50c3fe089c36337318');
 
   const census = [];
   for (let start = 0; start < points.length; start += 35) {
@@ -168,7 +172,7 @@ test('PDF text preserves the exact NFC repertoire, spaces and casing at the publ
   }).join('');
   // Independent pin of code point → GID pairs from the embedded TTF cmap, without jsPDF.
   assert.equal(createHash('sha256').update(canonicalPairs).digest('hex'),
-    '9dee914f7bbf02b6293a74fce1745c95b8192b86b702b631bebb1d28dc9a96d4');
+    '1ef66c83d0276cf1b8f8a089e047d65898423fc0943224b1bb38b70a2678dcbe');
 
   const pageStreams = [...pdfObjectText.matchAll(/\/Contents (\d+) 0 R/gu)]
     .map(([, reference]) => streamFromPdf(bytes, reference));

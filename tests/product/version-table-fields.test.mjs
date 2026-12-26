@@ -119,7 +119,7 @@ test('the synchronous named-version HTTP fallback keeps typed fields in preview 
   const owner = await account(app.url, 'Propriétaire en mémoire');
   async function call(path, status, method = 'GET', body) {
     const response = await request(app.url, path, { cookie: owner.cookie, method, body, headers: {
-      Origin: app.url, 'X-MonApp-Account': owner.id,
+      Origin: app.url, 'X-Canevif-Account': owner.id,
     } });
     assert.equal(response.status, status, response.data?.code);
     return response.data;

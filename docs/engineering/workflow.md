@@ -35,7 +35,7 @@ Les conclusions de GStack modifiant une exigence sont reprises dans la spec et s
 - Pour un bug, reproduire en isolation et diagnostiquer la cause. Écrire un test qui échoue si possible, appliquer une correction limitée, puis vérifier que le test passe et que la revue et la CI valident le changement. Si l’attendu change, actualiser la spec et demander un arbitrage. Utiliser l’extension bug de Spec Kit si elle a été choisie et installée.
 - Petite modification sans risque : plan bref, tests ciblés + CI complète, revue proportionnée. Aucune exception pour auth, intégrité des données, changements de CI, permissions et secrets.
 - Dépendances : PR bot, changelog, vulnérabilités et compatibilité, CI normale, classification sûre ; merge autorisé selon politique, puis nouveau build et promotion. CVE urgente suit un circuit accéléré mais testé.
-- Reprise : `/enterprise-resume`. Mettre à jour `docs/plans/current.md` avant de s'arrêter ou de changer de session. Nouvelle session reviewer avec un contexte borné (spec, diff, preuves), pas l'historique d'autojustification.
+- Reprise : `/enterprise-resume`. Mettre à jour `docs/interne/plan-en-cours.md` avant de s'arrêter ou de changer de session. Nouvelle session reviewer avec un contexte borné (spec, diff, preuves), pas l'historique d'autojustification.
 
 ## 3. Les points où tu demandes un accord humain
 

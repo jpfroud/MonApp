@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const insertionTitle = 'Insérer une copie liée';
 const placeholder = 'Copie liée';
-const initial = 'Quartz initial';
-const updated = 'Quartz révisé';
+// The canvas probe observes one fillText call at a time.
+const initial = 'Silex';
+const updated = 'Jaspe';
 const labels = [placeholder, initial, updated];
 const projectionTag = /^"linked-[0-9a-f]{64}"$/u;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -35,7 +36,7 @@ function observeCurrentScene(markers) {
 function observeCopyFetch(path) {
   const fetch = window.fetch;
   const observed = [];
-  window.monappTestCopyFetches = observed;
+  window.canevifTestCopyFetches = observed;
   window.fetch = function (input, options) {
     const request = Reflect.apply(fetch, this, [input, options]);
     if (input !== path) return request;
@@ -81,7 +82,7 @@ function waitForCopyRead(page, copiesPath, matches = () => true) {
 }
 
 async function expectCompactRequest(response) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
 }
 
 function authorizedProjection(copyId, source, original, text) {
@@ -128,7 +129,8 @@ test('a live linked copy shows the source only while the target member can read 
 
     await show(editor);
     await openBoard(editor, objectRoute(source.id, original.id));
-    await button(editor, 'Lien vers l’objet').click();
+    const sourceProperties = await showObjectProperties(editor, 'Étiquettes, liens et actions');
+    await button(sourceProperties, 'Lien vers l’objet').click();
     const linkDialog = editor.getByRole('dialog', { name: 'Lien vers l’objet', exact: true });
     const objectLink = await linkDialog.getByRole('textbox', { name: 'Adresse de l’objet', exact: true }).inputValue();
     const normalLink = new URL(objectLink);
@@ -141,6 +143,7 @@ test('a live linked copy shows the source only while the target member can read 
     await show(editor);
     await openBoard(editor, `/?board=${targetId}`);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await button(editor, insertionTitle).click();
     const insertion = editor.getByRole('dialog', { name: insertionTitle, exact: true });
     await insertion.getByRole('textbox', { name: 'Lien vers l’objet', exact: true }).fill(objectLink);
@@ -187,7 +190,7 @@ test('a live linked copy shows the source only while the target member can read 
       expect(await renewal.request().headerValue('if-none-match')).toBe(tag);
       expect(await renewal.headerValue('etag')).toBe(tag);
       expect(await renewal.headerValue('cache-control')).toBe('no-store');
-      await expect.poll(() => sharedReader.evaluate(index => window.monappTestCopyFetches[index] ?? null, readIndex),
+      await expect.poll(() => sharedReader.evaluate(index => window.canevifTestCopyFetches[index] ?? null, readIndex),
         { timeout: 5_000, message: 'Native fetch must receive the conditional 304' })
         .toEqual({ status: 304, etag: tag, cacheControl: 'no-store', ifNoneMatch: tag });
       if (browserName === 'webkit' && renewal.status() === 200) {
@@ -197,12 +200,16 @@ test('a live linked copy shows the source only while the target member can read 
         expect(renewal.status()).toBe(304);
       }
       // Some engines expose an empty stream for a 304. Check bytes without touching the UI response.
-      const account = await renewal.request().headerValue('x-monapp-account');
+      const account = await renewal.request().headerValue('x-canevif-account');
       expect(account).toBeTruthy();
-      const frameVersion = await renewal.request().headerValue('x-monapp-frame-projection');
+      const frameVersion = await renewal.request().headerValue('x-canevif-frame-projection');
+      const textFormats = await renewal.request().headerValue('x-canevif-synced-text-formats');
+      const highlights = await renewal.request().headerValue('x-canevif-text-highlights');
       const wire = await sharedReader.request.get(copiesPath, { headers: {
-        'X-MonApp-Account': account, 'X-MonApp-Projection': 'compact', 'If-None-Match': tag,
-        ...(frameVersion && { 'X-MonApp-Frame-Projection': frameVersion }),
+        'X-Canevif-Account': account, 'X-Canevif-Projection': 'compact', 'If-None-Match': tag,
+        ...(frameVersion && { 'X-Canevif-Frame-Projection': frameVersion }),
+        ...(textFormats && { 'X-Canevif-Synced-Text-Formats': textFormats }),
+        ...(highlights && { 'X-Canevif-Text-Highlights': highlights }),
       } });
       expect(wire.status()).toBe(304);
       expect(wire.headers().etag).toBe(tag);
@@ -217,7 +224,7 @@ test('a live linked copy shows the source only while the target member can read 
     expect(previousStart - firstStarted).toBeGreaterThan(6_500);
     expect(await sharedReader.evaluate(() => document.visibilityState)).toBe('visible');
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -253,11 +260,12 @@ test('a live linked copy shows the source only while the target member can read 
     for (const confidential of [initial, updated, original.id]) expect(raw).not.toContain(confidential);
 
     await button(editor, 'Options du tableau').click();
+    await openExport(editor, 'Exporter en SVG');
     const [download] = await Promise.all([
       editor.waitForEvent('download'),
       button(editor, 'Exporter en SVG').click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`${targetName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     expect(svg).toContain(placeholder);
@@ -265,6 +273,7 @@ test('a live linked copy shows the source only while the target member can read 
 
     await openBoard(editor, objectRoute(targetId, copyId));
     await expectCurrentLabel(editor, updated);
+    await showObjectProperties(editor);
     const horizontal = editor.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(horizontal).toBeEnabled();
     await expect(button(editor, 'Ouvrir l’original')).toBeVisible();

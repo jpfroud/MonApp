@@ -1,3 +1,4 @@
+import { createAdministratorRegister } from '../../server/organization-administrators.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,6 +17,7 @@ function fixture(t) {
     CREATE TABLE boards (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
     ${organizationSchema}
     ${organizationAuditSchema}
+    CREATE TABLE board_ownership_transfers (id INTEGER PRIMARY KEY, board_id TEXT, actor_id TEXT, target_id TEXT, created_at TEXT) STRICT;
   `);
   function transaction(action, mode = 'IMMEDIATE') {
     db.exec(`BEGIN ${mode}`);
@@ -28,7 +30,7 @@ function fixture(t) {
       throw error;
     }
   }
-  const audit = createOrganizationAudit(db, { transaction });
+  const audit = createOrganizationAudit(db, { transaction, administrators: createAdministratorRegister(db, () => false) });
   const addUser = db.prepare('INSERT INTO users VALUES (?, ?, ?)');
   const addOrganization = db.prepare('INSERT INTO organizations VALUES (?, ?)');
   const addMember = db.prepare('INSERT INTO organization_members VALUES (?, ?, ?)');
@@ -137,7 +139,7 @@ test('preview and CSV use the same private filtered journal and keyset order', t
 
 test('CSV escapes spreadsheet formulas in legacy metadata and both views respect retention', t => {
   const { db, audit, event, owner, organization } = fixture(t);
-  const old = event({ type: 'board.renamed', createdAt: '2026-01-01T00:00:00.000Z' });
+  const old = event({ type: 'space.deleted', createdAt: '2026-01-01T00:00:00.000Z' });
   const fill = db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 10000)
     INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
     SELECT printf('00000000-0000-4000-8000-%012d', n), ?, 'organization.created', ?, '2028-01-01T00:00:00.000Z' FROM rows`);
@@ -148,7 +150,7 @@ test('CSV escapes spreadsheet formulas in legacy metadata and both views respect
   assert.match(lines[1], /^"00000000-0000-4000-8000-000000010000",/u);
   assert.match(lines.at(-2), /^"00000000-0000-4000-8000-000000000001",/u);
   assert.ok(!all.includes(old));
-  assert.deepEqual(audit.list(organization, owner, query('type=board.renamed')).events, []);
+  assert.deepEqual(audit.list(organization, owner, query('type=space.deleted')).events, []);
   assert.throws(() => audit.list(organization, owner, query(`cursor=${old}`)), { code: 'audit_cursor_changed' });
 
   event({
@@ -156,4 +158,50 @@ test('CSV escapes spreadsheet formulas in legacy metadata and both views respect
   });
   const csv = audit.exportCsv(organization, owner, query('type=board.renamed', true));
   assert.ok(csv.includes(`,"' \u200B＝1,""cellule""","'\tLocal",`));
+});
+
+test('no loop of edits, shares or settings pushes out the removal of someone', t => {
+  const { db, audit, event, owner, member, organization } = fixture(t);
+  const removal = event({ type: 'organization.member.removed', actorId: owner, subjectId: member });
+  const after = audit.changes(organization, owner, { start: null, after: null, through: null, limit: 50 }).through;
+  const share = event({ type: 'board.member.role_changed', role: 'viewer' });
+  const lowered = event({ type: 'board.classification.changed', actorId: member, classification: { reason: 'Diffusion validée' } });
+  const flood = (type, prefix) => {
+    db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 20000)
+      INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
+      SELECT printf('%s-0000-4000-8000-%012d', ?, n), ?, ?, ?, '2028-01-01T00:00:00.000Z' FROM rows`).run(prefix, organization, type, member);
+    event({ type, actorId: member });
+  };
+  const count = () => db.prepare('SELECT count(*) AS count FROM organization_audit WHERE organization_id = ?').get(organization).count;
+  const lines = () => audit.exportCsv(organization, owner, query('', true)).split('\r\n').length - 2;
+  flood('board.details_changed', '10000000');
+  assert.ok(count() < 10_200, 'les contenus sont ramenés à leur réserve');
+  for (const kept of [removal, share, lowered]) {
+    assert.ok(audit.list(organization, owner, query('type=organization.member.removed&type=board.member.role_changed&type=board.classification.changed')).events.some(({ id }) => id === kept));
+    assert.ok(audit.exportCsv(organization, owner, query('', true)).includes(kept));
+  }
+  const cursor = new URLSearchParams({ cursor: share, limit: '1' });
+  assert.equal(audit.list(organization, owner, query(cursor)).events[0].id, removal, 'la lecture à l’écran passe de l’un à l’autre');
+  // Des contenus ont disparu depuis ce repère : la lecture par programme le dit, au lieu de rendre une suite incomplète.
+  assert.throws(() => audit.changes(organization, owner, { start: null, after, through: null, limit: 50 }), { status: 409, code: 'audit_checkpoint_changed' });
+  const fresh = audit.changes(organization, owner, { start: null, after: null, through: null, limit: 50 });
+  assert.equal(audit.changes(organization, owner, { start: fresh.start, after: null, through: fresh.through, limit: 50 }).events.length, 50);
+
+  flood('board.member.role_changed', '20000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal]);
+  assert.ok(!audit.exportCsv(organization, owner, query('type=board.member.role_changed', true)).includes(share), 'chaque réserve a sa limite');
+  const deleted = event({ type: 'space.deleted', actorId: owner });
+  flood('space.renamed', '30000000');
+  flood('space.described', '31000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=space.deleted')).events.map(({ id }) => id), [deleted], 'ni la suppression d’un salon');
+  assert.equal(lines(), 30_003, 'trois réserves pleines ; la classification, le retrait et la suppression intacts');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
+    'renommer des salons en boucle n’efface ni un retrait ni une nomination');
+  flood('organization.administrator.added', '40000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
+    'nommer et retirer en boucle n’efface pas un retrait');
+  const transfer = event({ type: 'organization.ownership.transferred', actorId: owner, subjectId: member });
+  flood('organization.member.removed', '50000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.ownership.transferred')).events.map(({ id }) => id), [transfer],
+    'entrer et ressortir en boucle n’efface pas une cession');
 });

@@ -110,9 +110,9 @@ test('capture worker, restore, imports and duplicate preserve the graph of the c
   assert.deepEqual(f.store.versions.preview(f.board.id, f.owner.id, version.id).tableFields, archiveFields);
 });
 
-const previousRuntime = process.env.MONAPP_T213_T212_SERVER;
+const previousRuntime = process.env.CANEVIF_T213_T212_SERVER;
 test('exact T212 rollback keeps cells readable and prevents a changed graph from silently reattaching', {
-  skip: previousRuntime ? false : 'Set MONAPP_T213_T212_SERVER to the verified T212 store.mjs.',
+  skip: previousRuntime ? false : 'Set CANEVIF_T213_T212_SERVER to the verified T212 store.mjs.',
 }, async t => {
   const { createStore: createLegacyStore } = await import(pathToFileURL(resolve(previousRuntime)).href);
   const f = await fixture(t, createLegacyStore);

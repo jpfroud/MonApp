@@ -1,60 +1,26 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background';
 import type { BoardObject, Point } from './model';
+import { drawMiniature, miniatureArea, type Area } from './minimap-drawing';
+import { t } from './i18n/text.ts';
 
-export type MinimapViewport = Point & { width: number; height: number };
+export type MinimapViewport = Area;
 export type MinimapHandle = { setViewport: (view: MinimapViewport) => void };
 
+type Limits = { x: number; y: number; w: number; h: number };
 type Projector = Point & { scale: number };
-type Density = { bounds: MinimapViewport; image: HTMLCanvasElement };
+/** Le contenu dessiné une fois, puis reposé à chaque mouvement de la vue. */
+type Picture = { area: Area | undefined; image?: HTMLCanvasElement; /** Pixels de l’image par unité du tableau. */ scale: number };
 type Drag = { id: number; projector: Projector; offset: Point; start: Point; moved: boolean };
 
 const PADDING = 8;
-const COLUMNS = 40;
-const ROWS = 28;
+/** Marge de l’image, pour les traits et les objets agrandis au bord. */
+const BLEED = 3;
+const REFRESH_TIME = 150;
 
 function center(bounds: MinimapViewport): Point {
   return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-}
-
-function buildDensity(objects: BoardObject[]): Density | null {
-  if (!objects.length) return null;
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const object of objects) {
-    if (object.type === 'connector' && (object.fromId || object.toId)) continue;
-    left = Math.min(left, object.x, object.x + object.w);
-    top = Math.min(top, object.y, object.y + object.h);
-    right = Math.max(right, object.x, object.x + object.w);
-    bottom = Math.max(bottom, object.y, object.y + object.h);
-  }
-  if (!Number.isFinite(left)) return null;
-  const bounds = { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
-  const counts = new Uint32Array(COLUMNS * ROWS);
-  for (const object of objects) {
-    if (object.type === 'connector' && (object.fromId || object.toId)) continue;
-    const column = Math.min(COLUMNS - 1, Math.max(0, Math.floor((object.x + object.w / 2 - left) * COLUMNS / bounds.width)));
-    const row = Math.min(ROWS - 1, Math.max(0, Math.floor((object.y + object.h / 2 - top) * ROWS / bounds.height)));
-    counts[row * COLUMNS + column] += 1;
-  }
-  const image = document.createElement('canvas');
-  image.width = COLUMNS;
-  image.height = ROWS;
-  const context = image.getContext('2d');
-  if (!context) return null;
-  const pixels = context.createImageData(COLUMNS, ROWS);
-  for (let index = 0; index < counts.length; index += 1) {
-    if (!counts[index]) continue;
-    const offset = index * 4;
-    pixels.data[offset] = 0;
-    pixels.data[offset + 1] = 99;
-    pixels.data[offset + 2] = 94;
-    pixels.data[offset + 3] = Math.min(221, Math.round(105 + 25 * Math.log2(counts[index])));
-  }
-  context.putImageData(pixels, 0, 0);
-  return { bounds, image };
 }
 
 function project(view: MinimapViewport, content: MinimapViewport | undefined, width: number, height: number): Projector {
@@ -75,37 +41,110 @@ function pointAt(event: PointerEvent<HTMLDivElement>, canvas: HTMLCanvasElement)
   return { x: Math.min(bounds.width, Math.max(0, event.clientX - bounds.x)), y: Math.min(bounds.height, Math.max(0, event.clientY - bounds.y)) };
 }
 
-export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (point: Point) => void }>(function Minimap({ objects, onNavigate }, ref) {
+type MinimapProps = {
+  objects: BoardObject[];
+  /** Ce qui se pose par-dessus le canevas et le contenu des copies liées peuvent changer sans que les objets changent. */
+  layers?: BoardObject[];
+  copies?: ReadonlyMap<string, object>;
+  /** Les objets tels qu’ils se voient, sans ceux que la vue ne peut pas atteindre. Lu au moment de dessiner. */
+  shown: () => BoardObject[];
+  background?: BoardBackground;
+  /** Bords du tableau ou de la zone d’un groupe, s’il y en a. */
+  limits?: Limits;
+  /** Rien ne se voit au-delà de ces bords. */
+  closed: boolean;
+  onNavigate: (point: Point) => void;
+};
+
+export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ objects, layers, copies, shown, background = defaultBoardBackground, limits, closed, onNavigate }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<MinimapViewport | null>(null);
-  const density = useRef<Density | null>(null);
+  const picture = useRef<Picture | null>(null);
+  const scene = useRef({ objects, shown, background, limits, closed });
+  const refresh = useRef({ timer: 0, at: 0, cost: 0, stale: false });
   const dimensions = useRef({ width: 0, height: 0, ratio: 1 });
   const drag = useRef<Drag | null>(null);
   const helpId = useId();
 
+  function camera(area: Area | undefined): Projector | undefined {
+    const { width, height } = dimensions.current;
+    if (!view.current || !width || !height) return undefined;
+    return drag.current?.projector ?? project(view.current, area, width, height);
+  }
+
+  /** Redessine le contenu, puis la carte. */
+  function render() {
+    const started = performance.now();
+    const { objects, shown, background, limits, closed } = scene.current;
+    const { ratio } = dimensions.current;
+    window.clearTimeout(refresh.current.timer);
+    refresh.current.timer = 0;
+    const visible = shown();
+    const area = miniatureArea(visible, limits, closed);
+    const projector = camera(area);
+    if (!projector) return;
+    const scale = projector.scale * ratio;
+    let image: HTMLCanvasElement | undefined;
+    if (area) {
+      image = picture.current?.image ?? document.createElement('canvas');
+      image.width = Math.ceil(area.width * scale) + 2 * BLEED;
+      image.height = Math.ceil(area.height * scale) + 2 * BLEED;
+      const context = image.getContext('2d');
+      context?.setTransform(scale, 0, 0, scale, BLEED - area.x * scale, BLEED - area.y * scale);
+      if (context) drawMiniature(context, visible, projector.scale, background, objects);
+    }
+    picture.current = { area, image, scale };
+    const at = performance.now();
+    refresh.current = { timer: 0, at, cost: at - started, stale: false };
+    paint();
+  }
+
+  /** Au plus un vingtième du temps, même quand quarante personnes déplacent des objets. */
+  function scheduleRender() {
+    const { timer, at, cost } = refresh.current;
+    if (timer) return;
+    refresh.current.timer = window.setTimeout(render, Math.max(0, at + Math.max(REFRESH_TIME, 20 * cost) - performance.now()));
+  }
+
   function paint() {
     const context = canvas.current?.getContext('2d');
     const currentView = view.current;
+    if (!context || !currentView) return;
+    if (!picture.current) { render(); return; }
+    const { area, image, scale } = picture.current;
+    const projector = camera(area);
+    if (!projector) return;
     const { width, height, ratio } = dimensions.current;
-    if (!context || !currentView || !width || !height) return;
-    const background = density.current;
-    const camera = drag.current?.projector ?? project(currentView, background?.bounds, width, height);
+    const { background, limits } = scene.current;
+    const paper = boardBackgrounds[background];
+    const dark = 'ink' in paper;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
-    if (background) {
-      const { bounds, image } = background;
-      context.imageSmoothingEnabled = false;
-      context.drawImage(image, camera.x + bounds.x * camera.scale, camera.y + bounds.y * camera.scale, bounds.width * camera.scale, bounds.height * camera.scale);
+    context.fillStyle = limits ? paper.grid : paper.surface;
+    context.fillRect(0, 0, width, height);
+    if (limits) {
+      context.fillStyle = paper.surface;
+      context.fillRect(projector.x + limits.x * projector.scale, projector.y + limits.y * projector.scale, limits.w * projector.scale, limits.h * projector.scale);
     }
-    const left = camera.x + currentView.x * camera.scale;
-    const top = camera.y + currentView.y * camera.scale;
-    const w = Math.max(3, currentView.width * camera.scale);
-    const h = Math.max(3, currentView.height * camera.scale);
-    context.fillStyle = '#00a39521';
-    context.strokeStyle = '#007c78';
+    if (area && image) {
+      // À l’échelle où elle a été dessinée, l’image tombe juste sur les pixels ; sinon elle s’étire le temps d’être refaite.
+      const zoom = projector.scale / scale;
+      const left = projector.x + area.x * projector.scale - BLEED * zoom;
+      const top = projector.y + area.y * projector.scale - BLEED * zoom;
+      context.drawImage(image, Math.round(left * ratio) / ratio, Math.round(top * ratio) / ratio, image.width * zoom, image.height * zoom);
+    }
+    const left = projector.x + currentView.x * projector.scale;
+    const top = projector.y + currentView.y * projector.scale;
+    const w = Math.max(6, currentView.width * projector.scale);
+    const h = Math.max(6, currentView.height * projector.scale);
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.rect(left, top, w, h);
+    context.fillStyle = dark ? '#0000004d' : '#2234451c';
+    context.fill('evenodd');
+    context.strokeStyle = dark ? '#9dbbff' : '#2f66e8';
     context.lineWidth = 1.5;
-    context.fillRect(left, top, w, h);
     context.strokeRect(left, top, w, h);
+    if (refresh.current.stale || Math.abs(scale / (projector.scale * ratio) - 1) > 0.02) scheduleRender();
   }
 
   useImperativeHandle(ref, () => ({
@@ -118,9 +157,12 @@ export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (
   }), []);
 
   useEffect(() => {
-    density.current = buildDensity(objects);
-    paint();
-  }, [objects]);
+    scene.current = { objects, shown, background, limits, closed };
+    if (!picture.current) return;
+    refresh.current.stale = true;
+    scheduleRender();
+  }, [background, closed, copies, layers, limits, objects]);
+  useEffect(() => () => window.clearTimeout(refresh.current.timer), []);
 
   useEffect(() => {
     const surface = canvas.current;
@@ -145,8 +187,8 @@ export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (
     const currentView = view.current;
     const surface = canvas.current;
     if (!surface || !currentView || drag.current || event.button !== 0) return;
-    const { width, height } = dimensions.current;
-    const projector = project(currentView, density.current?.bounds, width, height);
+    const projector = camera(picture.current?.area);
+    if (!projector) return;
     const start = pointAt(event, surface);
     const point = worldAt(start, projector);
     const initial = center(currentView);
@@ -189,7 +231,7 @@ export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (
     const { key } = event;
     if (key === 'Home') {
       event.preventDefault();
-      onNavigate(density.current ? center(density.current.bounds) : { x: 0, y: 0 });
+      onNavigate(picture.current?.area ? center(picture.current.area) : { x: 0, y: 0 });
       return;
     }
     if (!['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(key)) return;
@@ -202,11 +244,11 @@ export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (
   }
 
   return (
-    <div className="monapp-minimap" role="group" aria-label="Mini-carte du tableau" aria-describedby={helpId} tabIndex={0} data-testid="board-minimap"
+    <div className="canevif-minimap" role="group" aria-label={t('Mini-carte du tableau')} aria-describedby={helpId} tabIndex={0} data-testid="board-minimap"
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={event => finishPointer(event, true)}
       onPointerCancel={event => finishPointer(event, false)} onLostPointerCapture={event => finishPointer(event, false)} onKeyDown={keyDown}>
       <canvas ref={canvas} aria-hidden="true"/>
-      <span id={helpId} className="monapp-minimap__help">Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Début pour centrer le tableau.</span>
+      <span id={helpId} className="canevif-minimap__help">{t('Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Origine pour centrer le tableau.')}</span>
     </div>
   );
 });

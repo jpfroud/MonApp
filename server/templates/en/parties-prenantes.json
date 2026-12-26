@@ -1,0 +1,25 @@
+{
+ "name": "Stakeholder map",
+ "description": "Place around the project those who decide, those who work on it and those it affects.",
+ "keywords": "stakeholders partners influence circles ecosystem communication",
+ "texts": {
+  "Carte des parties prenantes": "Stakeholder map",
+  "Un post-it par personne ou par service. Plus il est près du centre, plus il pèse sur le projet.": "One note per person or department. The closer to the center, the more weight they carry.",
+  "Autour du projet": "Around the project",
+  "Notre projet": "Our project",
+  "Concernés": "Affected",
+  "Contribuent": "Contribute",
+  "Décident": "Decide",
+  "Direction": "Leaders",
+  "Équipe projet": "Project team",
+  "Usagers": "The public",
+  "Élus": "Elected officials",
+  "Qui": "Who",
+  "Ce qu’ils attendent": "What they expect",
+  "Prochain contact": "Next contact",
+  "Des preuves, un délai, un service": "Evidence, a deadline, a service",
+  "Quand et comment": "When and how",
+  "Qui avons-nous oublié ?": "Who have we forgotten?",
+  "Ceux qui ne viennent jamais aux réunions": "Those who never come to meetings"
+ }
+}

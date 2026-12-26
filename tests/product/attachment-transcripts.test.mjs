@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, request, temporaryDatabase } from './support.mjs';
 
 const videoBytes = Buffer.from('1a45dfa39f4286810142f7810142f2810442f381084282847765626d42878104428581021853806701ffffffffffffff1549a96680', 'hex');
@@ -13,11 +13,11 @@ const cues = [
 ];
 
 async function start(dbPath) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   let app;
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
-    app = createMonAppServer({ dbPath, staticDir: null, secureCookies: false, authRateLimit: false });
+    app = createCanevifServer({ dbPath, staticDir: null, secureCookies: false, authRateLimit: false });
   } finally { Object.assign(process.env, previous); }
   const listening = once(app.server, 'listening');
   app.server.listen(0, '127.0.0.1');
@@ -44,7 +44,7 @@ async function fixture(t, memberNames = []) {
   const ownerScope = await scope(owner);
   function send(path, { actor = owner, pin = actor?.id, method = 'GET', headers = {}, body } = {}) {
     return fetch(`${app.url}${path}`, {
-      method, body, headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }), ...headers },
+      method, body, headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }), ...headers },
       signal: AbortSignal.timeout(5_000),
     });
   }
@@ -52,19 +52,19 @@ async function fixture(t, memberNames = []) {
   function captions(file, { actor = owner, draftScope = ownerScope, pin = actor?.id, method = 'GET', body,
     match = `"${file.version}"`, target = board } = {}) {
     return send(transcriptPath(file, target), { actor, pin, method, headers: method === 'GET' ? {} : {
-      ...(draftScope && { 'X-MonApp-Draft-Scope': draftScope }), ...(match && { 'If-Match': match }), 'Content-Type': 'application/json',
+      ...(draftScope && { 'X-Canevif-Draft-Scope': draftScope }), ...(match && { 'If-Match': match }), 'Content-Type': 'application/json',
     }, body: body === undefined ? undefined : JSON.stringify(body) });
   }
   async function upload(name, bytes = videoBytes) {
     const { data } = await response(send(`${board}/attachments/${randomUUID()}`, { method: 'PUT', body: bytes, headers: {
-      'X-MonApp-Draft-Scope': ownerScope, 'X-MonApp-File-Name': encodeURIComponent(name),
+      'X-Canevif-Draft-Scope': ownerScope, 'X-Canevif-File-Name': encodeURIComponent(name),
       'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
     } }), 201);
     return data.file;
   }
   async function changeFile(file, restore = false) {
     const { data } = await response(send(`${board}/attachments/${file.id}`, { method: restore ? 'PATCH' : 'DELETE', headers: {
-      'X-MonApp-Draft-Scope': ownerScope, 'If-Match': `"${file.version}"`, ...(restore && { 'Content-Type': 'application/json' }),
+      'X-Canevif-Draft-Scope': ownerScope, 'If-Match': `"${file.version}"`, ...(restore && { 'Content-Type': 'application/json' }),
     }, body: restore ? JSON.stringify({ action: 'restore' }) : undefined }), 200);
     return data.file;
   }

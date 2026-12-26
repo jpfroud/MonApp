@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { register, selectFromSearch, sharingView } from './support.mjs';
 
 async function createBoard(page, name, objects) {
   const created = await page.request.post(objects ? '/api/boards/import' : '/api/boards', { data: { name, ...(objects && { objects }) } });
@@ -24,14 +24,15 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await page.locator('#share-board').click();
     const share = page.getByRole('dialog');
     await share.getByLabel('Adresse e-mail').fill(email);
-    await share.getByLabel('Rôle').selectOption('viewer');
-    await share.getByRole('button', { name: 'Donner accès' }).click();
+    await share.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
+    await share.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(share, 'people');
     await expect(share.getByText(email)).toBeVisible();
-    await share.getByRole('button', { name: 'Terminé' }).click();
-    await page.locator('.outline-list').getByRole('button', { name: 'Décision à relire Note', exact: true }).click();
-    await page.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
+    await selectFromSearch(page, 'Décision à relire Note');
+    await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
 
-    const editor = page.getByRole('textbox', { name: 'Commentaire' });
+    const editor = page.getByRole('textbox', { name: 'Commentaire', exact: true });
     await editor.fill('Relire avec @emi');
     const suggestions = page.getByRole('listbox', { name: 'Suggestions de mention' });
     await expect(suggestions.getByRole('option', { name: 'Émilie Leroy' })).toHaveAttribute('aria-selected', 'true');
@@ -42,12 +43,17 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await editor.press('a');
     await expect(editor).toHaveValue('aRelire avec @Émilie Leroy ');
     await editor.press('Backspace');
-    await page.getByRole('button', { name: 'Publier', exact: true }).click();
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
 
     expect(new URL(reader.url()).searchParams.get('board')).toBe(earlierBoard);
-    const activity = reader.getByRole('button', { name: /^Activité/ });
-    await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
-    await activity.click();
+    const account = reader.getByRole('button', { name: /^Mon compte/ });
+    const openActivity = async unread => {
+      await account.click();
+      await reader.getByRole('menu', { name: 'Mon compte', exact: true })
+        .getByRole('menuitem', { name: `Activité${unread}`, exact: true }).click();
+    };
+    await expect(account).toHaveAccessibleName('Mon compte (1 notification non lue)');
+    await openActivity(' (1 notification non lue)');
     const inbox = reader.getByRole('dialog', { name: 'Activité' });
     await inbox.getByRole('button', { name: 'Non lues', exact: true }).click();
     await inbox.getByRole('button', { name: /Camille Loiseau vous a mentionné/ }).click();
@@ -56,21 +62,21 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await expect(linked).toContainText('Relire avec @Émilie Leroy');
     await expect(linked).toBeFocused();
     expect(new URL(reader.url()).hash).toMatch(/^#comment=[a-f0-9-]+$/);
-    await expect(activity).toHaveAccessibleName('Activité');
+    await expect(account).toHaveAccessibleName('Mon compte');
 
-    await activity.click();
+    await openActivity('');
     await inbox.getByRole('button', { name: /Marquer comme non lue/ }).click();
-    await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
+    await expect(account).toHaveAccessibleName('Mon compte (1 notification non lue)');
     await reader.reload();
     await expect(linked).toContainText('Relire avec @Émilie Leroy');
-    await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
+    await expect(account).toHaveAccessibleName('Mon compte (1 notification non lue)');
 
     await editor.fill('@tabl');
     await expect(suggestions.getByRole('option', { name: /@tableau/ })).toBeVisible();
     await editor.press('Enter');
-    await page.getByRole('button', { name: 'Publier', exact: true }).click();
-    await expect(activity).toHaveAccessibleName('Activité (2 notifications non lues)');
-    await activity.click();
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
+    await expect(account).toHaveAccessibleName('Mon compte (2 notifications non lues)');
+    await openActivity(' (2 notifications non lues)');
     await expect(inbox.getByRole('button', { name: /Camille Loiseau a mentionné le tableau/ })).toBeVisible();
   } finally { await guest.close(); }
 });

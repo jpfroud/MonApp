@@ -1,7 +1,7 @@
 import { validateCardDependencyArchive } from './card-dependencies.mjs';
 import { frameHierarchyLimits } from './frame-hierarchy.mjs';
 import { normalizeMindMapArchive } from './mind-map.mjs';
-import { canBePrototypeHotspot } from './prototype-targets.mjs';
+import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from './prototype-targets.mjs';
 import { boardObjectInput, detachVideoAttachment, isRecord, RequestError, stripCardAssignee } from './validation.mjs';
 
 const lineTypes = new Set(['line', 'arrow', 'connector']);
@@ -58,7 +58,8 @@ function removeLinesWithUnpublishedAnchors(branch) {
 }
 
 function portableFrameObject(source, branch, frameId) {
-  const { url, linkUrl, groupId, fromId, toId, ...fields } = detachVideoAttachment(stripCardAssignee(source));
+  const scoped = detachUnavailablePrototypeBranch(source, id => branch.get(id));
+  const { url, linkUrl, groupId, fromId, toId, ...fields } = detachVideoAttachment(stripCardAssignee(scoped));
   if (fields.id === frameId) delete fields.frameParentId;
   if (fields.type === 'image' && typeof url === 'string' && inlineImage.test(url)) fields.url = url;
   if (lineTypes.has(fields.type)) {

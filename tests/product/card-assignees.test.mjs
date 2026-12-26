@@ -25,7 +25,7 @@ test('board assignees are optional validated UUIDs and are stripped from clipboa
   for (const encoded of transfers.values()) assert.ok(!encoded.includes('cardAssigneeId'));
   assert.deepEqual(readSelection(data, ''), [card]);
   transfers.clear();
-  assert.deepEqual(readSelection(data, `MonApp/1\n${JSON.stringify([{ ...card, cardAssigneeId: 'legacy-value' }])}`), [card]);
+  assert.deepEqual(readSelection(data, `Canevif/1\n${JSON.stringify([{ ...card, cardAssigneeId: 'legacy-value' }])}`), [card]);
   const [copied] = copyObjects([assigned]);
   assert.equal(copied.cardPriority, card.cardPriority);
   assert.ok(!Object.hasOwn(copied, 'cardAssigneeId'));

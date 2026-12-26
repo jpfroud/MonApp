@@ -7,9 +7,9 @@
 .board-group-grants > summary {
   width: fit-content;
   max-width: 100%;
-  color: var(--ink);
+  color: #405d6e;
   font-size: .88rem;
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
 }
 

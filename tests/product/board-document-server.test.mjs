@@ -9,7 +9,7 @@ const documentObject = (id, text, fields = {}) => ({ id, type: 'document', x: 20
 const documentText = (title, text = '') => encodeBoardDocument({ title, blocks: [{ id: 'interneSaphir', kind: 'paragraph', text }] });
 const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
 const compare = (objectId, expectedText, text) => ({ ...update(objectId, { text }), expectedText });
-const noncanonical = 'monapp-document/1\n{"blocks":[],"title":"Ordre refusé"}';
+const noncanonical = 'canevif/document\n{"blocks":[],"title":"Ordre refusé"}';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -169,10 +169,10 @@ test('FTS indexes author-visible document strings across ACL, private copy and v
       assert.deepEqual(ownerHits.map(hit => hit.boardId).sort(), [board.id, copyId].sort());
       const readerHits = await f.search(f.reader, term);
       assert.deepEqual(readerHits.map(hit => [hit.boardId, hit.kind, hit.sourceId]), [[board.id, 'object', source.id]]);
-      assert.doesNotMatch(readerHits[0].excerpt, /monapp-document|interneSaphir|checked/u);
+      assert.doesNotMatch(readerHits[0].excerpt, /canevif-document|interneSaphir|checked/u);
     }
     assert.deepEqual(await f.search(f.outsider, 'mesange'), []);
-    for (const term of ['monapp', 'interneSaphir', 'paragraph', 'checklist', 'title', 'checked', 'true']) {
+    for (const term of ['canevif', 'interneSaphir', 'paragraph', 'checklist', 'title', 'checked', 'true']) {
       assert.deepEqual(await f.search(f.owner, term), []);
     }
   }

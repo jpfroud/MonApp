@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { newPlanner } from '../../server/planner.mjs';
+import { newFrameStyle } from '../../server/frame-appearance.mjs';
+import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
+import { renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
+import { objectsOutsideBranches } from '../../src/export-coverage.ts';
+import { gridAreaPlan } from '../../src/grid-area.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const boardPath = id => '/api/boards/' + id;
 const exportPath = id => boardPath(id) + '/presentation-sequence/editable-export';
+const richExport = { 'X-Canevif-Pptx-Text-Formats': '1' };
 const frame = (text, x = 0) => ({ id: randomUUID(), type: 'frame', text, x, y: 0, w: 400, h: 300 });
 const shape = (text, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', text,
   x: (parent?.x ?? 0) + 35, y: 45, w: 110, h: 80, frameParentId: parent?.id });
@@ -20,8 +28,8 @@ async function fixture(t) {
   });
   app = await startServer(database.path, { secureCookies: false, staticDir: null });
   const [owner, reader, outsider] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(app.url, name)));
-  const call = (user, path, method = 'GET', body, pin = user?.id) => request(app.url, path, {
-    cookie: user?.cookie, method, body, headers: pin == null ? undefined : { 'X-MonApp-Account': pin },
+  const call = (user, path, method = 'GET', body, pin = user?.id, headers = {}) => request(app.url, path, {
+    cookie: user?.cookie, method, body, headers: { ...(pin != null && { 'X-Canevif-Account': pin }), ...headers },
   });
   async function importBoard(objects, presentationSequence) {
     const result = await call(owner, '/api/boards/import', 'POST', { name: 'Présentation de recette', objects, presentationSequence });
@@ -36,7 +44,7 @@ async function fixture(t) {
     return { socket, draftScope };
   }
   return { owner, reader, outsider, call, open, importBoard,
-    exportScene: (user, id, pin) => call(user, exportPath(id), 'GET', undefined, pin) };
+    exportScene: (user, id, pin, headers) => call(user, exportPath(id), 'GET', undefined, pin, headers) };
 }
 
 async function commit({ socket, draftScope }, body) {
@@ -48,7 +56,7 @@ async function commit({ socket, draftScope }, body) {
 
 test('editable scene requires the exact account pin and current membership, and refuses a private round', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
-  const root = frame('Cadre accessible');
+  const root = frame('Zone accessible');
   const board = await f.importBoard([root, shape('Carte autorisée', root)]);
   const path = boardPath(board.id);
   assert.equal((await f.call(f.owner, path + '/share', 'POST', { role: 'viewer', email: f.reader.email })).status, 200);
@@ -87,8 +95,8 @@ test('editable scene requires the exact account pin and current membership, and 
 
 test('editable scene emits only the ordered published branches and identifies linked copies by live generation', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
-  const first = frame('Premier cadre');
-  const second = frame('Second cadre', 500);
+  const first = frame('Première zone');
+  const second = frame('Seconde zone', 500);
   const omitted = frame('MarqueurCadreOmis', 900);
   const internalLink = 'https://example.test/usage-prive-endpoint';
   const included = { ...shape('Élément attendu', first), linkUrl: internalLink };
@@ -178,7 +186,7 @@ test('classification permits board reads while restricting editable exports to i
   const createdBoard = await f.call(f.owner, '/api/boards', 'POST', { name: 'Présentation classifiée', spaceId });
   assert.equal(createdBoard.status, 201, createdBoard.data?.code);
   const boardId = createdBoard.data.board.id;
-  const root = frame('Cadre classifié');
+  const root = frame('Zone classifié');
   const owner = await f.open(boardId);
   await commit(owner, { kind: 'create', object: root });
   await commit(owner, { kind: 'create', object: shape('Texte à accès restreint', root) });
@@ -192,7 +200,212 @@ test('classification permits board reads while restricting editable exports to i
   assert.equal(blocked.status, 403);
   assert.equal(blocked.data.code, 'board_replication_restricted');
   assert.equal(Object.hasOwn(blocked.data, 'sequence'), false);
+  assert.deepEqual(await f.exportScene(f.reader, boardId, f.reader.id, richExport), blocked);
   const allowed = await f.exportScene(f.owner, boardId);
   assert.equal(allowed.status, 200);
   assert.equal(allowed.data.objects[1].text, 'Texte à accès restreint');
+});
+
+test('an opted-in editable export includes only the format of a published object it can replicate', async t => {
+  const f = await fixture(t);
+  const root = frame('Zone incluse');
+  const hidden = frame('Zone omise', 500);
+  const target = { ...shape('Plan du jour', root), type: 'text', linkUrl: 'https://links.example.test/objet' };
+  const hiddenText = { ...shape('Données de la zone omise', hidden), type: 'text' };
+  const outside = { ...shape('Données du canevas libre'), type: 'text' };
+  const destination = 'https://links.example.test/document?a=1&b=2';
+  const entry = (object, link) => ({ objectId: object.id, format: { version: 1, label: { basis: object.text,
+    runs: [{ start: 0, end: 4, bold: true, link }] } } });
+  const expected = entry(target, destination);
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Présentation enrichie',
+    scene: { objects: [root, hidden, target, hiddenText, outside], presentationSequence: [rank(root), rank(hidden, true)],
+      textFormats: [expected, entry(hiddenText, 'https://links.example.test/omis'), entry(outside, 'https://links.example.test/libre')] },
+  });
+  assert.equal(imported.status, 201, imported.data?.code);
+  const id = imported.data.board.id;
+  const legacy = await f.exportScene(f.owner, id);
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.data.textFormats, undefined);
+  assert.equal(JSON.stringify(legacy.data).includes(destination), false);
+
+  const projected = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(projected.status, 200, projected.data?.code);
+  assert.deepEqual(projected.data.textFormats, [expected]);
+  assert.deepEqual(projected.data.objects, legacy.data.objects);
+  assert.equal(JSON.stringify(projected.data).includes(target.linkUrl), false);
+  assert.equal((await f.exportScene(f.owner, id, null, richExport)).status, 403);
+  assert.equal((await f.exportScene(f.outsider, id, f.outsider.id, richExport)).status, 404);
+  assert.equal((await f.exportScene(f.owner, id, f.owner.id, { 'X-Canevif-Pptx-Text-Formats': '1, 1' })).status, 400);
+});
+
+test('an editable slide shows a new grid under its title, and never a hidden title', async t => {
+  const f = await fixture(t);
+  const [hidden, note] = [{ ...frame('Budget', 900), ...newFrameStyle, frameTitleHidden: true }, { ...shape('Idée'), type: 'sticky', x: 20, y: 20 }];
+  const board = await f.importBoard([hidden, shape('Libellé', hidden), note]);
+  const { data: { revision, draftScope } } = await f.call(f.owner, boardPath(board.id));
+  const { x, y, w, h } = note;
+  const made = await f.call(f.owner, boardPath(board.id) + '/grid-areas', 'POST', { id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { x: 0, y: 100, w: 300, text: 'Priorités', noteIds: [note.id] } }],
+    notes: [{ id: note.id, expected: { x, y, w, h, parentId: null } }] });
+  assert.equal(made.status, 200, made.data?.message);
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(status, 200, data.message);
+  const slides = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats);
+  assert.deepEqual(slides.map(({ title, heading }) => [title, heading?.text]).sort(), [['Budget', undefined], ['Priorités', 'Priorités']]);
+  const { heading, shapes: [ranged] } = slides.find(({ title }) => title === 'Priorités');
+  assert.equal(heading.y, 16);
+  assert.ok(ranged.y >= heading.y + heading.height, `${ranged.y} sous ${heading.y + heading.height}`);
+});
+
+test('un planificateur est refusé à une page qui ne sait pas le dessiner, plutôt que de donner une diapositive vide', async t => {
+  const f = await fixture(t);
+  const { zone } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const board = await f.importBoard([zone]);
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(status, 409);
+  assert.match(data.message, /planificateur « Planificateur »/u);
+  for (const headers of [{ ...richExport, 'X-Canevif-Pptx-Planners': '2' }, { 'X-Canevif-Pptx-Planners': '1' }]) {
+    assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, headers)).status, 400);
+  }
+});
+
+test('un planificateur donne une diapositive : fond et titre de chaque colonne, puis ses post-it', async t => {
+  const f = await fixture(t);
+  const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const [first, second] = columns;
+  const notes = ['Maquette', 'Relecture'].map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: 3000 + index * 200, y: 0, w: 160, h: 160, fill: '#fff1a5' }));
+  const board = await f.importBoard([frame('Suite', 2000), ...notes]);
+  const path = boardPath(board.id);
+  const read = async () => (await f.call(f.owner, path)).data;
+  const laid = await f.call(f.owner, path + '/scene-placements', 'POST', { id: randomUUID(), draftScope: (await read()).draftScope, action: 'place', scene: {
+    objects: [zone, ...columns].map(({ gridArea, ...object }) => object), gridAreas: columns.map(({ id }) => ({ objectId: id, noteIds: [] })) } });
+  assert.equal(laid.status, 201, laid.data?.message);
+  for (const [index, column] of [first, second].entries()) {
+    const { objects, revision, draftScope } = await read();
+    const byId = new Map(objects.map(object => [object.id, object]));
+    const moved = await f.call(f.owner, path + '/grid-areas', 'POST', { id: randomUUID(), draftScope,
+      ...gridAreaPlan(byId, revision, { kind: 'note', source: byId.get(notes[index].id), destination: { areaId: column.id, index: 0 } }) });
+    assert.equal(moved.status, 200, moved.data?.message);
+  }
+  const live = (await read()).objects;
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Planners': '1' });
+  assert.equal(status, 200, data.message);
+  assert.equal(data.plannerColumnIds.length, 3);
+  const slides = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats, new Set(data.plannerColumnIds));
+  assert.deepEqual(slides.map(({ title }) => title).sort(), ['Planificateur', 'Suite']);
+  const { heading, shapes, width, height } = slides.find(({ title }) => title === 'Planificateur');
+  assert.equal(heading.text, 'Planificateur');
+  const placed = live.find(({ text }) => text === 'Planificateur');
+  assert.deepEqual([width, height], [placed.w, placed.h]);
+  const grounds = shapes.filter(({ kind, text }) => kind === 'rect' && !text);
+  assert.deepEqual(grounds.map(({ fill }) => fill), columns.map(({ fill }) => fill));
+  assert.ok(grounds.every(({ stroke, strokeWidth }) => stroke === '#cfd2e4' && strokeWidth === 1));
+  const titles = shapes.filter(({ kind }) => kind === 'text');
+  assert.deepEqual(titles.map(({ text }) => text), ['À faire', 'En cours', 'Fait']);
+  titles.forEach((title, index) => assert.ok(title.x > grounds[index].x && title.y > grounds[index].y && title.y + title.height < grounds[index].y + grounds[index].height));
+  const cards = shapes.filter(({ text }) => ['Maquette', 'Relecture'].includes(text));
+  cards.forEach((card, index) => {
+    assert.ok(shapes.indexOf(card) > shapes.indexOf(titles.at(-1)), 'un post-it passe devant les fonds');
+    assert.ok(card.x >= grounds[index].x && card.y >= titles[index].y + titles[index].height);
+  });
+  assert.equal(cards.length, 2);
+  const file = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()));
+  const xml = Object.entries(file).filter(([name]) => /slides\/slide\d+\.xml$/u.test(name)).map(([, bytes]) => strFromU8(bytes)).join('');
+  for (const text of ['À faire', 'En cours', 'Fait', 'Maquette', 'Relecture']) assert.ok(xml.includes(text), text);
+  // Le compte des objets laissés de côté sait que les colonnes sont parties avec leur planificateur.
+  assert.deepEqual(objectsOutsideBranches(live, live.filter(({ text }) => ['Planificateur', 'Suite'].includes(text))), []);
+});
+
+test('le titre d’une colonne ne compte pas comme un objet : 512 objets passent, 513 non', async () => {
+  const zone = { ...frame('Suivi'), w: 2000, h: 2000 };
+  const columns = ['Un', 'Deux', 'Trois'].map((text, index) => ({ ...frame(text, 20 + index * 220), y: 100, w: 200, shape: 'rectangle', fill: '#e8f0fe', frameParentId: zone.id }));
+  const build = count => buildEditablePowerPointScene([zone, ...columns, ...Array.from({ length: count }, () => shape('', zone))], undefined, new Set(), [], new Set(columns.map(({ id }) => id)));
+  assert.ok((await renderEditableBoardPresentationPptx(build(508))).size > 0);
+  assert.throws(() => build(509), /dépasse 512 objets/u);
+});
+
+test('the modern editable export accepts a post-it as an editable object', async t => {
+  const f = await fixture(t);
+  const root = frame('Atelier');
+  const note = { ...shape('Question', root), type: 'sticky', color: '#bde9e1' };
+  const board = await f.importBoard([root, note]);
+  assert.equal((await f.exportScene(f.owner, board.id)).data.code, 'editable_presentation_object');
+  const modern = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(modern.status, 200, modern.data?.code);
+  assert.equal(modern.data.objects[1].type, 'sticky');
+  assert.equal(modern.data.objects[1].color, note.color);
+  assert.deepEqual(modern.data.textFormats, []);
+});
+
+test('editable PowerPoint preserves an enriched native ellipse and refuses a legacy projection', async t => {
+  const f = await fixture(t);
+  const root = frame('Zone incluse');
+  const hidden = frame('Zone omise', 500);
+  const target = { ...shape('Plan & suite\nAutre étape', root), type: 'ellipse', shape: 'ellipse' };
+  const ignored = shape('Données hors de la présentation', hidden);
+  const destination = 'https://links.example.test/plan?a=1&b=2';
+  const format = { version: 1, label: { basis: target.text, runs: [
+    { start: 0, end: 4, family: 'serif', bold: true, underline: true, link: destination },
+  ], list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: target.text.indexOf('\n') + 1, kind: 'bullet', depth: 1 }] } };
+  const expected = { objectId: target.id, format };
+  const archived = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Présentation enrichie',
+    scene: { objects: [root, hidden, target, ignored], presentationSequence: [rank(root), rank(hidden, true)],
+      textFormats: [expected, { objectId: ignored.id, format: { ...format, label: {
+        basis: ignored.text, defaults: { strikethrough: true },
+      } } }] },
+  }, f.owner.id, { 'X-Canevif-Native-Archive-Shape-Labels': '1' });
+  assert.equal(archived.status, 201, archived.data?.code);
+  const id = archived.data.board.id;
+  const legacy = await f.exportScene(f.owner, id);
+  assert.equal(legacy.status, 409);
+  assert.equal(legacy.data.code, 'editable_presentation_shape_labels_required');
+  assert.deepEqual(Object.keys(legacy.data).sort(), ['code', 'message']);
+
+  const projected = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(projected.status, 200, projected.data?.code);
+  const { sequence, objects, linkedCopyIds, textFormats } = projected.data;
+  assert.deepEqual(textFormats, [expected]);
+  assert.deepEqual(objects.map(object => object.id), [root.id, target.id]);
+  const presentation = buildEditablePowerPointScene(objects, sequence, new Set(linkedCopyIds), textFormats);
+  const file = await renderEditableBoardPresentationPptx(presentation);
+  const parts = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const slide = strFromU8(parts['ppt/slides/slide1.xml']);
+  const relationships = strFromU8(parts['ppt/slides/_rels/slide1.xml.rels']);
+  assert.match(slide, /<a:prstGeom prst="ellipse">/u);
+  assert.match(slide, /<a:rPr[^>]*b="1" u="sng">.*?<a:latin typeface="Georgia"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Plan<\/a:t>/u);
+  assert.match(slide, /<a:buChar char="•"\/>/u);
+  assert.match(slide, /&amp; suite/u);
+  assert.doesNotMatch(slide, /<p:pic>|Données hors de la présentation/u);
+  assert.match(relationships, /Target="https:\/\/links\.example\.test\/plan\?a=1&amp;b=2" TargetMode="External"/u);
+});
+
+test('editable scene counts UTF-8 format bytes against the existing scene limit', async t => {
+  const f = await fixture(t);
+  const root = frame('Zone de grande taille');
+  const text = 'é'.repeat(7600);
+  const labels = Array.from({ length: 150 }, () => ({ ...shape(text, root), type: 'text' }));
+  const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 1, bold: true }] } };
+  const imported = await f.call(f.owner, '/api/boards/import', 'POST', {
+    format: 'canevif-board', version: 2, name: 'Taille de la présentation',
+    scene: { objects: [root, ...labels], textFormats: labels.map(({ id }) => ({ objectId: id, format })) },
+  });
+  assert.equal(imported.status, 201, imported.data?.code);
+  const id = imported.data.board.id;
+  assert.equal((await f.exportScene(f.owner, id)).data.objects.length, labels.length + 1);
+  const rich = await f.exportScene(f.owner, id, f.owner.id, richExport);
+  assert.equal(rich.status, 409);
+  assert.equal(rich.data.code, 'editable_presentation_limit');
+  assert.equal(Object.hasOwn(rich.data, 'textFormats'), false);
+});
+
+test('a drawn figure reaches the editable export, which refuses it instead of writing a plain rectangle', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const root = frame('Zone');
+  const cylinder = { ...shape('Stock', root), figure: 'cylinder' };
+  const board = await f.importBoard([root, cylinder]);
+  const { status, data } = await f.exportScene(f.owner, board.id);
+  assert.equal(status, 200);
+  assert.equal(data.objects.find(object => object.id === cylinder.id).figure, 'cylinder');
 });

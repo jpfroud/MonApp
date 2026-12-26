@@ -1,0 +1,3 @@
+.kind-chip { order: 1; display: flex; max-width: 100%; box-sizing: border-box; margin: 0; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; padding: 8px 15px; border-radius: 11px; background: #1b2831; color: #d5e0e8; font-size: 13px; line-height: 1.45; }
+.kind-chip strong { color: #fff; font-size: 14px; }
+.kind-chip kbd { display: inline-block; min-width: 21px; padding: 0 5px; border: 1px solid #566b79; border-radius: 5px; background: none; box-shadow: none; color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; }

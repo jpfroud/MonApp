@@ -30,7 +30,7 @@ Le parcours est testable à partir d’un dessin synthétique contenant un PNG l
 ## Phase 4 — Vérifications transversales
 
 - [x] T010 Exécuter [quickstart.md](quickstart.md) et conserver les résultats par moteur pour l’import Visio individuel, le lot et PowerPoint.
-- [ ] T011 Faire relire l’implémentation et ses preuves en indépendant, vérifier la [checklist](checklists/requirements.md) et consigner les limites réelles de la recette dans `docs/quality/product-recipe.md`.
+- [ ] T011 Faire relire l’implémentation et ses preuves en indépendant, vérifier la [checklist](checklists/requirements.md) et consigner les limites réelles de la recette dans `docs/interne/journal-des-essais.md`.
 
 ## Dépendances et ordre d’exécution
 
@@ -48,7 +48,7 @@ Faire passer le témoin individuel en conservant les rejets existants, puis vér
 - [x] T012 Ajouter les témoins synthétiques baseline, avec orientation 6 et miroir, et écrire les régressions avant le code. Couvrir les erreurs de type, relation, troncature et EXIF, les plafonds, l’omission progressive et la cible répétée.
 - [x] T013 Vérifier les marqueurs et dimensions JPEG et lire l’orientation EXIF primaire sans dépendance. Préserver la validation PNG. Réutiliser le budget cumulé, le cache et la conversion des images du tableau.
 - [x] T014 Étendre les parcours existants par type de partie. La recette vérifie aperçu, orientation, création, rechargement, blocage du lot et absence de publication pendant la préparation.
-- [x] T015 Conserver les 10 tests Node et les 30 cas navigateur réussis, répartis entre Chromium, Firefox et WebKit, avec les régressions PNG et PowerPoint. La relecture confirme que les profils JPEG omis sont filtrés avant le décodage. [Recette](../../docs/quality/product-recipe.md#import-des-pages-visio) · [Rapports navigateur](../../.local/jpeg-navigateurs-ec016ef88470/resume.json) · [Node](../../.local/visio-jpeg-regressions-node.log)
+- [x] T015 Conserver les 10 tests Node et les 30 cas navigateur réussis, répartis entre Chromium, Firefox et WebKit, avec les régressions PNG et PowerPoint. La relecture confirme que les profils JPEG omis sont filtrés avant le décodage. [Recette](../../docs/interne/journal-des-essais.md#import-des-pages-visio) · [Rapports navigateur](../../.local/jpeg-navigateurs-ec016ef88470/resume.json) · [Node](../../.local/visio-jpeg-regressions-node.log)
 
 ## Extension JPEG progressif
 

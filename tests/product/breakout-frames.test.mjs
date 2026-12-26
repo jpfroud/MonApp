@@ -23,6 +23,7 @@ function fixture(schedule = callback => callback()) {
       if (rights.scope !== scope || client.draftScope !== scope) throw new RequestError(403, 'write_scope_changed', 'Portée périmée.');
       return rights.role;
     },
+    canFacilitate(boardId, userId) { return boards.get(boardId).members.get(userId)?.role === 'owner'; },
     readDeck(boardId) { return [...boards.get(boardId).frames].map(([id, generation]) => ({ id, generation })); },
     isLiveRootFrame(boardId, id, generation) { return boards.get(boardId).frames.get(id) === generation; },
   }, { schedule });
@@ -232,7 +233,7 @@ test('breakout bounds messages, room and participant counts, and permits leaving
   assert.throws(() => controller.handle(owner, { type: 'breakout-start' }, 100_000, 1000), { code: 'breakout_invalid' });
   assert.throws(() => command(owner, 'breakout-start', { rooms: [{ frameId: frames[0], name: 'Unique' }], assignments: [] }), { code: 'breakout_invalid' });
   assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, roomDefinitions[0]], assignments: [] }), { code: 'breakout_invalid' });
-  assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, { frameId: 'stale', name: 'Cadre perdu' }], assignments: [] }),
+  assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, { frameId: 'stale', name: 'Zone perdu' }], assignments: [] }),
     { code: 'breakout_frame_unavailable' });
   const editors = Array.from({ length: 301 }, (_, index) => room.addUser(`editor-${index}`, 'editor'));
   const assignments = editors.map(client => ({ userId: client.session.user.id, frameId: frames[0] }));

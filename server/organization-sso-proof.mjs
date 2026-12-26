@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 
 const fingerprintPattern = /^[0-9a-f]{64}$/u;
@@ -17,12 +18,12 @@ export function organizationSsoProfileFingerprint({ publicOrigin, issuer, client
   const origin = organizationSsoHttpsUrl(publicOrigin);
   if (!origin || origin.pathname !== '/' || !organizationSsoHttpsUrl(issuer)
     || typeof clientId !== 'string' || !clientIdPattern.test(clientId) || !clientId.trim()) return null;
-  return fingerprint(['monapp.organization-sso.profile.v1', origin.origin, issuer, clientId]);
+  return fingerprint([`${sealedName}.organization-sso.profile.v1`, origin.origin, issuer, clientId]);
 }
 
 export function organizationSsoSubjectFingerprint(issuer, subject) {
   if (!organizationSsoHttpsUrl(issuer) || typeof subject !== 'string' || !subjectPattern.test(subject)) return null;
-  return fingerprint(['monapp.organization-sso.subject.v1', issuer, subject]);
+  return fingerprint([`${sealedName}.organization-sso.subject.v1`, issuer, subject]);
 }
 
 function fingerprint(parts) {

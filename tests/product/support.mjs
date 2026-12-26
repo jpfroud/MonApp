@@ -4,11 +4,13 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 
 export async function temporaryDatabase() {
+  // Le vrai service PostgreSQL à la place d’un fichier : tests/postgres/served.sh.
+  if (process.env.CANEVIF_TEST_SERVED) return (await import('../postgres/served.mjs')).servedDatabase();
   const parent = await realpath(tmpdir());
-  const directory = await realpath(await mkdtemp(join(parent, 'monapp-test-')));
+  const directory = await realpath(await mkdtemp(join(parent, 'canevif-test-')));
   return {
     path: join(directory, 'board.sqlite'),
     async close() {
@@ -19,10 +21,13 @@ export async function temporaryDatabase() {
 }
 
 export async function startServer(dbPath, options = {}) {
-  const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
+  const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });
+  // Comme au démarrage du produit : les postes d’une base PostgreSQL ouvrent avant la première personne.
+  await app.desksReady;
+  await app.relay?.listen();
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close, server: app.server };
 }
 
 export async function request(url, path, { cookie, method = 'GET', body, headers: extraHeaders } = {}) {
@@ -53,11 +58,18 @@ export async function account(url, name, { headers } = {}) {
   return { ...response.data.user, cookie: response.cookie };
 }
 
-export function connectBoard(url, boardId, cookie, query = []) {
+/** Le propriétaire donne le rôle d’animateur à une personne qui modifie déjà le tableau, ou le lui retire. */
+export async function designate(url, boardId, owner, person, facilitator = true) {
+  const { status, data } = await request(url, `/api/boards/${encodeURIComponent(boardId)}/facilitators/${encodeURIComponent(person.id)}`, {
+    cookie: owner.cookie, method: 'PUT', headers: { 'X-Canevif-Account': owner.id }, body: { facilitator } });
+  if (status !== 200) throw new Error(`Rôle d’animateur non enregistré : ${status} ${data?.code}`);
+}
+
+export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   const endpoint = new URL(`${url.replace(/^http/, 'ws')}/api/boards/${boardId}/live`);
   for (const [name, value] of query) endpoint.searchParams.append(name, value);
   const socket = new WebSocket(endpoint, {
-    headers: { Cookie: cookie, Origin: url },
+    headers: { Cookie: cookie, Origin: url, ...headers },
   });
   const inbox = [];
   const events = new EventEmitter();
@@ -72,26 +84,34 @@ export function connectBoard(url, boardId, cookie, query = []) {
   });
   const open = once(socket, 'open');
   socket.on('error', () => {});
+  let ended = '';
+  socket.on('close', (code, reason) => { ended = ` : liaison fermée, ${code} ${reason}`; });
+  /** Prochain message reçu après cet appel. */
+  const fresh = (predicate, timeout = 4000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      events.off('message', receive);
+      reject(new Error(`WebSocket message timed out${ended}`));
+    }, timeout);
+    function receive(message) {
+      if (!predicate(message)) return;
+      clearTimeout(timer);
+      events.off('message', receive);
+      resolve(message);
+    }
+    events.on('message', receive);
+  });
   return {
     socket,
     open,
+    fresh,
     send(message) { socket.send(JSON.stringify(message)); },
-    async next(predicate, timeout = 4000) {
-      const existing = inbox.find(predicate);
-      if (existing) return existing;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          events.off('message', receive);
-          reject(new Error('WebSocket message timed out'));
-        }, timeout);
-        function receive(message) {
-          if (!predicate(message)) return;
-          clearTimeout(timer);
-          events.off('message', receive);
-          resolve(message);
-        }
-        events.on('message', receive);
-      });
+    /** Un message déjà reçu convient : deux refus de suite se distinguent avec `answer`. */
+    async next(predicate, timeout) { return inbox.find(predicate) ?? fresh(predicate, timeout); },
+    /** Envoie une commande et attend sa réponse, un refus par défaut. */
+    answer(message, predicate = ({ type }) => type === 'error') {
+      const reply = fresh(predicate);
+      socket.send(JSON.stringify(message));
+      return reply;
     },
     async close() {
       if (socket.readyState === WebSocket.CLOSED) return;

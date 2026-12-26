@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const viewName = 'Table des cartes';
 const card = (text, fields) => ({ id: randomUUID(), type: 'card', x: 40, y: 60, w: 228, h: 125, text, ...fields });
@@ -29,6 +29,7 @@ async function openTable(page, boardId) {
     await expect(page.locator('#connection-status')).toContainText('En direct');
   }
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await page.getByRole('button', { name: viewName, exact: true }).click();
   const view = page.getByRole('dialog', { name: viewName, exact: true });
   await expect(cards(view)).toBeVisible();
@@ -40,7 +41,7 @@ async function saveCell(view) {
   await expect(view.getByRole('status').filter({ hasText: 'Cellule enregistrée.' })).toHaveCount(1);
 }
 
-test('the card table shares edits, summarizes filtered cards and exports a safe CSV', async ({ page, browser, baseURL }) => {
+test('the card table shares edits, summarizes filtered cards and exports a safe CSV', async ({ page, browser, baseURL, browserName }) => {
   const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
   try {
     const [editor, reader] = await Promise.all(contexts.map(context => context.newPage()));
@@ -98,7 +99,7 @@ test('the card table shares edits, summarizes filtered cards and exports a safe 
 
     await writeView.getByRole('button', { name: `Afficher ${changedTitle} sur le canevas`, exact: true }).click();
     await expect(writeView).toHaveCount(0);
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(editor);
     await expect(properties.getByText(changedDescription, { exact: true })).toBeVisible();
     await expect(properties.getByText('Estimation · 10 points', { exact: true })).toBeVisible();
     const { members } = await snapshot(page, boardId);
@@ -112,7 +113,7 @@ test('the card table shares edits, summarizes filtered cards and exports a safe 
     const [download] = await Promise.all([
       editor.waitForEvent('download'), exportView.getByRole('button', { name: 'Exporter les cartes en CSV', exact: true }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe('Suivi des livrables-cartes.csv');
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Suivi des livrables-cartes.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
     expect(csv.replace(/^\uFEFF/u, '').split('\r\n')[0]).toBe('"Titre","Description","État","Priorité","Début","Échéance","Estimation"');
     expect(csv).toContain(`"${kickoff.text}","'=1+1"`);

@@ -3,16 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
-import { makeBoard } from './support.mjs';
+import { armTool, makeBoard } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
-const participationIntentKey = 'monapp-activity-sign-in';
-const replayIntentKey = 'monapp-replay-sign-in';
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
+const participationIntentKey = 'canevif-activity-sign-in';
+const replayIntentKey = 'canevif-replay-sign-in';
 
 async function listen(server) {
   await new Promise((resolve, reject) => {
@@ -45,7 +46,7 @@ async function expectCurrentSessionMethod(page, method, label) {
   const { sessions } = await listing.json();
   expect(sessions.filter(session => session.current).map(session => session.authMethod)).toEqual([method]);
 
-  await page.getByRole('button', { name: 'Gérer mes sessions', exact: true }).click();
+  await chooseAccountCommand(page, 'Gérer mes sessions');
   const dialog = page.getByRole('dialog', { name: 'Sessions du compte', exact: true });
   const row = dialog.getByRole('listitem').filter({ hasText: 'Session actuelle' });
   await expect(row.getByText(label, { exact: true })).toBeVisible();
@@ -64,21 +65,26 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
   let appOrigin;
   let emittedStrictCookie = false;
   let denyNextAuthorization = false;
+  let observeReplayAuthorization = false;
+  let receivedReplayReferer;
   const appTls = createServer({ key, cert }, (request, response) => {
     if (request.url === '/recette-cookie') {
-      const received = (request.headers.cookie ?? '').split(';').some(cookie => cookie.trim().startsWith('monapp_session='));
+      const received = (request.headers.cookie ?? '').split(';').some(cookie => cookie.trim().startsWith('canevif_session='));
       response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(received ? 'Session présente' : 'Session absente');
     } else {
       if (request.url.startsWith('/api/auth/oidc/callback?')) response.on('finish', () => {
         const value = response.getHeader('set-cookie');
         const cookies = Array.isArray(value) ? value : [value];
-        emittedStrictCookie ||= cookies.some(cookie => typeof cookie === 'string' && cookie.startsWith('monapp_session=')
+        emittedStrictCookie ||= cookies.some(cookie => typeof cookie === 'string' && cookie.startsWith('canevif_session=')
           && /; HttpOnly; SameSite=Strict;.*; Secure$/.test(cookie));
       });
       app.server.emit('request', request, response);
     }
   });
   const providerTls = createServer({ key, cert }, (request, response) => {
+    if (observeReplayAuthorization && request.method === 'GET' && request.url?.startsWith('/mock/authorize?')) {
+      receivedReplayReferer = request.headers.referer ?? '';
+    }
     if (request.url === '/recette-origine') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<a href="${appOrigin}/recette-cookie">Vérifier la navigation</a><form method="post" action="${appOrigin}/api/auth/logout"><button>Vérifier la déconnexion intersite</button></form>`);
     } else if (denyNextAuthorization && request.method === 'GET' && request.url?.startsWith('/mock/authorize?')) {
@@ -96,13 +102,13 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     appOrigin = origin;
     const issuer = `https://localhost:${providerPort}/mock`;
     const callback = `${origin}/api/auth/oidc/callback`;
-    const clientId = `monapp-${randomUUID()}`;
+    const clientId = `canevif-${randomUUID()}`;
     const clientSecret = randomUUID();
     provider = createOidcTestProvider({ issuer, clientId, clientSecret, redirectUri: callback, subject: 'browser-account' });
     app = withEnvironment({
-      MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer,
-      MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret,
-    }, () => createMonAppServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
+      CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer,
+      CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: clientSecret,
+    }, () => createCanevifServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
     appTls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
 
     context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
@@ -111,7 +117,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await page.goto('/');
     await signIn.click();
     await expect(page.getByRole('alert')).toHaveText('La connexion avec votre organisation n’a pas pu être confirmée.');
-    expect((await context.cookies(origin)).some(cookie => cookie.name === 'monapp_session')).toBeFalsy();
+    expect((await context.cookies(origin)).some(cookie => cookie.name === 'canevif_session')).toBeFalsy();
 
     const password = `Qa-${randomUUID()}`;
     await page.getByRole('button', { name: 'Créer un compte', exact: true }).click();
@@ -119,7 +125,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await page.getByLabel('Adresse e-mail').fill(`${randomUUID()}@example.test`);
     await page.getByLabel('Mot de passe', { exact: false }).fill(password);
     await page.getByRole('button', { name: 'Créer mon compte' }).click();
-    await page.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+    await chooseAccountCommand(page, 'Associer une identité d’organisation');
     const dialog = page.getByRole('dialog', { name: 'Associer une identité d’organisation' });
     await dialog.getByLabel('Mot de passe actuel').fill(password);
     const authorizationRequest = page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`));
@@ -136,12 +142,12 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(new URL(page.url()).search).toBe('');
     await expectCurrentSessionMethod(page, 'password', 'Mot de passe');
 
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await signIn.click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
     expect(emittedStrictCookie).toBeTruthy();
-    expect((await context.cookies(origin)).find(cookie => cookie.name === 'monapp_session')).toMatchObject({ secure: true, httpOnly: true });
-    expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBeFalsy();
+    expect((await context.cookies(origin)).find(cookie => cookie.name === 'canevif_session')).toMatchObject({ secure: true, httpOnly: true });
+    expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-canevif-oidc')).toBeFalsy();
     await expectCurrentSessionMethod(page, 'oidc', 'Identité d’organisation');
     const live = page.waitForEvent('websocket', socket => socket.url().startsWith('wss://'));
     const boardId = await makeBoard(page, 'Recette de l’identité');
@@ -159,7 +165,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect((await rejected).status()).toBe(403);
     await expect(page.locator('body')).toContainText('invalid_origin');
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
 
     const session = await page.request.get('/api/auth/me');
     expect(session.status()).toBe(200);
@@ -169,14 +175,16 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     const activityId = randomUUID();
     const prompt = 'Le prochain jalon est-il clair ?';
     const started = await page.request.post(activityPath, {
-      headers: { 'X-MonApp-Account': user.id },
+      headers: { 'X-Canevif-Account': user.id },
       data: { action: 'start', id: activityId, kind: 'scale', prompt, settings: { minLabel: 'Pas du tout', maxLabel: 'Tout à fait', steps: 5 } },
     });
     expect(started.status()).toBe(200);
 
+    // L’accueil lit un tableau pour dessiner sa tuile ; la page de participation, elle, n’en lit jamais aucun.
+    const participating = () => new URL(page.url()).searchParams.has('atelier');
     let boardSnapshots = 0;
     let boardSockets = 0;
-    page.on('request', request => { if (new URL(request.url()).pathname === boardPath) boardSnapshots++; });
+    page.on('request', request => { if (participating() && new URL(request.url()).pathname === boardPath) boardSnapshots++; });
     page.on('websocket', socket => { if (new URL(socket.url()).pathname === `${boardPath}/live`) boardSockets++; });
     await page.setViewportSize({ width: 390, height: 844 });
     const destination = `${origin}/?atelier=${boardId}`;
@@ -190,8 +198,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
       document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
     await companion.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(signIn).toBeVisible();
     await page.goto(destination);
     const workshopLogin = page.getByText('Identifiez-vous pour participer à l’atelier.', { exact: true });
@@ -226,13 +234,13 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
       expect(await page.evaluate(key => ({ priorIntentSafe: window.__observedParticipationIntent === true,
         sessionIntent: sessionStorage.getItem(key) !== null, permanentIntent: localStorage.getItem(key) !== null }), participationIntentKey))
         .toEqual({ priorIntentSafe: true, sessionIntent: false, permanentIntent: false });
-      expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBe(false);
+      expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-canevif-oidc')).toBe(false);
     }
 
     denyNextAuthorization = true;
     await signInForWorkshop('/?oidc=error');
     await expect(workshopLogin).toBeVisible();
-    expect((await context.cookies(origin)).some(cookie => cookie.name === 'monapp_session')).toBe(false);
+    expect((await context.cookies(origin)).some(cookie => cookie.name === 'canevif_session')).toBe(false);
     await signInForWorkshop('/');
     await expect(page.getByTestId('board-canvas')).toHaveCount(0);
 
@@ -246,13 +254,13 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(new URL(answer.url()).origin).toBe(origin);
     const answerHeaders = await answer.request().allHeaders();
     expect(answerHeaders.origin).toBe(origin);
-    expect(answerHeaders['x-monapp-account']).toBe(user.id);
+    expect(answerHeaders['x-canevif-account']).toBe(user.id);
     expect(answer.request().postDataJSON()).toEqual({ action: 'answer', id: activityId, expectedResponseVersion: 0, value: 4 });
     await expect(activities.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
     expect([boardSnapshots, boardSockets]).toEqual([0, 0]);
 
-    const frameTitle = 'Cadre de la relecture SSO';
-    const pinned = { 'X-MonApp-Account': user.id, Origin: origin };
+    const frameTitle = 'Zone de la relecture SSO';
+    const pinned = { 'X-Canevif-Account': user.id, Origin: origin };
     const imported = await page.request.post('/api/boards/import', { headers: pinned, data: {
       name: 'Parcours de recette SSO',
       objects: [{ id: randomUUID(), type: 'frame', x: 0, y: 0, w: 480, h: 320, text: frameTitle }],
@@ -270,8 +278,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(replay).toMatchObject({ versionId, frameCount: 1 });
 
     await companion.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(signIn).toBeVisible();
     const replayDestination = `${origin}/?board=${replayBoardId}#replay=${replay.id}`;
     await page.goto(replayDestination);
@@ -288,6 +296,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
           value.expiresAt > Date.now() && value.expiresAt <= Date.now() + 300_000;
       } catch { window.__observedReplayIntent = false; }
     }, { appOrigin: origin, key: replayIntentKey, boardId: replayBoardId, replayId: replay.id });
+    observeReplayAuthorization = true;
     const [replayRedirect, replayAuthorization, replayStart, replayRead] = await Promise.all([
       page.waitForResponse(response => response.url().startsWith(`${callback}?`)),
       page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`)),
@@ -298,26 +307,42 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     expect(replayRedirect.status()).toBe(303);
     expect(await replayRedirect.headerValue('location')).toBe('/');
     expect(replayStart.postDataJSON()).toEqual({});
-    expect((await replayRead.allHeaders())['x-monapp-account']).toBe(user.id);
+    expect((await replayRead.allHeaders())['x-canevif-account']).toBe(user.id);
     const authorizationUrl = new URL(replayAuthorization.url());
     expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(callback);
     expect(authorizationUrl.searchParams.has('board') || authorizationUrl.searchParams.has('replay')).toBe(false);
-    const providerReferer = (await replayAuthorization.allHeaders()).referer ?? '';
+    // The provider observes the actual header even when WebKit does not expose it after the redirect.
+    expect(receivedReplayReferer, 'The provider received the replay authorization request').toBeDefined();
     for (const localId of [replayBoardId, replay.id]) {
       expect(authorizationUrl.href.includes(localId)).toBe(false);
-      expect(providerReferer.includes(localId)).toBe(false);
+      expect(receivedReplayReferer.includes(localId)).toBe(false);
     }
 
     const replayDialog = page.getByRole('dialog', { name: 'Parcours partagé', exact: true });
     const playback = replayDialog.getByRole('group', { name: 'Lecture de la version', exact: true });
     await expect(page).toHaveURL(replayDestination);
-    await expect(playback.getByRole('button', { name: 'Lire les cadres', exact: true })).toBeVisible();
+    await expect(playback.getByRole('button', { name: 'Lire les zones', exact: true })).toBeVisible();
     expect(await page.evaluate(key => ({ priorIntentSafe: window.__observedReplayIntent === true,
       sessionIntent: sessionStorage.getItem(key) !== null, permanentIntent: localStorage.getItem(key) !== null }), replayIntentKey))
       .toEqual({ priorIntentSafe: true, sessionIntent: false, permanentIntent: false });
-    await playback.getByRole('button', { name: 'Lire les cadres', exact: true }).click();
-    await expect(playback.getByRole('status')).toHaveText(`Cadre 1 sur 1 · ${frameTitle}`);
-    expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBe(false);
+    await playback.getByRole('button', { name: 'Lire les zones', exact: true }).click();
+    await expect(playback.getByRole('status')).toHaveText(`Zone 1 sur 1 · ${frameTitle}`);
+
+    // Un simple lien de tableau survit lui aussi à la connexion d’entreprise, sans partir chez le fournisseur.
+    observeReplayAuthorization = false;
+    await page.goto('/');
+    await chooseAccountCommand(page, 'Se déconnecter');
+    await expect(signIn).toBeVisible();
+    await page.goto(`/?board=${replayBoardId}`);
+    await expect(page.getByText('Identifiez-vous pour ouvrir ce tableau.', { exact: false })).toBeVisible();
+    const [boardAuthorization] = await Promise.all([
+      page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`)), signIn.click(),
+    ]);
+    expect(boardAuthorization.url().includes(replayBoardId)).toBe(false);
+    await expect(page).toHaveURL(`${origin}/?board=${replayBoardId}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect(await page.evaluate(() => sessionStorage.getItem('canevif-board-sign-in'))).toBeNull();
+    expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-canevif-oidc')).toBe(false);
   } finally {
     await context?.close();
     await Promise.all([close(appTls), close(providerTls), app?.close()]);
@@ -353,15 +378,15 @@ test.describe('same-account identity verification', () => {
           response.end(JSON.stringify({ code: 'organization_sso_required', message: 'Vérification exigée.' }));
           return;
         }
-        resumedPins.push(request.headers['x-monapp-account']);
+        resumedPins.push(request.headers['x-canevif-account']);
       }
       if (request.url?.startsWith('/api/auth/oidc/callback?') || request.url === completionPath) {
         const cookies = (request.headers.cookie ?? '').split(';').map(cookie => cookie.trim());
         const sentOriginalSession = cookies.includes(previousSessionCookie);
-        const sentFlowCookie = cookies.some(cookie => cookie.startsWith('__Host-monapp-oidc='));
+        const sentFlowCookie = cookies.some(cookie => cookie.startsWith('__Host-canevif-oidc='));
         response.once('finish', () => {
           const cookies = [response.getHeader('set-cookie')].flat().filter(value => typeof value === 'string');
-          const rotated = cookies.filter(cookie => cookie.startsWith('monapp_session='));
+          const rotated = cookies.filter(cookie => cookie.startsWith('canevif_session='));
           if (request.url === completionPath) {
             finalizations.push({ status: response.statusCode, sentOriginalSession, sentFlowCookie, rotations: rotated.length,
               strict: rotated.some(cookie => /; HttpOnly; SameSite=Strict;.*; Secure$/.test(cookie)) });
@@ -376,14 +401,14 @@ test.describe('same-account identity verification', () => {
       const origin = `https://127.0.0.1:${appPort}`;
       const issuer = `https://localhost:${providerPort}/mock`;
       const callback = `${origin}/api/auth/oidc/callback`;
-      const clientId = `monapp-${randomUUID()}`;
+      const clientId = `canevif-${randomUUID()}`;
       const clientSecret = randomUUID();
       const subject = 'browser-verification-account';
       provider = createOidcTestProvider({ issuer, clientId, clientSecret, redirectUri: callback, subject });
       app = withEnvironment({
-        MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer,
-        MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret,
-      }, () => createMonAppServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
+        CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer,
+        CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: clientSecret,
+      }, () => createCanevifServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
       appTls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
 
       context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
@@ -406,10 +431,10 @@ test.describe('same-account identity verification', () => {
         expect(response.status()).toBe(200);
         return (await response.json()).sessions;
       };
-      const browserSession = async () => (await context.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+      const browserSession = async () => (await context.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
 
       await page.goto('/');
-      await page.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+      await chooseAccountCommand(page, 'Associer une identité d’organisation');
       const link = page.getByRole('dialog', { name: 'Associer une identité d’organisation', exact: true });
       await link.getByLabel('Mot de passe actuel').fill(password);
       await link.getByRole('button', { name: 'Associer mon identité', exact: true }).click();
@@ -421,13 +446,13 @@ test.describe('same-account identity verification', () => {
       expect(retired.authMethod).toBe('password');
       const originalCookie = await browserSession();
       expect(Boolean(originalCookie?.value)).toBe(true);
-      previousSessionCookie = `monapp_session=${originalCookie.value}`;
+      previousSessionCookie = `canevif_session=${originalCookie.value}`;
 
       const sibling = await context.newPage();
       const [originalSocket] = await Promise.all([sibling.waitForEvent('websocket', boardSocket), sibling.goto(boardUrl)]);
       await expect(sibling.locator('#connection-status')).toContainText('En direct');
       await page.bringToFront();
-      const storageKeys = { verification: 'monapp-oidc-verification', writeBlocked: 'recette-verification-write-blocked' };
+      const storageKeys = { verification: 'canevif-oidc-verification', writeBlocked: 'recette-verification-write-blocked' };
       let scope;
       if (mode === 'library') {
         await page.evaluate(({ verification, writeBlocked }) => {
@@ -440,10 +465,10 @@ test.describe('same-account identity verification', () => {
             return setItem.call(this, key, value);
           };
         }, storageKeys);
-        await page.getByRole('button', { name: 'Vérifier mon identité d’organisation', exact: true }).click();
+        await chooseAccountCommand(page, 'Vérifier mon identité d’organisation');
         scope = page.getByRole('dialog', { name: 'Vérifier l’identité d’organisation', exact: true });
       } else {
-        restrictedBoardMetadata = boardPath + '?metadata=1';
+        restrictedBoardMetadata = boardPath + '?metadata=1&members=0';
         const [denial] = await Promise.all([
           page.waitForResponse(response => response.url() === origin + restrictedBoardMetadata),
           page.goto(boardUrl),
@@ -475,14 +500,14 @@ test.describe('same-account identity verification', () => {
         expect(request.method()).toBe('POST');
         expect(request.postDataJSON()).toEqual({});
         expect(await request.headerValue('origin')).toBe(origin);
-        expect(await request.headerValue('x-monapp-account')).toBe(user.id);
+        expect(await request.headerValue('x-canevif-account')).toBe(user.id);
       }
       expect(await completion.json()).toEqual({ user });
 
       if (mode === 'library') {
         await expect(page.getByRole('status').filter({ hasText: 'Votre identité d’organisation a été vérifiée pour cette session.' })).toBeVisible();
         await expect(page).toHaveURL(origin + '/');
-        await expect(page.locator('.library-user')).toHaveText(user.name);
+        await expect(page.getByRole('button', { name: 'Mon compte', exact: true })).toHaveAttribute('title', user.name);
         expect(await page.evaluate(({ verification, writeBlocked }) =>
           sessionStorage.getItem(writeBlocked) === '1' && sessionStorage.getItem(verification) === null, storageKeys)).toBe(true);
       } else {
@@ -497,7 +522,7 @@ test.describe('same-account identity verification', () => {
       }
       const rotatedCookie = await browserSession();
       expect(Boolean(rotatedCookie?.value && rotatedCookie.value !== originalCookie.value)).toBe(true);
-      expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBe(false);
+      expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-canevif-oidc')).toBe(false);
       const sessions = await readSessions();
       expect(sessions).toHaveLength(2);
       expect(sessions.some(session => session.id === retired.id)).toBe(false);
@@ -510,7 +535,7 @@ test.describe('same-account identity verification', () => {
       await expect(sibling.locator('#connection-status')).toContainText('En direct');
       expect(await (await sibling.request.get('/api/auth/me')).json()).toEqual({ user });
       await sibling.bringToFront();
-      await sibling.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(sibling, 'n');
       await sibling.getByTestId('board-canvas').click({ position: { x: 350, y: 230 } });
       const editor = sibling.getByTestId('canvas-text-editor');
       const persistedText = 'Modification après la rotation de session';

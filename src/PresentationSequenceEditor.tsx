@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import { frameRootFrames } from '../server/frame-hierarchy.mjs';
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
 
 type SequenceRow = PresentationSequence['frames'][number];
 
@@ -57,9 +58,9 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
       const result = await save(base.version, liveRows);
       setBase(result);
       setDraft(result.frames);
-      setMessage('Ordre de présentation enregistré.');
+      setMessage(t('Ordre de présentation enregistré.'));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'L’ordre de présentation n’a pas pu être enregistré.');
+      setError(failure instanceof Error ? failure.message : t('L’ordre de présentation n’a pas pu être enregistré.'));
     } finally { setSaving(false); }
   }
 
@@ -81,13 +82,13 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
   }
 
   return <form className="presentation-sequence" onSubmit={submit}>
-    {projected.length ? <ol className="presentation-sequence-list" aria-label="Cadres de la présentation">{projected.map(({ frame, omitted }, index) => {
-      const name = frame.text?.trim().replace(/\s+/g, ' ') || `Cadre ${index + 1}`;
+    {projected.length ? <ol className="presentation-sequence-list" aria-label={t('Zones de la présentation')}>{projected.map(({ frame, omitted }, index) => {
+      const name = frame.text?.trim().replace(/\s+/g, ' ') || t('Zone {number}', { number: index + 1 });
       return <li key={frame.id} draggable={canEdit && !saving} onDragStart={event => {
         if (!canEdit || saving) { event.preventDefault(); return; }
         dragging.current = frame.id;
         event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('application/x-monapp-frame', frame.id);
+        event.dataTransfer.setData('application/x-canevif-frame', frame.id);
       }} onDragEnd={() => { dragging.current = null; }} onDragOver={event => { if (dragging.current) event.preventDefault(); }}
         onDrop={event => {
           if (!dragging.current) return;
@@ -95,25 +96,25 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
           move(dragging.current, index);
           dragging.current = null;
         }}>
-        <div className="presentation-sequence-name"><strong>{name}</strong>{omitted && <span>Omis</span>}</div>
+        <div className="presentation-sequence-name"><strong>{name}</strong>{omitted && <span>{t('Omis')}</span>}</div>
         {canEdit && <div className="presentation-sequence-controls">
-          <label><input type="checkbox" checked={!omitted} disabled={saving} aria-label={`Inclure ${name} dans la présentation`} onChange={event => {
+          <label><input type="checkbox" checked={!omitted} disabled={saving} aria-label={t('Inclure {name} dans la présentation', { name })} onChange={event => {
             const include = event.currentTarget.checked;
             setDraft(liveRows.map(row => row.id === frame.id ? { ...row, omitted: !include } : row));
             setMessage('');
-          }}/>Inclure</label>
-          <button type="button" className="button button-secondary" aria-label={`Monter ${name}`} disabled={saving || index === 0} onClick={() => move(frame.id, index - 1)}>↑</button>
-          <button type="button" className="button button-secondary" aria-label={`Descendre ${name}`} disabled={saving || index === projected.length - 1} onClick={() => move(frame.id, index + 1)}>↓</button>
+          }}/>{t('Inclure')}</label>
+          <button type="button" className="button button-secondary" aria-label={t('Monter {name}', { name })} disabled={saving || index === 0} onClick={() => move(frame.id, index - 1)}>↑</button>
+          <button type="button" className="button button-secondary" aria-label={t('Descendre {name}', { name })} disabled={saving || index === projected.length - 1} onClick={() => move(frame.id, index + 1)}>↓</button>
         </div>}
       </li>;
-    })}</ol> : <p className="muted">Aucun cadre à organiser.</p>}
+    })}</ol> : <p className="muted">{t('Aucune zone à organiser.')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {changed && dirty && <section aria-label="Ordre de présentation modifié" className="presentation-sequence-conflict">
-      <p role="status">Les cadres ou leur ordre ont changé pendant votre modification.</p>
-      <div className="button-row"><button type="button" className="button button-secondary" onClick={() => rebase(false)}>Charger l’ordre enregistré</button>
-        <button type="button" className="button button-secondary" onClick={() => rebase(true)}>Réutiliser mes réglages</button></div>
+    {changed && dirty && <section aria-label={t('Ordre de présentation modifié')} className="presentation-sequence-conflict">
+      <p role="status">{t('Les zones ou leur ordre ont changé pendant votre modification.')}</p>
+      <div className="button-row"><button type="button" className="button button-secondary" onClick={() => rebase(false)}>{t('Charger l’ordre enregistré')}</button>
+        <button type="button" className="button button-secondary" onClick={() => rebase(true)}>{t('Réutiliser mes réglages')}</button></div>
     </section>}
-    {canEdit && <div className="dialog-actions"><button type="submit" className="button button-primary" disabled={saving || !dirty || changed}>Enregistrer l’ordre</button></div>}
+    {canEdit && <div className="dialog-actions"><button type="submit" className="button button-primary" disabled={saving || !dirty || changed}>{t('Enregistrer l’ordre')}</button></div>}
     {message && <p className="muted" role="status">{message}</p>}
   </form>;
 }

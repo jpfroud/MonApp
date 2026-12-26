@@ -5,6 +5,7 @@ import type { BoardObject } from './model';
 import { connectionPairKey } from './connection-line.ts';
 import { mermaidStateLimits } from './mermaid-state.ts';
 import { shapeTextAreas } from './shape-geometry';
+import { t } from './i18n/text.ts';
 
 const shapeStyle = {
   rect: { type: 'rect', shape: 'rectangle', fill: '#eff8fb', stroke: '#49737b' },
@@ -177,7 +178,7 @@ export function mermaidFlowchartObjects(diagram: MermaidFlowchart, id: () => str
   const links = diagram.edges.map(edge => {
     const from = nodeIndex.get(edge.from);
     const to = nodeIndex.get(edge.to);
-    if (from === undefined || to === undefined) throw new Error('Une liaison Mermaid référence un nœud absent.');
+    if (from === undefined || to === undefined) throw new Error(t('Une liaison Mermaid référence un nœud absent.'));
     adjacency[from].push(to);
     return { from, to, edge };
   });
@@ -257,10 +258,10 @@ export function mermaidClassObjects(diagram: MermaidClassDiagram, id: () => stri
     const endpoint = (id: string, marker: typeof fromEnd, multiplicity?: string) => {
       const cardinality = multiplicity ? ' ' + multiplicity : '';
       const semantics = marker ? ' ' + {
-        triangle: dashed ? 'Réalisation' : 'Héritage',
-        composition: 'Composition',
-        aggregation: 'Agrégation',
-        arrow: dashed ? 'Dépendance' : 'Association',
+        triangle: dashed ? t('Réalisation') : t('Héritage'),
+        composition: t('Composition'),
+        aggregation: t('Agrégation'),
+        arrow: dashed ? t('Dépendance') : t('Association'),
       }[marker] : '';
       return references.get(id) + cardinality + semantics;
     };

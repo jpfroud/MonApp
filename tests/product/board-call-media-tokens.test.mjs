@@ -127,7 +127,7 @@ test('only the two ordinary capture sources can be used to connect or resume', a
 
 function request(credential) {
   return { method: 'GET', url: `/signal/rtc/v1?access_token=${credential}&join_request=YWJjZA%3D%3D`, headersDistinct: {
-    host: ['board.example.test'], origin: ['https://board.example.test'], upgrade: ['websocket'], cookie: ['monapp_session=synthetic-fixture'],
+    host: ['board.example.test'], origin: ['https://board.example.test'], upgrade: ['websocket'], cookie: ['canevif_session=synthetic-fixture'],
   } };
 }
 

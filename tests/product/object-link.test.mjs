@@ -52,7 +52,7 @@ test('object validation and portable clipboard preserve approved links and leave
   const [copy] = copyObjects([{ ...original, linkUrl: pasted }]);
   assert.equal(copy.linkUrl, canonical);
   assert.notEqual(copy.id, original.id);
-  assert.throws(() => readSelection({ getData: () => '' }, `MonApp/1\n${JSON.stringify([invalidLink])}`), { code: 'invalid_request' });
+  assert.throws(() => readSelection({ getData: () => '' }, `Canevif/1\n${JSON.stringify([invalidLink])}`), { code: 'invalid_request' });
 });
 
 test('link operations respect collaborators and locks, merge independent fields, and persist set and clear', { timeout: 15_000 }, async (t) => {

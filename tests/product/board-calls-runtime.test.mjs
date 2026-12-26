@@ -5,27 +5,27 @@ import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, request, temporaryDatabase } from './support.mjs';
 
 const closedPolicy = 'camera=(), microphone=(), display-capture=()';
 const openPolicy = 'camera=(self), microphone=(self), display-capture=(self)';
-const callDescription = { type: 'offer', sdp: 'v=0\r\ns=MonApp fixture\r\n' };
+const callDescription = { type: 'offer', sdp: 'v=0\r\ns=Canevif fixture\r\n' };
 
 function localServer(dbPath, staticDir, calls, turn) {
   const settings = new Map();
   for (const key of Object.keys(process.env)) {
-    if (/^MONAPP_(?:BOARD_CALLS$|CALL_TURN_|PUBLIC_ORIGIN$|TRUSTED_PROXY_IPS$|VISITOR_LINKS$|OIDC_|SCIM_)/iu.test(key)) {
+    if (/^CANEVIF_(?:BOARD_CALLS$|CALL_TURN_|PUBLIC_ORIGIN$|TRUSTED_PROXY_IPS$|VISITOR_LINKS$|OIDC_|SCIM_)/iu.test(key)) {
       settings.set(key, process.env[key]);
       delete process.env[key];
     }
   }
-  if (calls) process.env.MONAPP_BOARD_CALLS = '1';
+  if (calls) process.env.CANEVIF_BOARD_CALLS = '1';
   Object.assign(process.env, turn);
   try {
-    return createMonAppServer({ dbPath, staticDir, secureCookies: false, authRateLimit: false });
+    return createCanevifServer({ dbPath, staticDir, secureCookies: false, authRateLimit: false });
   } finally {
-    delete process.env.MONAPP_BOARD_CALLS;
+    delete process.env.CANEVIF_BOARD_CALLS;
     for (const key of Object.keys(turn)) delete process.env[key];
     for (const [key, value] of settings) process.env[key] = value;
   }
@@ -39,7 +39,7 @@ async function fixture(t, calls = true, turn = {}) {
   });
   const staticDir = join(dirname(database.path), 'static');
   await mkdir(staticDir);
-  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>MonApp</title>');
+  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Canevif</title>');
   app = localServer(database.path, staticDir, calls, turn);
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
@@ -249,8 +249,8 @@ test('private rounds and real access changes end calls without committing board 
 
 
 test('a configured relay reaches only the participating socket through the real application server', { timeout: 15_000 }, async t => {
-  const turn = { MONAPP_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
-    MONAPP_CALL_TURN_SECRET: 'synthetic-turn-wire-secret-for-this-test' };
+  const turn = { CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
+    CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-wire-secret-for-this-test' };
   const f = await fixture(t, true, turn);
   const [owner, reader, spectator] = await Promise.all(['Hôte relais', 'Participant relais', 'Spectateur relais']
     .map(name => account(f.base, name)));
@@ -263,7 +263,7 @@ test('a configured relay reaches only the participating socket through the real 
   await status(observer, true, true);
   await observer.barrier();
   assert.ok(first.turn);
-  assert.deepEqual(first.turn.urls, [turn.MONAPP_CALL_TURN_URLS]);
+  assert.deepEqual(first.turn.urls, [turn.CANEVIF_CALL_TURN_URLS]);
   assert.equal(observer.frames.some(frame => frame.turn), false);
   assert.equal(member.frames.some(frame => frame.turn), false);
 
@@ -274,8 +274,8 @@ test('a configured relay reaches only the participating socket through the real 
   assert.notEqual(joined.turn.credential, first.turn.credential);
   await observer.barrier();
   assert.equal(observer.frames.some(frame => frame.turn), false);
-  assert.equal(JSON.stringify(host.frames).includes(turn.MONAPP_CALL_TURN_SECRET), false);
-  assert.equal(JSON.stringify(member.frames).includes(turn.MONAPP_CALL_TURN_SECRET), false);
+  assert.equal(JSON.stringify(host.frames).includes(turn.CANEVIF_CALL_TURN_SECRET), false);
+  assert.equal(JSON.stringify(member.frames).includes(turn.CANEVIF_CALL_TURN_SECRET), false);
   host.send({ type: 'call-leave', callId: first.callId });
   await ended(member, first.callId);
   await assertPristine(f.base, path, owner);

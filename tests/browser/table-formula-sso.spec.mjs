@@ -2,14 +2,14 @@ import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const formulaPrefix = '\u0000monapp-sso-formulas:';
-const ssoPrefix = '\u0000monapp-sso:';
-const personalFormulaPrefix = '\u0000monapp-table-formulas:';
+const formulaPrefix = '\u0000canevif-sso-formulas:';
+const ssoPrefix = '\u0000canevif-sso:';
+const personalFormulaPrefix = '\u0000canevif-table-formulas:';
 
 async function responseJson(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -19,7 +19,7 @@ async function responseJson(response, status = 200) {
 async function savedDrafts(page, filters, additions = []) {
   return page.evaluate(async ({ filters, additions }) => {
     const database = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-drafts', 1);
+      const open = indexedDB.open('canevif-drafts', 1);
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
       open.onupgradeneeded = () => open.transaction.abort();
@@ -53,7 +53,7 @@ async function seed(owner, baseURL, relations) {
   const notes = ['Note A', 'Note B', 'Note C'].map((text, index) => ({
     id: randomUUID(), type: 'sticky', text, x: 610, y: 60 + index * 150, w: 150, h: 110,
   }));
-  const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const socket = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
   const fields = [0, 1].map(() => ({ id: randomUUID(), kind: 'decimal' }));
   try {
@@ -73,8 +73,9 @@ async function seed(owner, baseURL, relations) {
 }
 
 async function rename(page, { text }, value) {
-  await button(page, 'Plan du tableau').click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: text + ' Note', exact: true }).click();
+  await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(text);
   await input.fill(value);
@@ -93,8 +94,8 @@ test('migrates a protected row relation and its suffix past the formula lane wit
 async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
   test.setTimeout(110_000);
   const { board, orgPath, table, notes } = await seed(owner, baseURL, relations);
-  const protectedPrefix = relations ? '\u0000monapp-sso-relations:' : formulaPrefix;
-  const personalPrefix = relations ? '\u0000monapp-table-relations:' : personalFormulaPrefix;
+  const protectedPrefix = relations ? '\u0000canevif-sso-relations:' : formulaPrefix;
+  const personalPrefix = relations ? '\u0000canevif-table-relations:' : personalFormulaPrefix;
   const olderVersion = relations ? 5 : 3;
   const olderPrefix = relations ? formulaPrefix : ssoPrefix;
 
@@ -125,7 +126,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await responseJson(await first.request.post('/api/organization-invites/redeem', { data: { token } }));
     const share = role => owner.request.post(path + '/share', { data: { email, role } });
     await responseJson(await share('editor'));
-    const initial = await responseJson(await first.request.get(path, { headers: { 'X-MonApp-Account': user.id } }));
+    const initial = await responseJson(await first.request.get(path, { headers: { 'X-Canevif-Account': user.id } }));
     const draftScope = initial.draftScope;
     expect(draftScope).toBeTruthy();
     const keyId = randomBytes(24).toString('base64url');
@@ -141,7 +142,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
       const request = route.request();
       const input = request.postDataJSON();
       if (input.purpose !== 'outbox' || mode === 'ordinary') return route.fallback();
-      grants.push({ input, pin: await request.headerValue('x-monapp-account') });
+      grants.push({ input, pin: await request.headerValue('x-canevif-account') });
       if (mode === 'denied') return route.fulfill({ status: 403, json: { code: 'organization_sso_required' } });
       return route.fulfill({ json: { mode: 'sso', userId: user.id, boardId: board.id, organizationId: board.organizationId,
         purpose: 'outbox', draftScope, keyId, key, leaseMs: 120_000 } });
@@ -176,8 +177,9 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await expect(first.locator('#connection-status')).toContainText('En direct');
     await rename(first, notes[0], 'Avant formule');
     await expect.poll(() => initialSent.length).toBe(1);
-    await button(first, 'Plan du tableau').click();
-    await first.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
+    await openBoardSearch(first);
+    await first.locator('.outline-list').getByRole('button', { name: /^Tableau(?:\s+Tableau)?$/u }).click();
+    await showObjectProperties(first);
     const grid = first.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(grid, 'A * 3');
     await expect.poll(async () => (await savedDrafts(first, filters)).length).toBe(2);
@@ -241,17 +243,18 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await renewed.goto(address);
     await expect.poll(() => replay.map(frame => frame.op.id)).toEqual(withOld.map(row => row.id));
     await expect.poll(() => savedDrafts(renewed, filters)).toEqual([]);
-    const current = await responseJson(await renewed.request.get(path, { headers: { 'X-MonApp-Account': user.id } }));
+    const current = await responseJson(await renewed.request.get(path, { headers: { 'X-Canevif-Account': user.id } }));
     expect(current.revision).toBe(initial.revision + withOld.length);
     expect(current.objects.find(object => object.id === table.id).text).toBe(relations ? table.text
       : serializeTableText([['Montant', 'Calcul'], ['2', '6']]));
     if (relations) {
-      const fieldResponse = await renewed.request.get(path + '/table-fields/' + table.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+      const fieldResponse = await renewed.request.get(path + '/table-fields/' + table.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
       const { rowLayout } = await responseJson(fieldResponse);
       expect(rowLayout.edges).toEqual([[rowLayout.ids[1], rowLayout.ids[0]]]);
     }
 
     holdFreshOps = true;
+    await showObjectProperties(renewed);
     const newGrid = renewed.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(newGrid, 'A * 4', 'remove');
     await expect.poll(async () => (await savedDrafts(renewed, filters)).length).toBe(1);

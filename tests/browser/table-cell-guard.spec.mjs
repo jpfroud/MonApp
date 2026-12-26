@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseTableText, serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'État', 'Remarque'],
@@ -25,6 +25,7 @@ const save = view => button(view, 'Enregistrer les cellules');
 async function open(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(dataGrid(view)).toBeVisible();
   return view;
@@ -48,7 +49,7 @@ test('local filter and sort preserve the source row and a rejected guarded save 
     const [, editorEmail, readerEmail] = await Promise.all([
       registerByApi(first, 'Lina Grille'), registerByApi(second, 'Ari Grille'), registerByApi(reader, 'Sam Lecture'),
     ]);
-    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 300, text: originalText };
+    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 420, text: originalText };
     const imported = await first.request.post('/api/boards/import', { data: { name: 'Grille de suivi', objects: [object] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();

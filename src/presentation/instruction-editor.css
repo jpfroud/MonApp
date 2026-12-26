@@ -1,0 +1,22 @@
+.instruction-editor { display: grid; gap: 6px; min-width: 0; }
+.instruction-editor__bar { display: flex; flex-wrap: wrap; gap: 2px; }
+.instruction-editor__bar button {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--ink); cursor: pointer;
+}
+.instruction-editor__bar button:hover { background: #e8f0f4; }
+.instruction-editor__bar button[aria-pressed='true'] { background: var(--accent, #a5f5ee); }
+.instruction-editor__field {
+  min-height: 112px; max-height: 40dvh; overflow: auto; padding: 7px; color: var(--ink); background: white;
+  border: 1px solid var(--border); border-radius: 6px; font-size: .86rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.instruction-editor__field[contenteditable='false'] { background: #f3f6f8; }
+.instruction-editor__field :is(ul, ol), .instruction-text :is(ul, ol) { margin: 0; padding-inline-start: 1.6em; }
+.instruction-editor__field ul, .instruction-text ul { list-style: disc; }
+.instruction-editor__field ol, .instruction-text ol { list-style: decimal; }
+/* L’italique se dessine par inclinaison quand la police ne l’a pas ; ailleurs, l’application l’interdit. */
+.instruction-editor__field, .instruction-text { font-synthesis: weight style; }
+.instruction-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.instruction-text p { margin: 0; white-space: pre-wrap; }
+.instruction-text li { white-space: pre-wrap; }
+@media (pointer: coarse) { .instruction-editor__bar button { width: 44px; height: 44px; } }

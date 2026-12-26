@@ -1,0 +1,441 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Cinq pourquoi",
+ "description": "Partir d’un problème constaté et remonter, question après question, jusqu’à une cause que l’on peut corriger.",
+ "category": "solving",
+ "also": [
+  "reviewing"
+ ],
+ "keywords": "5 pourquoi cause racine problème incident analyse qualité",
+ "scene": {
+  "objects": [
+   {
+    "id": "ddb7b75a-2c7e-5a37-a269-6111cce7bcec",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1900,
+    "h": 80,
+    "text": "Cinq pourquoi",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "e0a6b791-95af-5de8-a322-9f22427ed512",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1900,
+    "h": 37,
+    "text": "Répondez par des faits, pas par des noms. Arrêtez-vous dès que la réponse est une chose que vous pouvez changer.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "69b3126c-0910-5220-ad4b-e5d1fa0ccc28",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 420,
+    "h": 330,
+    "text": "Le problème",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "0dcefab8-a916-5be5-a0e7-59180218ab77",
+    "type": "sticky",
+    "x": 32,
+    "y": 84,
+    "w": 356,
+    "h": 214,
+    "text": "Ce que l’on a constaté, où et quand",
+    "fill": "#f9d3e0",
+    "frameParentId": "69b3126c-0910-5220-ad4b-e5d1fa0ccc28",
+    "layer": 1
+   },
+   {
+    "id": "bc72e094-abcc-514a-a968-589865b4533d",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 480,
+    "y": 40,
+    "w": 44,
+    "h": 44,
+    "text": "1",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "aea132ed-1827-55b2-af22-558d677e4a05",
+    "type": "text",
+    "x": 534,
+    "y": 48,
+    "w": 312,
+    "h": 31,
+    "text": "Pourquoi est-ce arrivé ?",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78"
+   },
+   {
+    "id": "b521f775-9e8e-5697-aa40-14e204cae265",
+    "type": "sticky",
+    "x": 480,
+    "y": 96,
+    "w": 252,
+    "h": 150,
+    "text": "Parce que…",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "d140c39b-a65f-5e28-a12d-aad868837179",
+    "type": "connector",
+    "x": 210,
+    "y": 171,
+    "w": 396,
+    "h": 20,
+    "fromId": "0dcefab8-a916-5be5-a0e7-59180218ab77",
+    "toId": "b521f775-9e8e-5697-aa40-14e204cae265",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 20
+     },
+     {
+      "x": 396,
+      "y": 0
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
+   },
+   {
+    "id": "01d1fd95-1dfa-5bcd-a2d5-ccb046e97a39",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 768,
+    "y": 190,
+    "w": 44,
+    "h": 44,
+    "text": "2",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "4fd39a29-134f-5e59-a3b2-ec859e30a8e4",
+    "type": "text",
+    "x": 822,
+    "y": 198,
+    "w": 312,
+    "h": 31,
+    "text": "Et pourquoi cela ?",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78"
+   },
+   {
+    "id": "87832f3d-46bb-5803-a3b5-3b14f897772e",
+    "type": "sticky",
+    "x": 768,
+    "y": 246,
+    "w": 252,
+    "h": 150,
+    "text": "Parce que…",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "fca537ff-7f7a-5a30-a0a2-96608bd909e3",
+    "type": "connector",
+    "x": 606,
+    "y": 171,
+    "w": 288,
+    "h": 150,
+    "fromId": "b521f775-9e8e-5697-aa40-14e204cae265",
+    "toId": "87832f3d-46bb-5803-a3b5-3b14f897772e",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 288,
+      "y": 150
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
+   },
+   {
+    "id": "964a90ff-8eaf-5587-a0f3-a94c155673c4",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1056,
+    "y": 340,
+    "w": 44,
+    "h": 44,
+    "text": "3",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a06997d9-ff28-5c06-aa00-9d2c4e5d538d",
+    "type": "text",
+    "x": 1110,
+    "y": 348,
+    "w": 312,
+    "h": 31,
+    "text": "Pourquoi encore ?",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78"
+   },
+   {
+    "id": "70b28c96-6a50-5f01-ae54-8647cb56a446",
+    "type": "sticky",
+    "x": 1056,
+    "y": 396,
+    "w": 252,
+    "h": 150,
+    "text": "Parce que…",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "9c106f01-913a-5425-a9ea-669512ee30ae",
+    "type": "connector",
+    "x": 894,
+    "y": 321,
+    "w": 288,
+    "h": 150,
+    "fromId": "87832f3d-46bb-5803-a3b5-3b14f897772e",
+    "toId": "70b28c96-6a50-5f01-ae54-8647cb56a446",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 288,
+      "y": 150
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
+   },
+   {
+    "id": "0736d4ce-bd46-5640-ab4a-69f63f822926",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1344,
+    "y": 490,
+    "w": 44,
+    "h": 44,
+    "text": "4",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "8065cc25-abbd-5fbd-aeee-021fdcc8665d",
+    "type": "text",
+    "x": 1398,
+    "y": 498,
+    "w": 312,
+    "h": 31,
+    "text": "Qu’y a-t-il derrière ?",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78"
+   },
+   {
+    "id": "1c64199f-c9e3-513a-a161-7ef9307a9427",
+    "type": "sticky",
+    "x": 1344,
+    "y": 546,
+    "w": 252,
+    "h": 150,
+    "text": "Parce que…",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "725ec311-0a0c-56c4-a04e-7e64b4e6665c",
+    "type": "connector",
+    "x": 1182,
+    "y": 471,
+    "w": 288,
+    "h": 150,
+    "fromId": "70b28c96-6a50-5f01-ae54-8647cb56a446",
+    "toId": "1c64199f-c9e3-513a-a161-7ef9307a9427",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 288,
+      "y": 150
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
+   },
+   {
+    "id": "4f595fb7-ef5c-5863-ab7d-1d8c98f2b193",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1632,
+    "y": 640,
+    "w": 44,
+    "h": 44,
+    "text": "5",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "b57c0ea9-2dcc-57f2-a345-b7e86b12436f",
+    "type": "text",
+    "x": 1686,
+    "y": 648,
+    "w": 312,
+    "h": 31,
+    "text": "Quelle est l’origine ?",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textColor": "#143f78"
+   },
+   {
+    "id": "cbf78292-2b07-54f0-a8c7-c9b852467f61",
+    "type": "sticky",
+    "x": 1632,
+    "y": 696,
+    "w": 252,
+    "h": 150,
+    "text": "Parce que…",
+    "fill": "#cfe4fb"
+   },
+   {
+    "id": "f7f9a1da-7ec6-5676-a26c-b23d79e3ce77",
+    "type": "connector",
+    "x": 1470,
+    "y": 621,
+    "w": 288,
+    "h": 150,
+    "fromId": "1c64199f-c9e3-513a-a161-7ef9307a9427",
+    "toId": "cbf78292-2b07-54f0-a8c7-c9b852467f61",
+    "lineAnchors": "outline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 288,
+      "y": 150
+     }
+    ],
+    "lineRoute": "elbow",
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "stroke": "#1c65c2",
+    "strokeWidth": 3
+   },
+   {
+    "id": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
+    "type": "frame",
+    "x": 0,
+    "y": 590,
+    "w": 1240,
+    "h": 300,
+    "text": "Ce que nous changeons",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "c208a4d9-0e29-53f5-a3f8-3df3e42914dd",
+    "type": "sticky",
+    "x": 32,
+    "y": 674,
+    "w": 376,
+    "h": 184,
+    "text": "La cause que nous pouvons corriger",
+    "fill": "#c9edcf",
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
+    "layer": 1
+   },
+   {
+    "id": "e7b95441-7d39-57ff-a79f-79abe96cc443",
+    "type": "sticky",
+    "x": 432,
+    "y": 674,
+    "w": 376,
+    "h": 184,
+    "text": "L’action, et qui la mène",
+    "fill": "#c9edcf",
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
+    "layer": 1
+   },
+   {
+    "id": "0ff2bc98-8561-513e-ae28-248f7aab2f62",
+    "type": "sticky",
+    "x": 832,
+    "y": 674,
+    "w": 376,
+    "h": 184,
+    "text": "Comment nous saurons que cela marche",
+    "fill": "#c9edcf",
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
+    "layer": 1
+   }
+  ]
+ }
+}

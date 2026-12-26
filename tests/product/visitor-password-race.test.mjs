@@ -14,7 +14,7 @@ test('visitor issuance and redemption recheck mutable access after the password 
   const first = store.createBoard(owner.id, 'Première visite');
   const original = store.visitorLinks.create(first.id, owner.id, durationMs);
   const existing = store.visitorLinks.redeem(original.token, null);
-  const existingHash = visitorSessionHash({ headers: { cookie: `__Host-monapp_visitor=${existing.token}` } });
+  const existingHash = visitorSessionHash({ headers: { cookie: `__Host-canevif_visitor=${existing.token}` } });
   const second = store.createBoard(owner.id, 'Visite protégée');
   const protectedLink = store.visitorLinks.create(second.id, owner.id, durationMs, secret);
   const challenge = store.visitorLinks.passwordChallenge(protectedLink.token, existingHash);

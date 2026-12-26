@@ -10,3 +10,5 @@
 .appearance-section label:not(.checkbox-field) { display: grid; gap: 4px; justify-self: start; font-size: .8rem; }
 .appearance-section select { min-height: 35px; padding: 4px 8px; border: 1px solid #cbd9e7; border-radius: 7px; background: #fafcff; color: #263d51; }
 .appearance-feedback { margin: 0; font-size: .8rem; }
+.canvas-bounds-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .55rem; }
+.canvas-bounds-inputs input { inline-size: 100%; min-width: 0; }

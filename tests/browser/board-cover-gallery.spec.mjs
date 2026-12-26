@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const names = ['Atelier', 'Parcours', 'Dépendances', 'Idées', 'Équipe', 'Feuille de route'];
 const coverName = 'Couverture du tableau';
-const boardName = 'Tableau avec illustration MonApp';
+const boardName = 'Tableau avec illustration Canevif';
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const thumbnailSize = [192, 108];
 const coverSize = [480, 270];
@@ -108,9 +108,10 @@ test('six local cover illustrations decode as distinct PNGs and the keyboard sel
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, coverName).click();
   const dialog = page.getByRole('dialog', { name: coverName, exact: true });
-  await dialog.getByText('Illustrations MonApp', { exact: true }).click();
+  await dialog.getByText('Illustrations Canevif', { exact: true }).click();
   const gallery = dialog.getByRole('group', { name: 'Choisir une illustration', exact: true });
   await expect(gallery.getByRole('button')).toHaveText(names);
   await expect(gallery.getByRole('button', { pressed: false })).toHaveCount(6);

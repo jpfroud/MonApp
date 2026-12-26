@@ -1,5 +1,9 @@
+import { sealedName } from '../server/former-name.mjs';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardObject } from './model';
+import './version-preview-playback.css';
+import { rich } from './i18n/rich';
+import { locale, t } from './i18n/text.ts';
 
 type Publication = { id: string; versionId?: string; name: string; parentOrigin: string; days: 1 | 7; createdAt: string; expiresAt: string; frameId?: string };
 type BoardContext = { boardId: string; accountId: string; request: ApiRequest };
@@ -7,15 +11,15 @@ type VersionProps = BoardContext & { versionId: string; versionObjects: readonly
 type LiveProps = BoardContext & { live: true; versionId?: undefined; versionObjects?: undefined };
 type PublishOptions = { origin: string; days: 1 | 7; frameId?: string };
 type Attempt = { id: string; token: string; digest: string; parentOrigin: string; days: 1 | 7; frameId?: string };
-const versionDomain = 'monapp-version-embed\0';
-const liveDomain = 'monapp-live-board-embed\0';
+const versionDomain = `${sealedName}-version-embed\0`;
+const liveDomain = `${sealedName}-live-board-embed\0`;
 const noVersionObjects: readonly BoardObject[] = [];
 
 function parentOrigin(input: string) {
   let url: URL;
-  try { url = new URL(input.trim()); } catch { throw new Error('Saisissez une origine HTTPS comme https://docs.exemple.fr.'); }
+  try { url = new URL(input.trim()); } catch { throw new Error(t('Saisissez une origine HTTPS comme https://docs.exemple.fr.')); }
   if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password || url.origin === location.origin) {
-    throw new Error('Saisissez l’adresse HTTPS d’un autre site, sous la forme https://docs.exemple.fr.');
+    throw new Error(t('Saisissez l’adresse HTTPS d’un autre site, sous la forme https://docs.exemple.fr.'));
   }
   return url.origin;
 }
@@ -28,10 +32,17 @@ async function newAttempt({ origin, days, frameId }: PublishOptions, live: boole
     parentOrigin: origin, days, ...(frameId === undefined ? {} : { frameId }) };
 }
 
-function snippet(id: string, token: string, live: boolean) {
+/** Sous le tableau en direct, un lien vers sa page : il ne porte aucun droit, l’accès général décide seul de qui entre. */
+function snippet(id: string, token: string, live: boolean, boardId: string) {
   const url = new URL(`/embed/${live ? 'live/' : ''}${encodeURIComponent(id)}`, location.origin);
   url.hash = new URLSearchParams({ publication: token }).toString();
-  return `<iframe src="${url.href}" title="Tableau MonApp" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
+  return `<iframe src="${url.href}" title="${t('Tableau Canevif')}" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>${live ? `\n<p><a href="${boardAddress(boardId)}" rel="noreferrer">${t('Ouvrir le tableau dans Canevif')}</a></p>` : ''}`;
+}
+
+function boardAddress(boardId: string) {
+  const url = new URL('/', location.origin);
+  url.searchParams.set('board', boardId);
+  return url.href;
 }
 
 function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVersionObjects, request, active, live = false }:
@@ -53,7 +64,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
   const path = `/boards/${encodeURIComponent(boardId)}/${live ? 'live-embed' : 'version-embed'}`;
   const expiresAt = publication?.expiresAt;
   const frameChoices = useMemo(() => versionObjects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0)
-    .map((frame, index) => ({ id: frame.id, label: frame.text?.trim() || `Cadre sans titre ${index + 1}` })), [versionObjects]);
+    .map((frame, index) => ({ id: frame.id, label: frame.text?.trim() || t('Zone sans titre {number}', { number: index + 1 }) })), [versionObjects]);
   const selectedFrame = onlyFrame ? frameChoices.find(frame => frame.id === chosenFrameId) : undefined;
   const publishedFrame = publication?.frameId && publication.versionId === versionId
     ? frameChoices.find(frame => frame.id === publication.frameId) : undefined;
@@ -65,7 +76,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
     setBusy(true);
     setError('');
     if (action !== 'read') setNotice('');
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     try {
       if (action === 'publish' && options && 'origin' in options) {
         if (attempt.current?.parentOrigin !== options.origin || attempt.current.days !== options.days ||
@@ -77,31 +88,31 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
           AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), headers);
         if (controller.signal.aborted) return;
         if (embed.id !== body.id || embed.versionId !== versionId || embed.frameId !== body.frameId) {
-          throw new Error('La publication n’a pas pu être confirmée.');
+          throw new Error(t('La publication n’a pas pu être confirmée.'));
         }
         setPublication(embed);
-        setCode(snippet(embed.id, token, live));
-        setNotice('Publication créée. Copiez le code d’intégration.');
+        setCode(snippet(embed.id, token, live, boardId));
+        setNotice(t('Publication créée. Copiez le code d’intégration.'));
       } else {
         const removing = action === 'revoke' && options && 'id' in options;
         const { embed } = await request<{ embed: Publication | null }>(path, removing ? 'DELETE' : 'GET', removing ? { id: options.id } : undefined,
           AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), headers);
         if (controller.signal.aborted) return;
         setPublication(embed);
-        if (removing) { setConfirm(undefined); attempt.current = null; setCode(''); setNotice('Publication retirée.'); }
+        if (removing) { setConfirm(undefined); attempt.current = null; setCode(''); setNotice(t('Publication retirée.')); }
         else setCode(embed && attempt.current?.id === embed.id && attempt.current.frameId === embed.frameId
-          ? snippet(embed.id, attempt.current.token, live) : '');
+          ? snippet(embed.id, attempt.current.token, live, boardId) : '');
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
         if (action === 'publish' && failure instanceof Error && 'status' in failure && failure.status === 404) attempt.current = null;
-        setError(failure instanceof TypeError ? 'Impossible de confirmer cette action. Réessayez.'
-          : failure instanceof Error ? failure.message : 'La publication est indisponible.');
+        setError(failure instanceof TypeError ? t('Impossible de confirmer cette action. Réessayez.')
+          : failure instanceof Error ? failure.message : t('La publication est indisponible.'));
       }
     } finally {
       if (!controller.signal.aborted) { running.current = false; setBusy(false); }
     }
-  }, [accountId, live, path, request, versionId]);
+  }, [accountId, boardId, live, path, request, versionId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -131,55 +142,57 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
     event.preventDefault();
     if (busy || (onlyFrame && !selectedFrame)) return;
     try { void change('publish', { origin: parentOrigin(site), days, frameId: selectedFrame?.id }); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Origine invalide.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : t('Origine invalide.')); }
   }
 
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(code);
-      setNotice('Code d’intégration copié.');
+      setNotice(t('Code d’intégration copié.'));
     } catch {
       output.current?.select();
-      setNotice('Code sélectionné. Copiez-le avec le raccourci du navigateur.');
+      setNotice(t('Code sélectionné. Copiez-le avec le raccourci du navigateur.'));
     }
   }
 
   return <div className="version-replay-share-body version-embed-management">
-    {publication === undefined ? (!error && <p role="status">Chargement de la publication…</p>) : publication ? <>
-      <p>{live ? 'Le tableau en direct' : `La version « ${publication.name} »`} est publié{!live && 'e'} pour <strong>{publication.parentOrigin}</strong>.</p>
+    {publication === undefined ? (!error && <p role="status">{t('Chargement de la publication…')}</p>) : publication ? <>
+      <p>{live ? rich('Le tableau en direct est publié pour {site}.', { site: <strong>{publication.parentOrigin}</strong> })
+        : rich('La version « {name} » est publiée pour {site}.', { name: publication.name, site: <strong>{publication.parentOrigin}</strong> })}</p>
       {publication.frameId && <p className="field-hint">{publishedFrame
-        ? `Cadre « ${publishedFrame.label} » et ses descendants rattachés.`
-        : 'Un cadre de la version et ses descendants rattachés.'}</p>}
-      <p className="field-hint">Expiration {new Date(publication.expiresAt).toLocaleString('fr-FR')}.</p>
-      {code && <><label>Code d’intégration<textarea ref={output} value={code} rows={4} readOnly/></label>
-        <button type="button" className="button button-secondary" onClick={() => void copyCode()}>Copier le code</button></>}
-      {confirm === publication.id ? <div className="version-replay-confirm" role="group" aria-label="Confirmer le retrait de la publication">
-        <p>Les intégrations déjà installées perdront l’accès {live ? 'au tableau en direct' : 'à la version'}.</p>
-        <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(undefined)}>Annuler</button>
-        <button type="button" disabled={busy} className="button button-danger" onClick={() => void change('revoke', { id: publication.id })}>Confirmer le retrait</button>
-      </div> : <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(publication.id)}>Retirer la publication</button>}
+        ? t('Zone « {label} » et ses descendants rattachés.', { label: publishedFrame.label })
+        : t('Une zone de la version et ses descendants rattachés.')}</p>}
+      <p className="field-hint">{t('Expiration {date}.', { date: new Date(publication.expiresAt).toLocaleString(locale) })}</p>
+      {live && <p className="field-hint">{t('Le code contient aussi un lien vers le tableau, sous le cadre. Il n’ouvre qu’aux personnes ayant accès, ou couvertes par « Accès général ».')}</p>}
+      {code && <><label>{t('Code d’intégration')}<textarea ref={output} value={code} rows={4} readOnly/></label>
+        <button type="button" className="button button-secondary" onClick={() => void copyCode()}>{t('Copier le code')}</button></>}
+      {confirm === publication.id ? <div className="version-replay-confirm" role="group" aria-label={t('Confirmer le retrait de la publication')}>
+        <p>{live ? t('Les intégrations déjà installées perdront l’accès au tableau en direct.') : t('Les intégrations déjà installées perdront l’accès à la version.')}</p>
+        <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(undefined)}>{t('Annuler')}</button>
+        <button type="button" disabled={busy} className="button button-danger" onClick={() => void change('revoke', { id: publication.id })}>{t('Confirmer le retrait')}</button>
+      </div> : <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(publication.id)}>{t('Retirer la publication')}</button>}
     </> : <form className="stack-form" onSubmit={publish}>
-      <p>{live ? 'Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi.' : onlyFrame
-        ? 'Le cadre choisi et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration.'
-        : 'Tout le contenu de cette version, y compris les cadres omis du diaporama, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.'}</p>
+      <p>{live ? t('Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi. Les étapes masquées du plan le restent.') : onlyFrame
+        ? t('La zone choisie et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration, même si le plan les masque.')
+        : t('Tout le contenu de cette version, y compris les zones omises du diaporama et les étapes masquées du plan, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.')}</p>
       {frameChoices.length > 0 && <label className="checkbox-field">
         <input type="checkbox" checked={onlyFrame} disabled={busy} onChange={event => setOnlyFrame(event.currentTarget.checked)}/>
-        Publier uniquement ce cadre
+        {t('Publier uniquement cette zone')}
       </label>}
-      {onlyFrame && <label>Cadre de la version<select value={chosenFrameId} required disabled={busy}
+      {onlyFrame && <label>{t('Zone de la version')}<select value={chosenFrameId} required disabled={busy}
         onChange={event => setChosenFrameId(event.currentTarget.value)}>
-        <option value="">Choisir un cadre</option>
+        <option value="">{t('Choisir une zone')}</option>
         {frameChoices.map(frame => <option key={frame.id} value={frame.id}>{frame.label}</option>)}
       </select></label>}
-      <label>Origine du site<input type="url" value={site} maxLength={200} required placeholder="https://docs.exemple.fr" disabled={busy} onChange={event => setSite(event.currentTarget.value)}/></label>
-      <label>Durée de publication<select value={days} disabled={busy} onChange={event => setDays(event.currentTarget.value === '1' ? 1 : 7)}>
-        <option value="1">1 jour</option><option value="7">7 jours</option>
+      <label>{t('Origine du site')}<input type="url" value={site} maxLength={200} required placeholder="https://docs.exemple.fr" disabled={busy} onChange={event => setSite(event.currentTarget.value)}/></label>
+      <label>{t('Durée de publication')}<select value={days} disabled={busy} onChange={event => setDays(event.currentTarget.value === '1' ? 1 : 7)}>
+        <option value="1">{t('1 jour')}</option><option value="7">{t('7 jours')}</option>
       </select></label>
       <button type="submit" className="button button-primary" disabled={busy || (onlyFrame && !selectedFrame)}>
-        {live ? 'Publier le tableau en direct' : 'Créer la publication'}</button>
+        {live ? t('Publier le tableau en direct') : t('Créer la publication')}</button>
     </form>}
     {notice && <p className="field-hint" role="status">{notice}</p>}
-    {error && <p className="form-error" role="alert">{error} <button type="button" disabled={busy} className="text-button" onClick={() => void change('read')}>Actualiser</button></p>}
+    {error && <p className="form-error" role="alert">{error} <button type="button" disabled={busy} className="text-button" onClick={() => void change('read')}>{t('Actualiser')}</button></p>}
   </div>;
 }
 
@@ -195,7 +208,7 @@ export default function VersionEmbedControls(props: VersionProps) {
     setActive(next);
     if (next) setVisited(true);
   }}>
-    <summary>Intégrer sur un site</summary>
+    <summary>{t('Intégrer sur un site')}</summary>
     {visited && <PublicationPanel {...props} active={active}/>}
   </details>;
 }

@@ -4,8 +4,8 @@ import { createCardDependency } from '../../src/card-dependencies.ts';
 import { copyObjects, detachExternalLinks, readSelection, writeSelection } from '../../src/clipboard.ts';
 import { frameContentSelection } from '../../src/frame-layout.ts';
 
-const root = { id: 'root', type: 'frame', x: 10, y: 20, w: 400, h: 350, text: 'Cadre principal' };
-const nested = { ...root, id: 'nested', x: 30, y: 60, w: 180, h: 160, text: 'Sous-cadre', frameParentId: root.id, locked: true };
+const root = { id: 'root', type: 'frame', x: 10, y: 20, w: 400, h: 350, text: 'Zone principale' };
+const nested = { ...root, id: 'nested', x: 30, y: 60, w: 180, h: 160, text: 'Sous-zone', frameParentId: root.id, locked: true };
 const leaf = { id: 'leaf', type: 'sticky', x: 50, y: 70, w: 80, h: 50, text: 'Note', frameParentId: nested.id, groupId: 'group' };
 const unrelated = { ...leaf, id: 'unrelated', frameParentId: null };
 
@@ -15,7 +15,7 @@ function transfer(entries = []) {
 }
 
 function clipboardText(objects) {
-  return `MonApp/1\n${JSON.stringify(objects)}`;
+  return `Canevif/1\n${JSON.stringify(objects)}`;
 }
 
 test('clipboard expands explicit frame descendants in board order, including locked members', () => {
@@ -87,12 +87,12 @@ test('clipboard detaches stale external parents and preserves absent parent fiel
 
 test('clipboard rejects malformed internal frame graphs and dependency cycles before returning any copies', () => {
   const decode = objects => readSelection(transfer(), clipboardText(objects));
-  assert.throws(() => decode([{ ...root, frameParentId: nested.id }, nested]), /lui-même ni à un descendant/u);
-  assert.throws(() => decode([{ ...leaf, frameParentId: unrelated.id }, unrelated]), /cadre parent/u);
+  assert.throws(() => decode([{ ...root, frameParentId: nested.id }, nested]), /dans son propre contenu/u);
+  assert.throws(() => decode([{ ...leaf, frameParentId: unrelated.id }, unrelated]), /zone n’est plus présente/u);
   assert.throws(() => decode([root, root]), /identifiants en double/u);
   const tooDeep = Array.from({ length: 14 }, (_, index) => ({ ...root, id: `level-${index}`,
     frameParentId: index ? `level-${index - 1}` : null }));
-  assert.throws(() => decode(tooDeep), /profondeur/u);
+  assert.throws(() => decode(tooDeep), /niveaux/u);
 
   const first = { ...leaf, type: 'card', id: 'card-a', frameParentId: root.id };
   const second = { ...first, id: 'card-b' };

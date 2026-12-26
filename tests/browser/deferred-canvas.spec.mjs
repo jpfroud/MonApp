@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register } from './support.mjs';
+import { makeBoard, register, showBoardOptionsGroup, openVersionDetails } from './support.mjs';
 
 test('the library defers canvas assets until a board opens and reuses them within the session', async ({ page }) => {
   const canvasScripts = [];
@@ -20,7 +20,7 @@ test('the library defers canvas assets until a board opens and reuses them withi
 test('spreadsheet import and historical preview only fetch their modules when opened', async ({ page }) => {
   const modules = [];
   page.on('response', response => {
-    const feature = /\/assets\/(ExcelGridImport|VersionPreview)-[A-Za-z0-9_-]+\.js$/.exec(new URL(response.url()).pathname)?.[1];
+    const feature = /\/assets\/(ExcelGridImport|VersionHistory|VersionPreview)-[A-Za-z0-9_-]+\.js$/.exec(new URL(response.url()).pathname)?.[1];
     if (feature) modules.push({ feature, status: response.status() });
   });
   const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -32,6 +32,7 @@ test('spreadsheet import and historical preview only fetch their modules when op
 
   async function openWorkbook() {
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, 'Importer un classeur Excel').click();
     const dialog = page.getByRole('dialog', { name: 'Importer un classeur Excel', exact: true });
     await expect(dialog.getByLabel('Classeur Excel', { exact: true })).toBeVisible();
@@ -41,10 +42,8 @@ test('spreadsheet import and historical preview only fetch their modules when op
   await openWorkbook();
   expect(modules).toEqual([{ feature: 'ExcelGridImport', status: 200 }]);
 
-  await button(page, 'Historique').click();
-  const opener = button(page, 'Aperçu de la version État du tableau');
-  await opener.click();
-  const dialog = page.getByRole('dialog', { name: 'État du tableau', exact: true });
+  const dialog = await openVersionDetails(page, 'État du tableau');
   await expect(dialog.getByText(/Révision 0.*Lecture seule/u)).toBeVisible();
-  expect(modules).toEqual([{ feature: 'ExcelGridImport', status: 200 }, { feature: 'VersionPreview', status: 200 }]);
+  expect(modules).toHaveLength(3);
+  expect(modules).toEqual(expect.arrayContaining([{ feature: 'VersionHistory', status: 200 }, { feature: 'VersionPreview', status: 200 }]));
 });

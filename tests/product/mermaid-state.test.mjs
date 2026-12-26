@@ -165,7 +165,9 @@ test('redo and clipboard remapping keep the geometry of each transition and loop
   const clipboard = { setData: (key, value) => data.set(key, value), getData: key => data.get(key) ?? '' };
   writeSelection(clipboard, [frame, ...objects]);
   const [copiedFrame, ...pasted] = copyObjects(readSelection(clipboard, ''));
-  checkGeometry(pasted, 28, 28);
+  // Sans point visé, la copie se pose à droite de toute la sélection.
+  const right = Math.max(...[frame, ...objects].map(({ x, w }) => x + w)), left = Math.min(...[frame, ...objects].map(object => object.x));
+  checkGeometry(pasted, right - left + 24, 0);
   assert.ok(!usedIds.has(copiedFrame.id));
   assert.ok(pasted.every(object => object.frameParentId === copiedFrame.id));
 });

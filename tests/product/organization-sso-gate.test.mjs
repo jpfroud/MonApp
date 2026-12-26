@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createOrganizationSsoGate } from '../../server/organization-sso-gate.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 
-const config = { issuer: 'https://identite.example.test/directory', publicOrigin: 'https://monapp.example.test', clientId: 'test-client' };
+const config = { issuer: 'https://identite.example.test/directory', publicOrigin: 'https://canevif.example.test', clientId: 'test-client' };
 const profile = { issuer: config.issuer, fingerprint: organizationSsoProfileFingerprint(config) };
 const accountId = 'member';
 const sessionHash = 'a'.repeat(64);

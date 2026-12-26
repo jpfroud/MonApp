@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { cyclicDrawioFixture, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
+import { cyclicDrawioFixture, drawioDocumentationUrl, groupedBatchDrawioFixture } from './fixtures/drawio.mjs';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioJpegFixture, visioPngFixture } from './fixtures/visio.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, chooseLibraryImport } from './support.mjs';
+import { chooseOrganization } from './home-support.mjs';
 
 const importPath = '/api/boards/import-batch';
 const title = 'Importer des diagrammes en lot';
@@ -38,12 +39,12 @@ async function json(response, status = 200) {
 async function organization(owner, reader) {
   const { user } = await json(await owner.request.get('/api/auth/me'));
   const { user: observer } = await json(await reader.request.get('/api/auth/me'));
-  const extra = { headers: { 'X-MonApp-Account': user.id } };
+  const extra = { headers: { 'X-Canevif-Account': user.id } };
   const { organization } = await json(await owner.request.post('/api/organizations', { ...extra, data: { name: 'Atelier importé' } }), 201);
   const root = `/api/organizations/${organization.id}`;
   const { space } = await json(await owner.request.post(`${root}/spaces`, { ...extra, data: { name: 'Espace de dépôt' } }), 201);
   const { token } = await json(await owner.request.post(`${root}/invites`, extra), 201);
-  await json(await reader.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-MonApp-Account': observer.id } }));
+  await json(await reader.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-Canevif-Account': observer.id } }));
   await json(await owner.request.put(`/api/spaces/${space.id}/members/${observer.id}`, { ...extra, data: { role: 'viewer' } }));
   return { organization, space, owner: user };
 }
@@ -101,7 +102,7 @@ test('Visio keeps one conversion active when switching from an individual import
   });
   const file = (name, progressive) => ({ name, mimeType: 'application/vnd.ms-visio.drawing',
     buffer: Buffer.from(visioFixture({ embeddedJpeg: { bytes: visioJpegFixture({ progressive }) } })) });
-  await choice(page, 'Importer un dessin').click();
+  await chooseLibraryImport(page, 'Visio');
   const individual = page.getByRole('dialog', { name: 'Importer un dessin Visio', exact: true });
   const batch = page.getByRole('dialog', { name: title, exact: true });
   try {
@@ -109,7 +110,7 @@ test('Visio keeps one conversion active when switching from an individual import
     await page.waitForFunction(() => window.visioConversionProbe.entered === 1);
     await choice(individual, 'Annuler').click();
     await expect(individual).toHaveCount(0);
-    await choice(page, title).click();
+    await chooseLibraryImport(page, 'Diagrammes en lot');
     await batch.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true }).setInputFiles(file('lot.vsdx', false));
     const row = batch.getByRole('listitem').filter({ hasText: 'lot.vsdx' });
     await expect(row.getByRole('status')).toHaveText('Préparation du fichier…');
@@ -140,9 +141,21 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
     await Promise.all([registerByApi(page, 'Lou Import'), registerByApi(reader, 'Ari Lecture'), registerByApi(outsider, 'Mina Autre compte')]);
     const { organization: tenant, space, owner } = await organization(page, reader);
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await chooseOrganization(page, tenant.id);
     await choice(page, space.name).click();
-    await choice(page, title).click();
+    await reader.goto('/');
+    await chooseOrganization(reader, tenant.id);
+    await choice(reader, space.name).click();
+    await expect(choice(reader, 'Nouveau tableau')).toBeDisabled();
+    const readerImport = choice(reader, 'Autres créations');
+    await readerImport.click();
+    await reader.getByRole('menuitem', { name: 'Importer', exact: true }).click();
+    const readerChoices = reader.getByRole('dialog', { name: 'Choisir un format d’import', exact: true });
+    await expect(choice(readerChoices, 'Tableau Canevif (JSON)')).toBeEnabled();
+    await expect(choice(readerChoices, 'Diagrammes en lot')).toBeDisabled();
+    await choice(readerChoices, 'Annuler').click();
+    await expect(readerImport).toBeFocused();
+    await chooseLibraryImport(page, 'Diagrammes en lot');
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const fileInput = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
     const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
@@ -199,7 +212,7 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
         if (init?.method !== 'POST' || new URL(url instanceof Request ? url.url : url, location.href).pathname !== path) return response;
         const body = JSON.parse(init.body);
         window.batchImportResults.push({ request: body, status: response.status, receipt: await response.clone().json(),
-          actor: new Headers(init.headers).get('X-MonApp-Account') });
+          actor: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.batchImportResults.length === 1) throw new TypeError('Réponse de recette perdue.');
         return response;
       };
@@ -280,7 +293,7 @@ test('an authenticated PDF and Visio batch lands in one selected space and recov
 async function jpegBatchRoundTrip(page, progressive) {
   await registerByApi(page, 'Lou Import JPEG');
   await page.goto('/');
-  await choice(page, title).click();
+  await chooseLibraryImport(page, 'Diagrammes en lot');
   const dialog = page.getByRole('dialog', { name: title, exact: true });
   const input = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
   const valid = 'photo-embarquee.vsdx';
@@ -336,7 +349,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   const { user } = await json(await page.request.get('/api/auth/me'));
   const { board: existing } = await json(await page.request.post('/api/boards', { data: { name: 'Tableau témoin avant annulation' } }), 201);
   await page.goto('/');
-  const opener = choice(page, title);
+  const opener = choice(page, 'Autres créations');
   const dialog = page.getByRole('dialog', { name: title, exact: true });
   const files = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
 
@@ -353,7 +366,7 @@ test('abandoning an uncertain batch holds the original import ID until the serve
       if (target !== path) return fetchOriginal(url, init);
       const body = JSON.parse(init.body);
       const { importId, boards } = body;
-      const attempt = { method, importId, actor: new Headers(init.headers).get('X-MonApp-Account'),
+      const attempt = { method, importId, actor: new Headers(init.headers).get('X-Canevif-Account'),
         ...(boards ? { names: boards.map(board => board.name) } : {}), fields: Object.keys(body).sort() };
       window.batchCancellationTrace.push(attempt);
       const isFirstDelete = method === 'DELETE' && window.batchCancellationTrace.filter(request => request.method === 'DELETE').length === 1;
@@ -372,14 +385,14 @@ test('abandoning an uncertain batch holds the original import ID until the serve
   const trace = () => page.evaluate(() => window.batchCancellationTrace);
   const library = async () => (await json(await page.request.get('/api/boards'))).boards.map(board => board.id);
 
-  await opener.click();
+  await chooseLibraryImport(page, 'Diagrammes en lot');
   await expect(files).toBeVisible();
   await choice(dialog, 'Annuler').click();
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
   expect(await trace()).toEqual([]);
 
-  await opener.click();
+  await chooseLibraryImport(page, 'Diagrammes en lot');
   await expect(files).toBeVisible();
   await files.setInputFiles({ name: 'dessin-en-attente.vsdx', mimeType: 'application/vnd.ms-visio.drawing', buffer: Buffer.from(visioFixture()) });
   const submit = choice(dialog, 'Importer les tableaux');
@@ -444,9 +457,9 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
       };
     });
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(tenant.id);
+    await chooseOrganization(page, tenant.id);
     await choice(page, space.name).click();
-    await choice(page, title).click();
+    await chooseLibraryImport(page, 'Diagrammes en lot');
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const files = dialog.getByLabel('Fichiers PDF, Visio, Mermaid et Draw.io', { exact: true });
     const list = dialog.getByRole('list', { name: 'Fichiers à importer', exact: true });
@@ -480,6 +493,8 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
     expect(svg).toContain('Circuit groupé');
     expect(svg).not.toContain('Annexe Draw.io');
     expect(svg).not.toContain('Objet de la seconde page');
+    expect(svg).not.toContain(drawioDocumentationUrl);
+    expect(svg).not.toMatch(/<a[\s>]/u);
     await expect(row(syntax.name).getByRole('alert')).toHaveText(/Ligne 3 — .*racine/u);
     await expect(row(encoding.name).getByRole('alert')).toContainText('UTF-8');
     await expect(row(syntax.name).getByRole('img')).toHaveCount(0);
@@ -508,7 +523,7 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
         const response = await original(input, init);
         if (init?.method !== 'POST' || new URL(input instanceof Request ? input.url : input, location.href).pathname !== path) return response;
         window.mermaidBatch.push({ body: JSON.parse(init.body), status: response.status, receipt: await response.clone().json(),
-          account: new Headers(init.headers).get('X-MonApp-Account') });
+          account: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.mermaidBatch.length === 1) throw new TypeError('Réponse de recette perdue.');
         return response;
       };
@@ -544,6 +559,7 @@ test('a mixed Visio, Mermaid and Draw.io batch preserves previews, native graphs
     const [frame, annexFrame] = frames;
     const find = text => drawing.find(object => object.text === text);
     const [a, b, c, d, e] = ['Forme A', 'Forme B', 'Forme C', 'Forme D', 'Forme E'].map(find);
+    expect(a.linkUrl).toBe(drawioDocumentationUrl);
     const inside = find('Lien interne');
     const across = find('Lien entre groupes');
     expect(frames.map(object => object.text)).toEqual(['Circuit groupé', 'Annexe Draw.io']);

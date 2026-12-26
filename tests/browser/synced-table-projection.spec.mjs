@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test('a linked table opens its full current grid and follows role changes in the original board', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -32,7 +32,7 @@ test('a linked table opens its full current grid and follows role changes in the
     const { draftScope } = await (await page.request.get(targetPath)).json();
     const marker = randomUUID();
     const linked = await page.request.post(`${targetPath}/synced-copies`, {
-      headers: { 'X-MonApp-Account': user.id }, data: {
+      headers: { 'X-Canevif-Account': user.id }, data: {
         id: marker, sourceBoardId: source.id, sourceObjectId: object.id, draftScope, x: 10, y: 25,
       },
     });
@@ -64,6 +64,7 @@ test('a linked table opens its full current grid and follows role changes in the
     const ownerChronology = page.getByRole('region', { name: 'Chronologie des lignes', exact: true });
     await page.goto(url);
     await page.bringToFront();
+    await showObjectProperties(page);
     await expect(openOwner).toBeVisible({ timeout: 16_000 });
     await openOwner.click();
     await page.getByRole('button', { name: 'Chronologie', exact: true }).click();
@@ -115,6 +116,7 @@ test('a linked table opens its full current grid and follows role changes in the
     expect(accepted.request().postDataJSON().draftScope).toBe(draftScope);
     await expect(page.getByText('Disposition enregistrée pour cette copie.', { exact: true })).toBeVisible();
     await page.reload();
+    await showObjectProperties(page);
     await expect(openOwner).toBeVisible({ timeout: 16_000 });
     await openOwner.click();
     await expect(ownerChronology.getByLabel('Aller à la date', { exact: true })).toHaveValue('2032-05-03');
@@ -129,6 +131,7 @@ test('a linked table opens its full current grid and follows role changes in the
     await participant.goto(url);
     await participant.bringToFront();
     await expect(participant.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(participant);
     const open = participant.getByText('Lire la grille synchronisée', { exact: true });
     const grid = participant.getByRole('table', { name: 'Cellules du tableau', exact: true });
     await expect(open).toBeVisible({ timeout: 16_000 });
@@ -195,10 +198,10 @@ test('a linked table opens its full current grid and follows role changes in the
     expect(await destination()).toEqual(before);
     expect((await (await page.request.get(sourcePath)).json()).revision).toBe(0);
     const columnFields = await (await page.request.get(`${sourcePath}/table-fields/${object.id}`, {
-      headers: { 'X-MonApp-Table-Relations': '1' },
+      headers: { 'X-Canevif-Table-Relations': '1' },
     })).json();
     expect(columnFields.rowLayout).toEqual(rowLayout);
-    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
     const sourceSnapshot = await writer.next(message => message.type === 'snapshot');

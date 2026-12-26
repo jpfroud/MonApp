@@ -1,5 +1,5 @@
-const cachePrefix = 'monapp-static-';
-const cacheName = `${cachePrefix}v1`;
+const cachePrefix = 'canevif-static-';
+const cacheName = `${cachePrefix}v2`;
 const offlinePage = '/offline.html';
 const maxAssets = 96;
 const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(js|css)$/u;

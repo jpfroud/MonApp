@@ -1,0 +1,20 @@
+{
+ "name": "Daily check-in",
+ "description": "Fifteen minutes standing up: where everyone is, what comes next, and what is in the way.",
+ "keywords": "daily stand-up scrum morning team meeting",
+ "texts": {
+  "Point quotidien": "Daily check-in",
+  "Chacun parle deux minutes. Ce qui demande plus de temps va à droite et se traite après, à quelques-uns.": "Two minutes each. Anything that needs longer goes on the right and is handled afterwards by those concerned.",
+  "Qui": "Who",
+  "Fait depuis hier": "Done since yesterday",
+  "Prévu aujourd’hui": "Planned today",
+  "Ce qui bloque": "What is in the way",
+  "Prénom": "First name",
+  "Ce qui est terminé, pas ce qui est commencé": "What is finished, not what was started",
+  "Une ou deux choses, pas dix": "One or two things, not ten",
+  "De qui ou de quoi j’ai besoin": "Who or what I need",
+  "À voir après le point": "To discuss after",
+  "Un sujet et les personnes utiles": "A topic and the people needed",
+  "Relisez cette liste avant de partir.": "Read this list again before you leave."
+ }
+}

@@ -1,0 +1,60 @@
+/* La fenêtre ne défile pas : seul le volet le fait. */
+.dialog-content:has(> .board-settings) { box-sizing: border-box; max-height: calc(100dvh - 26px); grid-template-rows: auto minmax(0, 1fr); }
+.board-settings { display: grid; grid-template: minmax(0, 1fr) auto / 200px minmax(0, 1fr); gap: 0 24px; height: 560px; max-height: 100%; }
+.board-settings nav { display: flex; grid-row: 1 / -1; flex-direction: column; gap: 2px; padding-inline-end: 16px; border-inline-end: 1px solid #e6ecf1; }
+.board-settings nav button { min-height: 38px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #2c3f4e; font-size: 14px; font-weight: 520; text-align: start; }
+.board-settings nav button:hover { background: #f1f5f9; }
+.board-settings nav button[aria-current] { background: #e6eefb; color: #1f4f9c; font-weight: 650; }
+.board-settings__panel { position: relative; overflow: auto; overscroll-behavior: contain; padding: 2px 6px 12px 2px; }
+.board-settings form { display: grid; gap: 22px; }
+.board-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.board-settings :is(legend, .board-settings__field > :is(span, label)) { padding: 0; margin-block-end: 8px; color: #22343f; font-size: 14px; font-weight: 650; }
+.board-settings__field { display: grid; }
+.board-settings__field input { width: 100%; }
+.board-settings :is(input:not([type='radio'], [type='checkbox']), select) { min-height: 40px; padding: 8px 11px; border: 1px solid #b9c6d1; border-radius: 8px; background: #fff; color: #22343f; font: inherit; font-size: 14px; }
+.board-settings :is(input:not([type='radio'], [type='checkbox']), select):focus-visible { border-color: var(--selection); outline: 2px solid var(--selection); outline-offset: 0; }
+.board-settings__colors { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-block-end: 12px; }
+.board-settings__color { position: relative; display: grid; width: 58px; justify-items: center; gap: 5px; color: #4a5d6c; font-size: 12px; text-align: center; }
+.board-settings__swatch { width: 38px; height: 38px; border: 1px solid #b9c6d1; border-radius: 50%; background: var(--swatch); }
+.board-settings__color input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.board-settings__color input:checked + span { outline: 2px solid var(--selection); outline-offset: 2px; }
+.board-settings__color input:focus-visible + span { outline: 3px solid var(--selection); outline-offset: 3px; }
+.board-settings__choices { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.board-settings__choices label, .board-settings__check { display: flex; align-items: center; gap: 8px; color: #2c3f4e; font-size: 14px; }
+.board-settings input:is([type='radio'], [type='checkbox']) { flex: none; width: 17px; height: 17px; min-height: 0; margin: 0; }
+.board-settings .board-settings__color input { width: 100%; height: 100%; }
+.board-settings__size { display: flex; gap: 14px; margin-block-start: 12px; }
+.board-settings__size label { display: grid; gap: 4px; color: #4a5d6c; font-size: 13px; }
+.board-settings__size input { width: 128px; }
+.board-settings__sound { display: flex; gap: 8px; }
+.board-settings__sound select { min-width: 0; max-width: 240px; flex: 1; }
+.board-settings__themes { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 10px; }
+.board-settings__themes label { display: flex; min-height: 48px; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid #ccd6df; border-radius: 10px; color: #2c3f4e; font-size: 14px; }
+.board-settings__themes label:has(:checked) { border-color: var(--selection); background: #f0f5fd; }
+.board-settings__themes input { position: absolute; opacity: 0; }
+.board-settings__themes label:has(:focus-visible) { outline: 2px solid var(--selection); outline-offset: 2px; }
+.board-settings__check { align-items: flex-start; }
+.board-settings__check small { display: block; margin-block-start: 2px; color: #566a7b; font-size: 12.5px; }
+.board-settings__commands { display: grid; gap: 12px; }
+.board-settings__commands > div + div { padding-block-start: 12px; border-block-start: 1px solid #e6ecf1; }
+.board-settings__commands button { display: flex; width: 100%; min-height: 42px; align-items: center; gap: 12px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #2c3f4e; font-size: 14px; font-weight: 520; text-align: start; }
+.board-settings__commands button:hover:enabled { background: #edf3fb; }
+.board-settings__commands button:disabled { opacity: .5; }
+.board-settings__commands button > span { flex: 1; }
+.board-settings__commands .is-danger { color: #a2343c; }
+.board-settings__go { width: 7px; height: 7px; margin-inline-end: 4px; border-block-start: 1.6px solid currentColor; border-inline-end: 1.6px solid currentColor; rotate: 45deg; opacity: .55; }
+.board-settings__switch { position: relative; width: 34px; height: 20px; flex: none; border: 1.5px solid #718595; border-radius: 10px; background: #fff; }
+.board-settings__switch::after { position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #718595; content: ''; }
+[aria-pressed='true'] > .board-settings__switch { border-color: var(--selection); background: var(--selection); }
+[aria-pressed='true'] > .board-settings__switch::after { left: 17px; background: #fff; }
+.board-settings__footer { display: flex; grid-column: 2; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-block-start: 14px; border-block-start: 1px solid #e6ecf1; }
+.board-settings__footer .form-error { flex: 1; margin: 0; }
+
+@media (max-width: 839px) {
+  .board-settings { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 14px; height: 100dvh; }
+  .board-settings nav { grid-row: auto; flex-flow: row wrap; gap: 6px; padding: 0 0 12px; border: 0; border-block-end: 1px solid #e6ecf1; }
+  .board-settings nav button { min-height: 40px; padding: 6px 11px; background: #f1f5f9; font-size: 13px; }
+  .board-settings__footer { grid-column: 1; }
+  .board-settings__themes label { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; }
+}
+@media (pointer: coarse) { .board-settings :is(nav button, .board-settings__commands button, select, input:not([type='radio'], [type='checkbox'])) { min-height: 44px; } }

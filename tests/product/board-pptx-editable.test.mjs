@@ -70,12 +70,12 @@ test('editable PowerPoint writes ordered, native shape and text objects with loc
 });
 
 test('editable PowerPoint refuses a whole affected frame when an element cannot be represented', async () => {
-  const single = shape => [slide('Cadre de recette', [shape])];
+  const single = shape => [slide('Zone de recette', [shape])];
   for (const shape of [
     { ...rect, x: -1 }, { ...rect, x: 300 }, { ...rect, height: Infinity },
     { ...rect, width: Number.MIN_VALUE }, { ...rect, kind: 'unsupported' },
   ]) {
-    await assert.rejects(renderEditableBoardPresentationPptx(single(shape)), /Cadre « Cadre de recette »/u);
+    await assert.rejects(renderEditableBoardPresentationPptx(single(shape)), /Zone « Zone de recette »/u);
   }
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: '\u0000' })), /interdit en XML/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: '\uD800' })), /interdit en XML/u);
@@ -84,16 +84,26 @@ test('editable PowerPoint refuses a whole affected frame when an element cannot 
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', textColor: '#1234' })), /hexadécimal/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, paint: 'none', fill: 'url(https://example.test)' })), /hexadécimal/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', fontSize: 0 })), /taille de texte/u);
+  // La taille d’un post-it « Auto » est un calcul : une lettre minuscule ne fait pas refuser tout l’export.
+  await renderEditableBoardPresentationPptx(single({ ...rect, text: 'Ada', fontSize: 0.2, automaticSize: true }));
   await assert.rejects(renderEditableBoardPresentationPptx([slide('\uFFFF', [rect])]), /titre.*interdit en XML/u);
 });
 
 test('editable PowerPoint checks slide, object and XML budgets and cancellation', async () => {
-  const valid = slide('Cadre', [rect]);
-  await assert.rejects(renderEditableBoardPresentationPptx([]), /Aucun cadre/u);
+  const valid = slide('Zone', [rect]);
+  await assert.rejects(renderEditableBoardPresentationPptx([]), /Aucune zone/u);
   await assert.rejects(renderEditableBoardPresentationPptx(Array(limits.slides + 1).fill(valid)), /30 diapositives/u);
   await assert.rejects(renderEditableBoardPresentationPptx([slide('Beaucoup', Array(limits.objects).fill(rect))]), /512 objets/u);
-  await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop grand', [], limits.maxFrameSide + 1)]), /dimensions du cadre/u);
+  await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop grand', [], limits.maxFrameSide + 1)]), /dimensions de la zone/u);
   await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop de texte',
     Array(18).fill({ ...rect, text: 'x\n'.repeat(limits.textUnits / 2) }))]), /taille de l’export/u);
   await assert.rejects(renderEditableBoardPresentationPptx([valid], AbortSignal.abort()), { name: 'AbortError' });
+});
+
+test('une espace insécable tient le signe à son mot, même entre deux passages mis en forme', async () => {
+  const run = (text, extra) => ({ text, color: '#29263d', ...extra });
+  const bytes = await renderEditableBoardPresentationPptx([slide('Zone', [{ ...rect, text: 'Vraiment ? Oui',
+    paragraphs: () => [{ runs: [run('Vraiment', { fontWeight: 700 }), run(' ? Oui')] }] }])]);
+  const xml = strFromU8(unzipSync(new Uint8Array(bytes instanceof Blob ? await bytes.arrayBuffer() : bytes))['ppt/slides/slide1.xml']);
+  assert.match(xml, /<a:t>\u00a0\? Oui<\/a:t>/u);
 });

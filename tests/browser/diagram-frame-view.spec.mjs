@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch, setCanvasWheelMode } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const outline = view => view.getByRole('region', { name: 'Plan du diagramme', exact: true });
 const viewport = view => view.getByRole('main', { name: 'Consultation du diagramme', exact: true });
-const boardZoom = view => view.getByRole('button', { name: /Réinitialiser le zoom/ });
+const boardZoom = view => view.getByRole('button', { name: /^Niveau de zoom/ });
 const frame = (text, x, frameParentId) => ({
   id: randomUUID(), type: 'frame', text, x, y: 0, w: 420, h: 320, ...(frameParentId && { frameParentId }),
 });
@@ -21,9 +21,7 @@ async function importedBoard(view, objects) {
 }
 
 async function selectObject(view, title) {
-  await button(view, 'Plan du tableau').press('Enter');
-  const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  await plan.getByRole('button').filter({ hasText: title }).press('Enter');
+  return selectFromSearch(view, title, { properties: true, input: 'keyboard' });
 }
 
 async function selectFrame(view, title) {
@@ -38,7 +36,7 @@ async function openFrame(view, title) {
 }
 
 async function liveFor(context, baseURL, boardId) {
-  const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, boardId, session.name + '=' + session.value);
   await live.open;
@@ -120,7 +118,7 @@ test('the owner consults a live branch without sending camera, cursor or write m
 test('the board camera returns to the previous center and zoom on both exits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Alix Caméra');
-  const root = frame('Cadre de navigation', 90);
+  const root = frame('Zone de navigation', 90);
   const witness = shape('Repère du tableau complet', 760);
   const boardId = await importedBoard(page, [root, witness]);
   const endpoint = '/api/boards/' + boardId;
@@ -137,6 +135,7 @@ test('the board camera returns to the previous center and zoom on both exits', a
   const latest = () => views.at(-1);
   await page.goto('/?board=' + boardId);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await setCanvasWheelMode(page, 'trackpad');
   await selectFrame(page, root.text);
   await expect.poll(() => latest()?.zoom).toBeGreaterThan(0);
 
@@ -181,7 +180,7 @@ test('the board camera returns to the previous center and zoom on both exits', a
 test('the diagram keeps the confirmed position until a held local move is accepted', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Noa Confirmation');
-  const root = frame('Cadre de confirmation', 0);
+  const root = frame('Zone de confirmation', 0);
   const object = { ...shape('Déplacement à confirmer', 60, root.id), shape: 'rectangle', fill: '#07a270' };
   const boardId = await importedBoard(page, [root, object]);
   const endpoint = '/api/boards/' + boardId;
@@ -244,9 +243,9 @@ test('a reader leaves consultation and recovers focus on reconnect, removal and 
   let live;
   try {
     const reader = await readerContext.newPage();
-    const [, address] = await Promise.all([registerByApi(page, 'Lou Cadres'), registerByApi(reader, 'Noa Lecteur')]);
-    const root = frame('Cadre consultable', 0);
-    const second = frame('Cadre avant retrait', 560);
+    const [, address] = await Promise.all([registerByApi(page, 'Lou Zones'), registerByApi(reader, 'Noa Lecteur')]);
+    const root = frame('Zone consultable', 0);
+    const second = frame('Zone avant retrait', 560);
     const boardId = await importedBoard(page, [root, second]);
     const endpoint = '/api/boards/' + boardId;
     await grantByApi(page, boardId, address, 'viewer');

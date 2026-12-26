@@ -14,19 +14,19 @@ test('the app links a root-scoped installation manifest and supplies matching or
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.name, 'MonApp');
+  assert.equal(manifest.name, 'Canevif');
   assert.ok(!manifest.prefer_related_applications);
   assert.match(document, /rel="manifest" href="\/manifest\.webmanifest"/u);
   assert.ok(document.includes(`<meta name="theme-color" content="${manifest.theme_color}"`));
-  assert.match(document, /rel="icon" type="image\/png" sizes="192x192" href="\/icons\/monapp-192\.png"/u);
-  assert.match(document, /rel="apple-touch-icon" href="\/icons\/monapp-maskable-512\.png"/u);
+  assert.match(document, /rel="icon" type="image\/png" sizes="192x192" href="\/icons\/canevif-192\.png"/u);
+  assert.match(document, /rel="apple-touch-icon" href="\/icons\/canevif-maskable-512\.png"/u);
 
   const choices = new Set();
   for (const icon of manifest.icons) {
     const size = /^(\d+)x\1$/u.exec(icon.sizes)?.[1];
     assert.ok(size);
     assert.equal(icon.type, 'image/png');
-    assert.match(icon.src, /^\/icons\/monapp-[a-z0-9-]+\.png$/u);
+    assert.match(icon.src, /^\/icons\/canevif-[a-z0-9-]+\.png$/u);
     const binary = await readFile(new URL(icon.src.slice(1), publicRoot));
     assert.deepEqual(binary.subarray(0, 8), pngSignature);
     assert.equal(binary.toString('ascii', 12, 16), 'IHDR');

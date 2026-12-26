@@ -1,0 +1,21 @@
+{
+ "name": "Icebreaker: weather and questions",
+ "description": "Ten minutes to open a workshop: how everyone feels today, then a question of their choice.",
+ "keywords": "check-in energizer warm-up mood weather introductions team building",
+ "texts": {
+  "Quel temps fait-il chez vous ?": "What’s your weather today?",
+  "Écrivez votre prénom sur un post-it et posez-le sous votre météo du jour. Puis choisissez une question et répondez à voix haute.": "Write your first name on a note and place it under today’s weather. Then pick a question and answer out loud.",
+  "Grand soleil": "Sunny",
+  "Votre prénom": "Your first name",
+  "Éclaircies": "Bright spells",
+  "Nuages": "Cloudy",
+  "Orage": "Stormy",
+  "Une question à choisir": "Pick a question",
+  "Quel petit geste rend une journée de travail meilleure ?": "What small gesture makes a working day better?",
+  "Quel lieu conseilleriez-vous à un ami ?": "What place would you recommend to a friend?",
+  "Qu’avez-vous appris récemment, même d’inutile ?": "What have you learned lately, however useless?",
+  "Quel métier vouliez-vous faire enfant ?": "What job did you want as a child?",
+  "Quel objet sur votre bureau raconte une histoire ?": "Which object on your desk has a story?",
+  "Quel talent peu de collègues vous connaissent ?": "What talent do few colleagues know you have?"
+ }
+}

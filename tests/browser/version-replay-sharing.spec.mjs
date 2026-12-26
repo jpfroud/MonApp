@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openBoardSearch, showObjectProperties, openVersionDetails } from './support.mjs';
 
 const button = (container, name) => container.getByRole('button', { name, exact: true });
 const unavailable = 'Cette relecture partagée n’est plus accessible.';
@@ -13,13 +13,13 @@ async function readJson(view, path, options) {
 
 async function memberHeaders(view) {
   const { user } = await readJson(view, '/api/auth/me');
-  return { headers: { 'X-MonApp-Account': user.id } };
+  return { headers: { 'X-Canevif-Account': user.id } };
 }
 
 async function share(preview) {
   await button(preview, 'Créer un lien de relecture').click();
   const confirmation = preview.getByRole('group', { name: 'Confirmer le partage de la relecture', exact: true });
-  await expect(confirmation.getByText('Les membres du tableau pourront voir tous les objets historiques de cette version.', { exact: true })).toBeVisible();
+  await expect(confirmation.getByText('Les membres du tableau pourront voir tous les objets historiques de cette version, y compris ceux des étapes masquées du plan.', { exact: true })).toBeVisible();
   await button(confirmation, 'Confirmer le partage').click();
   await expect(preview.getByText('Lien de relecture créé.', { exact: true })).toBeVisible();
   return preview.getByRole('textbox', { name: 'Lien de relecture', exact: true }).inputValue();
@@ -55,16 +55,16 @@ test('an owner shares a historical replay with a reader and can revoke the open 
     await page.bringToFront();
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Cadrage historique/ }).click();
+    await showObjectProperties(page);
     const label = page.getByRole('textbox', { name: 'Texte', exact: true });
     await label.fill(liveTitle);
     await label.blur();
     await expect.poll(async () => (await readJson(page, boardPath)).objects.find(object => object.id === frame.id)?.text).toBe(liveTitle);
     const beforeShare = await readJson(page, boardPath);
 
-    await button(page, 'Historique').click();
-    await button(page, `Aperçu de la version ${name}`).click();
-    const preview = page.getByRole('dialog', { name, exact: true });
+    const preview = await openVersionDetails(page, name);
     await preview.getByText('Partager la relecture', { exact: true }).click();
     await button(preview, 'Créer un lien de relecture').click();
     const confirmation = preview.getByRole('group', { name: 'Confirmer le partage de la relecture', exact: true });
@@ -89,8 +89,8 @@ test('an owner shares a historical replay with a reader and can revoke the open 
     const shared = reader.getByRole('dialog', { name: 'Parcours partagé', exact: true });
     const stage = shared.getByRole('region', { name: 'Canevas de la version', exact: true });
     const playback = shared.getByRole('group', { name: 'Lecture de la version', exact: true });
-    await button(playback, 'Lire les cadres').click();
-    await expect(playback.getByText(`Cadre 1 sur 1 · ${frameTitle}`, { exact: true })).toBeVisible();
+    await button(playback, 'Lire les zones').click();
+    await expect(playback.getByText(`Zone 1 sur 1 · ${frameTitle}`, { exact: true })).toBeVisible();
     await expect(stage.getByTestId('board-canvas')).toBeVisible();
     await expect(button(shared, frameTitle)).toBeVisible();
     await expect(shared.getByText(liveTitle, { exact: true })).toHaveCount(0);

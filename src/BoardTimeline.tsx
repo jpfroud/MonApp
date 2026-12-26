@@ -3,12 +3,14 @@ import CardDependencyEditor from './CardDependencyEditor';
 import { isCardDependency, type CardDependency, type ChangeDependency } from './card-dependencies';
 import { cardDates, cardFields, cardStatuses, cardStatusLabels, type CardDates, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
+import { workshopToolUnavailable } from './facilitation/participant-limits';
 import type { BoardObject } from './model';
 import TimelineMilestones, { TimelineMilestoneRail, useTimelineMilestoneState } from './TimelineMilestones';
 import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import type { TimelineMilestoneAccess } from './timeline-milestone';
 import './timeline.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 interface DateDraft {
   id: string;
@@ -31,7 +33,8 @@ interface BarDrag {
 interface TimelineProps {
   objects: BoardObject[];
   canEdit: boolean;
-  addCard: (name: string) => string | null;
+  /** Absent quand l’animation a retiré les cartes. */
+  addCard?: (name: string) => string | null;
   openCard: (id: string) => void;
   update: (id: string, dates: CardDates, expected: CardDates, completion: { accept: () => void; reject: () => void }) => boolean;
   changeDependency: ChangeDependency;
@@ -39,7 +42,7 @@ interface TimelineProps {
 }
 
 const pageSize = 24;
-const scales: Record<TimelineScale, string> = { week: 'Semaine', month: 'Mois', quarter: 'Trimestre' };
+const scales: Record<TimelineScale, string> = { week: t('Semaine'), month: t('Mois'), quarter: t('Trimestre') };
 const minimumDate = '0001-01-01';
 const maximumDate = '9999-12-31';
 
@@ -54,7 +57,7 @@ function sameDates(left: CardDates, right: CardDates) {
 }
 
 function title(card: BoardObject) {
-  return card.text?.trim() || 'Carte';
+  return card.text?.trim() || t('Carte');
 }
 
 function dateLabel(range: TimelineRange) {
@@ -117,8 +120,8 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
   const cards = useMemo(() => new Map(objects.filter(isPlanningCard).map(card => [card.id, card])), [objects]);
   const dependencies = useMemo(() => objects.filter(isCardDependency), [objects]);
   const matches = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase('fr');
-    return Array.from(cards.values()).filter(card => (!term || title(card).toLocaleLowerCase('fr').includes(term))
+    const term = query.trim().toLocaleLowerCase(locale);
+    return Array.from(cards.values()).filter(card => (!term || title(card).toLocaleLowerCase(locale).includes(term))
       && (!status || cardFields(card).cardStatus === status));
   }, [cards, query, status]);
   const layout = useMemo(() => buildTimeline(matches, { startDay: windowRange.startDay, endDay: windowRange.endDay }, scale),
@@ -147,7 +150,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
 
   function editCard(card: BoardObject) {
     if (pending || suppressClick.current || draft?.id === card.id) return;
-    if (dirty) { setFailure('Enregistrez ou fermez les dates en cours avant de choisir une autre carte.'); return; }
+    if (dirty) { setFailure(t('Enregistrez ou fermez les dates en cours avant de choisir une autre carte.')); return; }
     const dates = cardDates(card);
     setDraft({ id: card.id, dates, expected: dates });
     setFailure('');
@@ -158,7 +161,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
     if (pending || sameDates(candidate.dates, candidate.expected)) return;
     const { cardStartDate, cardDueDate } = candidate.dates;
     if (cardStartDate && cardDueDate && cardStartDate > cardDueDate) {
-      setFailure('Le début doit précéder ou égaler l’échéance.');
+      setFailure(t('Le début doit précéder ou égaler l’échéance.'));
       return;
     }
     setDraft(candidate);
@@ -169,16 +172,16 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
       accept: () => {
         setPending(null);
         setDraft(current => current?.id === candidate.id ? null : current);
-        setNotice('Dates enregistrées.');
+        setNotice(t('Dates enregistrées.'));
       },
       reject: () => {
         setPending(null);
-        setFailure('La modification a été refusée. Vérifiez les dates et les droits de la carte.');
+        setFailure(t('La modification a été refusée. Vérifiez les dates et les droits de la carte.'));
       },
     });
     if (!queued) {
       setPending(null);
-      setFailure('La carte est indisponible ou attend la fin d’une synchronisation.');
+      setFailure(t('La carte est indisponible ou attend la fin d’une synchronisation.'));
     }
   }
 
@@ -227,15 +230,15 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
   function create(event: FormEvent) {
     event.preventDefault();
     const name = newCard?.trim();
-    if (!name || !canEdit) return;
+    if (!name || !canEdit || !addCard) return;
     const id = addCard(name);
-    if (!id) { setFailure('La carte n’a pas pu être ajoutée.'); return; }
+    if (!id) { setFailure(t('La carte n’a pas pu être ajoutée.')); return; }
     const dates = cardDates({});
     setNewCard(null);
     changeFilter('', '');
     setDraft({ id, dates, expected: dates });
     setFailure('');
-    setNotice('Carte ajoutée.');
+    setNotice(t('Carte ajoutée.'));
   }
 
   const previous = timelineWindow(anchor, scale, -1);
@@ -243,38 +246,39 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
 
   return <div className="timeline">
     <div className="timeline-tools">
-      <label>Échelle<select value={scale} onChange={event => { setScale(event.currentTarget.value as TimelineScale); setPage(1); }}>
+      <label>{t('Échelle')}<select value={scale} onChange={event => { setScale(event.currentTarget.value as TimelineScale); setPage(1); }}>
         {Object.entries(scales).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
-      <label>Aller à une date<input ref={periodInput} type="date" min={minimumDate} max={maximumDate} value={calendarDate(anchor) ?? ''} onChange={event => {
+      <label>{t('Aller à une date')}<input ref={periodInput} type="date" min={minimumDate} max={maximumDate} value={calendarDate(anchor) ?? ''} onChange={event => {
         const day = parseCalendarDay(event.currentTarget.value);
         if (day !== null) navigate(day);
       }}/></label>
-      <div className="timeline-nav" role="group" aria-label="Période affichée">
-        <button type="button" className="button button-secondary" aria-label="Période précédente" disabled={!previous} onClick={() => { if (previous) navigate(previous.startDay); }}>‹</button>
-        <button type="button" className="button button-secondary" onClick={() => navigate(today())}>Aujourd’hui</button>
-        <button type="button" className="button button-secondary" aria-label="Période suivante" disabled={!next} onClick={() => { if (next) navigate(next.startDay); }}>›</button>
+      <div className="timeline-nav" role="group" aria-label={t('Période affichée')}>
+        <button type="button" className="button button-secondary" aria-label={t('Période précédente')} disabled={!previous} onClick={() => { if (previous) navigate(previous.startDay); }}>‹</button>
+        <button type="button" className="button button-secondary" onClick={() => navigate(today())}>{t('Aujourd’hui')}</button>
+        <button type="button" className="button button-secondary" aria-label={t('Période suivante')} disabled={!next} onClick={() => { if (next) navigate(next.startDay); }}>›</button>
       </div>
     </div>
     <div className="timeline-filters">
-      <label>Rechercher une carte<input type="search" value={query} maxLength={120} onChange={event => changeFilter(event.currentTarget.value, status)}/></label>
-      <label>État<select value={status} onChange={event => changeFilter(query, event.currentTarget.value as CardStatus | '')}>
-        <option value="">Tous les états</option>{cardStatuses.map(value => <option key={value} value={value}>{cardStatusLabels[value]}</option>)}
+      <label>{t('Rechercher une carte')}<input type="search" value={query} maxLength={120} onChange={event => changeFilter(event.currentTarget.value, status)}/></label>
+      <label>{t('État')}<select value={status} onChange={event => changeFilter(query, event.currentTarget.value as CardStatus | '')}>
+        <option value="">{t('Tous les états')}</option>{cardStatuses.map(value => <option key={value} value={value}>{cardStatusLabels[value]}</option>)}
       </select></label>
-      {canEdit && newCard === null && <button type="button" className="button button-secondary" disabled={dirty || pending !== null} onClick={() => { setFailure(''); setNewCard(''); }}>Ajouter une carte</button>}
+      {canEdit && addCard && newCard === null && <button type="button" className="button button-secondary" disabled={dirty || pending !== null} onClick={() => { setFailure(''); setNewCard(''); }}>{t('Ajouter une carte')}</button>}
     </div>
     {newCard !== null && canEdit && <form className="timeline-filters timeline-create" onSubmit={create}>
-      <label>Titre de la carte<input autoFocus value={newCard} maxLength={200} onChange={event => setNewCard(event.currentTarget.value)}/></label>
-      <button type="button" className="button button-secondary" onClick={() => setNewCard(null)}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!newCard.trim()}>Créer la carte</button>
+      <label>{t('Titre de la carte')}<input autoFocus value={newCard} maxLength={200} onChange={event => setNewCard(event.currentTarget.value)}/></label>
+      <button type="button" className="button button-secondary" onClick={() => setNewCard(null)}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={!newCard.trim() || !addCard}>{t('Créer la carte')}</button>
+      {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}
     </form>}
     <div className="timeline-summary">
-      <p className="timeline-period" aria-live="polite">{dateLabel(windowRange)}{layout.outsideCount ? ` · ${layout.outsideCount} ${layout.outsideCount === 1 ? 'carte hors période' : 'cartes hors période'}` : ''}</p>
-      {!!dependencies.length && !!visibleRows.length && <label className="timeline-dependency-toggle"><input type="checkbox" checked={showDependencies} onChange={event => setShowDependencies(event.currentTarget.checked)}/> Afficher les dépendances</label>}
+      <p className="timeline-period" aria-live="polite">{dateLabel(windowRange)}{layout.outsideCount ? ` · ${plural(layout.outsideCount, '{count} carte hors période', '{count} cartes hors période', { count: layout.outsideCount })}` : ''}</p>
+      {!!dependencies.length && !!visibleRows.length && <label className="timeline-dependency-toggle"><input type="checkbox" checked={showDependencies} onChange={event => setShowDependencies(event.currentTarget.checked)}/>{' '}{t('Afficher les dépendances')}</label>}
     </div>
     {(!!layout.rows.length || milestoneAccess) && <div className="timeline-scroll">
       <div className="timeline-chart">
-        <div className="timeline-axis"><strong>Cartes planifiées</strong><div className="timeline-columns" aria-hidden="true">{layout.columns.map(column =>
+        <div className="timeline-axis"><strong>{t('Cartes planifiées')}</strong><div className="timeline-columns" aria-hidden="true">{layout.columns.map(column =>
           <span key={column.startDay} style={position(column.leftPercent, column.widthPercent)}>{column.label}</span>)}</div></div>
         {milestoneAccess && <TimelineMilestoneRail milestones={milestones.snapshot?.milestones ?? []} columns={layout.columns} range={windowRange}/>}
         {!!visibleRows.length && <div className="timeline-chart-body"><ul className="timeline-rows">{visibleRows.map(row => {
@@ -291,7 +295,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
               <button type="button" className="timeline-bar" data-status={rowStatus} data-movable={canEdit && !row.card.locked && !dirty} data-dragging={!!preview}
                 data-clipped-start={visible.startDay < windowRange.startDay} data-clipped-end={visible.endDay > windowRange.endDay}
                 style={position((first - windowRange.startDay) * 100 / viewportDays, (last - first + 1) * 100 / viewportDays)}
-                aria-label={`Dates de ${title(row.card)} · ${label}`} title={`${title(row.card)} · ${label}`}
+                aria-label={t('Dates de {title} · {label}', { title: title(row.card), label })} title={`${title(row.card)} · ${label}`}
                 onPointerDown={event => beginDrag(event, row.card)} onPointerMove={moveDrag}
                 onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event, false)}
                 onLostPointerCapture={event => finishDrag(event, false)} onClick={() => editCard(row.card)}><span>{label}</span></button>
@@ -300,43 +304,43 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
         })}</ul>{showDependencies && !!dependencies.length && <TimelineConnections rows={visibleRows} dependencies={dependencies}/>}</div>}
       </div>
     </div>}
-    {!layout.rows.length && <div className="timeline-empty"><p>Aucune carte planifiée sur cette période.</p>
-      {layout.outsideCount > 0 && layout.extent && <button type="button" className="text-button" onClick={() => { if (layout.extent) navigate(layout.extent.startDay); }}>Aller à la première carte planifiée</button>}
+    {!layout.rows.length && <div className="timeline-empty"><p>{t('Aucune carte planifiée sur cette période.')}</p>
+      {layout.outsideCount > 0 && layout.extent && <button type="button" className="text-button" onClick={() => { if (layout.extent) navigate(layout.extent.startDay); }}>{t('Aller à la première carte planifiée')}</button>}
     </div>}
     {milestoneAccess && <TimelineMilestones access={milestoneAccess} state={milestones} anchor={anchor} range={windowRange} navigate={day => {
       navigate(day);
       periodInput.current?.focus();
     }}/>}
-    {pages > 1 && <nav className="timeline-nav" aria-label="Pages des cartes">
-      <button type="button" className="text-button" disabled={visiblePage === 1} onClick={() => setPage(visiblePage - 1)}>Page précédente</button>
-      <span>Page {visiblePage} / {pages}</span>
-      <button type="button" className="text-button" disabled={visiblePage === pages} onClick={() => setPage(visiblePage + 1)}>Page suivante</button>
+    {pages > 1 && <nav className="timeline-nav" aria-label={t('Pages des cartes')}>
+      <button type="button" className="text-button" disabled={visiblePage === 1} onClick={() => setPage(visiblePage - 1)}>{t('Page précédente')}</button>
+      <span>{t('Page {page} / {pageCount}', { page: visiblePage, pageCount: pages })}</span>
+      <button type="button" className="text-button" disabled={visiblePage === pages} onClick={() => setPage(visiblePage + 1)}>{t('Page suivante')}</button>
     </nav>}
-    {!!layout.unscheduled.length && <section className="timeline-unscheduled" aria-label="Cartes sans date">
-      <h3>Cartes sans date</h3><ul>{layout.unscheduled.slice(0, undatedLimit).map(card => <li key={card.id}>
+    {!!layout.unscheduled.length && <section className="timeline-unscheduled" aria-label={t('Cartes sans date')}>
+      <h3>{t('Cartes sans date')}</h3><ul>{layout.unscheduled.slice(0, undatedLimit).map(card => <li key={card.id}>
         <button type="button" className="text-button" onClick={() => editCard(card)}>{title(card)}</button>
       </li>)}</ul>
-      {layout.unscheduled.length > undatedLimit && <button type="button" className="text-button" onClick={() => setUndatedLimit(undatedLimit + pageSize)}>Plus de cartes sans date</button>}
+      {layout.unscheduled.length > undatedLimit && <button type="button" className="text-button" onClick={() => setUndatedLimit(undatedLimit + pageSize)}>{t('Plus de cartes sans date')}</button>}
     </section>}
     {draft && <form className="timeline-edit" onSubmit={event => { event.preventDefault(); if (!conflict) save(draft); }}>
-      <div className="timeline-edit-heading"><h3 tabIndex={-1} ref={editHeading}>{selected ? title(selected) : 'Carte indisponible'}</h3>
-        <button type="button" className="text-button" disabled={pending !== null} onClick={() => { setDraft(null); setFailure(''); }}>Fermer les dates</button>
+      <div className="timeline-edit-heading"><h3 tabIndex={-1} ref={editHeading}>{selected ? title(selected) : t('Carte indisponible')}</h3>
+        <button type="button" className="text-button" disabled={pending !== null} onClick={() => { setDraft(null); setFailure(''); }}>{t('Fermer les dates')}</button>
       </div>
       {selected && <><div className="timeline-edit-dates">
-        <label>Début<input type="date" min={minimumDate} max={draft.dates.cardDueDate ?? maximumDate} value={draft.dates.cardStartDate ?? ''}
+        <label>{t('Début')}<input type="date" min={minimumDate} max={draft.dates.cardDueDate ?? maximumDate} value={draft.dates.cardStartDate ?? ''}
           readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardStartDate: event.currentTarget.value || null } })}/></label>
-        <label>Échéance<input type="date" min={draft.dates.cardStartDate ?? minimumDate} max={maximumDate} value={draft.dates.cardDueDate ?? ''}
+        <label>{t('Échéance')}<input type="date" min={draft.dates.cardStartDate ?? minimumDate} max={maximumDate} value={draft.dates.cardDueDate ?? ''}
           readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardDueDate: event.currentTarget.value || null } })}/></label>
       </div>
-      {conflict && currentDates && <div className="timeline-conflict" role="alert"><p>Les dates enregistrées ont changé pendant votre saisie.</p>
-        <div className="timeline-nav"><button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: currentDates, dates: currentDates })}>Reprendre les dates enregistrées</button>
+      {conflict && currentDates && <div className="timeline-conflict" role="alert"><p>{t('Les dates enregistrées ont changé pendant votre saisie.')}</p>
+        <div className="timeline-nav"><button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: currentDates, dates: currentDates })}>{t('Reprendre les dates enregistrées')}</button>
           {canChange && <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: currentDates, dates: {
             cardStartDate: draft.dates.cardStartDate === draft.expected.cardStartDate ? currentDates.cardStartDate : draft.dates.cardStartDate,
             cardDueDate: draft.dates.cardDueDate === draft.expected.cardDueDate ? currentDates.cardDueDate : draft.dates.cardDueDate,
-          } })}>Garder mon brouillon</button>}</div>
+          } })}>{t('Garder mon brouillon')}</button>}</div>
       </div>}
-      <div className="timeline-nav"><button type="button" className="text-button" onClick={() => openCard(selected.id)}>Afficher sur le canevas</button>
-        {canChange && <button type="submit" className="button button-primary" disabled={!!pending || conflict || sameDates(draft.dates, draft.expected)}>{pending ? 'Synchronisation…' : 'Enregistrer les dates'}</button>}
+      <div className="timeline-nav"><button type="button" className="text-button" onClick={() => openCard(selected.id)}>{t('Afficher sur le canevas')}</button>
+        {canChange && <button type="submit" className="button button-primary" disabled={!!pending || conflict || sameDates(draft.dates, draft.expected)}>{pending ? t('Synchronisation…') : t('Enregistrer les dates')}</button>}
       </div></>}
     </form>}
     {selected && <CardDependencyEditor key={selected.id} card={selected} cards={cards} dependencies={dependencies} canEdit={canEdit} openObject={openCard} change={changeDependency}/>}

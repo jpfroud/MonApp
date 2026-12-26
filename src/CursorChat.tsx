@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import type { BoardView, CursorChatUpdate, Point } from './model';
+import type { BoardView, CursorChatUpdate, CursorOverlay, Point } from './model';
+import { t } from './i18n/text.ts';
 
 export type CursorBubble = CursorChatUpdate & { expiresAt: number };
 export type CursorChatLayerHandle = { position: (view: BoardView) => void };
@@ -29,7 +30,11 @@ export function useCursorChat(socket: { current: WebSocket | null }, view: { cur
 
   const send = useCallback((text: string) => {
     const connection = socket.current;
-    if (!epoch.current || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
+    if (!epoch.current || connection?.readyState !== WebSocket.OPEN || (text && connection.bufferedAmount > 32_768)) return;
+    if (!text) {
+      connection.send(JSON.stringify({ type: 'cursor-chat', epoch: epoch.current, text: '' }));
+      return;
+    }
     const point = pointer.current ?? view.current;
     connection.send(JSON.stringify({ type: 'cursor-chat', epoch: epoch.current, text, x: point.x, y: point.y }));
   }, [socket, view]);
@@ -131,8 +136,10 @@ export function useCursorChat(socket: { current: WebSocket | null }, view: { cur
   return { allowed, draft, messages, open, close, update, submit, applyPolicy, clearMessages, reset, movePointer, receive };
 }
 
-export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, jump, ref }: {
+export const CursorChatLayer = memo(function CursorChatLayer({ messages, cursors, view, jump, ref }: {
   messages: CursorBubble[];
+  /** La bulle suit le curseur tel qu’il se voit, à la même heure. */
+  cursors?: CursorOverlay;
   view: { current: BoardView };
   jump: (point: Point) => void;
   ref: Ref<CursorChatLayerHandle>;
@@ -143,16 +150,25 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, j
   const currentMessages = useRef(messages);
   currentMessages.current = messages;
 
+  const drawnAt = useRef(0);
+
   const position = useCallback(({ x, y, zoom }: BoardView) => {
     const { width, height } = dimensions.current;
     for (const message of currentMessages.current) {
       const bubble = elements.current.get(message.id);
       if (!bubble || !width || !height) continue;
-      const left = Math.max(6, Math.min(width - 176, (message.x - x) * zoom + width / 2 + 12));
-      const top = Math.max(6, Math.min(height - 158, (message.y - y) * zoom + height / 2 + 12));
+      const place = cursors?.shown?.(message.userId, drawnAt.current)?.place ?? message;
+      const left = Math.max(6, Math.min(width - 176, (place.x - x) * zoom + width / 2 + 12));
+      const top = Math.max(6, Math.min(height - 158, (place.y - y) * zoom + height / 2 + 12));
       bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
-  }, []);
+  }, [cursors]);
+  useEffect(() => {
+    if (!cursors) return;
+    const follow = (now: number) => { drawnAt.current = now; position(view.current); };
+    cursors.drawn = follow;
+    return () => { if (cursors.drawn === follow) cursors.drawn = undefined; };
+  }, [cursors, position, view]);
 
   useImperativeHandle(ref, () => ({ position }), [position]);
   useLayoutEffect(() => {
@@ -169,7 +185,7 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, view, j
   }, [position, view]);
   useLayoutEffect(() => position(view.current), [messages, position, view]);
 
-  return <div className="cursor-chat-layer" ref={layer} role="group" aria-label="Messages des curseurs" aria-live="polite" aria-relevant="additions">
+  return <div className="cursor-chat-layer" ref={layer} role="group" aria-label={t('Messages des curseurs')} aria-live="polite" aria-relevant="additions">
     {messages.map(message => <button key={message.id} ref={node => {
       if (node) elements.current.set(message.id, node);
       else elements.current.delete(message.id);
@@ -193,17 +209,17 @@ export function CursorChatComposer({ value, update, submit, close, restoreFocus 
     input?.focus({ preventScroll: true });
     return () => { if (input && document.activeElement === input) restoreFocus(); };
   }, [restoreFocus]);
-  return <form className="cursor-chat-composer" aria-label="Chat du curseur" onSubmit={event => {
+  return <form className="cursor-chat-composer" aria-label={t('Chat du curseur')} onSubmit={event => {
     event.preventDefault();
     if (!composing.current) submit();
   }}>
-    <label>Message temporaire<input ref={field} value={value} maxLength={160} autoComplete="off" spellCheck={false} aria-describedby="cursor-chat-usage"
+    <label>{t('Message temporaire')}<input ref={field} value={value} maxLength={160} autoComplete="off" spellCheck={false} aria-describedby="cursor-chat-usage"
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; update(event.currentTarget.value); }}
       onChange={event => update(event.currentTarget.value, !composing.current)}
       onKeyDown={event => {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); }
       }}/></label>
-    <button type="button" aria-label="Fermer le chat du curseur" onClick={close}><span aria-hidden="true">×</span></button>
-    <small id="cursor-chat-usage">Visible pendant la frappe. Entrée libère le champ.</small>
+    <button type="button" aria-label={t('Fermer le chat du curseur')} onClick={close}><span aria-hidden="true">×</span></button>
+    <small id="cursor-chat-usage">{t('Visible pendant la frappe. Entrée libère le champ.')}</small>
   </form>;
 }

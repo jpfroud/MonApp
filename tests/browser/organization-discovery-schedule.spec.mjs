@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -21,7 +22,7 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
   test.setTimeout(120_000);
   await registerByApi(page, 'Nora Planification');
   const { user: owner } = await json(await page.request.get('/api/auth/me'));
-  const headers = { 'X-MonApp-Account': owner.id };
+  const headers = { 'X-Canevif-Account': owner.id };
   const { organization } = await json(await page.request.post('/api/organizations', {
     data: { name: 'Organisation des analyses planifiées' },
   }), 201);
@@ -50,7 +51,7 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
   const beforeClassification = await boardClassification();
   expect(beforeClassification.labelId).toBe(internal.id);
 
-  const accountCookie = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const accountCookie = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(Boolean(accountCookie)).toBe(true);
   const writer = connectBoard(baseURL, board.id, `${accountCookie.name}=${accountCookie.value}`);
   try {
@@ -67,15 +68,15 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
     const note = { id: randomUUID(), type: 'sticky', x: 40, y: 30, w: 180, h: 120,
       text: 'ACCORD QUARTZ et détail de recette' };
     const boardRevision = await commit({ kind: 'create', object: note });
-    const reportHeaders = { ...headers, 'X-MonApp-Draft-Scope': draftScope };
+    const reportHeaders = { ...headers, 'X-Canevif-Draft-Scope': draftScope };
     const readReport = async () => json(await page.request.get(resultPath, { headers: reportHeaders }));
     expect(await readReport()).toEqual({ scheduled: null });
 
     const administration = await page.context().newPage();
     await administration.goto('/');
-    await administration.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await expect(button(administration.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
-    await administration.getByText('Détection des informations', { exact: true }).click();
+    await chooseOrganization(administration, organization.id);
+    await expect(button(administration.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+    await manageOrganization(administration, undefined, 'Données et classification');
     const schedule = administration.locator('details.organization-discovery-schedule');
     await schedule.getByText('Analyses planifiées', { exact: true }).click();
     await expect(schedule.getByText('Planification désactivée.', { exact: true })).toBeVisible();
@@ -106,6 +107,7 @@ test('a scheduled report is loaded on demand and marks itself stale after a live
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, classificationTitle).click();
     const dialog = page.getByRole('dialog', { name: classificationTitle, exact: true });
     const currentLevel = dialog.getByRole('combobox', { name: 'Niveau', exact: true });

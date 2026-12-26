@@ -1,0 +1,25 @@
+{
+ "name": "Start, stop, continue",
+ "description": "A short retrospective: what the team starts, stops and keeps, then three decisions.",
+ "keywords": "retrospective retro continuous improvement team",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "Commencer, arrêter, continuer": "Start, stop, continue",
+  "Pensez aux dernières semaines de travail ensemble.": "Think about your last few weeks of working together.",
+  "Cinq minutes : chacun écrit, une idée par post-it.": "Five minutes: everyone writes, one idea per note.",
+  "Dix minutes : on lit et on rapproche ce qui se ressemble.": "Ten minutes: read and group similar notes.",
+  "Dix minutes : on choisit trois décisions, pas plus.": "Ten minutes: choose three decisions, no more.",
+  "Commencer": "Start",
+  "Ce qui nous manque et que l’on peut essayer": "What we lack and could try",
+  "Arrêter": "Stop",
+  "Ce qui prend du temps sans rien apporter": "What takes time and brings nothing",
+  "Continuer": "Continue",
+  "Ce qui marche et qu’il faut garder": "What works and is worth keeping",
+  "Ce que nous décidons": "What we decide",
+  "Qui s’en charge": "Who takes it on",
+  "On en reparle le": "We check in on",
+  "Une action, pas une intention": "An action, not an intention"
+ }
+}

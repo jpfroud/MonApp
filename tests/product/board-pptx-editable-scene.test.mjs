@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editableBoardPresentationPptxLimits as limits } from '../../src/board-pptx.ts';
+import { strFromU8, unzipSync } from 'fflate';
+import { editableBoardPresentationPptxLimits as limits, renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 
-const frame = (id, patch = {}) => ({ id, type: 'frame', text: 'Cadre repère', x: -40, y: 20, w: 340, h: 220, ...patch });
+const frame = (id, patch = {}) => ({ id, type: 'frame', text: 'Zone repère', x: -40, y: 20, w: 340, h: 220, ...patch });
 const child = (id, frameParentId, patch = {}) => ({
   id, frameParentId, type: 'rect', shape: 'rectangle', x: -25.5, y: 44.25, w: 100, h: 60, ...patch,
 });
@@ -13,7 +14,7 @@ test('editable slides follow the presentation order and retain only attached nat
   const opening = frame('board-opening-id', { text: 'Ouverture & <décision>' });
   const conclusion = frame('board-conclusion-id', { x: 700, y: -300, w: 160, h: 240, text: '' });
   const omitted = frame('board-omit-id', { text: 'Délibération privée' });
-  const orphan = frame('board-orphan-frame-id', { text: 'Ancien cadre orphelin', frameParentId: 'missing-frame-id' });
+  const orphan = frame('board-orphan-frame-id', { text: 'Ancien zone orphelin', frameParentId: 'missing-frame-id' });
   const note = child('board-native-text-id', opening.id, {
     type: 'text', shape: undefined, text: 'Février 💡\n"Une décision" &lt; & <fin>', layer: 6,
     fontSize: 24, textColor: '#1A2b3C', textAlign: 'right', linkUrl: 'https://example.test/secret-note',
@@ -40,7 +41,7 @@ test('editable slides follow the presentation order and retain only attached nat
           text: note.text, textColor: '#1a2b3c', fontSize: 24, textAlign: 'right' },
       ],
     },
-    { title: 'Cadre 2', width: 160, height: 240, shapes: [] },
+    { title: 'Zone 2', width: 160, height: 240, shapes: [] },
   ]);
   assert.doesNotMatch(JSON.stringify(slides), /board-[a-z-]+-id|example\.test|privée|Superposition|orphelin/u);
 });
@@ -69,14 +70,14 @@ test('native branches reject a linked marker, incompatible attachment or nested 
   const opening = frame('A');
   const native = child('native', opening.id);
   for (const id of [opening.id, native.id]) {
-    assert.throws(() => project([opening, native], undefined, [id]), /Cadre repère.*copie liée/u);
+    assert.throws(() => project([opening, native], undefined, [id]), /Zone repère.*copie liée/u);
   }
   for (const patch of [{ shape: undefined }, { shape: 'star' }, { type: 'table' }, { type: 'connector' }]) {
-    assert.throws(() => project([opening, { ...native, ...patch }]), /Cadre repère.*objet rattaché/u);
+    assert.throws(() => project([opening, { ...native, ...patch }]), /Zone repère.*objet rattaché/u);
   }
   const nested = frame('B', { frameParentId: opening.id });
-  assert.throws(() => project([opening, nested, child('C', nested.id)]), /Cadre repère.*sous-cadre/u);
-  assert.throws(() => project([frame('bad', { frameParentId: 'bad' })]), /Aucun cadre principal/u);
+  assert.throws(() => project([opening, nested, child('C', nested.id)]), /Zone repère.*sous-zone/u);
+  assert.throws(() => project([frame('bad', { frameParentId: 'bad' })]), /Aucune zone principale/u);
 });
 
 test('editable slides reject both root and child mind-map nodes even when they use a supported shape', () => {
@@ -84,7 +85,7 @@ test('editable slides reject both root and child mind-map nodes even when they u
   const root = child('root', opening.id, { mindMapParentId: null });
   const branch = child('branch', opening.id, { mindMapParentId: root.id, shape: 'ellipse' });
   for (const attached of [root, branch]) {
-    assert.throws(() => project([opening, attached]), /Cadre repère.*nœud de carte mentale/u);
+    assert.throws(() => project([opening, attached]), /Zone repère.*nœud de carte mentale/u);
   }
   assert.deepEqual(project([opening, { ...root, frameParentId: undefined }])[0].shapes, []);
 });
@@ -93,10 +94,10 @@ test('bounds include the visible contour and reject invalid or partially outside
   const opening = frame('A', { x: 0, y: 0 });
   const exactlyInside = child('B', opening.id, { x: 0, y: 0, w: opening.w, h: opening.h, strokeWidth: 0 });
   assert.equal(project([opening, exactlyInside])[0].shapes[0].x, 0);
-  assert.throws(() => project([opening, { ...exactlyInside, strokeWidth: 2 }]), /Cadre repère.*dépasse/u);
-  assert.throws(() => project([opening, { ...exactlyInside, x: -0.5 }]), /Cadre repère.*dépasse/u);
+  assert.throws(() => project([opening, { ...exactlyInside, strokeWidth: 2 }]), /Zone repère.*dépasse/u);
+  assert.throws(() => project([opening, { ...exactlyInside, x: -0.5 }]), /Zone repère.*dépasse/u);
   for (const patch of [{ x: Infinity }, { h: 0 }, { w: limits.maxFrameSide + 1 }, { layer: NaN }]) {
-    assert.throws(() => project([opening, { ...exactlyInside, ...patch }]), /Cadre repère.*géométrie/u);
+    assert.throws(() => project([opening, { ...exactlyInside, ...patch }]), /Zone repère.*géométrie/u);
   }
 });
 
@@ -119,12 +120,12 @@ test('unsupported rendering and invisible content produce explicit refusals', ()
     [{ text: 'É'.repeat(limits.textUnits + 1) }, /trop long/u],
   ]) assert.throws(() => project([opening, { ...native, ...patch }]), match);
   assert.throws(() => project([{ ...opening, fill: '#448996' }]), /arrière-plan n’est pas blanc/u);
-  assert.throws(() => project([{ ...opening, text: 'Z'.repeat(161) }]), /Cadre 1.*titre est trop long/u);
+  assert.throws(() => project([{ ...opening, text: 'Z'.repeat(161) }]), /Zone 1.*titre est trop long/u);
 });
 
 test('presentation and scene budgets are bounded before serialization', () => {
-  assert.throws(() => project([]), /Aucun cadre principal/u);
-  assert.throws(() => project(Array.from({ length: limits.slides + 1 }, (_, index) => frame('frame-' + index))), /30 cadres/u);
+  assert.throws(() => project([]), /Aucune zone principale/u);
+  assert.throws(() => project(Array.from({ length: limits.slides + 1 }, (_, index) => frame('frame-' + index))), /30 zones/u);
   const scene = Array.from({ length: 3 }, (_, index) => {
     const root = frame('frame-' + index);
     return [root, ...Array.from({ length: 171 }, (_, item) => child('shape-' + index + '-' + item, root.id))];
@@ -132,3 +133,84 @@ test('presentation and scene budgets are bounded before serialization', () => {
   assert.throws(() => project(scene), /512 objets/u);
 });
 
+test('modern export keeps the global label styles of native rectangles and ellipses', async () => {
+  const opening = frame('A');
+  const first = child('bold-shape', opening.id, { text: 'Rectangle gras', fontWeight: 'bold' });
+  const second = child('italic-shape', opening.id, { type: 'ellipse', shape: 'ellipse', text: 'Ellipse italique', fontStyle: 'italic' });
+  const slides = buildEditablePowerPointScene([opening, first, second], undefined, new Set(), []);
+  const archive = await renderEditableBoardPresentationPptx(slides);
+  const slide = strFromU8(unzipSync(new Uint8Array(await archive.arrayBuffer()))['ppt/slides/slide1.xml']);
+  assert.match(slide, /<a:rPr sz="\d+" b="1">[^]*?<a:t>Rectangle gras<\/a:t>/u);
+  assert.match(slide, /<a:rPr sz="\d+" i="1">[^]*?<a:t>Ellipse italique<\/a:t>/u);
+});
+
+test('editable PowerPoint rejects a list margin beyond DrawingML on a very small frame', async () => {
+  const opening = frame('A', { x: 0, y: 0, w: 60, h: 45 });
+  const text = 'Un\nDeux\nTrois';
+  const label = child('deep-list', opening.id, { type: 'text', shape: undefined, x: 5, y: 5, w: 50, h: 35, text, fontSize: 128 });
+  const format = { version: 1, label: { basis: text,
+    list: [0, 3, 8].map((start, index) => ({ start, kind: 'bullet', depth: index + 1 })) } };
+  const slides = buildEditablePowerPointScene([opening, label], undefined, new Set(), [{ objectId: label.id, format }]);
+  await assert.rejects(renderEditableBoardPresentationPptx(slides), /L’indentation dépasse la plage PowerPoint/u);
+});
+
+
+test('modern export projects a sticky and free text as editable runs, lists and user-activated relationships', async () => {
+  const opening = frame('A');
+  const omitted = frame('B', { text: 'Zone exclu' });
+  const note = child('note', opening.id, {
+    type: 'sticky', text: '  Déjà & Co\nDétail\nSuite\nRetour', color: '#feed99',
+  });
+  const text = child('text', opening.id, { type: 'text', text: 'Vérifier', layer: 1 });
+  const excluded = child('excluded-text', omitted.id, { type: 'text', text: 'Absent' });
+  const target = 'https://example.test/decisions?a=1&b=2';
+  const formats = [
+    { objectId: note.id, format: { version: 1, label: { basis: note.text, defaults: { family: 'serif' },
+      runs: [{ start: 2, end: 6, bold: true, italic: true, underline: true, strikethrough: true, color: '#123456', link: target }],
+      list: [{ start: 0, depth: 1, kind: 'ordered' }, { start: 12, depth: 2, kind: 'bullet' },
+        { start: 19, depth: 2, kind: 'bullet', continuation: true }, { start: 25, depth: 1, kind: 'ordered' }],
+    } } },
+    { objectId: text.id, format: { version: 1, label: { basis: text.text,
+      runs: [{ start: 0, end: text.text.length, family: 'mono', link: target }],
+    } } },
+  ];
+  const slideOrder = { version: 'v1', frames: [{ id: opening.id, omitted: false }, { id: omitted.id, omitted: true }] };
+  const scene = [opening, omitted, note, text, excluded];
+  const slides = buildEditablePowerPointScene(scene, slideOrder, new Set(), formats);
+  const bytes = new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer());
+  const files = unzipSync(bytes);
+  const markup = strFromU8(files['ppt/slides/slide1.xml']);
+  const rels = strFromU8(files['ppt/slides/_rels/slide1.xml.rels']);
+  assert.equal(slides.length, 1);
+  assert.match(markup, /<a:prstGeom prst="rect">.*?<a:srgbClr val="FEED99"/u);
+  assert.match(markup, /<a:buAutoNum type="arabicPeriod" startAt="1"\/>/u);
+  assert.match(markup, /<a:pPr[^>]*lvl="1"[^>]*><a:buChar char="•"\/>/u);
+  const paragraphs = [...markup.matchAll(/<a:p>.*?<\/a:p>/gu)].map(match => match[0]);
+  assert.equal(paragraphs.length, 4);
+  assert.match(paragraphs[1], /<a:buChar char="•"\/>.*?<a:t>Détail<\/a:t><\/a:r><a:br\/><a:r>.*?<a:t>Suite<\/a:t>/u);
+  assert.match(markup, /<a:buAutoNum type="arabicPeriod"\/>/u);
+  assert.match(markup, /<a:rPr[^>]*b="1" i="1" u="sng" strike="sngStrike">.*?<a:srgbClr val="123456"\/>.*?<a:latin typeface="Georgia"\/>.*?<a:hlinkClick r:id="rId2"\/>.*?<a:t>Déjà<\/a:t>/u);
+  assert.match(markup, /<a:latin typeface="Courier New"\/><a:hlinkClick r:id="rId2"\/><\/a:rPr><a:t>Vérifier/u);
+  assert.deepEqual([...markup.matchAll(/<a:t>(.*?)<\/a:t>/gu)].map(match => match[1]),
+    ['  ', 'Déjà', ' &amp; Co', 'Détail', 'Suite', 'Retour', 'Vérifier']);
+  assert.equal((rels.match(/TargetMode="External"/gu) ?? []).length, 1);
+  assert.match(rels, /Id="rId2"[^>]*\/hyperlink" Target="https:\/\/example\.test\/decisions\?a=1&amp;b=2" TargetMode="External"/u);
+  assert.doesNotMatch(markup, /Absent|<p:pic|hlinkMouseOver|action=/u);
+  assert.throws(() => buildEditablePowerPointScene(scene, slideOrder, new Set()), /objet rattaché/u);
+  const invalid = [{ ...formats[1], format: { ...formats[1].format, label: { basis: 'Texte périmé', defaults: { family: 'mono' } } } }];
+  assert.throws(() => buildEditablePowerPointScene(scene, slideOrder, new Set(), invalid), /format|texte/u);
+});
+
+test('editable PowerPoint draws a round sticky with an optional border and editable text', async () => {
+  const opening = frame('A');
+  const note = child('note', opening.id, { type: 'sticky', shape: 'ellipse', w: 100, h: 100, text: 'Idée', color: '#feed99', strokeWidth: 2 });
+  const [outlined] = buildEditablePowerPointScene([opening, note], undefined, new Set(), []);
+  assert.equal(outlined.shapes[0].kind, 'ellipse');
+  assert.equal(outlined.shapes[0].stroke, '#534761');
+  const bytes = new Uint8Array(await (await renderEditableBoardPresentationPptx([outlined])).arrayBuffer());
+  const markup = strFromU8(unzipSync(bytes)['ppt/slides/slide1.xml']);
+  assert.match(markup, /<a:prstGeom prst="ellipse">.*?<a:srgbClr val="534761".*?<a:t>Idée<\/a:t>/u);
+  const [withoutBorder] = buildEditablePowerPointScene([opening, { ...note, strokeWidth: 0 }], undefined, new Set(), []);
+  assert.equal(withoutBorder.shapes[0].strokeWidth, 0);
+  assert.equal(withoutBorder.shapes[0].stroke, null);
+});

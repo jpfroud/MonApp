@@ -1,0 +1,21 @@
+{
+ "name": "Roadmap",
+ "description": "What happens now, next and later for each main workstream.",
+ "keywords": "roadmap now next later workstreams program",
+ "texts": {
+  "Feuille de route": "Roadmap",
+  "Plus on s’éloigne, moins on détaille. Relisez-la chaque mois et déplacez les post-it.": "The further ahead, the less detail. Review it every month and move the notes.",
+  "Maintenant": "Now",
+  "Décidé, en cours": "Decided, under way",
+  "Ensuite": "Next",
+  "Prêt à être lancé": "Ready to launch",
+  "Plus tard": "Later",
+  "À confirmer": "To be confirmed",
+  "Pour les usagers": "For the public",
+  "Un résultat attendu": "An expected result",
+  "Pour les équipes": "For our teams",
+  "Outils et données": "Tools and data",
+  "Ce qui pourrait tout décaler": "What could shift everything",
+  "Ce que nous avons choisi de ne pas faire": "What we chose not to do"
+ }
+}

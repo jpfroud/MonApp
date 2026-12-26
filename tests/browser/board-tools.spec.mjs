@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { presentInWindow, openExport, expectedDownloadFilename, sharingView } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
   const email = `${randomUUID()}@example.test`;
@@ -44,38 +46,46 @@ test('board favorites persist and stay private to each account', async ({ page, 
     await page.locator('#share-board').click();
     const sharing = page.getByRole('dialog');
     await sharing.getByLabel('Adresse e-mail').fill(email);
-    await sharing.getByLabel('Rôle').selectOption('viewer');
-    await sharing.getByRole('button', { name: 'Donner accès' }).click();
+    await sharing.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
+    await sharing.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(sharing, 'people');
     await expect(sharing.getByText(email)).toBeVisible();
-    await sharing.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await sharing.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.locator('.home-mark').click();
 
     const favorite = (library, name) => library.getByRole('button', { name: `Favori « ${name} »`, exact: true });
+    // « Favoris » est une page de l’accueil : elle annonce la page ouverte et le nombre de tableaux gardés.
     const filter = library => library.getByRole('button', { name: 'Favoris', exact: true });
+    const showFavorites = async library => {
+      await showHome(library, 'Favoris');
+      await expect(filter(library)).toHaveAttribute('aria-current', 'page');
+    };
     const ownerStar = favorite(page, sharedName);
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'false');
     await ownerStar.click();
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'true');
     await expect(favorite(page, otherName)).toBeVisible();
-    await filter(page).click();
-    await expect(filter(page)).toHaveAttribute('aria-pressed', 'true');
+    await showFavorites(page);
     await expect(ownerStar).toBeVisible();
     await expect(favorite(page, otherName)).toHaveCount(0);
 
     await page.reload();
     await expect(ownerStar).toHaveAttribute('aria-pressed', 'true');
-    await filter(page).click();
+    await showFavorites(page);
     await reader.reload();
     const readerStar = favorite(reader, sharedName);
     await expect(readerStar).toHaveAttribute('aria-pressed', 'false');
     await readerStar.click();
     await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
-    await filter(reader).click();
+    await showFavorites(reader);
+    await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
 
     await ownerStar.click();
-    await expect(page.getByText('Vous n’avez aucun tableau favori.', { exact: true })).toBeVisible();
+    await expect(ownerStar).toHaveCount(0);
+    await expect(page.getByText('Aucun favori pour l’instant', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Aucun favori pour l’instant', exact: true })).toBeVisible();
     await reader.reload();
-    await filter(reader).click();
+    await showFavorites(reader);
     await expect(readerStar).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await readerContext.close();
@@ -108,7 +118,7 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect.poll(canvasImage).not.toBe(keyboardView);
   await expect(zoom).toHaveText(zoomLevel);
 
-  await page.locator('#present-board').click();
+  await presentInWindow(page);
   await expect(page.getByRole('region', { name: 'Commandes de présentation' })).toBeVisible();
   await expect(minimap).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -118,20 +128,23 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect(minimap).toHaveCount(0);
 });
 
-test('the board menu downloads one PDF page per example frame', async ({ page }, testInfo) => {
+test('the board menu downloads the example on one PDF page, or one page per frame on request', async ({ browserName, page }, testInfo) => {
   await openExample(page);
   const boardName = await page.getByRole('heading', { level: 1 }).innerText();
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Exporter en PDF', exact: true }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(`${boardName}.pdf`);
-  expect(await download.failure()).toBeNull();
-  const path = testInfo.outputPath('tableau-export.pdf');
-  await download.saveAs(path);
-  const pdf = await readFile(path, 'latin1');
-  expect(pdf.startsWith('%PDF-')).toBe(true);
-  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(3);
-  await testInfo.attach('tableau-export', { path, contentType: 'application/pdf' });
+  for (const [command, suffix, pages] of [['Exporter en PDF', '', 1], ['Exporter les zones en PDF', '-zones', 3]]) {
+    await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openExport(page, command);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: command, exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}${suffix}.pdf`, browserName));
+    expect(await download.failure()).toBeNull();
+    const path = testInfo.outputPath(`tableau-export${suffix}.pdf`);
+    await download.saveAs(path);
+    const pdf = await readFile(path, 'latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(pages);
+    await testInfo.attach(`tableau-export${suffix}`, { path, contentType: 'application/pdf' });
+  }
 });

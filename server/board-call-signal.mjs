@@ -35,7 +35,7 @@ function trustedBrowserRequest(request, kind, origin, ingress) {
   const headers = request?.headersDistinct;
   if (!headers || !single(headers.host) || !ingress.allowsHost(request) || headers.authorization !== undefined) return false;
   const cookie = single(headers.cookie);
-  if (!cookie || cookie.split(';').filter(part => part.trim().startsWith('monapp_session=')).length !== 1) return false;
+  if (!cookie || cookie.split(';').filter(part => part.trim().startsWith('canevif_session=')).length !== 1) return false;
   const supplied = single(headers.origin);
   if (headers.origin !== undefined && supplied !== origin) return false;
   const site = single(headers['sec-fetch-site']);
@@ -76,7 +76,7 @@ const hasIdentifier = value => typeof value === 'string' && value.length > 0;
 export function createBoardCallSignal({ publicOrigin, relayOrigin, verifyMediaToken, resolveAdmission }) {
   const origin = configuredOrigin(publicOrigin, ['https:'], 'public signal origin');
   const relay = configuredOrigin(relayOrigin, ['http:', 'https:'], 'private signal relay');
-  const ingress = createPublicIngress({ MONAPP_PUBLIC_ORIGIN: origin.origin });
+  const ingress = createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: origin.origin });
   if (typeof verifyMediaToken !== 'function' || typeof resolveAdmission !== 'function') {
     throw new TypeError('Signal authorization needs a verifier and a current admission resolver.');
   }

@@ -17,27 +17,35 @@ test('grid preferences are isolated per account and durable settings contain onl
     getItem: key => entries.get(key) ?? null,
     setItem: (key, value) => entries.set(key, value),
   } });
-  const defaults = { style: 'dots', snap: false, align: false };
+  const defaults = { style: 'dots', snap: false, align: true };
   assert.deepEqual(defaultGridPreferences, defaults);
   assert.deepEqual(readGridPreferences('a'), defaults);
   assert.notEqual(readGridPreferences('a'), defaultGridPreferences);
   saveGridPreferences('a', { style: 'lines', snap: true, align: true, extra: 'ignored' });
   saveGridPreferences('b', { style: 'none', snap: false });
   assert.deepEqual(readGridPreferences('a'), { style: 'lines', snap: true, align: true });
-  assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: false });
+  assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: true });
   assert.deepEqual(readGridPreferences('c'), defaults);
-  assert.deepEqual(JSON.parse(entries.get('monapp.grid-preferences.v1:a')), { style: 'lines', snap: true, align: true });
+  assert.deepEqual(JSON.parse(entries.get('canevif.grid-preferences.v2:a')), { style: 'lines', snap: true, align: true });
   saveGridPreferences('', { style: 'none', snap: true });
   assert.equal(entries.size, 2);
   assert.deepEqual(readGridPreferences(''), defaults);
 
   for (const raw of ['{', 'null', '[]', '{"style":"hidden","snap":true}', '{"style":"lines","snap":"true"}']) {
-    entries.set('monapp.grid-preferences.v1:a', raw);
+    entries.set('canevif.grid-preferences.v2:a', raw);
     assert.deepEqual(readGridPreferences('a'), defaults);
   }
   saveGridPreferences('a', { style: 'invalid', snap: true });
-  assert.deepEqual(JSON.parse(entries.get('monapp.grid-preferences.v1:a')), defaults);
-  assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: false });
+  assert.deepEqual(JSON.parse(entries.get('canevif.grid-preferences.v2:a')), defaults);
+  assert.deepEqual(readGridPreferences('b'), { style: 'none', snap: false, align: true });
+});
+
+test('guides come back for accounts whose earlier settings turned them off, and a later choice holds', t => {
+  const entries = new Map([['canevif.grid-preferences.v1:a', JSON.stringify({ style: 'lines', snap: true, align: false })]]);
+  useWindow(t, { localStorage: { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value) } });
+  assert.deepEqual(readGridPreferences('a'), { style: 'lines', snap: true, align: true });
+  saveGridPreferences('a', { style: 'lines', snap: true, align: false });
+  assert.deepEqual(readGridPreferences('a'), { style: 'lines', snap: true, align: false });
 });
 
 test('grid preferences tolerate denied storage access', t => {
@@ -52,7 +60,7 @@ test('grid preference writes tolerate storage quota errors', t => {
     setItem() { throw new Error('Storage quota exceeded'); },
   } });
   assert.doesNotThrow(() => saveGridPreferences('a', { style: 'lines', snap: false }));
-  assert.deepEqual(readGridPreferences('a'), { style: 'none', snap: true, align: false });
+  assert.deepEqual(readGridPreferences('a'), { style: 'none', snap: true, align: true });
 });
 
 test('grid spacing is the smallest base-grid multiple with at least 19 visible pixels', () => {

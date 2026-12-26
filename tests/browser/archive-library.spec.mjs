@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { openBoardMenu, register, share } from './support.mjs';
 
 test('the owner recovers the original archived board privately from the library', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -21,10 +21,11 @@ test('the owner recovers the original archived board privately from the library'
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openBoardMenu(page);
     await page.getByRole('button', { name: 'Archiver', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Archiver le tableau' });
     await confirmation.getByRole('button', { name: 'Confirmer l’archivage' }).click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accueil' })).toBeVisible();
     await expect(reader.getByRole('alert')).toContainText('Vous n’avez plus accès à ce tableau.');
     await expect(page.locator('.board-grid').getByRole('button', { name: /^Travaux du canal/ })).toHaveCount(0);
 

@@ -2,19 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, expectedDownloadFilename } from './support.mjs';
 
 const placeholder = 'Copie liée';
+const sketchInk = '#23475a';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const drawingColors = { connector: '#d13678', pen: '#125c91', crossing: '#815b27' };
 
 function frameFixture() {
-  const frame = { id: randomUUID(), type: 'frame', x: 1300, y: 900, w: 540, h: 360, text: 'Cadre Racine' };
-  const nested = { id: randomUUID(), type: 'frame', frameParentId: frame.id, x: 1370, y: 967, w: 390, h: 230, text: 'Cadre Interne' };
+  const frame = { id: randomUUID(), type: 'frame', x: 1300, y: 900, w: 540, h: 360, text: 'Zone Racine' };
+  const nested = { id: randomUUID(), type: 'frame', frameParentId: frame.id, x: 1370, y: 967, w: 390, h: 230, text: 'Zone Interne' };
   const first = { id: randomUUID(), type: 'rect', frameParentId: nested.id, x: 1400, y: 1030, w: 134, h: 64, text: 'Jeton Azur' };
   const second = { id: randomUUID(), type: 'ellipse', frameParentId: nested.id, x: 1560, y: 1030, w: 145, h: 72, text: 'Jeton Nacre' };
   const free = { id: randomUUID(), type: 'sticky', x: 1324, y: 1130, w: 160, h: 92, text: 'Note Libre' };
-  const outside = { id: randomUUID(), type: 'sticky', frameParentId: frame.id, x: 1892, y: 975, w: 160, h: 92, text: 'Note Hors Cadre' };
+  const outside = { id: randomUUID(), type: 'sticky', frameParentId: frame.id, x: 1892, y: 975, w: 160, h: 92, text: 'Note Hors Zone' };
   const connector = { id: randomUUID(), type: 'connector', frameParentId: nested.id, fromId: first.id, toId: second.id,
     x: 1475, y: 1060, w: 110, h: 45, points: [{ x: 0, y: 0 }, { x: 110, y: 45 }],
     stroke: drawingColors.connector, strokeWidth: 3, lineAnchors: 'outline', lineRoute: 'elbow', linePattern: 'dashed',
@@ -33,32 +34,52 @@ function observeFramePaint({ labels, colors }) {
   const prototype = CanvasRenderingContext2D.prototype;
   const clear = prototype.clearRect;
   const fill = prototype.fillText;
+  const save = prototype.save;
+  const restore = prototype.restore;
   const begin = prototype.beginPath;
   const move = prototype.moveTo;
   const line = prototype.lineTo;
+  const arc = prototype.arcTo;
   const stroke = prototype.stroke;
   const state = new WeakMap();
   prototype.clearRect = function (...args) {
     const result = Reflect.apply(clear, this, args);
     const { dataset } = this.canvas;
     if (dataset.testid === 'board-canvas') {
-      state.set(this.canvas, { labels: new Map(), strokes: new Map(), path: [] });
+      state.set(this.canvas, { labels: new Map(), strokes: new Map(), path: [], textScopes: [] });
       dataset.linkedFrameLabels = '{}';
       dataset.linkedFrameStrokes = '{}';
       dataset.linkedFramePaints = String(Number(dataset.linkedFramePaints ?? 0) + 1);
     }
     return result;
   };
+  function recordLabel(canvas, scene, label, position) {
+    if (!watched.has(label)) return;
+    scene.labels.set(label, position);
+    canvas.dataset.linkedFrameLabels = JSON.stringify(Object.fromEntries(scene.labels));
+  }
+  prototype.save = function (...args) {
+    state.get(this.canvas)?.textScopes.push([]);
+    return Reflect.apply(save, this, args);
+  };
   prototype.fillText = function (...args) {
     const result = Reflect.apply(fill, this, args);
-    const [label, x, y] = args;
     const scene = state.get(this.canvas);
-    if (scene && watched.has(label)) {
-      const { a, b, c, d, e, f } = this.getTransform();
-      scene.labels.set(label, [a * x + c * y + e, b * x + d * y + f]);
-      this.canvas.dataset.linkedFrameLabels = JSON.stringify(Object.fromEntries(scene.labels));
-    }
+    if (!scene) return result;
+    const [label, x, y] = args;
+    const { a, b, c, d, e, f } = this.getTransform();
+    const position = [a * x + c * y + e, b * x + d * y + f];
+    const scope = scene.textScopes.at(-1);
+    if (scope) scope.push({ label, position });
+    else recordLabel(this.canvas, scene, label, position);
     return result;
+  };
+  prototype.restore = function (...args) {
+    const scene = state.get(this.canvas);
+    const lines = scene?.textScopes.pop();
+    // A wrapped label is painted within the saved drawing state for its object.
+    if (lines?.length) recordLabel(this.canvas, scene, lines.map(line => line.label).join(' '), lines[0].position);
+    return Reflect.apply(restore, this, args);
   };
   prototype.beginPath = function (...args) {
     const scene = state.get(this.canvas);
@@ -73,12 +94,17 @@ function observeFramePaint({ labels, colors }) {
     state.get(this.canvas)?.path.push(args);
     return Reflect.apply(line, this, args);
   };
+  // Un angle arrondi se relève par son sommet : le trajet reste le même.
+  prototype.arcTo = function (...args) {
+    state.get(this.canvas)?.path.push(args.slice(0, 2));
+    return Reflect.apply(arc, this, args);
+  };
   prototype.stroke = function (...args) {
     const result = Reflect.apply(stroke, this, args);
     const scene = state.get(this.canvas);
     const color = this.strokeStyle;
     if (scene && watchedColors.has(color) && !scene.strokes.has(color)) {
-      scene.strokes.set(color, { path: scene.path, width: this.lineWidth, dash: this.getLineDash() });
+      scene.strokes.set(color, { path: scene.path, width: Number(this.lineWidth.toFixed(6)), dash: this.getLineDash() });
       this.canvas.dataset.linkedFrameStrokes = JSON.stringify(Object.fromEntries(scene.strokes));
     }
     return result;
@@ -96,8 +122,8 @@ function waitForProjection(page, path, matches = () => true) {
 }
 
 async function expectFrameHeaders(response) {
-  expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('3');
+  expect(await response.request().headerValue('x-canevif-projection')).toBe('compact');
+  expect(await response.request().headerValue('x-canevif-frame-projection')).toBe('11');
   expect(await response.headerValue('cache-control')).toBe('no-store');
 }
 
@@ -115,7 +141,7 @@ async function expectStrokes(canvas, strokes) {
     { timeout: 16_000 }).toEqual(strokes);
 }
 
-test('a linked frame paints only its published visible branch and keeps the target neutral', async ({ page: owner, browser, baseURL }) => {
+test('a linked frame paints only its published visible branch and keeps the target neutral', async ({ browserName, page: owner, browser, baseURL }) => {
   test.setTimeout(95_000);
   const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
   let writer;
@@ -130,12 +156,12 @@ test('a linked frame paints only its published visible branch and keeps the targ
       ...Object.values(fixture).map(object => object.id)])];
     await context.addInitScript(observeFramePaint, { labels: [...originalLabels, ...updatedLabels, free.text, outside.text, placeholder], colors });
     const reader = await context.newPage();
-    const [, email] = await Promise.all([registerByApi(owner, 'Noa Cadres'), registerByApi(reader, 'Camille Lecture Cadres')]);
+    const [, email] = await Promise.all([registerByApi(owner, 'Noa Zones'), registerByApi(reader, 'Camille Lecture Zones')]);
     const { user } = await json(await owner.request.get('/api/auth/me'));
     const { board: source } = await json(await owner.request.post('/api/boards/import', { data: {
-      name: 'Cadres originaux de recette', objects: Object.values(fixture),
+      name: 'Zones originaux de recette', objects: Object.values(fixture),
     } }), 201);
-    const targetName = 'Cadre lié de recette';
+    const targetName = 'Zone liée de recette';
     const target = await createBoardByApi(owner, targetName);
     const sourcePath = `/api/boards/${source.id}`;
     const targetPath = `/api/boards/${target}`;
@@ -144,7 +170,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await grantByApi(owner, target, email, 'viewer');
     await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
     const { draftScope: targetScope } = await json(await owner.request.get(targetPath));
-    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-MonApp-Account': user.id }, data: {
+    const { copyId, revision } = await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id }, data: {
       id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope: targetScope, x: -265, y: -150,
     } }), 201);
     const targetBefore = await json(await reader.request.get(targetPath));
@@ -186,7 +212,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await expectLabels(canvas, originalLabels);
     await expectStrokes(canvas, strokes);
 
-    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     expect(Boolean(cookie)).toBe(true);
     writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
@@ -241,8 +267,9 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await expectStrokes(canvas, strokes);
 
     await button(reader, 'Options du tableau').click();
+    await openExport(reader, 'Exporter en SVG');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
-    expect(download.suggestedFilename()).toBe(`${targetName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
     expect(svg).toContain(placeholder);
@@ -263,4 +290,94 @@ test('a linked frame paints only its published visible branch and keeps the targ
   } finally {
     await Promise.all([writer?.close(), context.close()]);
   }
+});
+
+test('a linked frame paints and clears its descendant sticky sketch', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce' });
+  let writer;
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Source des croquis'), registerByApi(reader, 'Lecture des croquis')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const { frame, nested } = frameFixture();
+    const note = { id: randomUUID(), type: 'sticky', text: 'Croquis', frameParentId: nested.id,
+      x: 1400, y: 1010, w: 100, h: 80, stickySketch: [[[200, 200], [800, 800]]] };
+    const { board: source } = await json(await owner.request.post('/api/boards/import', {
+      data: { name: 'Source des croquis', objects: [frame, nested, note] },
+    }), 201);
+    const target = await createBoardByApi(owner, 'Aperçu du croquis');
+    const targetPath = `/api/boards/${target}`;
+    const copiesPath = `${targetPath}/synced-copies`;
+    const { draftScope } = await json(await owner.request.get(targetPath));
+    await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
+    await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
+      data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
+
+    const labels = [frame.text, nested.text, note.text];
+    await reader.addInitScript(observeFramePaint, { labels, colors: [sketchInk] });
+    await reader.bringToFront();
+    const rendered = waitForProjection(reader, copiesPath);
+    await reader.goto(`/?board=${target}`);
+    await expectFrameHeaders(await rendered);
+    const canvas = reader.getByTestId('board-canvas');
+    await expectLabels(canvas, labels);
+    await expectStrokes(canvas, { [sketchInk]: { path: [[120, 126], [180, 174]], width: 1.44, dash: [] } });
+
+    const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
+    expect(cookie).toBeTruthy();
+    writer = connectBoard(baseURL, source.id, `${cookie.name}=${cookie.value}`);
+    await writer.open;
+    const state = await writer.next(event => event.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stickySketch: null },
+      expectedFrameLayout: { x: note.x, y: note.y, parentId: nested.id,
+        stickySketch: { observedRevision: state.revision, strokes: note.stickySketch } } };
+    const cleared = waitForProjection(reader, copiesPath, async response => {
+      const { materials } = await response.json();
+      const preview = materials?.[0]?.content?.framePreview;
+      return !!preview && !preview.stickySketches;
+    });
+    writer.send({ type: 'op', draftScope: state.draftScope, op });
+    expect((await writer.next(event => event.op?.id === op.id || event.opId === op.id)).type).toBe('op');
+    await expectFrameHeaders(await cleared);
+    await expectLabels(canvas, labels);
+    await expectStrokes(canvas, {});
+  } finally { await Promise.all([writer?.close(), context.close()]); }
+});
+
+test('a linked frame falls back one negotiated version at a time and paints the legacy response', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1260, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Source des aperçus'), registerByApi(reader, 'Lecture des aperçus')]);
+    const { user } = await json(await owner.request.get('/api/auth/me'));
+    const { frame, nested, first } = frameFixture();
+    const { board: source } = await json(await owner.request.post('/api/boards/import', {
+      data: { name: 'Source des formats', objects: [frame, nested, first] },
+    }), 201);
+    const target = await createBoardByApi(owner, 'Aperçu compatible');
+    const targetPath = `/api/boards/${target}`;
+    const copiesPath = `${targetPath}/synced-copies`;
+    const { draftScope } = await json(await owner.request.get(targetPath));
+    await json(await owner.request.put(`${targetPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
+    await Promise.all([grantByApi(owner, source.id, email, 'viewer'), grantByApi(owner, target, email, 'viewer')]);
+    await json(await owner.request.post(copiesPath, { headers: { 'X-Canevif-Account': user.id },
+      data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: frame.id, draftScope, x: -265, y: -150 } }), 201);
+    const labels = [frame.text, nested.text, first.text];
+    await reader.addInitScript(observeFramePaint, { labels, colors: [] });
+    const versions = [];
+    await context.route(`**${copiesPath}`, async route => {
+      const version = route.request().headers()['x-canevif-frame-projection'];
+      versions.push(version);
+      if (version === '1') await route.continue();
+      else await route.fulfill({ status: 400, json: { code: 'invalid_request', message: 'Format d’aperçu de zone invalide.' } });
+    });
+    const rendered = waitForProjection(reader, copiesPath);
+    await reader.bringToFront();
+    await reader.goto(`/?board=${target}`);
+    const response = await rendered;
+    expect(await response.request().headerValue('x-canevif-frame-projection')).toBe('1');
+    expect(versions.slice(0, 11)).toEqual(['11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1']);
+    await expectLabels(reader.getByTestId('board-canvas'), labels);
+  } finally { await context.close(); }
 });

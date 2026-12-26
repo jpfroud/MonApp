@@ -23,7 +23,7 @@ async function fixture(t, memberNames) {
   };
   t.after(async () => { try { await close(); } finally { await database.close(); } });
   function start(visitors = false) {
-    const settings = visitors ? { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1' } : {};
+    const settings = visitors ? { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1' } : {};
     const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
     Object.assign(process.env, settings);
     try { return startServer(database.path, { staticDir: null, secureCookies: visitors }); }
@@ -60,7 +60,7 @@ async function fixture(t, memberNames) {
   const filePath = (target, id) => `${pathOf(target)}/attachments${id ? `/${id}` : ''}`;
   function pinned(path, { method = 'GET', headers = {}, body, actor = owner } = {}) {
     return fetch(`${app.url}${path}`, {
-      method, body, headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5_000),
+      method, body, headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5_000),
     });
   }
   const files = (target, id, options) => pinned(filePath(target, id), options);
@@ -68,7 +68,7 @@ async function fixture(t, memberNames) {
     const id = randomUUID();
     const { draftScope } = await snapshot(target);
     const response = await files(target, id, { method: 'PUT', body: bytes, headers: {
-      'X-MonApp-Draft-Scope': draftScope, 'X-MonApp-File-Name': encodeURIComponent(name),
+      'X-Canevif-Draft-Scope': draftScope, 'X-Canevif-File-Name': encodeURIComponent(name),
       'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
     } });
     assert.equal(response.status, 201);
@@ -77,7 +77,7 @@ async function fixture(t, memberNames) {
   async function changeFile(target, id, restore = false) {
     const { draftScope } = await snapshot(target);
     const response = await files(target, id, { method: restore ? 'PATCH' : 'DELETE', headers: {
-      'X-MonApp-Draft-Scope': draftScope, 'If-Match': restore ? '"2"' : '"1"',
+      'X-Canevif-Draft-Scope': draftScope, 'If-Match': restore ? '"2"' : '"1"',
       ...(restore && { 'Content-Type': 'application/json' }),
     }, body: restore ? JSON.stringify({ action: 'restore' }) : undefined });
     assert.equal(response.status, 200);
@@ -90,7 +90,7 @@ async function fixture(t, memberNames) {
   function canonical(path, { method = 'GET', body, cookie, visit } = {}) {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const headers = { Host: new URL(origin).host, Origin: origin, ...(cookie && { Cookie: cookie }),
-      ...(visit && { 'X-MonApp-Visit': visit }), ...(payload !== undefined && {
+      ...(visit && { 'X-Canevif-Visit': visit }), ...(payload !== undefined && {
         'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload),
       }) };
     return new Promise((resolve, reject) => {
@@ -144,7 +144,7 @@ test('video links are immutable and only bind active videos on the same board', 
   const rejected = await submit(client, unavailable);
   assert.equal(rejected.type, 'error');
   assert.equal(rejected.code, 'video_attachment_unavailable');
-  for (const id of [foreign.id, note.id, randomUUID()]) {
+  for (const id of [foreign.id, randomUUID()]) {
     assert.equal((await submit(client, creation(video(id)))).code, 'video_attachment_unavailable');
   }
   assert.equal((await submit(viewer, creation(video(active.id)))).code, 'forbidden');
@@ -177,6 +177,8 @@ test('video links are immutable and only bind active videos on the same board', 
   assert.equal((await f.snapshot(target)).revision, 4);
   await commit(reconnected, creation(unavailable.object));
   assert.equal((await f.snapshot(target)).revision, 5);
+  // Tout fichier du tableau peut avoir sa tuile, pas seulement une vidéo.
+  assert.equal((await commit(reconnected, creation(video(note.id)))).op.object.attachmentId, note.id);
 });
 
 test('video tiles survive withdrawal and archive while copies and historical or visitor projections keep their own boundary', { timeout: 16_000 }, async t => {

@@ -1,0 +1,41 @@
+.dialog:has(.paste-options) { width: min(calc(100% - 24px), 920px); }
+.dialog:has(.paste-options[data-cards='5']) { width: min(calc(100% - 24px), 1080px); }
+.paste-options__intro { display: grid; gap: 2px; color: var(--muted); font-size: 13px; }
+.paste-options__preview { overflow: hidden; color: #33475a; text-overflow: ellipsis; white-space: nowrap; }
+
+.paste-options__notice { color: #7a4b00; }
+.paste-options__image { justify-self: start; }
+
+.paste-options { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.paste-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 13px; background: #fff; transition: border-color .12s ease, box-shadow .12s ease; }
+.paste-card:not(.is-refused):hover { border-color: var(--selection); box-shadow: 0 6px 18px #2f66e81f; }
+/* Toute la carte répond : le focus du bouton l’entoure aussi. */
+.paste-card .button:focus-visible { outline: 0; }
+.paste-card:has(.button:focus-visible) { outline: 2px solid var(--selection); outline-offset: 1px; }
+.paste-card p { margin-block-end: auto; padding-inline: 3px; color: #45596a; font-size: 13px; line-height: 1.35; }
+.paste-card .button { width: 100%; padding-inline: 6px; }
+.paste-card .button:enabled::after { position: absolute; border-radius: 13px; content: ''; inset: 0; }
+.paste-card .paste-card__switch { position: relative; z-index: 1; min-height: 32px; gap: 8px; padding: 0 3px; border: 0; line-height: 1.25; }
+.paste-card__switch:has(:disabled), .paste-card__switch :disabled { cursor: not-allowed; }
+.paste-card__switch:has(:disabled) { opacity: .6; }
+
+.paste-card__art { width: 100%; border-radius: 8px; background: #f1f5f8; transition: background .12s ease; }
+.paste-card:not(.is-refused):is(:hover, :has(.button:focus-visible)) .paste-card__art { background: #eaf1ff; }
+.is-refused .paste-card__art { opacity: .42; }
+.paste-card__art path { fill: none; stroke: #b4c2cd; stroke-linecap: round; stroke-width: 3; }
+.paste-card__art .paste-art__sheet { fill: #fff; stroke: #93a8b8; stroke-width: 1.2; }
+.paste-card__art .paste-art__grid { stroke: #c9d5de; stroke-linecap: butt; stroke-width: 1; }
+.paste-card__art .paste-art__header { fill: #cfdceb; stroke: none; transition: fill .15s ease; }
+.paste-card__art .paste-art__header.is-neutral { fill: #f1f4f7; }
+.paste-card__art .paste-art__title { stroke: #48647c; }
+.paste-card__art .paste-art__note { fill: #f7dc83; }
+.paste-card__art .paste-art__ink { stroke: #a8892f; stroke-width: 2.4; }
+
+@media (max-width: 839px) {
+  .paste-options { grid-auto-flow: row; gap: 9px; }
+  .paste-card { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 7px 11px; padding: 9px; }
+  .paste-card__art { grid-row: 1 / span 2; align-self: center; }
+  [data-kind='table'] .paste-card__art { grid-row-end: span 3; }
+  .paste-card p, .paste-card .paste-card__switch { padding-inline: 0; }
+  .paste-card .button { grid-column: 2; min-height: 42px; align-self: end; }
+}

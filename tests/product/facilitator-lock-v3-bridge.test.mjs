@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { createStore } from '../../server/store.mjs';
+import { organizationSsoPolicySchema, organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-policy.mjs';
+import { installContracts } from '../support/contracts.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+async function fixture(t) {
+  const database = await temporaryDatabase();
+  const open = [];
+  t.after(async () => {
+    try { for (const resource of open.reverse()) resource.close(); }
+    finally { await database.close(); }
+  });
+  const read = connect => {
+    const resource = connect(database.path);
+    open.push(resource);
+    return resource;
+  };
+  createStore(database.path).close();
+  return { path: database.path, open: read };
+}
+
+test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed V3 removal, even outside the canvas', async t => {
+  const database = await temporaryDatabase();
+  let app;
+  const sockets = [];
+  t.after(async () => {
+    try { await Promise.all(sockets.map(socket => socket.close())); }
+    finally { try { await app?.close(); } finally { await database.close(); } }
+  });
+  createStore(database.path).close();
+  {
+    using db = new DatabaseSync(database.path);
+    installContracts(db, 'facilitator-lock-v3');
+  }
+  app = await startServer(database.path, { staticDir: null });
+  const [owner, editor, viewer, outsider] = await Promise.all(['Nora', 'Sam', 'Ari', 'Lou'].map(name => account(app.url, name)));
+  const rect = { id: randomUUID(), type: 'rect', shape: 'diamond', text: 'Rectangle de consigne', x: 500, y: 0, w: 200, h: 120 };
+  const imported = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'V3 bridge', objects: [rect] } });
+  assert.equal(imported.status, 201);
+  const path = `/api/boards/${imported.data.board.id}`;
+  const lockPath = `${path}/object-lock/${rect.id}`;
+  const releasePath = `${lockPath}?v3-release=1`;
+  const listPath = `${path}/object-lock?v3-release=1`;
+  const call = (actor, suffix, method = 'GET', body, headers = {}) => request(app.url, suffix, { cookie: actor.cookie, method, body,
+    headers: { 'X-Canevif-Account': actor.id, ...headers } });
+  assert.equal((await call(owner, path + '/share', 'POST', { email: editor.email, role: 'editor' })).status, 200);
+  assert.equal((await call(owner, path + '/share', 'POST', { email: viewer.email, role: 'viewer' })).status, 200);
+  async function connect(actor, capable = true) {
+    const socket = connectBoard(app.url, imported.data.board.id, actor.cookie, [['account', actor.id], ...(capable ? [['facilitatorLockV3Release', '1']] : [])]);
+    sockets.push(socket);
+    await socket.open;
+    return { socket, snapshot: await socket.next(message => message.type === 'snapshot') };
+  }
+  const writer = await connect(owner);
+  const collaborator = await connect(editor);
+  const legacy = await connect(viewer, false);
+  assert.equal(writer.snapshot.facilitatorLockV3Release, true);
+  assert.equal(collaborator.snapshot.facilitatorLockV3Release, true);
+  assert.equal(legacy.snapshot.facilitatorLockV3Release, undefined);
+  const ownerHeaders = { 'X-Canevif-Draft-Scope': writer.snapshot.draftScope };
+  const editorHeaders = { 'X-Canevif-Draft-Scope': collaborator.snapshot.draftScope };
+  const change = (mode, generation, token) => ({ operationId: randomUUID(), draftScope: writer.snapshot.draftScope,
+    expectedGeneration: generation, expectedToken: token, mode });
+  const boardId = imported.data.board.id;
+  const generationOfRect = (() => {
+    using db = new DatabaseSync(database.path, { readOnly: true });
+    return db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, rect.id).created_revision;
+  })();
+  assert.equal((await call(owner, lockPath)).data.mode, 'open');
+  assert.equal((await call(owner, lockPath, 'PUT', change('facilitator', generationOfRect + 1, null))).status, 409);
+  assert.equal((await call(owner, releasePath)).status, 403, 'the current write scope is required even for the owner read');
+  assert.deepEqual((await call(owner, releasePath, 'GET', undefined, ownerHeaders)).data,
+    { mode: 'open', generation: generationOfRect, token: null });
+  assert.equal((await call(owner, releasePath, 'PUT', change('facilitator', generationOfRect, null))).status, 403);
+  async function update(client, locked) {
+    const op = { id: randomUUID(), kind: 'update', objectId: rect.id, patch: { locked } };
+    client.socket.send({ type: 'op', draftScope: client.snapshot.draftScope, op });
+    return client.socket.next(message => message.op?.id === op.id || message.opId === op.id);
+  }
+  assert.equal((await update(writer, true)).type, 'op');
+  const token = randomUUID();
+  {
+    using db = new DatabaseSync(database.path);
+    db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)').run(boardId, rect.id, generationOfRect, token);
+    assert.throws(() => db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(rect), boardId, rect.id), /canevif_facilitator_lock/);
+  }
+  assert.equal((await call(owner, lockPath, 'PUT', change('open', generationOfRect, token))).status, 404);
+  assert.equal((await update(writer, false)).code, 'object_locked');
+  assert.equal((await update(collaborator, false)).code, 'object_locked');
+  assert.deepEqual((await call(editor, releasePath, 'GET', undefined, editorHeaders)).data, { ordinaryUnlockAllowed: false });
+  assert.equal((await call(viewer, releasePath, 'GET', undefined, ownerHeaders)).status, 403);
+  assert.equal((await call(outsider, releasePath, 'GET', undefined, ownerHeaders)).status, 404);
+  assert.equal((await call(editor, listPath, 'GET', undefined, editorHeaders)).status, 403);
+  assert.equal((await call(editor, releasePath, 'PUT', { ...change('open', generationOfRect, token), draftScope: collaborator.snapshot.draftScope })).status, 403);
+  const archive = await call(owner, path + '/archive', 'POST');
+  assert.equal(archive.status, 409);
+  assert.equal(archive.data.code, 'facilitator_lock_archive_blocked');
+  assert.equal((await call(owner, path)).data.objects[0].locked, true);
+  const bounds = await call(owner, path + '/appearance/canvas-bounds', 'PATCH', { draftScope: writer.snapshot.draftScope,
+    expectedVersion: 0, bounds: { width: 320, height: 320 } });
+  assert.equal(bounds.status, 200);
+  const list = await call(owner, listPath, 'GET', undefined, ownerHeaders);
+  assert.deepEqual(list.data, { version: 1, items: [{ id: rect.id, generation: generationOfRect, label: rect.text, x: rect.x, y: rect.y, outside: true }], nextAfter: null });
+  assert.doesNotMatch(JSON.stringify(list.data), new RegExp(token));
+  const observed = await call(owner, releasePath, 'GET', undefined, ownerHeaders);
+  assert.deepEqual(observed.data, { mode: 'facilitator', generation: generationOfRect, token });
+  assert.equal((await call(owner, releasePath, 'PUT', change('open', generationOfRect + 1, token))).status, 409);
+  assert.equal((await call(owner, releasePath, 'PUT', change('open', generationOfRect, randomUUID()))).status, 409);
+  const command = change('open', generationOfRect, token);
+  const released = await call(owner, releasePath, 'PUT', command);
+  assert.equal(released.status, 200, JSON.stringify(released.data));
+  const duplicate = await call(owner, releasePath, 'PUT', command);
+  assert.deepEqual(duplicate.data, released.data);
+  assert.equal((await call(owner, releasePath, 'PUT', { ...command, expectedToken: randomUUID() })).status, 409);
+  assert.deepEqual((await call(owner, listPath, 'GET', undefined, ownerHeaders)).data.items, []);
+  assert.equal((await call(owner, path)).data.objects[0].locked, false);
+  assert.equal((await call(owner, path)).data.revision, released.data.revision);
+  assert.equal((await call(owner, releasePath, 'PUT', change('facilitator', generationOfRect, null))).status, 403);
+  assert.equal((await call(owner, path + '/archive', 'POST')).status, 200);
+});
+
+test('the owner can enumerate all V3 claims in bounded pages without receiving their tokens', async t => {
+  const f = await fixture(t);
+  const store = createStore(f.path);
+  const rects = Array.from({ length: 55 }, (_, index) => ({ id: randomUUID(), type: 'rect', text: `Forme ${index + 1}`,
+    locked: true, x: index * 250, y: 0, w: 200, h: 120 }));
+  const sessionHash = '1'.repeat(64);
+  let owner, board;
+  try {
+    owner = store.createUser('Nora', 'pagination-v3@example.test', 'fixture');
+    board = store.importBoard(owner.id, 'Protections de recette', rects);
+    store.replaceSession(null, sessionHash, owner.id, Date.now(), Date.now() + 600_000, 'password');
+  } finally { store.close(); }
+  const db = f.open(path => new DatabaseSync(path));
+  installContracts(db, 'facilitator-lock-v3');
+  const read = db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?');
+  const insert = db.prepare('INSERT INTO board_facilitator_locks (board_id,object_id,created_revision,token) VALUES (?,?,?,?)');
+  for (const rect of rects) insert.run(board.id, rect.id, read.get(board.id, rect.id).created_revision, randomUUID());
+  const bridge = f.open(createStore);
+  const scope = bridge.snapshot(board.id, owner.id).draftScope;
+  const principal = { kind: 'member', accountId: owner.id, sessionHash, accountPins: [owner.id] };
+  const first = bridge.facilitatorV3ReleaseList(board.id, owner.id, principal, scope, undefined, false);
+  assert.equal(first.items.length, 50);
+  assert.equal(first.nextAfter, first.items.at(-1).id);
+  const second = bridge.facilitatorV3ReleaseList(board.id, owner.id, principal, scope, first.nextAfter, false);
+  assert.equal(second.items.length, 5);
+  assert.equal(second.nextAfter, null);
+  assert.deepEqual([...first.items, ...second.items].map(item => item.id), rects.map(rect => rect.id).sort());
+  assert.doesNotMatch(JSON.stringify([first, second]), /token/);
+});
+
+test('V3 removal rechecks the owner session and SSO at commit, on list and on receipt replay', async t => {
+  const database = await temporaryDatabase();
+  t.after(() => database.close());
+  const created = Math.floor(Date.now() / 1000) * 1000;
+  const expires = created + 600_000;
+  const initialHash = '1'.repeat(64);
+  const sessionHash = '2'.repeat(64);
+  const issuer = 'https://identity.example.test/oidc';
+  const subject = 'fixture-owner';
+  const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ issuer, publicOrigin: 'https://boards.example.test', clientId: 'fixture-board' }) };
+  const rect = { id: randomUUID(), type: 'rect', locked: true, x: 0, y: 0, w: 200, h: 120 };
+  let owner, board, organization, generationOfRect;
+  const token = randomUUID();
+  const seed = createStore(database.path);
+  try {
+    owner = seed.createUser('Animation', 'owner@example.test', 'fixture-unused');
+    organization = seed.organizations.create(owner.id, 'Organisation de recette');
+    const space = seed.organizations.createSpace(organization.id, owner.id, 'Espace de recette');
+    board = seed.importBoard(owner.id, 'Atelier V3', [rect], { placement: { organizationId: organization.id, spaceId: space.id }, auditType: 'board.created' });
+    seed.replaceSession(null, initialHash, owner.id, created, expires, 'password');
+  } finally { seed.close(); }
+  {
+    using db = new DatabaseSync(database.path);
+    db.exec(organizationSsoPolicySchema);
+    db.prepare(`INSERT INTO organization_sso_policies
+      (organization_id,enforced,issuer,profile_fingerprint,minimum_auth_time,max_auth_age_seconds) VALUES (?,1,?,?,?,120)`)
+      .run(organization.id, issuer, profile.fingerprint, created / 1000);
+    db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
+      .run(issuer, subject, owner.id, new Date(created).toISOString());
+    installContracts(db, 'facilitator-lock-v3');
+    generationOfRect = db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(board.id, rect.id).created_revision;
+    db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)').run(board.id, rect.id, generationOfRect, token);
+  }
+  let now = created;
+  let expireDuringWrite = false;
+  const store = createStore(database.path, undefined, undefined, undefined, {
+    organizationSsoProfile: profile, organizationSsoRuntime: true,
+    organizationSsoNow() {
+      const time = now;
+      if (expireDuringWrite) now = created + 121_000;
+      return time;
+    },
+  });
+  try {
+    assert.ok(store.replaceVerifiedOidcSession(initialHash, sessionHash, owner.id, created, expires, {
+      issuer, authTime: created / 1000, verifiedAt: created, profileFingerprint: profile.fingerprint,
+      subjectFingerprint: organizationSsoSubjectFingerprint(issuer, subject),
+    }));
+    const principal = { kind: 'member', accountId: owner.id, sessionHash, accountPins: [owner.id] };
+    const before = store.liveAdmission(board.id, principal).snapshot;
+    const options = { releaseOnlyV3: true };
+    const read = () => store.facilitatorLock(board.id, owner.id, rect.id, principal, undefined, [before.draftScope], options);
+    const list = (actor = principal) => store.facilitatorV3ReleaseList(board.id, owner.id, actor, before.draftScope, undefined, false);
+    const command = { operationId: randomUUID(), draftScope: before.draftScope, mode: 'open', expectedGeneration: generationOfRect, expectedToken: token };
+    const send = () => store.facilitatorLock(board.id, owner.id, rect.id, principal, command, undefined, options);
+    assert.equal(store.facilitatorLockV3ReleaseSupported(), true);
+    assert.equal(list().items.length, 1);
+    assert.throws(() => list({ ...principal, sessionHash: initialHash }));
+    assert.throws(() => list({ ...principal, accountPins: ['wrong'] }), { code: 'facilitator_lock_account_changed' });
+    expireDuringWrite = true;
+    assert.throws(send, { code: 'organization_sso_required' });
+    expireDuringWrite = false;
+    now = created;
+    assert.equal(read().mode, 'facilitator');
+    assert.equal(store.liveAdmission(board.id, principal).snapshot.revision, before.revision);
+    const released = send();
+    assert.equal(released.commit.op.patch.locked, false);
+    assert.deepEqual(send(), { revision: released.revision });
+    now = created + 121_000;
+    assert.throws(list, { code: 'organization_sso_required' });
+    assert.throws(send, { code: 'organization_sso_required' });
+  } finally { store.close(); }
+});

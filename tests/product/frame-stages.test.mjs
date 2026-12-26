@@ -22,7 +22,7 @@ async function fixture(t, names = []) {
   const stage = async (board, frame, { user = owner, expectedAccount = user?.id, method = 'GET', body } = {}) => {
     const headers = new Headers();
     if (user) headers.set('Cookie', user.cookie);
-    if (expectedAccount != null) headers.set('X-MonApp-Account', expectedAccount);
+    if (expectedAccount != null) headers.set('X-Canevif-Account', expectedAccount);
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${app.url}${pathOf(board.id)}/frame-stages/${frame.id}`, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),

@@ -2,6 +2,7 @@ import { cardFields, cardPriorities, cardPriorityLabels, cardStatuses, cardStatu
 import { isPlanningCard } from './card-mirrors.ts';
 import type { BoardObject } from './model';
 import { tableToCsv } from './table';
+import { locale, t } from './i18n/text.ts';
 
 export type CardTableSortKey = 'title' | 'estimate' | 'status' | 'start-date' | 'due-date';
 export type CardTableGroupBy = 'none' | 'status' | 'priority';
@@ -39,12 +40,12 @@ export interface CardTableProjection {
 
 const pageSize = 24;
 const csvByteLimit = 8 * 1024 * 1024;
-const titleCollator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+const titleCollator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 const compare = (left: number | string, right: number | string) => left < right ? -1 : left > right ? 1 : 0;
 
 export function cardTableTitle(card: BoardObject): string {
-  return card.text?.trim() || 'Carte sans titre';
+  return card.text?.trim() || t('Carte sans titre');
 }
 
 function estimate(card: BoardObject): number | null {
@@ -129,7 +130,7 @@ export function cardTablePage(projection: CardTableProjection, requestedPage: nu
 
 export function cardTableCsv(projection: CardTableProjection): string {
   const encoder = new TextEncoder();
-  const chunks = [tableToCsv([['Titre', 'Description', 'État', 'Priorité', 'Début', 'Échéance', 'Estimation']])];
+  const chunks = [tableToCsv([[t('Titre'), t('Description'), t('État'), t('Priorité'), t('Début'), t('Échéance'), t('Estimation')]])];
   let bytes = encoder.encode(chunks[0]).byteLength;
   for (const card of projection.cards) {
     const { cardStatus, cardPriority, cardStartDate, cardDueDate } = cardFields(card);
@@ -137,7 +138,7 @@ export function cardTableCsv(projection: CardTableProjection): string {
       cardStartDate ?? '', cardDueDate ?? '', String(estimate(card) ?? '')];
     const line = tableToCsv([row]).slice(1);
     bytes += encoder.encode(line).byteLength;
-    if (bytes > csvByteLimit) throw new Error('Le CSV dépasse 8 Mio. Affinez les filtres avant de l’exporter.');
+    if (bytes > csvByteLimit) throw new Error(t('Le CSV dépasse 8 Mio. Affinez les filtres avant de l’exporter.'));
     chunks.push(line);
   }
   return chunks.join('');

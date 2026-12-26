@@ -15,17 +15,17 @@ const host = new URL(origin).host;
 const callback = '/api/auth/oidc/callback';
 const usersPath = '/scim/v2/Users';
 const cookieOf = (response, name) => response.headers['set-cookie']?.find(line => line.startsWith(`${name}=`))?.split(';')[0];
-const memberCookie = response => cookieOf(response, 'monapp_session');
-const guestCookie = response => cookieOf(response, '__Host-monapp_visitor');
+const memberCookie = response => cookieOf(response, 'canevif_session');
+const guestCookie = response => cookieOf(response, '__Host-canevif_visitor');
 
 async function fixture(t) {
   const database = await temporaryDatabase();
   const env = {
-    MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: 'monapp-scim-runtime',
-    MONAPP_OIDC_CLIENT_SECRET: randomUUID(), MONAPP_VISITOR_LINKS: '1',
+    CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: 'canevif-scim-runtime',
+    CANEVIF_OIDC_CLIENT_SECRET: randomUUID(), CANEVIF_VISITOR_LINKS: '1',
   };
-  const provider = createOidcTestProvider({ issuer, clientId: env.MONAPP_OIDC_CLIENT_ID,
-    clientSecret: env.MONAPP_OIDC_CLIENT_SECRET, redirectUri: origin + callback });
+  const provider = createOidcTestProvider({ issuer, clientId: env.CANEVIF_OIDC_CLIENT_ID,
+    clientSecret: env.CANEVIF_OIDC_CLIENT_SECRET, redirectUri: origin + callback });
   const sockets = new Set();
   let app;
   function start(directory) {
@@ -97,7 +97,7 @@ async function fixture(t) {
       const flow = await call('/api/auth/oidc/start', { method: 'POST', body: {} });
       assert.equal(flow.status, 200);
       const path = provider.authorize(flow.data.authorizationUrl, subject, { claims });
-      return call(path, { cookie: cookieOf(flow, '__Host-monapp-oidc'), headers: {
+      return call(path, { cookie: cookieOf(flow, '__Host-canevif-oidc'), headers: {
         Origin: new URL(issuer).origin, 'Sec-Fetch-Site': 'cross-site',
       } });
     },
@@ -183,11 +183,11 @@ test('a managed SCIM account links an exact OIDC subject and suspension survives
   assert.equal(org.status, 201);
   const organizationId = org.data.organization.id;
   const directory = {
-    MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: organizationId,
-    MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(token).digest('hex'),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1',
+    CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: organizationId,
+    CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(token).digest('hex'),
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1',
   };
-  await app.restart({ ...directory, MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
+  await app.restart({ ...directory, CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
   scimResponse(await app.call(usersPath, { token }), 401, scimSchemas.error);
   await app.restart(directory);
 

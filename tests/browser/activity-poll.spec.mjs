@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (container, name) => container.getByRole('button', { name, exact: true });
 const activities = page => page.getByRole('region', { name: 'Activités', exact: true });
@@ -32,7 +32,7 @@ test('members answer a bounded poll on the board and mobile, then see the anonym
     await grantByApi(page, boardId, email, 'viewer');
     await page.goto(`/?board=${boardId}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Atelier').click();
+    await openFacilitation(page, 'Activités');
     const owner = activities(page);
     const prompt = 'Quels supports utilisons-nous ?';
     await startPoll(owner, prompt, ['Note écrite', 'Vidéo', 'Tableau partagé', 'Appel'], 2);

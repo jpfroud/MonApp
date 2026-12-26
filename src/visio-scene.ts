@@ -2,6 +2,7 @@ import type { BoardObject, Point } from './model';
 import { readOfficeArchive } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
 import { visioImageReader } from './visio-images';
+import { t } from './i18n/text.ts';
 
 const visioNamespaces = new Set([
   'http://schemas.microsoft.com/office/visio/2011/1/core',
@@ -42,7 +43,7 @@ type Line = Shape & {
 };
 type Page = { title: string; w: number; h: number; shapes: Array<Box | Image | Line> };
 
-function invalid(message = 'La structure de ce dessin Visio est invalide.'): never {
+function invalid(message = t('La structure de ce dessin Visio est invalide.')): never {
   throw new Error(message);
 }
 
@@ -58,19 +59,19 @@ function child(element: Element | undefined, name: string): Element | undefined 
 
 function singleRelation(archive: Archive, part: string, kind: string, required = true): string | undefined {
   const found = [...archive.relationsFor(part).values()].filter(relation => relation.kind === kind);
-  if (found.length > 1 || required && !found.length) invalid('Une relation Visio requise est manquante ou en double.');
+  if (found.length > 1 || required && !found.length) invalid(t('Une relation Visio requise est manquante ou en double.'));
   return found[0]?.target;
 }
 
 function relatedPart(archive: Archive, part: string, node: Element, kind: string): string {
   const id = child(node, 'Rel')?.getAttributeNS(officeRelations, 'id');
   const relation = id ? archive.relationsFor(part).get(id) : undefined;
-  if (!relation || relation.kind !== kind) invalid('Une page ou un maître Visio a une relation invalide.');
+  if (!relation || relation.kind !== kind) invalid(t('Une page ou un maître Visio a une relation invalide.'));
   return relation.target;
 }
 
 function readPart(archive: Archive, path: string, content: string, rootName: string, namespace?: string): Element {
-  if (archive.contentType(path) !== content) invalid('Un type de partie Visio est inattendu.');
+  if (archive.contentType(path) !== content) invalid(t('Un type de partie Visio est inattendu.'));
   const root = archive.read(path);
   if (!root.namespaceURI || !visioNamespaces.has(root.namespaceURI) || namespace && root.namespaceURI !== namespace || root.localName !== rootName) invalid();
   return root;
@@ -83,16 +84,22 @@ function unsigned(raw: string | null | undefined): number | undefined {
 }
 
 function idOf(node: Element, key = 'ID') {
-  return unsigned(node.getAttribute(key)) ?? invalid('Un identifiant Visio est invalide.');
+  return unsigned(node.getAttribute(key)) ?? invalid(t('Un identifiant Visio est invalide.'));
 }
 
+/** Cellules déjà lues : un maître sert à des milliers de formes. */
+const knownCells = new WeakMap<Element, Cells>();
+
 function sheetCells(sheet: Element | undefined): Cells {
+  const known = sheet && knownCells.get(sheet);
+  if (known) return known;
   const cells = new Map<string, Element>();
   for (const cell of children(sheet, 'Cell')) {
     const key = cell.getAttribute('N');
-    if (!key || cells.has(key)) invalid('Une cellule Visio est sans nom ou en double.');
+    if (!key || cells.has(key)) invalid(t('Une cellule Visio est sans nom ou en double.'));
     cells.set(key, cell);
   }
+  if (sheet) knownCells.set(sheet, cells);
   return cells;
 }
 
@@ -121,15 +128,30 @@ function cellSource(local: Cells, inherited: Cells, name: string) {
     ? inherited : local;
 }
 
-function geometrySections(shape: Element | undefined) {
-  return children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+const knownGeometry = new WeakMap<Element, { sections: Element[]; byIndex: Map<string, Element> }>();
+
+/** Sections de géométrie, dans l’ordre et par numéro ; la première d’un numéro l’emporte. */
+function geometryOf(shape: Element | undefined) {
+  const known = shape && knownGeometry.get(shape);
+  if (known) return known;
+  const sections = children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+  const byIndex = new Map<string, Element>();
+  for (const section of sections) {
+    const index = section.getAttribute('IX') ?? '0';
+    if (!byIndex.has(index)) byIndex.set(index, section);
+  }
+  const geometry = { sections, byIndex };
+  if (shape) knownGeometry.set(shape, geometry);
+  return geometry;
 }
+
+const geometrySections = (shape: Element | undefined) => geometryOf(shape).sections;
 
 function documentStyles(root: Element) {
   const styles = new Map<number, { cells: Cells; parent: number | undefined }>();
   for (const style of children(child(root, 'StyleSheets'), 'StyleSheet')) {
     const id = idOf(style);
-    if (styles.has(id)) invalid('Un style Visio est en double.');
+    if (styles.has(id)) invalid(t('Un style Visio est en double.'));
     styles.set(id, { cells: sheetCells(style), parent: unsigned(style.getAttribute('TextStyle')) });
   }
   const defaults = styles.get(0)?.cells ?? sheetCells(undefined);
@@ -164,7 +186,7 @@ function layerVisibility(pageSheet: Element | undefined) {
   for (const layer of children(pageSheet, 'Section').filter(section => section.getAttribute('N') === 'Layer')) {
     for (const row of children(layer, 'Row')) {
       const id = idOf(row, 'IX');
-      if (visible.has(id)) invalid('Ce dessin Visio contient des calques en double.');
+      if (visible.has(id)) invalid(t('Ce dessin Visio contient des calques en double.'));
       const values = sheetCells(row);
       visible.set(id, !flag(row.getAttribute('Del')) && (!values.has('Visible')
         || ['1', 'true'].includes(raw(values, 'Visible') ?? '')));
@@ -239,7 +261,7 @@ function masters(archive: Archive, documentPart: string, namespace: string) {
     const root = readPart(archive, part, 'application/vnd.ms-visio.masters+xml', 'Masters', namespace);
     for (const master of children(root, 'Master')) {
       const id = idOf(master);
-      if (paths.has(id)) invalid('Un identifiant de maître Visio est en double.');
+      if (paths.has(id)) invalid(t('Un identifiant de maître Visio est en double.'));
       paths.set(id, relatedPart(archive, part, master, 'master'));
     }
   }
@@ -304,15 +326,19 @@ function foreignBitmap(archive: Archive, pagePath: string, element: Element) {
   const links = children(data, 'Rel');
   const id = links.length === 1 ? links[0].getAttributeNS(officeRelations, 'id') : undefined;
   const relation = id ? archive.relationsFor(pagePath).get(id) : undefined;
-  if (relation?.type !== `${officeRelations}/image`) invalid('Une relation d’image Visio est manquante ou invalide.');
+  if (relation?.type !== `${officeRelations}/image`) invalid(t('Une relation d’image Visio est manquante ou invalide.'));
   const path = archive.names.get(archive.partKey(relation.target));
-  if (!path) invalid('Une partie image du dessin Visio est manquante.');
+  if (!path) invalid(t('Une partie image du dessin Visio est manquante.'));
   const type = archive.contentType(path);
   const key = archive.partKey(path);
   const extension = key.endsWith('.png') ? 'image/png' : /\.jpe?g$/u.test(key) ? 'image/jpeg' : undefined;
-  if (extension && extension !== type) invalid('Le type d’une image du dessin Visio est incohérent.');
+  if (extension && extension !== type) invalid(t('Le type d’une image du dessin Visio est incohérent.'));
   return type === 'image/png' || type === 'image/jpeg' ? { path, type } as const : undefined;
 }
+
+type VisibleGeometry = { section: Element; rows: Element[]; noFill: boolean; noLine: boolean };
+/** Des milliers de formes d’un même maître ne relisent pas toutes ses sections. */
+const masterVisibleGeometry = new WeakMap<Element, VisibleGeometry[]>();
 
 function parseShape(element: Element, id: number, layer: number, page: Page, layers: ReadonlyMap<number, boolean>,
   masterShape: ReturnType<typeof masters>, styles: ReturnType<typeof documentStyles>): Box | Line | undefined {
@@ -334,17 +360,18 @@ function parseShape(element: Element, id: number, layer: number, page: Page, lay
   const masterGeometry = geometrySections(master);
   // Even a deleted local section overrides the master's default geometry.
   const geometry = localGeometry.length ? localGeometry : masterGeometry;
-  const visibleGeometry = geometry.flatMap(section => {
+  const visibleGeometry = !localGeometry.length && master && masterVisibleGeometry.get(master) || geometry.flatMap(section => {
     const values = sheetCells(section);
     const index = section.getAttribute('IX') ?? '0';
     const inheritedGeometry = localGeometry.length
-      ? sheetCells(masterGeometry.find(candidate => (candidate.getAttribute('IX') ?? '0') === index)) : values;
+      ? sheetCells(geometryOf(master).byIndex.get(index)) : values;
     const where = (name: string) => cellSource(values, inheritedGeometry, name);
     const rows = children(section, 'Row');
     if (flag(section.getAttribute('Del')) || missingCachedValue(where('NoShow'), 'NoShow') || flag(raw(where('NoShow'), 'NoShow'))
       || rows.length && !rows.some(row => !flag(row.getAttribute('Del')))) return [];
     return [{ section, rows, noFill: flag(raw(where('NoFill'), 'NoFill')), noLine: flag(raw(where('NoLine'), 'NoLine')) }];
   });
+  if (!localGeometry.length && master) masterVisibleGeometry.set(master, visibleGeometry);
   const geometryVisible = geometry.length === 0 || visibleGeometry.length > 0;
   const hex = (name: string) => {
     const color = value(name);
@@ -432,7 +459,7 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
   const pkg = await openOfficePackage(bytes, 'Visio');
   signal.throwIfAborted();
   const archive = readOfficeArchive(pkg, {
-    label: 'dessin Visio', relationNamespaces: [visioRelations],
+    label: t('dessin Visio'), relationNamespaces: [visioRelations],
     activeElements: ['oleobject', 'oleobj', 'activex', 'control', 'controls', 'macro', 'vbaproject', 'webextension'],
   });
   const readImage = visioImageReader(pkg, signal, maximum);
@@ -448,31 +475,38 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
   const pagePaths = new Set<string>();
   let omitted = 0;
   let objectCount = 0;
+  // La page reste utilisable, et « Annuler » répond, pendant la lecture d’un grand dessin.
+  let resumedAt = performance.now();
 
   for (const [position, entry] of children(index, 'Page').entries()) {
     signal.throwIfAborted();
     const id = idOf(entry);
     const path = relatedPart(archive, pagesPart, entry, 'page');
-    if (pageIds.has(id) || pagePaths.has(path)) invalid('Une page Visio est en double.');
+    if (pageIds.has(id) || pagePaths.has(path)) invalid(t('Une page Visio est en double.'));
     pageIds.add(id);
     pagePaths.add(path);
     if (flag(entry.getAttribute('Background')) || entry.hasAttribute('ReviewerID')) { omitted++; continue; }
-    if (pages.length === pageLimit) invalid(`Un import Visio accepte jusqu’à ${pageLimit} pages de premier plan.`);
+    if (pages.length === pageLimit) invalid(t('Un import Visio accepte jusqu’à {pageLimit} pages de premier plan.', { pageLimit }));
     const pageSheet = child(entry, 'PageSheet');
     const cells = sheetCells(pageSheet);
     // Visio stores length cells in inches even when their display unit U is metric.
     const w = number(raw(cells, 'PageWidth'));
     const h = number(raw(cells, 'PageHeight'));
-    if (w === undefined || h === undefined || w <= 0 || h <= 0) invalid('Une page Visio a des dimensions manquantes ou invalides.');
-    const title = (entry.getAttribute('Name')?.trim() || entry.getAttribute('NameU')?.trim() || `Page ${position + 1}`).slice(0, 120)
+    if (w === undefined || h === undefined || w <= 0 || h <= 0) invalid(t('Une page Visio a des dimensions manquantes ou invalides.'));
+    const title = (entry.getAttribute('Name')?.trim() || entry.getAttribute('NameU')?.trim() || t('Page {number}', { number: position + 1 })).slice(0, 120)
       .replace(/[\ud800-\udbff]$/u, '');
     const root = readPart(archive, path, 'application/vnd.ms-visio.page+xml', 'PageContents', namespace);
     const page: Page = { title, w, h, shapes: [] };
     const ids = new Set<number>();
     const layers = layerVisibility(pageSheet);
     for (const [layer, element] of children(child(root, 'Shapes'), 'Shape').entries()) {
+      if (performance.now() - resumedAt > 50) {
+        await new Promise(resolve => { setTimeout(resolve); });
+        signal.throwIfAborted();
+        resumedAt = performance.now();
+      }
       const shapeId = idOf(element);
-      if (ids.has(shapeId)) invalid('Une page Visio contient des identifiants de forme en double.');
+      if (ids.has(shapeId)) invalid(t('Une page Visio contient des identifiants de forme en double.'));
       ids.add(shapeId);
       let item: Page['shapes'][number] | undefined;
       if (element.getAttribute('Type') === 'Foreign') {
@@ -486,25 +520,25 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
         item = parseShape(element, shapeId, layer + 1, page, layers, masterShape, styles);
       }
       if (!item) { omitted += element.getElementsByTagNameNS(namespace, 'Shape').length + 1; continue; }
-      if (page.shapes.length === frameChildLimit) invalid(`Une page Visio accepte jusqu’à ${frameChildLimit} formes et lignes importables.`);
+      if (page.shapes.length === frameChildLimit) invalid(t('Une page Visio accepte jusqu’à {frameChildLimit} formes et lignes importables.', { frameChildLimit }));
       page.shapes.push(item);
     }
     objectCount += 1 + page.shapes.length;
-    if (objectCount > objectLimit) invalid(`Un import Visio accepte jusqu’à ${objectLimit} objets, cadres inclus.`);
+    if (objectCount > objectLimit) invalid(t('Un import Visio accepte jusqu’à {objectLimit} objets, zones incluses.', { objectLimit }));
     connectShapes(root, page.shapes);
     pages.push(page);
   }
-  if (!pages.length) invalid('Ce dessin Visio ne contient aucune page de premier plan.');
+  if (!pages.length) invalid(t('Ce dessin Visio ne contient aucune page de premier plan.'));
 
   const maxWidth = Math.max(...pages.map(page => page.w));
   const maxHeight = Math.max(...pages.map(page => page.h));
   const scale = Math.min(1280 / maxWidth, 980 / maxHeight);
-  if (!Number.isFinite(scale)) invalid('Les dimensions du dessin Visio sont trop petites.');
+  if (!Number.isFinite(scale)) invalid(t('Les dimensions du dessin Visio sont trop petites.'));
   const objects: BoardObject[] = [];
   let sceneBytes = 2;
   function add(object: BoardObject) {
     sceneBytes += encoder.encode(JSON.stringify(object)).byteLength + Number(objects.length > 0);
-    if (sceneBytes > maximum) invalid('Les objets du dessin Visio dépassent la capacité du tableau.');
+    if (sceneBytes > maximum) invalid(t('Les objets du dessin Visio dépassent la capacité du tableau.'));
     objects.push(object);
   }
   let approximated = 0;

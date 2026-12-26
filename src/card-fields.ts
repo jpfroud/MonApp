@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export { hasCardDates, stripCardAssignee } from '../server/validation.mjs';
 
 export const cardStatuses = ['todo', 'doing', 'done'] as const;
@@ -26,11 +27,11 @@ export type CardTableEdit =
 export type CardDates = Pick<Required<CardFields>, 'cardStartDate' | 'cardDueDate'>;
 
 export const cardStatusLabels: Record<CardStatus, string> = {
-  todo: 'À faire', doing: 'En cours', done: 'Terminé',
+  todo: t('À faire'), doing: t('En cours'), done: t('Terminé'),
 };
 
 export const cardPriorityLabels: Record<CardPriority, string> = {
-  low: 'Faible', normal: 'Normale', high: 'Haute',
+  low: t('Faible'), normal: t('Normale'), high: t('Haute'),
 };
 
 export const defaultCardFields: Readonly<Required<CardFields>> = {

@@ -11,6 +11,10 @@ export function parseStickyCellBatch(input: string): { layout: StickyCellLayout 
   if (input.length > stickyBatchLimits.inputLength) return { layout: null, issue: { kind: 'input-too-long' } };
   const source = readDelimitedRows(input.replace(/^\uFEFF/u, ''), '\t');
   if (!source) return { layout: null, issue: { kind: 'malformed' } };
+  return stickyCellLayoutFromRows(source);
+}
+
+export function stickyCellLayoutFromRows(source: readonly (readonly string[])[]): { layout: StickyCellLayout | null; issue: StickyCellIssue | null } {
   const rows = source.length;
   const columns = source.reduce((maximum, row) => Math.max(maximum, row.length), 0);
   if (rows > stickyCellLimits.rows || columns > stickyCellLimits.columns) {

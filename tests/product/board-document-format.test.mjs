@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blankBoardDocument, boardDocumentLimits, boardDocumentMarkdown, boardDocumentText, decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
 
-const prefix = 'monapp-document/1\n';
+const prefix = 'canevif/document\n';
 const paragraph = (id, text = '') => ({ id, kind: 'paragraph', text });
 
 test('document encoding orders keys, normalizes line endings and retains literal content and IDs', () => {
@@ -30,7 +30,7 @@ test('the decoder refuses alternate and malformed serialized documents, includin
   const valid = { title: 'Acté', blocks: [paragraph('partie')] };
   const canonical = encodeBoardDocument(valid);
   for (const value of [
-    null, 42, {}, 'Acté', `monapp-document/2\n${JSON.stringify(valid)}`, `${canonical}\n`,
+    null, 42, {}, 'Acté', `canevif-document/2\n${JSON.stringify(valid)}`, `${canonical}\n`,
     `${prefix} ${JSON.stringify(valid)}`, `${prefix}${JSON.stringify({ blocks: valid.blocks, title: valid.title })}`,
     `${prefix}${JSON.stringify({ title: valid.title, blocks: [{ text: '', kind: 'paragraph', id: 'partie' }] })}`,
     `${prefix}${JSON.stringify({ title: 'Retour\r\n', blocks: [] })}`,
@@ -95,6 +95,6 @@ test('the complete Markdown export keeps authored markup and link punctuation li
     '- [ ] Rédiger enfin',
     '',
   ].join('\n'));
-  assert.doesNotMatch(markdown, /monapp-document\/1|decision1|<b>|https:\/\//u);
+  assert.doesNotMatch(markdown, /canevif\/document|decision1|<b>|https:\/\//u);
   assert.equal(boardDocumentText(document), 'Atelier [recette]\n## Suivi\n    <b>x</b> & texte\n[ouvrir](https://exemple.test/)\nPréparer (local)\nseconde ligne\nCocher {oui}\nRédiger enfin');
 });

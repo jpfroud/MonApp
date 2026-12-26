@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -20,7 +20,7 @@ const scenes = [
 
 function actorRequest(app, actor, path, method = 'GET', body) {
   return request(app.url, path, { cookie: actor.cookie, method, body,
-    headers: { Origin: app.url, 'X-MonApp-Account': actor.id } });
+    headers: { Origin: app.url, 'X-Canevif-Account': actor.id } });
 }
 
 function result(response, status, code) {
@@ -92,7 +92,7 @@ async function resumeOrAbort(signal, gate) {
 }
 
 async function runCrashChild(dbPath) {
-  const app = createMonAppServer({ ...serverOptions, dbPath, batchImportStageOptions: {
+  const app = createCanevifServer({ ...serverOptions, dbPath, batchImportStageOptions: {
     async afterChunk({ boardId, written, total, signal }) {
       process.send({ type: 'chunk', boardId, written, total });
       await resumeOrAbort(signal);
@@ -105,7 +105,7 @@ async function runCrashChild(dbPath) {
 
 function crashChild(file) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(MONAPP_|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY)$|HTTPS?_PROXY$|ALL_PROXY$)/iu.test(key)));
+    !/^(CANEVIF_|NODE_(?:OPTIONS|PATH|USE_ENV_PROXY)$|HTTPS?_PROXY$|ALL_PROXY$)/iu.test(key)));
   const child = fork(import.meta.filename, ['--staged-import-child', file], {
     env, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
   });
@@ -270,7 +270,7 @@ async function pruneAbandoned(t) {
   const body = { importId: randomUUID(), boards: scenes };
   const cancelled = new AbortController();
   const response = fetch(`${f.url}${batchPath}`, { method: 'POST', signal: cancelled.signal,
-    headers: { Origin: f.url, 'X-MonApp-Account': f.actor.id, Cookie: f.actor.cookie, 'Content-Type': 'application/json' },
+    headers: { Origin: f.url, 'X-Canevif-Account': f.actor.id, Cookie: f.actor.cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify(body) });
   const aborted = assert.rejects(response, { name: 'AbortError' });
   const first = await hold.promise;
@@ -339,7 +339,7 @@ async function stageByEncodedBytes(t) {
   assert.ok(Buffer.byteLength(JSON.stringify(objects)) > 256 * 1024);
   const postRaw = async raw => {
     const response = await fetch(`${f.url}${batchPath}`, { method: 'POST', body: raw, headers: {
-      Origin: f.url, 'X-MonApp-Account': f.actor.id, Cookie: f.actor.cookie, 'Content-Type': 'application/json',
+      Origin: f.url, 'X-Canevif-Account': f.actor.id, Cookie: f.actor.cookie, 'Content-Type': 'application/json',
     } });
     return { status: response.status, data: await response.json() };
   };
@@ -385,7 +385,7 @@ async function abandonImport(t) {
   const reference = { importId: abandonedDraft.importId };
   assert.deepEqual(result(await actorRequest(f, otherAccount, batchPath, 'DELETE', reference), 200), { abandoned: false });
   const mismatched = await request(f.url, batchPath, { cookie: otherAccount.cookie, method: 'DELETE', body: reference,
-    headers: { Origin: f.url, 'X-MonApp-Account': f.actor.id } });
+    headers: { Origin: f.url, 'X-Canevif-Account': f.actor.id } });
   result(mismatched, 403, 'board_import_account_changed');
   assert.deepEqual(result(await f.call(batchPath, 'DELETE', reference), 200), { abandoned: true });
   assert.deepEqual(result(await f.call(batchPath, 'DELETE', reference), 200), { abandoned: false });

@@ -1,22 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { registerByApi } from './support.mjs';
+import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties, undoReady } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
 const boardName = 'Atelier de diffusion';
 const marker = 'Repère du tableau classifié';
 const documentTitle = 'Compte rendu éditable';
-const copyType = 'application/x-monapp-selection';
+const copyType = 'application/x-canevif-selection';
 const svgCommand = 'Exporter en SVG';
 const csvCommand = 'Exporter en CSV';
-const jpegCommand = 'Exporter le cadre en JPEG';
+const jpegCommand = 'Exporter la zone en JPEG';
 const exportNotice = 'La classification réserve les exports au propriétaire du tableau.';
 const copyNotice = 'La classification réserve la copie du contenu au propriétaire du tableau.';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const palette = view => view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-const query = dialog => dialog.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+const palette = view => view.getByRole('dialog', { name: 'Actions', exact: true });
+const query = dialog => dialog.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -40,7 +40,7 @@ async function clipboard(target, action, entries) {
   }, { action, entries });
 }
 
-test('classification changes cancel in-flight SVG, CSV and frame JPEG exports while editing stays available', async ({ page, browser, baseURL }) => {
+test('classification changes cancel in-flight SVG, CSV and frame JPEG exports while editing stays available', async ({ page, browser, baseURL, browserName }) => {
   test.setTimeout(150_000);
   const editorContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   const releaseModule = Promise.withResolvers();
@@ -52,7 +52,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await Promise.all([registerByApi(page, 'Nora Diffusion'), registerByApi(editor, 'Camille Édition')]);
     const { user: ownerAccount } = await json(await page.request.get('/api/auth/me'));
     const { user: editorAccount } = await json(await editor.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': ownerAccount.id };
+    const headers = { 'X-Canevif-Account': ownerAccount.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Organisation de la diffusion' } }), 201);
     const organizationPath = `/api/organizations/${organization.id}`;
     const adminPath = `${organizationPath}/classification`;
@@ -80,6 +80,10 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     const pasted = await clipboard(canvas, 'paste', [['text/plain', marker]]);
     expect(pasted.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects).toMatchObject([{ type: 'text', text: marker }]);
+    const pastedProperties = await showObjectProperties(editor);
+    await expect(pastedProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker);
+    // Le texte collé prend ensuite la hauteur de ses lignes, dans une seconde écriture.
+    await undoReady(editor);
     const before = await snapshot();
     await canvas.press('ControlOrMeta+a');
     const unrestrictedCopy = await clipboard(canvas, 'copy', []);
@@ -93,9 +97,12 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await releaseModule.promise;
       await route.continue();
     });
-    await button(editor, 'Options du tableau').click();
+    await canvas.press('Shift+F10');
+    const imageCommand = await contextCommand(editor.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Image PNG');
+    await expect(imageCommand).toBeVisible();
     const [started] = await Promise.all([
-      editor.waitForRequest(request => isSvgModule(new URL(request.url()))), button(editor, svgCommand).click(),
+      editor.waitForRequest(request => isSvgModule(new URL(request.url()))),
+      editor.getByRole('menuitem', { name: 'Image SVG', exact: true }).click(),
     ]);
     expect(await held.promise).toBe(started.url());
     expect(editorDownloads).toEqual([]);
@@ -104,19 +111,23 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     const restrictedCatalog = await publishCatalog(restrictedDraft.version);
     expect(restrictedCatalog.published.labels[0].restrictReplication).toBe(true);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Exporter');
     await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
-    await expect(editor.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
     const moduleResponse = editor.waitForResponse(response => response.url() === started.url());
     releaseModule.resolve();
     const [moduleLoaded] = await Promise.all([moduleResponse, expect(editor.getByText(exportNotice, { exact: true })).toBeVisible()]);
     expect(moduleLoaded.status()).toBe(200);
     expect(editorDownloads).toEqual([]);
 
-    await button(editor, 'Palette de commandes').click();
+    await editor.keyboard.press('Escape');
+    await editor.keyboard.press('Escape');
+    await expect(editor.locator('#board-options-panel')).toHaveCount(0);
+    await openCommandPalette(editor);
     const editorPalette = palette(editor);
     await query(editorPalette).fill('Exporter');
-    await expect(editorPalette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
-    await expect(editorPalette.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    await expect(editorPalette.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
+    await expect(editorPalette.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
     await button(editorPalette, 'Fermer').click();
 
     await canvas.press('ControlOrMeta+a');
@@ -158,16 +169,32 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect((await snapshot()).objects).toEqual(expect.arrayContaining(before.objects));
 
     await button(page, 'Options du tableau').click();
+    await openExport(page, svgCommand);
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, svgCommand).click()]);
-    expect(download.suggestedFilename()).toBe(`${boardName}.svg`);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('<svg');
-    expect(svg).toContain(marker);
+    const labels = await page.evaluate(source => {
+      const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+      return [...doc.querySelectorAll('text')].map(label => {
+        const lines = [...label.querySelectorAll('tspan')];
+        return lines.length ? lines.map(line => line.textContent).join(' ') : label.textContent;
+      });
+    }, svg);
+    expect(labels).toContain(marker);
     expect(editorDownloads).toEqual([]);
 
     await editorContext.unroute(isSvgModule);
     const allowedDraft = await saveCatalog(restrictedCatalog.version, level);
     const allowedCatalog = await publishCatalog(allowedDraft.version);
+    const notePosition = { x: Math.round(bounds.width * .4), y: Math.round(bounds.height * .78) };
+    await canvas.dblclick({ position: notePosition });
+    const labelEditor = editor.getByTestId('canvas-text-editor');
+    await labelEditor.fill('Note de diffusion');
+    await labelEditor.press('Control+Enter');
+    await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'sticky' && object.text === 'Note de diffusion')).toBe(true);
+    const openNoteMenu = () => canvas.click({ button: 'right', position: { x: notePosition.x + 45, y: notePosition.y + 35 } });
+    const noteMenu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     const isCsvModule = url => url.origin === new URL(baseURL).origin && /^\/assets\/board-text-csv-[\w-]+\.js$/u.test(url.pathname);
     const retryHeld = Promise.withResolvers();
     await editorContext.route(isCsvModule, async route => {
@@ -175,22 +202,29 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await releaseRetriedModule.promise;
       await route.continue();
     });
-    await button(editor, 'Options du tableau').click();
-    await expect(button(editor, csvCommand)).toBeEnabled();
+    await openNoteMenu();
+    const noteExport = await contextCommand(noteMenu, 'Post-it en CSV');
+    await expect(noteExport).toBeEnabled();
     const [retryStarted] = await Promise.all([
       editor.waitForRequest(request => isCsvModule(new URL(request.url())), { timeout: 12_000 }),
-      button(editor, csvCommand).click(),
+      noteExport.click(),
     ]);
     const retryUrl = await retryHeld.promise;
     expect(retryUrl).toBe(retryStarted.url());
 
     const secondRestrictedDraft = await saveCatalog(allowedCatalog.version, { ...level, restrictReplication: true });
     const secondRestricted = await publishCatalog(secondRestrictedDraft.version);
+    await openNoteMenu();
+    await expect(noteMenu).toBeVisible();
+    await expect(await contextCommand(noteMenu, 'Post-it en CSV')).toHaveCount(0);
+    await editor.keyboard.press('Escape');
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Exporter');
     await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     const secondAllowedDraft = await saveCatalog(secondRestricted.version, level);
     const secondAllowed = await publishCatalog(secondAllowedDraft.version);
-    await expect(button(editor, csvCommand)).toBeEnabled();
+    await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toHaveCount(0);
+    await openExport(editor, csvCommand);
 
     const retryResponse = editor.waitForResponse(response => response.url() === retryUrl);
     releaseRetriedModule.resolve();
@@ -201,17 +235,16 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(editorDownloads).toEqual([]);
 
     const [fresh] = await Promise.all([editor.waitForEvent('download'), button(editor, csvCommand).click()]);
-    expect(fresh.suggestedFilename()).toBe(`${boardName}.csv`);
+    expect(fresh.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.csv`, browserName));
     expect(await readFile(await fresh.path(), 'utf8')).toContain(marker);
 
-    const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Cadre de diffusion', x: -120, y: -80, w: 240, h: 160 };
-    const pastedFrame = await clipboard(canvas, 'paste', [[copyType, `MonApp/1\n${JSON.stringify([frame])}`]]);
+    const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Zone de diffusion', x: -120, y: -80, w: 240, h: 160 };
+    const pastedFrame = await clipboard(canvas, 'paste', [[copyType, `Canevif/1\n${JSON.stringify([frame])}`]]);
     expect(pastedFrame.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'frame' && object.text === frame.text)).toBe(true);
     const beforeFrameExport = await snapshot();
     const beforeDownloads = [...editorDownloads];
-    await button(editor, 'Propriétés').click();
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(editor, 'Exporter la zone');
     const frameExport = button(properties, jpegCommand);
     await expect(frameExport).toBeEnabled();
     await editor.evaluate(() => {

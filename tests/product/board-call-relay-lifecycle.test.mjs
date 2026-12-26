@@ -9,6 +9,28 @@ const next = { ...first, generation: 'generation-b' };
 const target = (handle, relayInstance = relayA) => ({ relayInstanceId: relayInstance.id, roomName: handle.roomName });
 const afterPendingMicrotasks = () => new Promise(resolve => setImmediate(resolve));
 
+test('a shorter deadline overrides the pending stop budget for the same incarnation', async () => {
+  const longer = Promise.withResolvers();
+  const calls = [];
+  const lifecycle = createBoardCallRelayLifecycle({ createRoom: () => true, deleteRoom: () => 'deleted', inspectRoom: () => 'absent',
+    verifyRelayStopped(args, deadline) {
+      calls.push({ args, deadline });
+      return calls.length === 1 ? longer.promise : true;
+    },
+  });
+  const handle = lifecycle.open(first);
+  await handle.ready;
+  const stop = lifecycle.verifyStop(handle, 6_000);
+  assert.equal(lifecycle.verifyStop(handle, 7_000), stop);
+  const sooner = lifecycle.verifyStop(handle, 4_000);
+  assert.notEqual(sooner, stop);
+  assert.equal(await sooner, true);
+  longer.resolve(false);
+  await stop;
+  assert.deepEqual(calls, [{ args: target(handle), deadline: 6_000 }, { args: target(handle), deadline: 4_000 }]);
+  assert.equal(await lifecycle.verifyStop(handle, 8_000), true);
+});
+
 test('opening reserves the board before the RPC and cutoff waits for a late creation', async () => {
   const deferred = Promise.withResolvers();
   const calls = [];

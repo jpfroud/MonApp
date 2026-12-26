@@ -4,7 +4,7 @@ import { syncedCopyLeaseDuration } from '../../src/synced-copy-lease.ts';
 
 test('protected projection and navigation display budgets never outlive a reported lease', () => {
   const limit = 6_500;
-  const header = 'X-MonApp-View-Lease-Ms';
+  const header = 'X-Canevif-View-Lease-Ms';
   assert.equal(syncedCopyLeaseDuration(new Headers(), limit), limit);
   assert.equal(syncedCopyLeaseDuration(new Headers({ [header]: '3' }), limit), 3);
   assert.equal(syncedCopyLeaseDuration(new Headers({ [header]: '86400000' }), limit), limit);

@@ -33,7 +33,7 @@ const patchFields = new Set(['schemas', 'operations']);
 const operationFields = new Set(['op', 'path', 'value']);
 const immutableFields = new Set(['id', 'username', 'externalid', 'emails', 'schemas', 'meta']);
 const queryFields = new Set(['startIndex', 'count', 'filter']);
-const unsafeName = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
+const unsafeName = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const unsafeUserName = /[\p{Cc}\p{Cf}]/u;
 const invalidSyntax = detail => new ScimError(400, 'invalidSyntax', detail);
 const invalidValue = detail => new ScimError(400, 'invalidValue', detail);

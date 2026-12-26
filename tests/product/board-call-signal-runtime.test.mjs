@@ -8,17 +8,17 @@ import { setImmediate as nextTurn, setTimeout as wait } from 'node:timers/promis
 import { decodeJwt } from 'jose';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBoardCallMediaTokens } from '../../server/board-call-media-tokens.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const publicOrigin = 'https://monapp.test';
+const publicOrigin = 'https://canevif.test';
 const authority = new URL(publicOrigin).host;
 const firstFrame = Buffer.from([0, 0xff, 5, 0x80]);
 const clientFrame = Buffer.from([0, 0x81, 3]);
 
 function createTestApp(dbPath, groupCallTest) {
-  const settings = { NODE_ENV: 'test', MONAPP_BOARD_CALLS: groupCallTest ? '1' : undefined,
-    MONAPP_PUBLIC_ORIGIN: publicOrigin };
+  const settings = { NODE_ENV: 'test', CANEVIF_BOARD_CALLS: groupCallTest ? '1' : undefined,
+    CANEVIF_PUBLIC_ORIGIN: publicOrigin };
   const entries = Object.entries(settings);
   const previous = entries.map(([key]) => process.env[key]);
   function apply(key, value) {
@@ -27,7 +27,7 @@ function createTestApp(dbPath, groupCallTest) {
   }
   for (const [key, value] of entries) apply(key, value);
   try {
-    return createMonAppServer({ dbPath, staticDir: null, secureCookies: true, authRateLimit: false, groupCallTest });
+    return createCanevifServer({ dbPath, staticDir: null, secureCookies: true, authRateLimit: false, groupCallTest });
   } finally {
     entries.forEach(([key], index) => apply(key, previous[index]));
   }
@@ -46,7 +46,7 @@ function signalPath(path, token) {
 
 async function fixture(t, { enabled = true, verifyMediaToken, maxTicketLifetimeMs, setScreenSources } = {}) {
   const database = await temporaryDatabase();
-  const tokens = createBoardCallMediaTokens({ issuer: 'synthetic-monapp-private-relay', secret: randomBytes(32).toString('hex') });
+  const tokens = createBoardCallMediaTokens({ issuer: 'synthetic-canevif-private-relay', secret: randomBytes(32).toString('hex') });
   const active = new Set();
   const cutoffs = [];
   const cutoffEvents = new EventEmitter();
@@ -62,7 +62,7 @@ async function fixture(t, { enabled = true, verifyMediaToken, maxTicketLifetimeM
     return {
       path: url.pathname, expectedQuery: url.searchParams.get('join_request') === 'YWJjZA==' && url.searchParams.size === 2,
       signedScope: tokens.verifyParticipant(accessToken), browserHeadersStripped: ['cookie', 'authorization', 'origin',
-        'sec-fetch-site', 'x-monapp-account', 'x-forwarded-for'].every(name => incoming.headers[name] === undefined),
+        'sec-fetch-site', 'x-canevif-account', 'x-forwarded-for'].every(name => incoming.headers[name] === undefined),
     };
   }
   const relay = createServer((incoming, response) => {
@@ -130,7 +130,7 @@ async function fixture(t, { enabled = true, verifyMediaToken, maxTicketLifetimeM
   function call(path, { actor, body, method = body === undefined ? 'GET' : 'POST', headers = {} } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const outgoing = { Host: authority, ...headers };
-    if (actor) Object.assign(outgoing, { Cookie: actor.cookie, 'X-MonApp-Account': actor.id });
+    if (actor) Object.assign(outgoing, { Cookie: actor.cookie, 'X-Canevif-Account': actor.id });
     if (data !== undefined) Object.assign(outgoing,
       { Origin: publicOrigin, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) });
     return new Promise((resolve, reject) => {
@@ -241,7 +241,7 @@ async function mediaFor(peer, type) {
   const roster = await peer.next('call-group-roster');
   const media = await peer.next('call-group-media');
   assert.equal(media.callId, roster.callId);
-  assert.equal(media.url, 'wss://monapp.test/signal');
+  assert.equal(media.url, 'wss://canevif.test/signal');
   assert.equal(typeof media.token, 'string');
   assert.ok(Number.isSafeInteger(media.expiresAt) && media.expiresAt > Date.now());
   assert.equal(decodeJwt(media.token).sub, roster.selfPeerId);
@@ -250,7 +250,7 @@ async function mediaFor(peer, type) {
   return media;
 }
 
-test('MonApp binds group screen permission to an established signal and removes that admission on passive loss',
+test('Canevif binds group screen permission to an established signal and removes that admission on passive loss',
   { timeout: 15_000 }, async t => {
     const ready = Promise.withResolvers();
     const pending = [];
@@ -303,7 +303,7 @@ test('MonApp binds group screen permission to an established signal and removes 
     assert.equal((await f.validate(member, replacement.token)).status, 200);
   });
 
-test('MonApp binds validate and the live v1 bridge to the exact admitted session and closes only the withdrawn connection',
+test('Canevif binds validate and the live v1 bridge to the exact admitted session and closes only the withdrawn connection',
   { timeout: 15_000 }, async t => {
     const f = await fixture(t);
     const [owner, member, observer] = await Promise.all(['Hôte', 'Membre', 'Observateur'].map(name => f.account(name)));

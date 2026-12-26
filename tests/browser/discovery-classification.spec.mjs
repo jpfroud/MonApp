@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
 const boardName = 'Synthèses de recette';
 const spaceName = 'Espace des synthèses';
@@ -18,7 +19,7 @@ const suggestionTitle = 'Niveau minimal conseillé';
 const inadequateLevel = 'Lors de l’analyse, le niveau du tableau était inférieur à ce minimum.';
 const classificationTitle = 'Classification du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -27,8 +28,9 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  await expect(button(page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+  await chooseOrganization(page, organizationId);
+  await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, undefined, 'Données et classification');
 }
 
 test('discovery advises the highest matching published level and keeps referenced levels in the catalog', async ({ page, browser, baseURL }) => {
@@ -65,8 +67,7 @@ test('discovery advises the highest matching published level and keeps reference
     expect(originalClassification.labelId).toBe(internal.id);
 
     await openOrganization(page, organization.id);
-    const discoveryPanel = page.locator('details.organization-discovery');
-    await discoveryPanel.getByText('Détection des informations', { exact: true }).click();
+    const discoveryPanel = page.getByRole('region', { name: 'Détection des informations', exact: true });
     await expect(discoveryPanel.getByText('Aucune règle définie.', { exact: true })).toBeVisible();
     const mapping = discoveryPanel.getByRole('combobox', { name: suggestionTitle, exact: true });
     for (const rule of expectedOrder) {
@@ -91,7 +92,7 @@ test('discovery advises the highest matching published level and keeps reference
       id: expect.any(String), name: rule.name, phrases: [rule.phrase], objectTypes: ['sticky'], minimumLabelId: rule.level.id,
     })) });
 
-    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await editorContext.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -114,6 +115,7 @@ test('discovery advises the highest matching published level and keeps reference
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, classificationTitle).click();
     const dialog = page.getByRole('dialog', { name: classificationTitle, exact: true });
     const currentLevel = dialog.getByRole('combobox', { name: 'Niveau', exact: true });
@@ -170,8 +172,7 @@ test('discovery advises the highest matching published level and keeps reference
       changes: ['removed'], counts: { active: 0, recoverable: 0, spaces: 0, rules: 1 }, blocked: true,
     });
     await openOrganization(page, organization.id);
-    await page.getByText('Classification des tableaux', { exact: true }).click();
-    const administration = page.locator('details.organization-classification');
+    const administration = page.getByRole('region', { name: 'Classification des tableaux', exact: true });
     await button(administration, 'Publier le catalogue').click();
     const confirmationTitle = 'Confirmer la publication';
     const review = administration.getByRole('group', { name: confirmationTitle, exact: true });

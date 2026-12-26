@@ -1,0 +1,31 @@
+.paste-change {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #d3dce4;
+  border-radius: 10px;
+  background: #fff;
+  color: #1b2733;
+  box-shadow: 0 2px 8px #1b273326;
+  cursor: pointer;
+}
+
+.paste-change svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.paste-change:hover,
+.paste-change[aria-expanded="true"] { background: #eaf0fe; color: #2453c4; }
+.paste-change:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .paste-change { width: 44px; height: 44px; }
+}

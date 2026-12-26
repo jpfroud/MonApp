@@ -3,6 +3,8 @@ import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, resizeTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import TableRowRelations, { type TableRelationChange } from './TableRowRelations';
+import { t, tc } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 type Column = { id: number; label: string; kind: 'text' | 'decimal' | 'date'; fieldId?: string };
 type Props = {
@@ -14,7 +16,7 @@ type Row = { id: string | number; title: string; order: number; index: number; t
 type VisibleLink = { from: { row: Row; index: number }; to: { row: Row; index: number } };
 
 const pageSize = 24;
-const scales: Record<TimelineScale, string> = { week: 'Semaine', month: 'Mois', quarter: 'Trimestre' };
+const scales: Record<TimelineScale, string> = { week: t('Semaine'), month: t('Mois'), quarter: t('Trimestre') };
 
 export type TableTimelineSettings = {
   titleId: number | null; startId: number | null; endId?: number | null; scale: TimelineScale; anchor: number | null;
@@ -138,26 +140,26 @@ function TableTimelineDateForm({ rows, entries, start, end, editDates }: {
     event.preventDefault();
     if (!draft || controlsDisabled || !changed) return;
     if (!tableTimelineDatesAreValid(draft.start, draft.end)) {
-      setError('La date de début doit précéder ou égaler la date de fin. Vérifiez les deux dates.');
+      setError(t('La date de début doit précéder ou égaler la date de fin. Vérifiez les deux dates.'));
       return;
     }
     const startValue = draft.start === draft.initialStart ? draft.before[start.column] : draft.start;
     const endValue = end && draft.end === draft.initialEnd ? draft.before[end.column] : draft.end;
     const { index, rowId, before, startId, endId } = draft;
     if (!editDates.change({ index, rowId, before, startId, endId, start: startValue, end: endValue })) {
-      setError('Les dates ont changé. Actualisez la ligne avant de réessayer.');
+      setError(t('Les dates ont changé. Actualisez la ligne avant de réessayer.'));
       return;
     }
     close();
-    setNotice('Dates appliquées au brouillon.');
+    setNotice(t('Dates appliquées au brouillon.'));
   }
 
   return <div className="table-timeline-date-edit">
     <button ref={openButton} className="button button-secondary" type="button" aria-expanded={editing}
       aria-controls={editing ? editorId : undefined} disabled={!editDates.ready || entries.length === 0 || editing}
-      onClick={() => choose(entries[0])}>Modifier les dates</button>
+      onClick={() => choose(entries[0])}>{t('Modifier les dates')}</button>
     {notice && <p className="field-hint" role="status">{notice}</p>}
-    {draft && <form id={editorId} className="table-timeline-date-form" aria-label="Modifier les dates d’une ligne" onSubmit={submit}
+    {draft && <form id={editorId} className="table-timeline-date-form" aria-label={t('Modifier les dates d’une ligne')} onSubmit={submit}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -166,31 +168,31 @@ function TableTimelineDateForm({ rows, entries, start, end, editDates }: {
         }
       }}>
       <div className="table-editor-view table-timeline-date-fields">
-        <label>Ligne à planifier<select ref={rowChoice} value={target?.index ?? ''} disabled={!editDates.ready}
+        <label>{t('Ligne à planifier')}<select ref={rowChoice} value={target?.index ?? ''} disabled={!editDates.ready}
           onChange={event => {
             const index = Number(event.currentTarget.value);
             const row = entries.find(entry => entry.index === index);
             if (row) choose(row);
           }}>
-          {!target && <option value="" disabled>Choisir une ligne</option>}
-          {entries.map(row => <option key={row.id} value={row.index}>{row.title} · ligne {row.index + 1}</option>)}
+          {!target && <option value="" disabled>{t('Choisir une ligne')}</option>}
+          {entries.map(row => <option key={row.id} value={row.index}>{t('{title} · ligne {number}', { title: row.title, number: row.index + 1 })}</option>)}
         </select></label>
-        <label>Début de la période<input type="date" min="0001-01-01" max="9999-12-31" value={draft.start}
+        <label>{t('Début de la période')}<input type="date" min="0001-01-01" max="9999-12-31" value={draft.start}
           disabled={controlsDisabled} onChange={event => update({ start: event.currentTarget.value })}/></label>
-        {end && <label>Fin de la période<input type="date" min="0001-01-01" max="9999-12-31" value={draft.end}
+        {end && <label>{t('Fin de la période')}<input type="date" min="0001-01-01" max="9999-12-31" value={draft.end}
           disabled={controlsDisabled} onChange={event => update({ end: event.currentTarget.value })}/></label>}
       </div>
       {stale && <div className="table-timeline-date-stale" role="status">
-        <p>La ligne ou les champs ont changé depuis l’ouverture de ce formulaire.</p>
+        <p>{t('La ligne ou les champs ont changé depuis l’ouverture de ce formulaire.')}</p>
         <button ref={reload} className="button button-secondary" type="button" disabled={!target || !editDates.ready}
-          onClick={() => target && choose(target)}>Actualiser les dates de la ligne</button>
+          onClick={() => target && choose(target)}>{t('Actualiser les dates de la ligne')}</button>
       </div>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="table-editor-actions">
-        <button className="button button-primary" type="submit" disabled={!changed || controlsDisabled}>Appliquer au brouillon</button>
+        <button className="button button-primary" type="submit" disabled={!changed || controlsDisabled}>{t('Appliquer au brouillon')}</button>
         <button className="text-button" type="button" disabled={controlsDisabled || !draft.start && !draft.end}
-          onClick={() => update({ start: '', end: '' })}>Effacer les dates</button>
-        <button className="text-button" type="button" onClick={close}>Annuler</button>
+          onClick={() => update({ start: '', end: '' })}>{t('Effacer les dates')}</button>
+        <button className="text-button" type="button" onClick={close}>{t('Annuler')}</button>
       </div>
     </form>}
   </div>;
@@ -239,16 +241,17 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
   const startColumn = start ? columns.indexOf(start) : -1;
   const endColumn = end ? columns.indexOf(end) : -1;
   const entries = labelColumn < 0 || startColumn < 0 ? [] : visibleRows.map((index, order): Row => ({
-    id: rowLayout?.ids[index - 1] ?? index, title: rows[index][labelColumn].trim() || 'Ligne ' + (index + 1), order, index, type: 'card',
+    id: rowLayout?.ids[index - 1] ?? index, title: rows[index][labelColumn].trim() || t('Ligne {number}', { number: index + 1 }), order, index, type: 'card',
     cardStartDate: rows[index][startColumn].trim() || null, cardDueDate: endColumn < 0 ? null : rows[index][endColumn].trim() || null,
   }));
   const firstRange = entries.map(timelineCardRange).find(range => range !== null);
   const initialDay = firstRange?.startDay ?? parseCalendarDay(new Date().toISOString().slice(0, 10)) ?? 0;
+  // Chaque nouveau réglage sans date reprend la date proposée : deux réglages d’affilée la laissaient sinon vide, et la vue ne s’enregistrait plus.
   useEffect(() => {
     if (startColumn >= 0 && anchor === null) {
       setSettings(current => current.anchor === null ? { ...current, anchor: initialDay } : current);
     }
-  }, [startColumn, anchor, initialDay, setSettings]);
+  }, [startColumn, anchor, initialDay, settings, setSettings]);
 
   useLayoutEffect(() => {
     setPage(1);
@@ -301,7 +304,9 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
 
   function trackHasSameGeometry(active: ResizeGesture) {
     const bounds = active.track.getBoundingClientRect();
-    return bounds.width === active.trackBounds.width && bounds.left === active.trackBounds.left && bounds.top === active.trackBounds.top;
+    // Scroll anchoring can round the vertical compensation to a whole CSS pixel.
+    const verticalShift = Math.abs(bounds.top - active.trackBounds.top);
+    return bounds.width === active.trackBounds.width && bounds.left === active.trackBounds.left && verticalShift <= 0.5;
   }
 
   function resizeIsCurrent(active: ResizeGesture) {
@@ -315,7 +320,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
       && trackHasSameGeometry(active));
   }
 
-  const staleNotice = 'La grille ou la période a changé. Reprenez le geste ou utilisez le formulaire de dates.';
+  const staleNotice = t('La grille ou la période a changé. Reprenez le geste ou utilisez le formulaire de dates.');
   useLayoutEffect(() => {
     const active = resizeGesture.current;
     if (active && !resizeIsCurrent(active)) clearResize(staleNotice);
@@ -328,13 +333,13 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
       if (event.key !== 'Escape' || !resizeGesture.current) return;
       event.preventDefault();
       event.stopPropagation();
-      clearResize('Ajustement des dates annulé.');
+      clearResize(t('Ajustement des dates annulé.'));
     };
     const scroll = () => {
       const active = resizeGesture.current;
-      if (active && !trackHasSameGeometry(active)) clearResize('Ajustement des dates annulé.');
+      if (active && !trackHasSameGeometry(active)) clearResize(t('Ajustement des dates annulé.'));
     };
-    const resizeWindow = () => clearResize('Ajustement des dates annulé.');
+    const resizeWindow = () => clearResize(t('Ajustement des dates annulé.'));
     window.addEventListener('keydown', escape, true);
     window.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', resizeWindow);
@@ -345,7 +350,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
     };
   }, [clearResize, resizing]);
 
-  if (!start || !title) return <p className="panel-empty">Choisissez le type Date pour une colonne de la grille.</p>;
+  if (!start || !title) return <p className="panel-empty">{t('Choisissez le type Date pour une colonne de la grille.')}</p>;
   if (!period) return null;
   const visibleDays = period.endDay - period.startDay + 1;
 
@@ -382,7 +387,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
       setResizePreview({ rowId: active.target.rowId, range: range ?? active.range });
       return;
     }
-    if (!range) { clearResize('La période est invalide. Les dates restent en place.'); return; }
+    if (!range) { clearResize(t('La période est invalide. Les dates restent en place.')); return; }
     clearResize();
     if (!delta) return;
     const date = calendarDate(active.edge === 'start' ? range.startDay : range.endDay);
@@ -390,7 +395,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
   }
 
   function interruptResize(event: PointerEvent<HTMLElement>) {
-    if (resizeGesture.current?.pointerId === event.pointerId) clearResize('Ajustement des dates annulé.');
+    if (resizeGesture.current?.pointerId === event.pointerId) clearResize(t('Ajustement des dates annulé.'));
   }
 
   function resizeGrip(row: TimelineRow<Row>, edge: ResizeEdge) {
@@ -400,42 +405,42 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
       onPointerCancel={interruptResize} onLostPointerCapture={interruptResize}/>;
   }
 
-  return <section className="table-timeline" aria-label="Chronologie des lignes">
-    <div className="table-editor-view" role="group" aria-label="Champs de la chronologie">
-      <label>Titre des lignes<select value={title.id} onChange={event => setSettings({ ...settings, titleId: Number(event.currentTarget.value) })}>
+  return <section className="table-timeline" aria-label={t('Chronologie des lignes')}>
+    <div className="table-editor-view" role="group" aria-label={t('Champs de la chronologie')}>
+      <label>{t('Titre des lignes')}<select value={title.id} onChange={event => setSettings({ ...settings, titleId: Number(event.currentTarget.value) })}>
         {columns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
       </select></label>
-      <label>Date de début<select value={start.id} onChange={event => setSettings({ ...settings, startId: Number(event.currentTarget.value), anchor: null })}>
+      <label>{t('Date de début')}<select value={start.id} onChange={event => setSettings({ ...settings, startId: Number(event.currentTarget.value), anchor: null })}>
         {dates.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
       </select></label>
-      <label>Date de fin<select value={end?.id ?? ''} onChange={event => setSettings({ ...settings,
+      <label>{t('Date de fin')}<select value={end?.id ?? ''} onChange={event => setSettings({ ...settings,
         endId: event.currentTarget.value === '' ? null : Number(event.currentTarget.value), anchor: null,
       })}>
-        <option value="">Date unique</option>
+        <option value="">{t('Date unique')}</option>
         {ends.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
       </select></label>
     </div>
     <div className="table-timeline-controls">
-      <label>Échelle<select value={scale} onChange={event => setSettings({ ...settings, scale: event.currentTarget.value as TimelineScale })}>
+      <label>{t('Échelle')}<select value={scale} onChange={event => setSettings({ ...settings, scale: event.currentTarget.value as TimelineScale })}>
         {Object.entries(scales).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <label>Aller à la date<input type="date" min="0001-01-01" max="9999-12-31" value={calendarDate(date) ?? ''}
+      <label>{t('Aller à la date')}<input type="date" min="0001-01-01" max="9999-12-31" value={calendarDate(date) ?? ''}
         onChange={event => { const day = parseCalendarDay(event.currentTarget.value); if (day !== null) showDay(day); }}/></label>
-      <div className="button-row" aria-label="Période affichée">
-        <button type="button" className="button button-secondary" disabled={!previous} onClick={() => showDay(previous?.startDay ?? null)}>Précédente</button>
-        <button type="button" className="button button-secondary" disabled={!next} onClick={() => showDay(next?.startDay ?? null)}>Suivante</button>
+      <div className="button-row" aria-label={t('Période affichée')}>
+        <button type="button" className="button button-secondary" disabled={!previous} onClick={() => showDay(previous?.startDay ?? null)}>{t('Précédente')}</button>
+        <button type="button" className="button button-secondary" disabled={!next} onClick={() => showDay(next?.startDay ?? null)}>{t('Suivante')}</button>
       </div>
     </div>
     <p className="table-timeline-period" aria-live="polite">{rangeLabel(period)}</p>
     {editDates && <TableTimelineDateForm rows={rows} entries={entries} start={{ id: start.id, column: startColumn }}
       end={end ? { id: end.id, column: endColumn } : null} editDates={editDates}/>}
     {editRelations && pageRows.length > 1 && <TableRowRelations key={editRelations.generation} rows={rows} layout={rowLayout} editable={editRelations.ready}
-      candidates={pageRows.map(({ card }) => ({ index: card.index - 1, label: `Ligne ${card.index} · ${card.title}` }))}
+      candidates={pageRows.map(({ card }) => ({ index: card.index - 1, label: t('Ligne {number} · {title}', { number: card.index, title: card.title }) }))}
       onChange={editRelations.change}/>}
-    {displayed.length > 0 ? <div className="table-timeline-scroll" tabIndex={0} role="region" aria-label="Périodes des lignes">
+    {displayed.length > 0 ? <div className="table-timeline-scroll" tabIndex={0} role="region" aria-label={t('Périodes des lignes')}>
       <div className="table-timeline-axis">
         <div className="table-timeline-row table-timeline-ruler" aria-hidden="true">
-          <span>Ligne</span>
+          <span>{tc('de tableau', 'Ligne')}</span>
           <div className="table-timeline-track">
             {ticks.map(tick => <span key={tick.startDay} style={{ insetInlineStart: tick.leftPercent + '%', width: tick.widthPercent + '%' }}>
               {tick.label}
@@ -443,7 +448,7 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
           </div>
         </div>
         <div className="table-timeline-body">
-          <ul className="table-timeline-list" ref={list} aria-label="Lignes dans cette période">
+          <ul className="table-timeline-list" ref={list} aria-label={t('Lignes dans cette période')}>
             {pageRows.map(row => {
               const preview = resizePreview?.rowId === row.card.id ? resizePreview.range : null;
               const clipStart = preview ? preview.startDay < period.startDay : row.clippedStart;
@@ -466,26 +471,26 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
           {!!links.length && <TableTimelineConnections list={list} links={links}/>}
         </div>
       </div>
-    </div> : <p className="panel-empty">Aucune ligne dans cette période.</p>}
-    {pageCount > 1 && <nav className="button-row" aria-label="Pages de la chronologie">
-      <button type="button" className="button button-secondary" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)}>Page précédente</button>
-      <span>Page {activePage} / {pageCount}</span>
-      <button type="button" className="button button-secondary" disabled={activePage >= pageCount} onClick={() => setPage(activePage + 1)}>Page suivante</button>
+    </div> : <p className="panel-empty">{t('Aucune ligne dans cette période.')}</p>}
+    {pageCount > 1 && <nav className="button-row" aria-label={t('Pages de la chronologie')}>
+      <button type="button" className="button button-secondary" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)}>{t('Page précédente')}</button>
+      <span>{t('Page {page} / {pageCount}', { page: activePage, pageCount })}</span>
+      <button type="button" className="button button-secondary" disabled={activePage >= pageCount} onClick={() => setPage(activePage + 1)}>{t('Page suivante')}</button>
     </nav>}
     {!!links.length && <details className="table-timeline-dependencies">
-      <summary>Dépendances visibles ({links.length})</summary>
-      <ul aria-label="Dépendances visibles">
+      <summary>{t('Dépendances visibles ({count})', { count: links.length })}</summary>
+      <ul aria-label={t('Dépendances visibles')}>
         {links.map(({ from, to }) => <li key={from.row.id + ':' + to.row.id}>
-          <bdi>{from.row.title}</bdi> précède <bdi>{to.row.title}</bdi>
+          {rich('{first} précède {second}', { first: <bdi>{from.row.title}</bdi>, second: <bdi>{to.row.title}</bdi> })}
         </li>)}
       </ul>
     </details>}
-    {outsideCount > 0 && <p className="field-hint">Hors période · {outsideCount}</p>}
+    {outsideCount > 0 && <p className="field-hint">{t('Hors période · {count}', { count: outsideCount })}</p>}
     {unscheduled.length > 0 && <details className="table-timeline-unscheduled">
-      <summary>Sans période valide · {unscheduled.length}</summary>
+      <summary>{t('Sans période valide · {count}', { count: unscheduled.length })}</summary>
       <ul>{unscheduled.slice(0, unscheduledLimit).map(row => <li key={row.id}>{row.title}</li>)}</ul>
       {unscheduled.length > unscheduledLimit && <button className="button button-secondary" type="button"
-        onClick={() => setUnscheduledLimit(current => current + pageSize)}>Afficher les lignes suivantes</button>}
+        onClick={() => setUnscheduledLimit(current => current + pageSize)}>{t('Afficher les lignes suivantes')}</button>}
     </details>}
     {resizeNotice && <p className="field-hint" role="status" style={{ visibility: resizing ? 'hidden' : undefined }}>{resizeNotice}</p>}
   </section>;

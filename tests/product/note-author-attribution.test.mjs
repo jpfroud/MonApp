@@ -117,13 +117,13 @@ test('anonymous marks backfill and survive restoration of an ID without carrying
   assert.deepEqual(read('other', [item('old-anonymous', 1)]).get('old-anonymous'),
     { kind: 'active', key: 'first', name: 'Camille' });
   assert.deepEqual(f.db.prepare('SELECT * FROM board_anonymous_note_attributions ORDER BY object_id').all()
-    .map(row => ({ ...row })), [{ board_id: 'main', object_id: 'new-anonymous' }, { board_id: 'main', object_id: 'old-anonymous' }]);
+    .map(row => ({ ...row })), ['new-anonymous', 'not-a-note', 'old-anonymous'].map(object_id => ({ board_id: 'main', object_id })), 'une forme garde son secret comme un post-it');
 
   f.db.prepare('DELETE FROM board_operations WHERE board_id = ? AND revision IN (1, 5)').run('main');
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM private_workshop_anonymous_operations WHERE board_id = ? AND revision IN (1, 5)')
     .get('main').n, 0);
   assert.deepEqual(f.configure()('main', marked), expected);
   assert.deepEqual(f.lookups, [['other', 'first']]);
-  assert.equal(f.db.prepare('SELECT count(*) AS n FROM board_note_attribution_migrations').get().n, 1);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM board_note_attribution_migrations').get().n, 2);
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });

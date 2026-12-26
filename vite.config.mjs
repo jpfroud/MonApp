@@ -35,7 +35,7 @@ function pdfImportResources() {
   const resources = new Map(names.map(name => [`/assets/pdfjs-${pdfVersion}/${name}`, join(root, name)]));
 
   return {
-    name: 'monapp-pdf-import-resources',
+    name: 'canevif-pdf-import-resources',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         if (request.method !== 'GET' && request.method !== 'HEAD') return next();

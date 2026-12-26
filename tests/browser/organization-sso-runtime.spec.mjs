@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
-import { prepareOrganizationSsoSnapshot } from '../../scripts/prepare-organization-sso.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { installContractsAt } from '../support/contracts.mjs';
+import { prepareOrganizationSsoDatabase } from '../../scripts/prepare-organization-sso.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { connectBoard, request, temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
+import { armTool, presentTogether } from './support.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -27,13 +30,13 @@ function close(server) {
   return new Promise(resolve => server.close(resolve));
 }
 
-function startMonApp(dbPath, settings) {
-  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')), 'NODE_ENV', ...Object.keys(settings)]);
+function startCanevif(dbPath, settings) {
+  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('CANEVIF_')), 'NODE_ENV', ...Object.keys(settings)]);
   const previous = new Map([...keys].map(key => [key, process.env[key]]));
   try {
     for (const key of keys) delete process.env[key];
     Object.assign(process.env, settings, { NODE_ENV: 'production' });
-    return createMonAppServer({ dbPath });
+    return createCanevifServer({ dbPath });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -58,17 +61,29 @@ function deniedUpgrade(endpoint, origin, cookie) {
   });
 }
 
-async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
+async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false, renewWhilePresenting = false) {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
-  const protectedDatabase = join(dirname(database.path), 'protected.sqlite');
   const contexts = [];
   let provider;
   let app;
   let peer;
-  const appTls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
-  appTls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  const appTls = createServer({ key, cert }, (request, response) => {
+    // The HTTPS listener also spans the handover between the two app instances.
+    if (!app) {
+      response.writeHead(503, { Connection: 'close' }).end();
+      return;
+    }
+    app.server.emit('request', request, response);
+  });
+  appTls.on('upgrade', (request, socket, head) => {
+    if (!app) {
+      socket.destroy();
+      return;
+    }
+    app.server.emit('upgrade', request, socket, head);
+  });
   const providerTls = createServer({ key, cert }, (request, response) => void provider.handleRequest(request, response));
 
   try {
@@ -76,12 +91,15 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     const origin = 'https://127.0.0.1:' + appPort;
     const issuer = 'https://localhost:' + providerPort + '/mock';
     const callback = origin + '/api/auth/oidc/callback';
-    const clientId = 'monapp-' + randomUUID();
+    const clientId = 'canevif-' + randomUUID();
     const clientSecret = randomUUID();
     provider = createOidcTestProvider({ issuer, clientId, clientSecret, redirectUri: callback });
-    const settings = { MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin,
-      MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret };
-    app = startMonApp(database.path, settings);
+    const secretPath = join(dirname(database.path), 'client-secret');
+    if (mountedSecret) await writeFile(secretPath, clientSecret + '\n', { mode: 0o600, flag: 'wx' });
+    const settings = { CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin,
+      CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId,
+      ...(mountedSecret ? { CANEVIF_OIDC_CLIENT_SECRET_FILE: secretPath } : { CANEVIF_OIDC_CLIENT_SECRET: clientSecret }) };
+    app = startCanevif(database.path, settings);
     const newContext = async () => {
       const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
       contexts.push(context);
@@ -94,7 +112,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     });
     expect(registered.status()).toBe(201);
     const { user: owner } = await registered.json();
-    const pin = { 'X-MonApp-Account': owner.id };
+    const pin = { 'X-Canevif-Account': owner.id };
     const create = async (path, data) => {
       const response = await seed.request.post(path, { data, headers: { Origin: origin, ...pin } });
       expect(response.status()).toBe(201);
@@ -106,7 +124,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
 
     const linking = await seed.newPage();
     await linking.goto('/');
-    await linking.getByRole('button', { name: 'Associer une identité d’organisation', exact: true }).click();
+    await chooseAccountCommand(linking, 'Associer une identité d’organisation');
     const linkForm = linking.getByRole('dialog', { name: 'Associer une identité d’organisation', exact: true });
     await linkForm.getByLabel('Mot de passe actuel').fill(credentials.password);
     await linkForm.getByRole('button', { name: 'Associer mon identité', exact: true }).click();
@@ -116,12 +134,13 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     await app.close();
     app = undefined;
 
-    const prepared = await prepareOrganizationSsoSnapshot({
-      source: database.path, output: protectedDatabase, organizationId: organization.id, ownerId: owner.id,
+    installContractsAt(database.path, 'organization-sso');
+    const prepared = prepareOrganizationSsoDatabase({
+      database: database.path, apply: true, organizationId: organization.id, ownerId: owner.id,
       expectedVersion: 0, maxAuthAgeSeconds: 300,
     }, settings);
-    expect(prepared).toMatchObject({ prepared: true, policyVersion: 1, startupPolicyChecksPassed: true, workspaceRemoved: true });
-    app = startMonApp(protectedDatabase, { ...settings, MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+    expect(prepared).toMatchObject({ prepared: true, policyVersion: 1, startupPolicyChecksPassed: true });
+    app = startCanevif(database.path, { ...settings, CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
 
     const browserContext = await newContext();
     const login = await browserContext.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } });
@@ -138,7 +157,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     });
 
     const [denial] = await Promise.all([
-      page.waitForResponse(response => response.url() === origin + boardPath + '?metadata=1'),
+      page.waitForResponse(response => response.url() === origin + boardPath + '?metadata=1&members=0'),
       page.goto(boardUrl),
     ]);
     expect(denial.status()).toBe(403);
@@ -154,7 +173,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     expect(deniedAudit.headers()['cache-control']).toBe('no-store');
     expect(await deniedAudit.json()).toMatchObject({ code: 'organization_sso_required' });
 
-    const session = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     const endpoint = new URL(livePath, origin);
     endpoint.protocol = 'wss:';
@@ -178,7 +197,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
       return url.protocol === 'wss:' && url.searchParams.get('account') === owner.id;
     })).toBe(true);
 
-    const verifiedSession = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+    const verifiedSession = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
     expect(verifiedSession).toBeDefined();
     expect(verifiedSession.value === session.value).toBe(false);
     const auditWindow = await browserContext.request.get(auditPath, { headers: pin });
@@ -198,9 +217,9 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
     const snapshot = await peer.next(message => message.type === 'snapshot');
     expect(snapshot).toMatchObject({ board: { id: board.id }, revision: 0 });
 
-    const note = page.getByRole('button', { name: 'Note (N)', exact: true });
+    const note = page.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(note).toBeEnabled();
-    await note.click();
+    await armTool(page, 'n');
     await canvas.click({ position: { x: 350, y: 230 } });
     const text = page.getByTestId('canvas-text-editor');
     await text.fill(noteText);
@@ -218,6 +237,50 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
       revision, objects: expect.arrayContaining([expect.objectContaining({ id: noteId, type: 'sticky', text: noteText })]),
     });
 
+    if (renewWhilePresenting) {
+      const { draftScope } = snapshot;
+      const operations = ['Accueil', 'Budget'].map((text, index) => ({ id: randomUUID(), kind: 'create',
+        object: { id: randomUUID(), text, type: 'frame', x: index * 480, y: 430, w: 420, h: 270 } }));
+      peer.send({ type: 'op-batch-create', id: randomUUID(), draftScope, operations });
+      await peer.next(message => message.type === 'op' && message.op?.id === operations.at(-1).id, 7500);
+      // Une autre session, vérifiée de son côté, suit la présentation.
+      const watching = await newContext();
+      expect((await watching.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } })).status()).toBe(200);
+      const watcher = await watching.newPage();
+      await watcher.goto(boardUrl);
+      await watcher.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
+      await expect(watcher.locator('#connection-status')).toContainText('En direct');
+      await presentTogether(page);
+      await watcher.getByRole('button', { name: 'Rejoindre la présentation', exact: true }).click();
+      const controls = view => view.getByRole('region', { name: 'Commandes de présentation', exact: true });
+      const shown = view => controls(view).getByRole('combobox', { name: 'Zone présentée', exact: true });
+      await expect(shown(watcher)).toBeDisabled();
+      const kept = await Promise.all([page, watcher].map(view => view.evaluateHandle(() => {
+        const seen = { gone: 0 };
+        const look = () => { if (!document.querySelector('[aria-label="Commandes de présentation"]')) seen.gone++; };
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
+        return seen;
+      })));
+      const [before, opened] = [(await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session').value, boardSockets.length];
+
+      const other = await browserContext.newPage();
+      await other.goto('/');
+      const target = await other.evaluate(async account => {
+        const response = await fetch('/api/auth/oidc/verify', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': account } });
+        return (await response.json()).authorizationUrl;
+      }, owner.id);
+      await Promise.all([other.waitForResponse(response => response.url() === origin + '/api/auth/oidc/complete-verification' && response.ok()), other.goto(target)]);
+      expect((await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session').value === before).toBe(false);
+      await expect.poll(() => boardSockets.length).toBeGreaterThan(opened);
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+      // La même présentation, encore commandée par le même onglet.
+      const next = operations[1].object.id;
+      await expect(shown(page)).toBeEnabled();
+      await shown(page).selectOption(next);
+      await expect(shown(watcher)).toHaveValue(next);
+      for (const seen of kept) expect((await seen.jsonValue()).gone, 'la présentation s’est arrêtée').toBe(0);
+      return;
+    }
     if (!verifyTimedQuiz) return;
     await test.step('retiring the verified session stops access before the quiz deadline', async () => {
       const frames = ['Quiz des parcours', 'Quiz de décision', 'Résultats'].map((text, index) => ({
@@ -274,7 +337,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
       expect(proofSession).toMatchObject({ current: true, authMethod: 'oidc', id: expect.any(String) });
       const other = await newContext();
       expect((await other.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } })).status()).toBe(200);
-      const renewed = (await other.cookies(origin)).find(cookie => cookie.name === 'monapp_session');
+      const renewed = (await other.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
       expect(renewed).toBeDefined();
       expect(renewed.value === verifiedSession.value).toBe(false);
 
@@ -297,7 +360,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz) {
       expect(await deniedAnswer.json()).toMatchObject({ code: 'organization_sso_required' });
       expect(await deniedUpgrade(endpoint, origin, `${renewed.name}=${renewed.value}`)).toBe(403);
 
-      const sql = new DatabaseSync(protectedDatabase, { readOnly: true });
+      const sql = new DatabaseSync(database.path, { readOnly: true });
       try {
         const rows = sql.prepare('SELECT version, value FROM board_activity_responses WHERE board_id = ? AND activity_id = ?')
           .all(board.id, activityId).map(({ version, value }) => ({ version, value }));
@@ -316,6 +379,14 @@ test('the browser requires fresh proof on an explicitly enabled SSO runtime', as
   await exerciseOrganizationSso(browser, false);
 });
 
+test('un secret OIDC monté permet la liaison et la préparation de la politique puis exige une preuve sur HTTPS et WSS', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false, true);
+});
+
 test('a timed organization quiz loses read, answer and live access when its verified session is retired', async ({ browser }) => {
   await exerciseOrganizationSso(browser, true);
+});
+
+test('renewing the proof from another tab keeps the presentation for the presenter and for those who follow', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false, false, true);
 });

@@ -1,6 +1,10 @@
+import { frameLevels } from './frame-paint-order.mjs';
 import { normalizeTableFieldState } from './table-field-data.mjs';
+import { readBoardRichTextLinks } from './board-rich-text.mjs';
+import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { isPortableTableText, parseTableText, serializeTableText, tableTextLimit } from './table-text.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, isRecord, RequestError, requireRecord } from './validation.mjs';
+import { spokenError } from './phrase.mjs';
 
 const scalarSourceTypes = ['sticky', 'text', 'rect', 'ellipse', 'document', 'chart', 'code', 'table'];
 const sourceTypes = new Set([...scalarSourceTypes, 'frame']);
@@ -140,6 +144,43 @@ export function syncedCopyInput(raw) {
   };
 }
 
+export function syncedCellLinkInput(query) {
+  const required = ['view', 'account', 'witness', 'row', 'column', 'start', 'end'];
+  if (required.some(key => query.getAll(key).length !== 1) || query.getAll('frame').length > 1
+    || [...query.keys()].some(key => !required.includes(key) && key !== 'frame') || query.get('view') !== 'cell-link') {
+    throw invalid('Référence de lien de cellule invalide.');
+  }
+  const witness = query.get('witness');
+  if (!/^"linked-[a-f0-9]{64}"$/u.test(witness)) throw invalid('Référence de lien de cellule invalide.');
+  function index(key, minimum = 0) {
+    const raw = query.get(key);
+    if (!/^\d{1,7}$/u.test(raw ?? '')) throw invalid('Référence de lien de cellule invalide.');
+    const value = Number(raw);
+    if (value < minimum) throw invalid('Référence de lien de cellule invalide.');
+    return value;
+  }
+  const start = index('start'), end = index('end', 1);
+  if (end <= start) throw invalid('Référence de lien de cellule invalide.');
+  return { accountId: identifier(query.get('account')), witness, row: index('row', 1), column: index('column'), start, end,
+    ...(query.has('frame') && { frame: index('frame') }) };
+}
+
+export function resolveSyncedCellLink(projection, copyId, { witness, row, column, start, end, frame }) {
+  const changed = () => new RequestError(409, 'synced_cell_link_changed', 'Ce lien de cellule a changé ou n’est plus disponible. Rouvrez l’aperçu.');
+  if (projection.etag !== witness) throw changed();
+  const copy = projection.copies?.find(entry => entry.id === copyId);
+  const content = projection.materials?.[copy?.material]?.content;
+  const preview = content?.type === 'frame' && Number.isInteger(frame) ? content.framePreview : undefined;
+  const table = frame === undefined && content?.type === 'table' ? content : preview?.objects?.[frame];
+  const formats = frame === undefined && table?.type === 'table' ? content?.tableTextFormats
+    : preview?.tableTextFormats?.find(value => value.index === frame)?.cells;
+  const text = table?.type === 'table' ? parseTableText(table.text)[row]?.[column] : undefined;
+  const format = formats?.find(value => value.row === row && value.column === column)?.format;
+  const link = typeof text === 'string' && readBoardRichTextLinks(text, format).find(link => link.start === start && link.end === end);
+  if (!link) throw changed();
+  return link.href;
+}
+
 const tableEditFields = ['id', 'draftScope', 'expectedText', 'expectedTableFields', 'text'];
 export const syncedTableEditBodyLimit = 112 * 1024;
 
@@ -157,7 +198,7 @@ export function syncedTableEditInput(raw) {
   try {
     expectedTableFields = normalizeTableFieldState(input.expectedTableFields);
   } catch (error) {
-    throw invalid(error.message);
+    throw invalid(error.spoken ?? error.message);
   }
   return { id: copyIdentifier(input.id).toLowerCase(), draftScope: identifier(input.draftScope), expectedText, expectedTableFields, text };
 }
@@ -165,9 +206,9 @@ export function syncedTableEditInput(raw) {
 export function validateSyncedTableEditText(expectedText, text) {
   const rows = parseTableText(text);
   try {
-    if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille MonApp.');
+    if (serializeTableText(rows, text) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif.');
   } catch (error) {
-    throw invalid(error.message);
+    throw invalid(error.spoken ?? error.message);
   }
   const previous = parseTableText(expectedText);
   if (previous.length !== rows.length || previous[0].length !== rows[0].length) {
@@ -175,19 +216,28 @@ export function validateSyncedTableEditText(expectedText, text) {
   }
 }
 
-export function syncedCopyContent(raw, drawings = false) {
+/** `lineLooks` : les réglages de liaison ajoutés après coup que la page demandeuse sait lire. */
+export function syncedCopyContent(raw, drawings = false, framePatterns = false, tableStyles = false, lineLooks = []) {
   try {
     const original = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!isRecord(original)) return null;
     const diagram = drawings && diagramType(original.type);
     if (!sourceTypes.has(original.type) && !diagram) return null;
     if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
-    const visible = diagram ? [...contentFields, ...(original.type === 'pen' ? ['points'] : lineFields)] : contentFields;
+    // Les fonds et les fusions d’un tableau sont dans `points` : seuls les lecteurs qui les attendent les reçoivent.
+    const styled = tableStyles && original.type === 'table' && original.points?.length;
+    const visible = diagram || styled ? [...contentFields, ...(original.type === 'pen' || styled ? ['points'] : [...lineFields, ...lineLooks])] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
+    if (original.type === 'frame' && original.frameTitleHidden === true) delete fields.text;
+    // La copie d’une grille n’a pas la bande de son titre : il reste au-dessus, sans couvrir les post-it.
+    if (original.type === 'frame' && original.gridArea) delete fields.shape;
     const { id, x, y, w, h, ...content } = boardObjectInput({
       id: 'linked-copy-projection', type: original.type, x: 0, y: 0, w: 1, h: 1, ...fields,
     });
     if (content.type === 'table' && !isPortableTableText(content.text)) return null;
+    if (framePatterns && content.type === 'frame' && ['solid', 'dashed', 'dotted'].includes(original.linePattern)) {
+      content.linePattern = original.linePattern;
+    }
     return content;
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof RequestError) return null;
@@ -225,11 +275,13 @@ function drawingTouchesFrame(root, child, content) {
   return insideFrame(root, left, top, right, bottom, padding);
 }
 
-export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false) {
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false, includeSketches = false, lineLooks = []) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
+  const levels = frameLevels(descendants.filter(({ type }) => type === 'frame'));
   const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
-    .sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0)
+    .sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
+      || (levels.get(a.id) ?? 0) - (levels.get(b.id) ?? 0) || (a.layer ?? 0) - (b.layer ?? 0)
       || a.generation - b.generation || (a.id < b.id ? -1 : 1));
   const nodes = new Map();
   let estimatedBytes = 2;
@@ -243,7 +295,7 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
     const raw = readPayload(child);
     if (!raw) continue;
     const original = JSON.parse(raw);
-    const content = syncedCopyContent(original, drawings);
+    const content = syncedCopyContent(original, drawings, framePatterns, false, lineLooks);
     if (!content) continue;
     const fromId = line ? original.fromId : undefined;
     const toId = line ? original.toId : undefined;
@@ -252,7 +304,8 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
     const object = { ...content, x: x - root.x, y: y - root.y, w, h };
     estimatedBytes += Buffer.byteLength(JSON.stringify(object)) + (nodes.size ? 1 : 0);
     if (estimatedBytes > availableBytes) return { preview, bytes: 0 };
-    nodes.set(child.id, { object, fromId, toId });
+    nodes.set(child.id, { object, fromId, toId,
+      hasSketch: includeSketches && object.type === 'sticky' && Object.hasOwn(original, 'stickySketch') });
   }
   const active = ordered.filter(child => nodes.has(child.id));
   const indices = new Map(active.map((child, index) => [child.id, index]));
@@ -269,7 +322,135 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
   const ranksBytes = idRanks ? Buffer.byteLength(`,"idRanks":${JSON.stringify(idRanks)}`) : 0;
   const bytes = Buffer.byteLength(JSON.stringify(objects)) + ranksBytes;
   if (bytes > availableBytes) return { preview, bytes: 0 };
-  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes };
+  return { preview: { ...preview, objects, ...(idRanks && { idRanks }) }, bytes, ...(includeNodes && { nodes: active }),
+    ...(includeSketches && { sketchIndices: active.flatMap((child, index) => nodes.get(child.id).hasSketch ? [index] : []) }) };
+}
+
+const scalarFormatBytes = Buffer.byteLength(',"textFormat":');
+const frameFormatsBytes = Buffer.byteLength(',"textFormats":[]');
+
+// Compose the optional formats after ordinary frame geometry fits its budget.
+export function attachSyncedCopyTextFormats(sources, totalFrameBytes, readFormat) {
+  let room = syncedFrameLimits.totalBytes - totalFrameBytes;
+  let omitted = false;
+  for (const { body, boardId, objectId, generation, frame } of sources) {
+    if (!frame) {
+      const format = readFormat(boardId, objectId, generation, body.content);
+      if (!format) continue;
+      const bytes = scalarFormatBytes + Buffer.byteLength(JSON.stringify(format));
+      if (bytes > room) { omitted = true; continue; }
+      body.textFormat = format;
+      room -= bytes;
+      continue;
+    }
+    const preview = body.content.framePreview;
+    const textFormats = [];
+    let frameRoom = syncedFrameLimits.perFrameBytes - frame.bytes;
+    frame.nodes.forEach(({ id, generation }, index) => {
+      const format = readFormat(boardId, id, generation, preview.objects[index]);
+      if (!format) return;
+      const entry = { index, format };
+      const bytes = Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : frameFormatsBytes);
+      if (bytes > room || bytes > frameRoom) { omitted = true; return; }
+      textFormats.push(entry);
+      room -= bytes;
+      frameRoom -= bytes;
+      frame.bytes += bytes;
+    });
+    if (textFormats.length) preview.textFormats = textFormats;
+  }
+  return { omitted, room };
+}
+
+const frameSketchesBytes = Buffer.byteLength(',"stickySketches":[]');
+
+function readSyncedSketch(raw) {
+  if (!raw) return;
+  try { return normalizeStickySketch(JSON.parse(raw).stickySketch); }
+  catch (error) {
+    if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error;
+  }
+}
+
+export function attachSyncedFrameSketches(sources, room, readPayload) {
+  for (const { boardId, frame } of sources) {
+    const stickySketches = [];
+    let frameRoom = syncedFrameLimits.perFrameBytes - frame.bytes;
+    for (const index of frame.sketchIndices) {
+      const overhead = stickySketches.length ? 1 : frameSketchesBytes;
+      if (overhead >= Math.min(room, frameRoom)) break;
+      const { id, generation } = frame.nodes[index];
+      const strokes = readSyncedSketch(readPayload(boardId, id, generation));
+      if (!strokes) continue;
+      const entry = { index, strokes };
+      const bytes = overhead + Buffer.byteLength(JSON.stringify(entry));
+      if (bytes > Math.min(room, frameRoom)) continue;
+      stickySketches.push(entry);
+      room -= bytes;
+      frameRoom -= bytes;
+      frame.bytes += bytes;
+    }
+    if (stickySketches.length) frame.preview.stickySketches = stickySketches;
+  }
+  return room;
+}
+
+const frameTableFormatsBytes = Buffer.byteLength(',"tableTextFormats":[]');
+
+export function attachSyncedFrameTableFormats(sources, room, readCells) {
+  let omitted = false;
+  for (const { boardId, frame } of sources) {
+    const tableTextFormats = [];
+    for (const [index, item] of frame.preview.objects.entries()) {
+      if (item.type !== 'table') continue;
+      const { id, generation } = frame.nodes[index];
+      const cells = readCells(boardId, id, generation, item.text);
+      if (!cells?.length) continue;
+      const entry = { index, cells };
+      const overhead = tableTextFormats.length ? 1 : frameTableFormatsBytes;
+      const bytes = overhead + Buffer.byteLength(JSON.stringify(entry));
+      if (bytes > Math.min(room, syncedFrameLimits.perFrameBytes - frame.bytes)) {
+        omitted = true;
+        continue;
+      }
+      tableTextFormats.push(entry);
+      room -= bytes;
+      frame.bytes += bytes;
+    }
+    if (tableTextFormats.length) frame.preview.tableTextFormats = tableTextFormats;
+  }
+  return { room, omitted };
+}
+
+export function attachSyncedScalarTableFormats(sources, room, readCells) {
+  let omitted = false;
+  for (const { body, boardId, objectId, generation } of sources) {
+    if (body.content.type !== 'table') continue;
+    const cells = readCells(boardId, objectId, generation, body.content.text);
+    if (!cells?.length) continue;
+    const bytes = frameTableFormatsBytes + Buffer.byteLength(JSON.stringify(cells)) - 2;
+    if (bytes > Math.min(room, syncedFrameLimits.perFrameBytes)) {
+      omitted = true;
+      continue;
+    }
+    body.content.tableTextFormats = cells;
+    room -= bytes;
+  }
+  return { room, omitted };
+}
+
+const scalarSketchBytes = Buffer.byteLength(',"stickySketch":');
+
+export function attachSyncedScalarSketches(sources, room, readPayload) {
+  for (const { body, boardId, objectId, generation } of sources) {
+    if (room <= scalarSketchBytes) break;
+    const strokes = readSyncedSketch(readPayload(boardId, objectId, generation));
+    if (!strokes) continue;
+    const bytes = scalarSketchBytes + Buffer.byteLength(JSON.stringify(strokes));
+    if (bytes > room) continue;
+    body.content.stickySketch = strokes;
+    room -= bytes;
+  }
 }
 
 export function syncedCopyNavigationCursor(params) {
@@ -304,12 +485,21 @@ export function createBoardSyncedCopies(db) {
   const count = db.prepare(`SELECT count(*) AS count ${activeTargets} WHERE copy.board_id = ?`);
   const hasActive = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? LIMIT 1`);
   const match = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  // Une copie liée vit souvent dans un autre tableau : s’il n’y en a aucune, l’écriture n’a pas à les attendre tous.
+  const copied = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ? LIMIT 1');
+  const activeOrigin = db.prepare(`SELECT 1 ${activeTargets}
+    WHERE copy.source_board_id = ? AND copy.source_object_id = ? AND copy.source_generation = ? LIMIT 1`);
   const insert = db.prepare(`INSERT INTO board_synced_copies
     (board_id, id, revision, source_board_id, source_object_id, source_generation, organization_id, personal_owner_id, actor_id, digest)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  // Un tableau personnel qui entre dans une organisation garde ses copies liées internes ; celles d’autres tableaux s’arrêtent.
+  const adopt = db.prepare(`UPDATE board_synced_copies SET organization_id = ?, personal_owner_id = NULL
+    WHERE board_id = ? AND source_board_id = board_id AND personal_owner_id IS NOT NULL`);
+  const outerCount = db.prepare(`SELECT count(*) AS count ${activeTargets}
+    WHERE (copy.board_id = @boardId OR copy.source_board_id = @boardId) AND copy.board_id <> copy.source_board_id`);
   const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
       copy.source_generation AS sourceGeneration, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId,
-      original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion
+      original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion, copy.revision AS targetGeneration
     ${activeTargets}
     LEFT JOIN board_objects original ON original.board_id = copy.source_board_id AND original.id = copy.source_object_id
       AND original.created_revision = copy.source_generation AND original.deleted = 0
@@ -317,6 +507,7 @@ export function createBoardSyncedCopies(db) {
     LEFT JOIN board_synced_copy_source_versions material ON material.board_id = original.board_id AND material.id = original.id
       AND material.generation = original.created_revision
     WHERE copy.board_id = @boardId ORDER BY copy.revision, copy.id`);
+  const sources = db.prepare('SELECT DISTINCT source_board_id FROM board_synced_copies WHERE board_id = ? AND source_board_id <> board_id');
   const relatedBoards = db.prepare(`WITH changedOrigins AS (
     SELECT copy.source_board_id, copy.source_object_id, copy.source_generation ${activeTargets}
       WHERE copy.board_id = @changedBoardId
@@ -335,6 +526,7 @@ export function createBoardSyncedCopies(db) {
   const origin = db.prepare(`SELECT copy.source_board_id AS boardId, copy.source_object_id AS objectId,
       copy.source_generation AS generation, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId
     ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
+  const source = db.prepare('SELECT source_board_id AS boardId FROM board_synced_copies WHERE board_id = ? AND id = ?');
   const visibleCopies = db.prepare(`SELECT copy.board_id AS boardId, b.name AS boardName, copy.id AS objectId
     ${activeTargets}
     JOIN boards b ON b.id = copy.board_id AND b.archived = 0
@@ -352,16 +544,21 @@ export function createBoardSyncedCopies(db) {
       if (!db.isTransaction) throw new Error('Une édition de grille liée exige une transaction SQLite.');
       saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
     },
+    adoptByOrganization(boardId, organizationId) { adopt.run(organizationId, boardId); },
+    outerCount(boardId) { return outerCount.get({ boardId }).count; },
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },
     isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
+    isActiveOrigin(boardId, id, generation) { return copied.get(boardId, id, generation) !== undefined && activeOrigin.get(boardId, id, generation) !== undefined; },
     add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId = null, personalOwnerId = null, actorId, digest }) {
       if (!db.isTransaction) throw new Error('Une copie liée exige une transaction SQLite.');
       insert.run(boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId, personalOwnerId, actorId, digest);
     },
     rows(boardId, userId) { return activeRows.all({ boardId, userId }); },
+    sources(boardId) { return sources.all(boardId).map(row => row.source_board_id); },
     relatedBoards(changedBoardId, activeBoards) { return relatedBoards.all({ changedBoardId, activeBoards: JSON.stringify(activeBoards) }); },
     sourcePayload(boardId, id, generation) { return visibleSourcePayload.get(boardId, id, generation)?.payload; },
+    sourceOf(boardId, id) { return source.get(boardId, id)?.boardId; },
     origin(boardId, id, generation) { return origin.get(boardId, id, generation); },
     navigation(input) {
       const copies = visibleCopies.all(input);

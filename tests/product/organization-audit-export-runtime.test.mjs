@@ -25,7 +25,7 @@ test('the organization audit download pins the account and exports only filtered
   const filters = new URLSearchParams({ from: day, to: day, actor: owner.id, type: 'board.created', affected: board.id });
   const path = `${org}/audit/export?${filters}`;
   const get = (actor, pinned, address = path) => fetch(`${app.url}${address}`, { headers: {
-    ...(actor && { Cookie: actor.cookie }), ...(pinned && { 'X-MonApp-Account': pinned }),
+    ...(actor && { Cookie: actor.cookie }), ...(pinned && { 'X-Canevif-Account': pinned }),
   } });
 
   assert.equal((await get(null, null)).status, 401);

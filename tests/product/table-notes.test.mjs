@@ -25,10 +25,10 @@ test('the grid conversion uses the existing per-cell, row and total limits', () 
   const center = { x: 0, y: 0 };
   const full = Array.from({ length: tableRowLimit - 1 }, (_, index) => ({ text: String(index) }));
   assert.equal(parseTableText(tableFromNotes(full, center).text).length, tableRowLimit);
-  assert.throws(() => tableFromNotes([...full, { text: 'Autre' }], center), /23 notes/u);
-  assert.throws(() => tableFromNotes([], center), /23 notes/u);
+  assert.throws(() => tableFromNotes([...full, { text: 'Autre' }], center), /99 notes/u);
+  assert.throws(() => tableFromNotes([], center), /99 notes/u);
   assert.throws(() => tableFromNotes([{ text: 'x'.repeat(tableCellLimit + 1) }], center), /1024 caractères/u);
-  assert.throws(() => tableFromNotes(Array.from({ length: 10 }, () => ({ text: 'x'.repeat(1024) })), center), /texte total/u);
+  assert.throws(() => tableFromNotes(Array.from({ length: 70 }, () => ({ text: 'x'.repeat(1024) })), center), /texte total/u);
 });
 
 test('the shared table placement keeps existing CSV geometry and literal cells', async () => {

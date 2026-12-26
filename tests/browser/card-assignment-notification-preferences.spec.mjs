@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const preferencesPath = '/api/notifications/preferences';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const activity = page => page.getByRole('button', { name: /^Activité(?:$| \()/u });
+const account = page => page.getByRole('button', { name: /^Mon compte(?:$| \()/u });
+/** « Activité » se trouve dans le menu du compte, dont le bouton porte le nombre de notifications non lues. */
+const openActivity = async page => {
+  await account(page).click();
+  await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name: /^Activité(?:$| \()/u }).click();
+};
 const inbox = page => page.getByRole('dialog', { name: 'Activité', exact: true });
 const assignmentPreference = dialog => dialog.getByRole('checkbox', { name: 'Recevoir les attributions de cartes', exact: true });
 
@@ -14,7 +19,7 @@ async function readJson(response, status = 200) {
 }
 
 async function openPreferences(page) {
-  await activity(page).click();
+  await openActivity(page);
   const dialog = inbox(page);
   await dialog.getByText('Préférences d’activité', { exact: true }).click();
   await expect(assignmentPreference(dialog)).toBeEnabled();
@@ -27,7 +32,7 @@ async function changePreference(page, dialog, accountId, enabled) {
     page.waitForResponse(response => new URL(response.url()).pathname === preferencesPath && response.request().method() === 'PUT'),
     preference.click(),
   ]);
-  expect(await response.request().headerValue('X-MonApp-Account')).toBe(accountId);
+  expect(await response.request().headerValue('X-Canevif-Account')).toBe(accountId);
   expect(response.request().postDataJSON()).toEqual({ cardAssignments: enabled });
   expect(await readJson(response)).toEqual({ cardAssignments: enabled });
   await expect(dialog.getByRole('status').filter({ hasText: 'Préférences enregistrées.' })).toHaveText('Préférences enregistrées.');
@@ -70,6 +75,7 @@ test('assignment preferences persist and only suppress the activity notification
     await button(dialog, 'Fermer').click();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Table des cartes').click();
     const table = page.getByRole('dialog', { name: 'Table des cartes', exact: true });
 
@@ -90,7 +96,7 @@ test('assignment preferences persist and only suppress the activity notification
       unreadCount: 0, notifications: [],
     });
     await recipient.bringToFront();
-    await expect(activity(recipient)).toHaveAccessibleName('Activité');
+    await expect(account(recipient)).toHaveAccessibleName('Mon compte');
     dialog = await openPreferences(recipient);
     await expect(dialog.getByText('Vous n’avez aucune notification.', { exact: true })).toBeVisible();
     await changePreference(recipient, dialog, user.id, true);
@@ -98,8 +104,8 @@ test('assignment preferences persist and only suppress the activity notification
 
     await assign(notifiedCard);
     await recipient.bringToFront();
-    await expect(activity(recipient)).toHaveAccessibleName('Activité (1 notification non lue)');
-    await activity(recipient).click();
+    await expect(account(recipient)).toHaveAccessibleName('Mon compte (1 notification non lue)');
+    await openActivity(recipient);
     const notice = inbox(recipient).getByRole('button', { name: /Lina Beaumont vous a attribué une carte/u });
     await expect(notice).toContainText(notifiedCard.text);
     expect(await readJson(await recipient.request.get('/api/notifications'))).toMatchObject({

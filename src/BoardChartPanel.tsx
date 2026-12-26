@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import { decodeBoardChart } from '../server/board-chart.mjs';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import BoardChartEditor from './BoardChartEditor';
+import { t } from './i18n/text.ts';
 
 export { ChartFromGrid } from './BoardChartEditor';
 
@@ -11,7 +12,7 @@ function ChartPreview({ text }: { text: string }) {
   const width = 530;
   const height = 282;
   const preview = layoutBoardChart(chart, { x: 0, y: 0, w: width, h: height });
-  return <svg role="img" aria-label={`Aperçu du graphique ${chart.title || ''}`.trim()} className="board-chart-preview"
+  return <svg role="img" aria-label={chart.title.trim() ? t('Aperçu du graphique {title}', { title: chart.title.trim() }) : t('Aperçu du graphique')} className="board-chart-preview"
     viewBox={`0 0 ${width} ${height}`} fontFamily="system-ui, sans-serif" style={{ display: 'block', width: '100%', maxHeight: 320 }}>
     <rect x="0.5" y="0.5" width={width - 1} height={height - 1} rx={chartStyle.radius} fill={chartStyle.paper} stroke={chartStyle.border}/>
     {preview.strokes.map((item, i) => <polyline key={`stroke-${i}`} fill="none" strokeWidth={item.width} stroke={item.color}

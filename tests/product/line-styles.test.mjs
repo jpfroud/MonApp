@@ -24,11 +24,16 @@ test('line styles use strict optional enums and survive portable clipboard selec
       assert.throws(() => boardObjectInput({ ...line, [field]: unknown }), invalid);
       assert.throws(() => operationInput(update(line.id, { [field]: unknown })), invalid);
     }
-    for (const type of ['sticky', 'rect', 'ellipse', 'text', 'pen', 'frame', 'image', 'card', 'table']) {
+    for (const type of ['sticky', 'rect', 'ellipse', 'text', 'pen', 'image', 'card', 'table']) {
       assert.throws(() => boardObjectInput({ ...line, type, [field]: value }), invalid);
+    }
+    if (field !== 'linePattern') {
+      assert.throws(() => boardObjectInput({ ...line, type: 'frame', [field]: value }), invalid);
     }
     assert.throws(() => atomicUpdateOperations([update(line.id, { x: 100, [field]: value })]), invalid);
   }
+  const frame = { ...line, type: 'frame', linePattern: 'dashed' };
+  assert.deepEqual(boardObjectInput(frame), frame);
   assert.deepEqual(operationInput(update(line.id, { lineRoute: 'elbow', linePattern: 'dotted', lineEndArrow: 'arrow' })).patch,
     { lineRoute: 'elbow', linePattern: 'dotted', lineEndArrow: 'arrow' });
 

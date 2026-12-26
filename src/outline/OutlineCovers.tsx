@@ -1,0 +1,17 @@
+import { EyeOff } from 'lucide-react';
+import { memo } from 'react';
+import type { BoardObject } from '../model';
+import { shownPlace } from '../../server/outline-covered-view.mjs';
+import { hiddenStepLabel } from './step-label';
+import './outline-covers.css';
+
+/** Rideau posé sur chaque étape masquée, en coordonnées du tableau. */
+export default memo(function OutlineCovers({ panels }: { panels: readonly BoardObject[] }) {
+  return <>{panels.map(step => {
+    const { x, y, w, h } = shownPlace(step);
+    return <div key={step.id} className="outline-cover" role="img" aria-label={hiddenStepLabel}
+      style={{ left: x, top: y, width: w, height: h }}>
+      <span aria-hidden="true"><EyeOff/>{hiddenStepLabel}</span>
+    </div>;
+  })}</>;
+});

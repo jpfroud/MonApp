@@ -7,7 +7,7 @@
 .reaction-choice {
   display: grid;
   min-inline-size: 0;
-  min-block-size: 76px;
+  min-block-size: 64px;
   align-content: center;
   justify-items: center;
   gap: 6px;
@@ -101,7 +101,30 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Les émojis montent depuis le bas ; la pastille fixe les remplace quand la personne demande moins de mouvement. */
+.board-reaction-flight { position: absolute; z-index: 3; inset: 0; overflow: hidden; pointer-events: none; }
+.board-reaction-flying {
+  position: absolute;
+  inset-block-end: 84px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  opacity: 0;
+  animation: board-reaction-fly 2600ms cubic-bezier(.3, .1, .4, 1) forwards;
+}
+.board-reaction-glyph { font: 34px/1 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.board-reaction-owner { max-inline-size: 130px; overflow: hidden; padding: 2px 8px; border-radius: 10px; background: #263440; color: #fff; font-size: .75rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.board-reaction-times { flex: none; font-variant-numeric: tabular-nums; }
+@keyframes board-reaction-fly {
+  0% { opacity: 0; transform: translate(0, 24px) scale(.6); }
+  12% { opacity: 1; transform: translate(0, 0) scale(1.1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--drift), -52vh) scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) { .board-reaction-stream { display: none; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .board-reaction-flight { display: none; }
   .reaction-choice { transition: none; }
   .board-reaction-badge { animation: none; }
 }

@@ -27,7 +27,7 @@ async function fixture(t) {
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, reader, editor] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(server.url, name)));
   const call = (user, route, method = 'GET', body, pin = user.id) => request(server.url, route,
-    { method, body, cookie: user.cookie, headers: pin === null ? {} : { 'X-MonApp-Account': pin } });
+    { method, body, cookie: user.cookie, headers: pin === null ? {} : { 'X-Canevif-Account': pin } });
   async function open(id, user = owner) {
     const socket = connectBoard(server.url, id, user.cookie, [['account', user.id]]);
     sockets.push(socket);
@@ -85,7 +85,7 @@ test('insert, undo and redo commit contiguous native operations to both accounts
   assert.deepEqual(changed.objects.find(object => object.id === to.id), initial.objects[1]);
   assert.deepEqual(changed.objects.find(object => object.id === receipt.stepId),
     { id: receipt.stepId, type: 'rect', shape: 'rectangle', x: 136, y: 12, w: 64, h: 44,
-      text: 'Étape', fill: '#f0eafa', stroke: '#7051a7' });
+      text: 'Étape', fill: '#ffffff', stroke: '#33404b', strokeWidth: 2, textAlign: 'center' });
   assert.equal(changed.objects.find(object => object.id === connector.id).fromId, receipt.stepId);
   assert.equal(changed.objects.find(object => object.id === connector.id).lineEndArrow, 'arrow');
 

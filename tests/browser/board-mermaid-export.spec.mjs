@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import {
+  alwaysFirstVisit, chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
+  registerByApi, openExport, showBoardOptionsGroup, showObjectProperties,
+} from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Mermaid';
@@ -50,12 +54,14 @@ test('reader exports only the selected native Mermaid graph, then the owner impo
     reader.on('download', file => downloads.push(file));
     await marquee(reader, -225, 15);
     await button(reader, 'Options du tableau').click();
+    await openExport(reader, exportLabel);
     await button(reader, exportLabel).click();
     await expect(reader.getByText('Sélectionnez aussi les deux formes reliées par chaque connecteur.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(0);
 
     await marquee(reader, -225, 235);
     await button(reader, 'Options du tableau').click();
+    await openExport(reader, exportLabel);
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).click()]);
     expect(download.suggestedFilename()).toBe('selection.mmd');
     const code = await readFile(await download.path(), 'utf8');
@@ -73,6 +79,7 @@ test('reader exports only the selected native Mermaid graph, then the owner impo
     await page.goto('/?board=' + other);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, importLabel).click();
     const dialog = page.getByRole('dialog', { name: importLabel, exact: true });
     await dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(code);
@@ -97,13 +104,14 @@ function mindMapNode(text, x, y, parent = null, shape = 'rounded-rectangle') {
 }
 
 async function downloadMermaid(view, fromPalette = false) {
-  await button(view, 'Options du tableau').click();
   let activate = () => button(view, exportLabel).press('Enter');
   if (fromPalette) {
-    await button(view, 'Palette de commandes').click();
-    const search = view.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+    await openCommandPalette(view);
+    const search = view.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
     await search.fill(exportLabel);
     activate = () => search.press('Enter');
+  } else {
+    await openExport(view, exportLabel, 'keyboard');
   }
   const [download] = await Promise.all([view.waitForEvent('download'), activate()]);
   expect(download.suggestedFilename()).toBe('selection.mmd');
@@ -112,6 +120,7 @@ async function downloadMermaid(view, fromPalette = false) {
 
 async function refuseMindmap(view, message, downloads, count) {
   await button(view, 'Options du tableau').click();
+  await openExport(view, exportLabel);
   await button(view, exportLabel).click();
   await expect(view.getByText(message, { exact: true })).toBeVisible();
   expect(downloads).toHaveLength(count);
@@ -123,8 +132,8 @@ function expectNativeTree(objects, labels, silhouettes, parents) {
   ])).toEqual(labels.map((label, index) => [label, silhouettes[index], parents[index]]));
 }
 
-async function branchCrossings(canvas, boardX) {
-  return canvas.evaluate((surface, x) => {
+async function branchCrossings(canvas, boardX, strokes) {
+  return canvas.evaluate((surface, { x, inks }) => {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const column = Math.round((surface.clientWidth / 2 + x) * ratio);
     const rgba = surface.getContext('2d').getImageData(column, 0, 1, surface.height).data;
@@ -132,12 +141,12 @@ async function branchCrossings(canvas, boardX) {
     let colored = false;
     for (let index = 0; index < rgba.length; index += 4) {
       const [red, green, blue, alpha] = rgba.subarray(index, index + 4);
-      const branchColor = alpha > 0 && red < 145 && green - red > 28 && blue - red > 24 && Math.abs(blue - green) < 14;
+      const branchColor = alpha > 0 && inks.some(ink => Math.abs(red - ink[0]) + Math.abs(green - ink[1]) + Math.abs(blue - ink[2]) < 60);
       if (branchColor && !colored) count++;
       colored = branchColor;
     }
     return count;
-  }, boardX);
+  }, { x: boardX, inks: strokes.map(stroke => [1, 3, 5].map(at => parseInt(stroke.slice(at, at + 2), 16))) });
 }
 
 test('mindmap selection exports complete branches, rejects hidden or mixed nodes, and reimports as visible native branches', async ({ page, browser, baseURL }, testInfo) => {
@@ -158,6 +167,8 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     const path = '/api/boards/' + board.id;
     await json(await page.request.put(path + '/start-view', { data: startView }));
     await grantByApi(page, board.id, email, 'viewer');
+    // La recherche et l’insertion déplacent la vue ; après un rechargement, l’essai repart de la vue de départ.
+    await Promise.all([alwaysFirstVisit(reader), alwaysFirstVisit(page)]);
     await reader.goto('/?board=' + board.id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
@@ -181,9 +192,10 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     await refuseMindmap(reader, 'Sélectionnez uniquement les nœuds natifs d’une carte mentale.', downloads, 1);
 
     // Select the branch from the visible plan, then fold it while its root is still selected.
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-    await button(reader, 'Plan du tableau').click();
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
+    await openBoardSearch(reader);
     await outline.getByRole('button', { name: /^Critères/u }).click();
+    await showObjectProperties(reader);
     await button(reader, 'Replier la branche').press('Enter');
     const expand = button(reader, 'Déplier la branche (1 nœud masqué)');
     await expect(expand).toHaveAttribute('aria-expanded', 'false');
@@ -203,7 +215,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
 
     await marquee(reader, 245, 374);
     await refuseMindmap(reader, 'Sélectionnez uniquement les nœuds natifs d’une carte mentale.', downloads, 3);
-    await button(reader, 'Plan du tableau').click();
+    await openBoardSearch(reader);
     await outline.getByRole('button', { name: /Refus/u }).click();
     await refuseMindmap(reader, 'Un libellé de carte mentale ne peut pas être réimporté fidèlement en Mermaid.', downloads, 3);
     expect((await json(await reader.request.get(path))).revision).toBe(0);
@@ -214,6 +226,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     await page.goto('/?board=' + other);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, importLabel).click();
     const dialog = page.getByRole('dialog', { name: importLabel, exact: true });
     await dialog.getByLabel('Fichier Mermaid', { exact: true }).setInputFiles({
@@ -250,12 +263,14 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     const [resolvedRoot, first, detail, last] = restored.objects;
     const beforeChildren = (resolvedRoot.x + resolvedRoot.w + Math.min(first.x, last.x)) / 2;
     const beforeDetail = (first.x + first.w + detail.x) / 2;
-    await expect.poll(() => branchCrossings(surface, beforeChildren)).toBe(2);
-    await expect.poll(() => branchCrossings(surface, beforeDetail)).toBe(1);
+    const styles = mindMapBranchStyles(restored.objects);
+    const strokes = [first, detail, last].map(({ id }) => styles.get(id).stroke);
+    await expect.poll(() => branchCrossings(surface, beforeChildren, strokes)).toBe(2);
+    await expect.poll(() => branchCrossings(surface, beforeDetail, strokes)).toBe(1);
     await testInfo.attach('branches de la carte réimportée', { body: await surface.screenshot(), contentType: 'image/png' });
 
     await page.goto('/');
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const library = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     await library.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(complete);
     await button(library, 'Prévisualiser').click();
@@ -271,7 +286,7 @@ test('a live replication restriction removes mindmap export from the reader but 
     const [{ user: owner }, { user: observer }] = await Promise.all([
       page.request.get('/api/auth/me').then(json), reader.request.get('/api/auth/me').then(json),
     ]);
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des cartes mentales' },
     }), 201);
@@ -312,12 +327,16 @@ test('a live replication restriction removes mindmap export from the reader but 
 
     await publish(true);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
-    await button(reader, 'Palette de commandes').click();
-    const search = reader.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+    await reader.keyboard.press('Escape');
+    await reader.keyboard.press('Escape');
+    await expect(reader.locator('#board-options-panel')).toHaveCount(0);
+    await openCommandPalette(reader);
+    const search = reader.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
     await search.fill(exportLabel);
-    await expect(reader.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
+    await expect(reader.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
     await search.press('Enter');
     expect(downloads).toHaveLength(1);
     expect(await downloadMermaid(page)).toBe(visible);

@@ -29,11 +29,12 @@ test('worker matches the exact lexical plan, keeps root guards and excludes unre
   assert.deepEqual(messages[0].message, { type: 'keyword-plan', id: 1, requestId, notes });
 
   const badGroup = { ...notes[0], groupId: 'another-group' };
-  const badParent = { ...notes[0], frameParentId: 'another-frame' };
+  const nested = { ...notes[0], frameParentId: 'another-frame' };
   await assert.rejects(executor.plan([badGroup, notes[1]], { requestId }), invalid);
-  await assert.rejects(executor.plan([badParent, notes[1]], { requestId }), invalid);
+  const fromArea = await executor.plan([nested, notes[1]], { requestId });
+  assert.equal(fromArea.notes.find(({ id }) => id === nested.id).before.parentId, nested.frameParentId);
   assert.equal(messages[1].message.notes[0].groupId, badGroup.groupId);
-  assert.equal(messages[2].message.notes[0].frameParentId, badParent.frameParentId);
+  assert.equal(messages[2].message.notes[0].frameParentId, nested.frameParentId);
   await assert.rejects(executor.plan([{ ...notes[0], locked: true }, notes[1]], { requestId }),
     { status: 409, code: 'object_locked', message: 'Un objet de la sélection est verrouillé.' });
   await assert.rejects(executor.plan([notes[0], notes[0]], { requestId }), invalid);

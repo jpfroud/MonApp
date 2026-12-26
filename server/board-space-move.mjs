@@ -1,5 +1,7 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { signedBy } from './process-keys.mjs';
 
 export const boardSpaceMoveSchema = `
   CREATE TABLE IF NOT EXISTS board_space_moves (
@@ -43,19 +45,18 @@ export function boardSpaceMoveImpact(rows, roleLevels) {
   return impact;
 }
 
-export function createBoardSpaceMoveReceipts(db) {
-  const key = randomBytes(32);
+export function createBoardSpaceMoveReceipts(db, key = randomBytes(32)) {
   const stored = db.prepare('SELECT version, receipt, expires_at FROM board_space_moves WHERE board_id = ?');
   const save = db.prepare(`INSERT INTO board_space_moves (board_id, version, receipt, expires_at) VALUES (?, 1, ?, ?)
     ON CONFLICT(board_id) DO UPDATE SET version = version + 1, receipt = excluded.receipt, expires_at = excluded.expires_at`);
 
-  function signature(expires, basis) {
-    return createHmac('sha256', key).update('monapp:board-space-move:preview:v1\0')
+  function signature(expires, basis, secret = key) {
+    return createHmac('sha256', secret).update('canevif:board-space-move:preview:v1\0')
       .update(JSON.stringify([expires, basis])).digest('base64url');
   }
 
   function receipt(token, binding) {
-    return createHash('sha256').update('monapp:board-space-move:receipt:v1\0')
+    return createHash('sha256').update(`${sealedName}:board-space-move:receipt:v1\0`)
       .update(JSON.stringify([token, binding])).digest('hex');
   }
 
@@ -70,8 +71,7 @@ export function createBoardSpaceMoveReceipts(db) {
       if (!parsed) throw boardSpaceMoveChanged();
       const expires = Number(parsed[1]);
       if (expires <= time || expires > time + lifetimeMs) throw boardSpaceMoveChanged();
-      const expected = signature(expires, basis);
-      if (!timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(expected))) throw boardSpaceMoveChanged();
+      if (!signedBy(key, secret => timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(signature(expires, basis, secret))))) throw boardSpaceMoveChanged();
       return expires;
     },
     matches(row, time, token, binding) {

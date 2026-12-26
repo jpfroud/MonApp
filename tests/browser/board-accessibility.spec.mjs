@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const reportButton = 'Vérifier l’accessibilité';
@@ -39,7 +39,7 @@ test('a reader can check supported findings, refresh a stale report and select a
     const before = await (await owner.request.get(boardPath)).json();
     await enterBoard(reader, boardId);
     await button(reader, 'Options du tableau').click();
-    await button(reader.getByRole('banner'), reportButton).click();
+    await button(await showBoardOptionsGroup(reader, 'Affichage'), reportButton).click();
 
     const dialog = dialogOf(reader);
     const results = resultsOf(dialog);
@@ -47,7 +47,7 @@ test('a reader can check supported findings, refresh a stale report and select a
     await button(dialog, 'Analyser le tableau').press('Enter');
     await expect(results.getByText('3 points à vérifier', { exact: true })).toBeVisible();
     await expect(results.getByText('Image sans description', { exact: true })).toHaveCount(1);
-    await expect(results.getByText('Cadre sans titre', { exact: true })).toHaveCount(1);
+    await expect(results.getByText('Zone sans titre', { exact: true })).toHaveCount(1);
     await expect(results.getByText('Contrastes non mesurés', { exact: true }).locator('..').locator('dd')).toHaveText('1');
     const contrast = results.getByRole('listitem').filter({ hasText: 'Contraste du texte insuffisant' });
     await expect(contrast.getByText(/Rapport estimé \d,\d+:1 · seuil 4,5:1/u)).toBeVisible();
@@ -64,8 +64,9 @@ test('a reader can check supported findings, refresh a stale report and select a
     await locate.press('Enter');
     await expect(dialog).toHaveCount(0);
 
-    const properties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
-    await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+    await expect(button(reader, 'Options du tableau')).toBeFocused();
+    await expect(reader.getByRole('complementary')).toHaveCount(0);
+    const properties = await showObjectProperties(reader);
     const selected = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(selected).toHaveValue(note.text);
     await expect(selected).toHaveAttribute('readonly', '');
@@ -75,17 +76,14 @@ test('a reader can check supported findings, refresh a stale report and select a
   } finally { await readerContext.close(); }
 });
 
-test('the Plan opens a keyboard-paginated report with at most 36 findings per page', async ({ page }) => {
+test('the display options open a keyboard-paginated report with at most 36 findings per page', async ({ page }) => {
   await registerByApi(page, 'Noa Vérification');
   const frames = Array.from({ length: 37 }, (_, index) => ({
     id: randomUUID(), type: 'frame', x: index % 7 * 340, y: Math.floor(index / 7) * 240, w: 320, h: 220,
   }));
   const boardId = await seedBoard(page, frames);
   await enterBoard(page, boardId);
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(page, 'Afficher le plan du tableau').click();
-  const trigger = button(plan, reportButton);
-  await trigger.press('Enter');
+  await button(await showBoardOptionsGroup(page, 'Affichage', 'keyboard'), reportButton).press('Enter');
   const dialog = dialogOf(page);
   await button(dialog, 'Analyser le tableau').press('Enter');
   const results = resultsOf(dialog);
@@ -102,5 +100,5 @@ test('the Plan opens a keyboard-paginated report with at most 36 findings per pa
   await previous.press('Enter');
   await expect(results.getByRole('listitem')).toHaveCount(36);
   await button(dialog, 'Fermer').press('Enter');
-  await expect(trigger).toBeFocused();
+  await expect(button(page, 'Options du tableau')).toBeFocused();
 });

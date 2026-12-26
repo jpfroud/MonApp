@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { audienceCodeInput, createAudienceRateLimits } from '../../server/activity-audience-http.mjs';
+import { memoryLedger, memoryLimits } from '../support/shared-state.mjs';
 
 const denied = { status: 429, code: 'rate_limited' };
-const preview = { checkOnly: true };
 const invalidCode = { status: 404, code: 'activity_audience_unavailable' };
 
 test('the audience HTTP parser accepts only the canonical ASCII alphabet and optional middle hyphen', () => {
@@ -17,67 +17,72 @@ test('the audience HTTP parser accepts only the canonical ASCII alphabet and opt
   assert.throws(() => audienceCodeInput({ code: 'ABCD1EFGH2', extra: true }), invalidCode);
 });
 
-test('two thousand distinct addresses share admission, status and answer windows without exhausting other actions', () => {
-  const limit = createAudienceRateLimits(() => 0);
+const write = async work => work();
+const wrong = (limit, key, through = write) => limit.guess(key, through, () => audienceCodeInput({ code: 'faux' }));
+const right = (limit, key, through = write) => limit.guess(key, through, () => 'entrée');
+const audience = (now, ledger) => createAudienceRateLimits(memoryLimits(now, ledger));
+
+test('two thousand distinct addresses share admission, status and answer windows without exhausting other actions', async () => {
+  const limit = audience(() => 0);
   for (let i = 0; i < 2_000; i++) {
     const address = `guest-address-${i}`;
-    limit('join', address);
-    limit('invalid', address, preview);
-    limit('read', address);
-    limit('answer', address);
+    await limit('join', address);
+    assert.equal(await right(limit, address), 'entrée');
+    await limit('read', address);
+    await limit('answer', address);
   }
-  limit('issue', 'owner');
+  await limit('issue', 'owner');
 });
 
-test('invalid joins are limited to thirty per address without a global failure cutoff', () => {
+test('invalid joins are limited to thirty per address without a global failure cutoff', async () => {
   let time = 10;
-  const limit = createAudienceRateLimits(() => time);
+  const limit = audience(() => time);
   for (let address = 0; address < 41; address++) {
     const key = `address-${address}`;
-    for (let attempt = 0; attempt < 30; attempt++) limit('invalid', key);
-    assert.throws(() => limit('invalid', key, preview), denied);
-    assert.throws(() => limit('invalid', key), denied);
+    for (let attempt = 0; attempt < 30; attempt++) await assert.rejects(wrong(limit, key), invalidCode);
+    await assert.rejects(right(limit, key), denied);
+    await assert.rejects(wrong(limit, key), denied);
   }
-  limit('join', 'fresh-address');
-  limit('invalid', 'fresh-address', preview);
-  limit('invalid', 'fresh-address');
-  limit('join', 'address-0');
+  await limit('join', 'fresh-address');
+  await right(limit, 'fresh-address');
+  await assert.rejects(wrong(limit, 'fresh-address'), invalidCode);
+  await limit('join', 'address-0');
   time += 60_000;
-  limit('invalid', 'address-0', preview);
-  limit('invalid', 'address-0');
+  await right(limit, 'address-0');
+  await assert.rejects(wrong(limit, 'address-0'), invalidCode);
 });
 
-test('check-only calls do not allocate or debit, and a full action window expires independently', () => {
+test('a right code never debits, and thirty wrong ones sent together on two pods never pass thirty', async () => {
   let time = 0;
-  const limit = createAudienceRateLimits(() => time);
-  for (let i = 0; i < 5_000; i++) limit('invalid', `preview-${i}`, preview);
-  for (let i = 0; i < 4_096; i++) limit('invalid', `used-${i}`);
-  assert.throws(() => limit('invalid', 'untracked', preview), denied);
-  assert.throws(() => limit('invalid', 'untracked'), denied);
-  for (let i = 0; i < 100; i++) limit('invalid', 'used-0', preview);
-  for (let i = 0; i < 29; i++) limit('invalid', 'used-0');
-  assert.throws(() => limit('invalid', 'used-0', preview), denied);
-  limit('join', 'untracked');
-  limit('read', 'untracked');
+  const ledger = memoryLedger(() => time);
+  const pods = [audience(() => time, ledger), audience(() => time, ledger)];
+  const [limit] = pods;
+  assert.deepEqual(new Set(await Promise.all(Array.from({ length: 500 }, () => right(limit, 'salle')))), new Set(['entrée']));
+  for (let i = 0; i < 100; i++) await right(limit, 'salle');
+  const slow = async work => { await new Promise(setImmediate); return work(); };
+  const codes = await Promise.all(Array.from({ length: 200 }, (_, index) => wrong(pods[index % 2], 'salle', slow).catch(error => error.status)));
+  assert.equal(codes.filter(code => code === 404).length, 30);
+  assert.equal(codes.filter(code => code === 429).length, 170);
+  for (const pod of pods) await assert.rejects(right(pod, 'salle'), denied);
+  await limit('join', 'salle');
   time = 59_999;
-  assert.throws(() => limit('invalid', 'untracked', preview), denied);
+  await assert.rejects(right(limit, 'salle'), denied);
   time++;
-  limit('invalid', 'untracked', preview);
-  limit('invalid', 'untracked');
+  await right(limit, 'salle');
 });
 
-test('the admission budget retains both the address cap and the installation cap', () => {
+test('the admission budget retains both the address cap and the installation cap', async () => {
   let time = 0;
-  const limit = createAudienceRateLimits(() => time);
-  for (let i = 0; i < 2_400; i++) limit('join', 'first-address');
-  assert.throws(() => limit('join', 'first-address'), denied);
+  const limit = audience(() => time);
+  for (let i = 0; i < 2_400; i++) await limit('join', 'first-address');
+  await assert.rejects(limit('join', 'first-address'), denied);
   for (let address = 0; address < 4; address++) {
-    for (let i = 0; i < 2_400; i++) limit('join', `other-${address}`);
+    for (let i = 0; i < 2_400; i++) await limit('join', `other-${address}`);
   }
-  assert.throws(() => limit('join', 'fresh-address', preview), denied);
-  assert.throws(() => limit('join', 'fresh-address'), denied);
-  limit('invalid', 'fresh-address');
-  limit('answer', 'fresh-address');
+  await assert.rejects(limit('join', 'fresh-address'), denied);
+  await assert.rejects(limit('join', 'fresh-address'), denied);
+  await right(limit, 'fresh-address');
+  await limit('answer', 'fresh-address');
   time += 60_000;
-  limit('join', 'fresh-address');
+  await limit('join', 'fresh-address');
 });

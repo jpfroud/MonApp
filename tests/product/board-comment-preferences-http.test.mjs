@@ -18,7 +18,7 @@ test('the board follow preference is private, preserves mention priority and sur
   assert.equal((await call(owner, `${board}/share`, 'POST', { email: viewer.email, role: 'viewer' })).status, 200);
 
   async function pinned(user, suffix = '', method = 'GET', body, accountId = user.id) {
-    const headers = new Headers({ Cookie: user.cookie, 'X-MonApp-Account': accountId });
+    const headers = new Headers({ Cookie: user.cookie, 'X-Canevif-Account': accountId });
     if (body) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${app.url}${preferences}${suffix}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
     assert.equal(response.headers.get('Cache-Control'), 'no-store');

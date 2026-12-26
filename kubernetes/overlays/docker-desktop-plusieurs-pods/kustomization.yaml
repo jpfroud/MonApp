@@ -1,0 +1,40 @@
+# Deux ou trois pods sur un PC, pour voir Canevif continuer quand un pod tombe ou change. Sous Windows, canevif-kubernetes.ps1 -PlusieursPods l’installe.
+# L’autoscaler demande metrics-server, que Docker Desktop ne donne pas toujours : ../../README.md#plusieurs-pods-sur-docker-desktop.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: canevif
+resources: [../docker-desktop]
+components: [../../components/plusieurs-pods]
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: Service
+      metadata: { name: canevif }
+      spec: { sessionAffinity: ClientIP } # À la place du cookie d’une Route : ce PC reste sur un pod.
+  - patch: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: { name: canevif }
+      spec: { maxReplicas: 3 }
+  - patch: | # Comme à un pod : prépare aussi l’administration générale ; personne n’est désigné par cette étape.
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-schema }
+      spec: { template: { spec: { containers: [{ name: schema, command: [node, server/postgres/manage.mjs, migrate, --contract, application-administration] }] } } }
+  - patch: | # Tous les pods servent le même certificat : sans volume partagé, chacun fabriquerait le sien.
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-cles }
+      spec: { template: { spec: { containers: [{ name: cles, env: [{ name: CANEVIF_HTTPS_NOM, value: localhost }] }] } } }
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: canevif }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: canevif
+                env: [{ name: CANEVIF_HTTPS_CERT_FILE, value: /run/secrets/canevif-https/tls.crt }, { name: CANEVIF_HTTPS_KEY_FILE, value: /run/secrets/canevif-https/tls.key }]
+                volumeMounts: [{ name: canevif-https, mountPath: /run/secrets/canevif-https, readOnly: true }]
+            volumes: [{ name: canevif-https, secret: { secretName: canevif-https, optional: false, defaultMode: 0440 } }]

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { frameHierarchyLimits } from '../../server/frame-hierarchy.mjs';
 import { projectVersionEmbedFrame } from '../../server/version-embed-scene.mjs';
 
 const frame = (id, extra = {}) => ({
@@ -116,8 +117,9 @@ test('fails closed for an invalid root, duplicate IDs, frame cycles, unknown fie
   ], 'root'), null);
   assert.equal(projectVersionEmbedFrame([root, leaf, object('invalid', 'text', 'leaf')], 'root'), null);
   assert.equal(projectVersionEmbedFrame([root, { ...leaf, newerPrivateMetadata: 'raw' }], 'root'), null);
-  const large = [root, ...Array.from({ length: 200 }, (_, index) => object('leaf-' + index, 'sticky', 'root'))];
-  assert.equal(projectVersionEmbedFrame(large.slice(0, -1), 'root').length, 200);
+  const { members } = frameHierarchyLimits;
+  const large = [root, ...Array.from({ length: members }, (_, index) => object('leaf-' + index, 'sticky', 'root'))];
+  assert.equal(projectVersionEmbedFrame(large.slice(0, -1), 'root').length, members);
   assert.equal(projectVersionEmbedFrame(large, 'root'), null);
   const deep = [root, ...Array.from({ length: 13 }, (_, index) =>
     frame('frame-' + index, { frameParentId: index ? 'frame-' + (index - 1) : 'root' }))];

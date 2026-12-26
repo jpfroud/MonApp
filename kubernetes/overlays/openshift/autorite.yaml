@@ -1,0 +1,7 @@
+# Remplie par le cluster avec l’autorité qui signe le certificat de la base.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canevif-postgres-ca
+  labels: { app.kubernetes.io/name: canevif-postgres }
+  annotations: { service.beta.openshift.io/inject-cabundle: 'true' }

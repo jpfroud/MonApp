@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const coverName = 'Couverture du tableau';
 const boardName = 'Tableau à couverture illustrée';
@@ -19,6 +19,7 @@ function seedObjects() {
 
 async function openCover(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, coverName).click();
   return page.getByRole('dialog', { name: coverName, exact: true });
 }
@@ -134,6 +135,7 @@ test('the board owner publishes captured and imported covers while stale tabs an
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Affichage');
     await expect(button(reader, coverName)).toHaveCount(0);
 
     const owner = await openCover(page);
@@ -187,7 +189,7 @@ test('the board owner publishes captured and imported covers while stale tabs an
     expect(secondTag).not.toBe(firstTag);
     expect(replaced.cover.tag).toBe(secondTag);
     expect((await request.get(path)).status()).toBe(404);
-    const denied = await reader.request.put(path, { headers: { 'X-MonApp-Account': viewer.id },
+    const denied = await reader.request.put(path, { headers: { 'X-Canevif-Account': viewer.id },
       data: { expectedTag: secondTag, image: null, draftScope: 'viewer-fixture' } });
     expect(denied.status()).toBe(403);
     expect(await readCover(reader.request, path, refreshed)).toBe(secondTag);
@@ -208,8 +210,9 @@ test('the board owner publishes captured and imported covers while stale tabs an
     await expect(removing).toHaveCount(0);
     expect((await reader.request.get(path)).status()).toBe(404);
     await reader.reload();
-    await expect(thumbnail).toBeVisible();
-    await expect(cover).toHaveCount(0);
+    // Sans couverture, la tuile montre l’aperçu du contenu, qui est aussi une image.
+    await expect(thumbnail).toHaveAttribute('data-preview', 'content');
+    await expect(thumbnail.locator(`img[src^="${path}"]`)).toHaveCount(0);
     expect((await (await page.request.get(boardPath)).json()).revision).toBe(0);
   } finally {
     await releaseStaleRequest?.().catch(() => {});

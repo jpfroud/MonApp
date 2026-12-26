@@ -1,6 +1,6 @@
+import { eitherName } from './former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { boardObjectInput, coordinate, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
-import { createVisitorRateLimits } from './visitor-links.mjs';
+import { boardObjectInput, coordinate, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 
 const hour = 60 * 60_000;
 const maxGrants = 4;
@@ -8,7 +8,7 @@ const maxNotesPerGrant = 200;
 const maxChangesPerGrant = 400;
 const managedScope = 'manage-created';
 const tagPattern = /^"[a-f0-9]{64}"$/u;
-const tokenPattern = /^Bearer (monapp_note_(?:manage_)?[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = new RegExp(`^Bearer (${eitherName}_note_(?:manage_)?[a-zA-Z0-9_-]{43})$`, 'iu');
 const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const unavailable = () => new RequestError(401, 'note_grant_invalid', 'Jeton de création de notes indisponible.');
@@ -69,7 +69,7 @@ export function boardNoteGrantInput(value) {
   if (Object.keys(input).length !== (manages ? 3 : 2) || input.lifetime !== '1h' || (manages && input.scope !== managedScope)) {
     throw invalid('Choisissez une portée de notes et une durée d’une heure.');
   }
-  return { label: requiredText(input.label, 'Le nom du jeton', 80), manages };
+  return { label: nameText(input.label, 'Le nom du jeton', 80), manages };
 }
 
 export function delegatedNoteBearer(request) {
@@ -124,10 +124,18 @@ function versionTag({ payload, created_revision: generation }) {
   return '"' + digest(JSON.stringify([generation, payload])) + '"';
 }
 
+export function prepareActiveManagedNote(db, now = Date.now) {
+  const active = db.prepare(`SELECT 1 FROM board_note_grants grant_row
+    JOIN board_note_grant_management management ON management.grant_id = grant_row.id
+    JOIN board_note_grant_receipts receipt ON receipt.grant_id = grant_row.id
+    WHERE grant_row.board_id = ? AND grant_row.expires_at > ?
+      AND receipt.object_id = ? AND receipt.revision = ? LIMIT 1`);
+  return (boardId, objectId, generation) => Boolean(active.get(boardId, now(), objectId, generation));
+}
+
 export function createBoardNoteGrants(db, {
   access, requireBoard, requireCurrentSession, accountActive, privateRound, transaction, publishNote, changeNote, readObject, now = Date.now,
 }) {
-  const limitToken = createVisitorRateLimits({ now });
   const active = db.prepare('SELECT * FROM board_note_grants WHERE digest = ? AND expires_at > ?');
   const grants = db.prepare(`SELECT id, label, created_at, expires_at,
     EXISTS(SELECT 1 FROM board_note_grant_management WHERE grant_id = board_note_grants.id) AS manages FROM board_note_grants
@@ -152,7 +160,6 @@ export function createBoardNoteGrants(db, {
     if (boardId !== grant.board_id) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
     const board = access(boardId, grant.owner_id);
     if (!board || board.organization_id || board.role !== 'owner' || board.owner_id !== grant.owner_id) throw unavailable();
-    limitToken('issue', grant.id);
     if (manages && !management.get(grant.id)) {
       throw new RequestError(403, 'note_grant_scope', 'La portée de ce jeton autorise la création de notes.');
     }
@@ -182,6 +189,11 @@ export function createBoardNoteGrants(db, {
   }
 
   return {
+    /** Le jeton encore valable que désigne cette empreinte, sur ce tableau : ses demandes se comptent avant de commencer. */
+    counted(tokenDigest, boardId) {
+      const grant = active.get(tokenDigest, now());
+      return grant && grant.board_id === boardId && accountActive(grant.owner_id) ? grant.id : null;
+    },
     list(boardId, ownerId, principal) {
       return transaction(() => {
         requirePersonalOwner(boardId, ownerId, principal);
@@ -198,7 +210,7 @@ export function createBoardNoteGrants(db, {
           throw new RequestError(409, 'note_grant_limit', 'Révoquez un jeton actif avant d’en créer un autre.');
         }
         const id = randomUUID();
-        const prefix = manages ? 'monapp_note_manage_' : 'monapp_note_';
+        const prefix = manages ? 'canevif_note_manage_' : 'canevif_note_';
         const token = prefix + randomBytes(32).toString('base64url');
         const expiresAt = time + hour;
         insert.run(id, boardId, ownerId, label, digest(token), time, expiresAt);
@@ -227,7 +239,7 @@ export function createBoardNoteGrants(db, {
         if (receiptCount.get(grant.id).total >= maxNotesPerGrant) {
           throw new RequestError(409, 'note_grant_note_limit', 'Ce jeton a atteint sa limite de 200 notes.');
         }
-        const object = boardObjectInput({ id: randomUUID(), type: 'sticky', text, x, y, w: 188, h: 160, fill: '#ffe28a' });
+        const object = boardObjectInput({ id: randomUUID(), type: 'sticky', text, x, y, w: 160, h: 160, fill: '#ffe28a' });
         const commits = publishNote(board, grant.owner_id, object);
         const receipt = { objectId: object.id, revision: commits[0].revision };
         recordReceipt.run(grant.id, requestId, requestDigest, receipt.objectId, receipt.revision);

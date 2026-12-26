@@ -5,6 +5,7 @@
 !tsconfig.json
 !vite.config.mjs
 !index.html
+!LICENSE
 !embed.html
 !public/
 !public/**
@@ -13,17 +14,15 @@
 !server/
 !server/**
 !scripts/
-!scripts/backup.mjs
 !scripts/prepare-organization-sso.mjs
-!scripts/check-classification-rollback.mjs
-!scripts/managed-release-preflight.mjs
-!scripts/prepare-facilitator-lock-return.mjs
 !scripts/container-healthcheck.mjs
 !scripts/container-storage.mjs
 !scripts/build-record.mjs
+!scripts/third-party-notices.mjs
 **/.env*
 **/.local
 **/*.sqlite*
+!server/postgres/schema/*.sqlite.json
 **/*.key
 **/*.pem
 **/*.p12

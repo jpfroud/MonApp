@@ -1,0 +1,38 @@
+# Votre installation. Copier ce dossier hors du dépôt n’est pas nécessaire : le renommer à côté, par exemple kubernetes/chez-nous, puis
+#   oc apply -k kubernetes/chez-nous        (ou kubectl apply -k …)
+# Il ne contient aucun secret : il peut vivre dans votre dépôt d’exploitation. Guide : ../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: canevif # Votre projet, déjà créé.
+
+resources:
+  - ../overlays/openshift # Ailleurs : ../base
+
+components:
+  # - ../components/ingress      # Kubernetes ordinaire : une adresse publique
+  # - ../components/ia           # Secret canevif-ai
+  # - ../components/sso          # Secret canevif-oidc
+  - ../components/adresse # À garder en dernier
+
+images:
+  - name: canevif
+    newName: registre.example.test/canevif/canevif
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+configMapGenerator:
+  - name: canevif
+    behavior: merge
+    literals:
+      - CANEVIF_PUBLIC_ORIGIN=https://canevif.example.test
+      # Liens sans compte : lecture, puis modification. Déjà ouverts par la surcouche OpenShift ; 0 les coupe.
+      # - CANEVIF_VISITOR_LINKS=1
+      # - CANEVIF_VISITOR_CONTRIBUTION=1
+      # - CANEVIF_AI_BASE_URL=https://llm.example.test/v1
+      # - CANEVIF_AI_MODEL=modele
+      # - CANEVIF_OIDC_ISSUER=https://identite.example.test/realms/canevif
+      # - CANEVIF_OIDC_CLIENT_ID=canevif
+
+# Stockage bloc, si celui par défaut du cluster ne convient pas. Sur une installation existante, garder la classe d’origine : elle ne se change plus.
+# patches:
+#   - target: { kind: PersistentVolumeClaim }
+#     patch: '- { op: add, path: /spec/storageClassName, value: bloc }'

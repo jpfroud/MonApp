@@ -1,0 +1,14 @@
+# Surcharge de compose.yaml : HTTPS sur ce PC, visiteurs et administration générale. Rien n'est désigné.
+#   docker compose -f compose.yaml -f compose.https.yaml up --detach --wait
+# Demande Compose 2.24.4 ou plus récent. Canevif fabrique son certificat au premier démarrage ; le navigateur avertit qu'il ne le connaît pas.
+services:
+  canevif:
+    stop_grace_period: 40s
+    ports: !override
+      - "${CANEVIF_ECOUTE:-127.0.0.1}:${CANEVIF_PORT:-8443}:4173"
+    environment:
+      CANEVIF_HTTPS: "1"
+      CANEVIF_SECURE_COOKIES: "1"
+      CANEVIF_PUBLIC_ORIGIN: "https://${CANEVIF_HOTE:-localhost}:${CANEVIF_PORT:-8443}"
+      CANEVIF_VISITOR_LINKS: "1"
+      CANEVIF_VISITOR_CONTRIBUTION: "1"

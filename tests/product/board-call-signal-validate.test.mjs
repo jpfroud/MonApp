@@ -7,7 +7,7 @@ import { createBoardCallSignal } from '../../server/board-call-signal.mjs';
 import { respondToBoardCallValidation } from '../../server/board-call-signal-validate.mjs';
 
 const token = 'synthetic-media-ticket';
-const cookie = 'monapp_session=synthetic-cookie';
+const cookie = 'canevif_session=synthetic-cookie';
 
 async function localServer(testContext, handler) {
   const server = createServer(handler).listen(0, '127.0.0.1');
@@ -31,7 +31,7 @@ async function fixture(t, relay, options = {}) {
   const relayOrigin = await localServer(t, (request, response) => {
     requests.push({ path: new URL(request.url, relayOrigin).pathname,
       hasToken: new URL(request.url, relayOrigin).searchParams.get('access_token') === token,
-      hasMonAppHeaders: ['cookie', 'authorization', 'origin', 'x-forwarded-host', 'sec-fetch-site']
+      hasCanevifHeaders: ['cookie', 'authorization', 'origin', 'x-forwarded-host', 'sec-fetch-site']
         .some(name => Object.hasOwn(request.headers, name)) });
     relay(request, response);
   });
@@ -55,7 +55,7 @@ async function fixture(t, relay, options = {}) {
   };
 }
 
-test('only the authorized SDK validation is sent while MonApp secrets and relay headers stay separate', async t => {
+test('only the authorized SDK validation is sent while Canevif secrets and relay headers stay separate', async t => {
   const f = await fixture(t, (_, response) => {
     response.writeHead(200, { 'Set-Cookie': 'relay_cookie=synthetic', 'X-Relay-Context': 'synthetic' });
     response.end('success');
@@ -71,8 +71,8 @@ test('only the authorized SDK validation is sent while MonApp secrets and relay 
   assert.equal((await f.validate('/signal/rtc/v1')).status, 403);
   assert.equal((await f.validate(undefined, 'access_token=invalid&join_request=YWJjZA')).status, 403);
   assert.deepEqual(f.requests, [
-    { path: '/rtc/v1/validate', hasToken: true, hasMonAppHeaders: false },
-    { path: '/rtc/validate', hasToken: true, hasMonAppHeaders: false },
+    { path: '/rtc/v1/validate', hasToken: true, hasCanevifHeaders: false },
+    { path: '/rtc/validate', hasToken: true, hasCanevifHeaders: false },
   ]);
 });
 

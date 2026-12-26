@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { freeAreaCenter, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const select = 'Sélection (V)';
 const hand = 'Déplacer la vue (H)';
-const note = 'Note (N)';
+const note = 'Post-it (N)';
+const notePalette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
 const original = 'Note de recette tactile';
 const revised = 'Note tactile reprise';
 const placed = 'Note du Plan';
@@ -100,11 +101,15 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     expect(environment.touch).toBeGreaterThan(0);
     expect(environment.coarse).toBe(true);
     const initial = await fixture.snapshot();
-    await expect.poll(() => boardWire.views.at(-1)?.zoom).toBe(1);
+    // La vue d’ouverture se cale une fois le contenu et les barres affichés : le repère est au centre de la zone libre.
+    const free = await freeAreaCenter(page);
+    await expect.poll(() => boardWire.views.at(-1)?.y).toBeCloseTo(box.y + box.height / 2 - free.y, 0);
+    expect(boardWire.views.at(-1).zoom).toBe(1);
     const beforePan = boardWire.views.at(-1);
     let touch = await touchDriver(page);
 
     const center = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const empty = { x: center.x + 112, y: center.y + 160 };
     await button(page, hand).tap();
     await expect(button(page, hand)).toHaveAttribute('aria-pressed', 'true');
     await touch.start({ ...center, id: 1 });
@@ -129,14 +134,21 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     expect(await page.evaluate(() => visualViewport.scale)).toBe(environment.scale);
     await noMutation(fixture, boardWire.operations, initial, 0);
 
-    await button(page, note).tap();
-    await expect(button(page, note)).toHaveAttribute('aria-pressed', 'true');
-    const insertion = { x: center.x - 82, y: center.y + 26 };
-    await page.touchscreen.tap(insertion.x, insertion.y);
+    // « Plus d’outils » ouvre le panneau sans armer d’outil : la note tirée du panneau se pose sous le doigt.
+    await button(page, 'Plus d’outils').tap();
+    await button(page, 'Post-it : couleurs et formats').tap();
+    await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
+    const panel = await notePalette(page).boundingBox();
+    const yellow = await button(notePalette(page), 'Post-it Jaune').boundingBox();
+    const insertion = { x: center.x - 82, y: Math.round(panel.y - 60) };
+    await touch.start({ x: yellow.x + yellow.width / 2, y: yellow.y + yellow.height / 2, id: 1 });
+    await touch.move({ ...insertion, id: 1 });
+    await touch.end();
+    await expect(notePalette(page)).toHaveCount(0);
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
     await page.keyboard.insertText(original);
-    await page.touchscreen.tap(center.x + 112, center.y - 92);
+    await page.touchscreen.tap(empty.x, empty.y);
     await expect(text).toHaveCount(0);
     await expect.poll(async () => (await fixture.snapshot()).objects.find(object => object.type === 'sticky')?.text).toBe(original);
     const first = await fixture.snapshot();
@@ -144,9 +156,13 @@ test('phone touch places, writes and revisits a note while navigation publishes 
 
     const sticky = first.objects.find(object => object.type === 'sticky');
     const point = screen(box, boardWire.views.at(-1), sticky);
+    expect(Math.abs(point.x - insertion.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(point.y - insertion.y)).toBeLessThanOrEqual(1);
     await page.touchscreen.tap(point.x, point.y);
-    await button(page, 'Afficher le plan du tableau').tap();
-    await button(page, 'Propriétés').tap();
+    await button(page, 'Plus d’actions pour la note').tap();
+    const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await actions.getByRole('menuitem', { name: 'Informations', exact: true }).tap();
+    await actions.getByRole('menuitem', { name: 'Propriétés', exact: true }).tap();
     const properties = page.getByRole('complementary', { name: 'Propriétés' });
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(original);
     await button(properties, 'Fermer le volet').tap();
@@ -155,7 +171,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await page.touchscreen.tap(point.x, point.y);
     await expect(text).toBeFocused();
     await text.fill(revised);
-    await page.touchscreen.tap(center.x + 112, center.y - 92);
+    await page.touchscreen.tap(empty.x, empty.y);
     await expect.poll(async () => (await fixture.snapshot()).objects.find(object => object.id === sticky.id)?.text).toBe(revised);
     const retained = await fixture.snapshot();
     expect(retained.revision).toBe(3);
@@ -166,9 +182,9 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await ready(page);
     await expect.poll(() => boardWire.views.length).toBeGreaterThan(publishedViews);
     await expect(button(page, select)).toHaveAttribute('aria-pressed', 'true');
-    await button(page, 'Afficher le plan du tableau').tap();
-    const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
-    await expect(plan.getByRole('button', { name: revised, exact: false })).toBeVisible();
+    await openBoardSearch(page, 'touch');
+    const plan = page.getByRole('complementary', { name: 'Rechercher' });
+    await expect(button(plan, `Afficher ${revised} sur le canevas`)).toBeVisible();
     await button(plan, 'Fermer le volet').tap();
 
     touch = await touchDriver(page);
@@ -208,14 +224,36 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   await expect(button(page, hand)).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(button(page, note)).toBeFocused();
+  const more = button(page, 'Plus d’outils');
+  await tabTo(page, more, 'ArrowRight');
   await page.keyboard.press('Enter');
-  await expect(button(page, note)).toHaveAttribute('aria-pressed', 'true');
+  await tabTo(page, button(page, 'Post-it : couleurs et formats'));
+  await page.keyboard.press('Enter');
+  await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
+  await expect(button(notePalette(page), 'Post-it Jaune')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(notePalette(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
 
-  await tabTo(page, button(page, 'Afficher le plan du tableau'));
+  // Sur cette largeur, la recherche se trouve dans le menu du titre.
+  await tabTo(page, button(page, 'Options du tableau'));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#board-options-panel').getByRole('button', { name: 'Rechercher dans le tableau', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
   await tabTo(page, search);
   await page.keyboard.insertText(placed);
+  const plan = page.getByRole('complementary', { name: 'Rechercher' });
+  await tabTo(page, button(plan, `${placed} Note`));
+  await page.keyboard.press('Enter');
+  // Sur cette largeur, le volet se ferme sur l’objet choisi et le clavier passe au canevas.
+  await expect(plan).toHaveCount(0);
+  await expect(surface).toBeFocused();
+  await page.keyboard.press('Shift+F10');
+  const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await tabTo(page, actions.getByRole('menuitem', { name: 'Informations', exact: true }), 'ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await tabTo(page, actions.getByRole('menuitem', { name: 'Propriétés', exact: true }), 'ArrowDown');
   await page.keyboard.press('Enter');
   const properties = page.getByRole('complementary', { name: 'Propriétés' });
   const field = properties.getByRole('textbox', { name: 'Texte', exact: true });
@@ -250,14 +288,15 @@ test('a phone tap keeps the inline text editor ready until the user leaves it', 
     await button(page, 'Texte (T)').tap();
     const box = await surface.boundingBox();
     expect(box).toBeTruthy();
-    await surface.tap({ position: { x: Math.round(box.width * 0.3), y: Math.round(box.height * 0.3) } });
+    await button(page.getByRole('group', { name: 'Ajouter du texte', exact: true }), 'Paragraphe').tap();
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
-    await text.fill('Bloc de texte tactile');
+    // Une seule ligne quelle que soit la police : deux lignes ajusteraient la hauteur dans une troisième écriture.
+    await text.fill('Bloc');
     await surface.tap({ position: { x: Math.round(box.width * 0.25), y: Math.round(box.height * 0.65) } });
     await expect(text).toHaveCount(0);
     await expect.poll(async () => (await fixture.snapshot()).objects.map(object => [object.type, object.text]))
-      .toEqual([['text', 'Bloc de texte tactile']]);
+      .toEqual([['text', 'Bloc']]);
     expect((await fixture.snapshot()).revision).toBe(2);
   } finally { await context.close(); }
 });
@@ -273,26 +312,36 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
     for (const width of [360, 390, 412]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(async () => Math.round((await surface.boundingBox()).width)).toBe(width);
-      const unreachable = await page.evaluate(() => {
-        const selectors = ['.board-header', '.canvas-action-row', '.tool-dock', '.zoom-control'];
+      const unreachable = () => page.evaluate(() => {
+        const selectors = ['.board-header', '.board-toolbar', '.board-bottom'];
         const width = visualViewport.width;
-        return [...document.querySelectorAll(selectors.map(selector => selector + ' button:enabled').join(','))].flatMap(control => {
+        // Une barre absente rendrait le contrôle vide.
+        const missing = selectors.filter(selector => ![...document.querySelectorAll(selector + ' button:enabled')].some(control => control.offsetWidth));
+        return [...missing, ...[...document.querySelectorAll(selectors.map(selector => selector + ' button:enabled').join(','))].flatMap(control => {
           const { left, right, top, bottom, width: controlWidth, height } = control.getBoundingClientRect();
           if (!controlWidth || !height) return [];
           const target = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
           return left < -0.5 || right > width + 0.5 || !control.contains(target) ? [control.getAttribute('aria-label') || control.title] : [];
-        });
+        })];
       });
-      expect(unreachable, String(width)).toEqual([]);
+      // La barre recompte ses boutons après le redimensionnement.
+      await expect.poll(unreachable, String(width)).toEqual([]);
       await button(page, 'Options du tableau').tap({ timeout: 7_500 });
+      await showBoardOptionsGroup(page, 'Affichage', 'touch');
       await expect(button(page, 'Vérifier l’accessibilité')).toBeVisible();
-      await button(page, 'Fermer les options').tap({ position: { x: 12, y: 120 }, timeout: 7_500 });
+      await button(page.getByRole('dialog', { name: 'Réglages du tableau', exact: true }), 'Fermer').tap({ timeout: 7_500 });
       await expect(button(page, 'Vérifier l’accessibilité')).toHaveCount(0);
+      // Un toucher sous le menu le referme.
+      const options = await showBoardOptionsGroup(page, 'Options', 'touch');
+      await button(page, 'Fermer les options').tap({ position: { x: 12, y: 600 }, timeout: 7_500 });
+      await expect(options).toHaveCount(0);
     }
+    // Sur cette largeur, les paliers remplacent les boutons − et +.
     const zoom = page.locator('.zoom-percent');
-    const before = await zoom.textContent();
-    await button(page, 'Augmenter le zoom').tap();
-    await expect(zoom).not.toHaveText(before);
+    await expect(zoom).toHaveText('100%');
+    await zoom.tap();
+    await page.getByRole('menu', { name: 'Niveaux de zoom', exact: true }).getByRole('menuitemradio', { name: '150 %', exact: true }).tap();
+    await expect(zoom).toHaveText('150%');
     expect((await fixture.snapshot()).revision).toBe(0);
   } finally { await context.close(); }
 });

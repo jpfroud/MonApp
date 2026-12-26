@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { readDelimitedRows } from '../../src/table.ts';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const exportLabel = 'Exporter l’organigramme en CSV';
 const importLabel = 'Importer un organigramme CSV';
@@ -21,7 +21,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     const [{ user: owner }, { user: observer }] = await Promise.all([
       page.request.get('/api/auth/me').then(json), reader.request.get('/api/auth/me').then(json),
     ]);
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', {
       headers, data: { name: 'Organisation des organigrammes' },
     }), 201);
@@ -64,6 +64,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     reader.on('download', file => downloads.push(file));
     await reader.getByTestId('board-canvas').press('ControlOrMeta+a');
     await button(reader, 'Options du tableau').click();
+    await openExport(reader, exportLabel);
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).press('Enter')]);
     expect(download.suggestedFilename()).toBe('organigramme.csv');
     const csv = await readFile(await download.path(), 'utf8');
@@ -77,12 +78,16 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
 
     await publish(true);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Exporter');
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
-    await button(reader, 'Palette de commandes').click();
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill(exportLabel);
-    await expect(palette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();
+    await reader.keyboard.press('Escape');
+    if (await reader.locator('#board-options-panel').isVisible()) await reader.keyboard.press('Escape');
+    await expect(reader.locator('#board-options-panel')).toHaveCount(0);
+    await openCommandPalette(reader);
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action' }).fill(exportLabel);
+    await expect(palette.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(1);
     const source = await snapshot();
     expect(source.board.classification.restrictReplication).toBe(true);
@@ -93,6 +98,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     await page.goto('/?board=' + other);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, importLabel).click();
     const dialog = page.getByRole('dialog', { name: importLabel, exact: true });
     await dialog.getByLabel('Fichier CSV').setInputFiles({ name: 'organigramme.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });

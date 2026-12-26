@@ -1,17 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const shapeActions = view => view.getByRole('group', { name: 'Ajouter une forme connectée', exact: true });
 
 async function select(view, label) {
-  const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(view, 'Plan du tableau').press('Enter');
-  await plan.getByRole('button').filter({ hasText: label }).press('Enter');
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+  const plan = await openBoardSearch(view, 'keyboard');
+  const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await query.fill(label);
+  await query.press('Enter');
+  await expect(plan.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+  await expect(query).toBeFocused();
+  const properties = await showObjectProperties(view);
+  const connections = properties.locator('details:not([open]) > summary').filter({ hasText: /^Formes connectées$/u });
+  if (await connections.isVisible()) await connections.press('Enter');
 }
 
 test('an editor extends a diagram from the keyboard and can undo the pair together', async ({ page, browser, baseURL }) => {
@@ -82,7 +86,7 @@ test('undo skips an irretrievable connected pair and keeps a temporarily locked 
     const { board } = await made.json();
     const path = '/api/boards/' + board.id;
     await grantByApi(page, board.id, address, 'editor');
-    const session = (await peer.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await peer.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     live = connectBoard(baseURL, board.id, session.name + '=' + session.value);
     await live.open;

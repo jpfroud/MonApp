@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -14,13 +14,14 @@ async function openFiles(view, boardId) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, heading).click();
   const dialog = view.getByRole('dialog', { name: heading, exact: true });
   await expect(dialog.getByText('Aucun fichier sur ce tableau.', { exact: true })).toBeVisible();
   return dialog;
 }
 
-test('board attachments retry, download, retire and restore across an owner and reader', async ({ page, browser, baseURL }) => {
+test('board attachments retry, download, retire and restore across an owner and reader', async ({ browserName, page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   try {
     const reader = await readerContext.newPage();
@@ -32,8 +33,8 @@ test('board attachments retry, download, retire and restore across an owner and 
     const before = await (await page.request.get(boardPath)).json();
     const { user: ownerAccount } = await (await page.request.get('/api/auth/me')).json();
     const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
-    const ownerHeaders = { 'X-MonApp-Account': ownerAccount.id };
-    const readerHeaders = { 'X-MonApp-Account': readerAccount.id };
+    const ownerHeaders = { 'X-Canevif-Account': ownerAccount.id };
+    const readerHeaders = { 'X-Canevif-Account': readerAccount.id };
     const [ownerFiles, readerFiles] = await Promise.all([openFiles(page, boardId), openFiles(reader, boardId)]);
     const picker = ownerFiles.getByLabel('Ajouter un fichier', { exact: true });
     const ownerAvailable = ownerFiles.getByRole('region', { name: 'Fichiers disponibles', exact: true });
@@ -82,7 +83,7 @@ test('board attachments retry, download, retire and restore across an owner and 
     expect(transport.headers()['content-type']).toBe('application/octet-stream');
     expect(transport.headers()['content-disposition']).toMatch(/^attachment;/u);
     expect(transport.headers()['cache-control']).toBe('no-store');
-    expect(download.suggestedFilename()).toBe(fileName);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(fileName, browserName));
     expect(await readFile(await download.path())).toEqual(bytes);
     await expect(button(readerAvailable, `Retirer ${fileName}`)).toHaveCount(0);
     const forbidden = await reader.request.delete(filePath, { headers: { ...readerHeaders, 'If-Match': '"1"' } });

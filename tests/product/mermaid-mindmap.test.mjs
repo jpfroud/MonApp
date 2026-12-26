@@ -64,10 +64,10 @@ test('the Mermaid dispatcher produces editable mind-map nodes in parent-first or
   assert.ok(first.y + first.h < second.y);
   const positions = scene => scene.map(({ x, y, w, h }) => [x, y, w, h]);
   assert.deepEqual(positions(prepareMermaidScene(source).objects), positions(scene));
-  const restored = copyObjects(scene.map(node => ({ ...node, frameParentId: 'cadre-atelier' })), undefined,
+  const restored = copyObjects(scene.map(node => ({ ...node, frameParentId: 'zone-atelier' })), undefined,
     { restoreExternalFrameParents: true });
   assert.ok(restored.every(node => scene.every(original => original.id !== node.id)));
-  assert.ok(restored.every(node => node.frameParentId === 'cadre-atelier'));
+  assert.ok(restored.every(node => node.frameParentId === 'zone-atelier'));
   assert.deepEqual(restored.map(node => restored.find(nodeById => nodeById.id === node.mindMapParentId)?.text ?? null),
     [null, root.text, first.text, first.text, root.text, second.text]);
   assert.equal(prepareMermaidScene('flowchart LR\nA-->B').summary, '2 formes, 1 lien');

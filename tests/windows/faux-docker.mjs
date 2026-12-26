@@ -1,0 +1,133 @@
+// docker imité pour canevif.mjs : conteneurs, base et copies tiennent dans un fichier, chaque appel s’ajoute au journal.
+import { createHash } from 'node:crypto';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+
+const args = process.argv.slice(2);
+const here = dirname(process.argv[1]);
+const file = join(here, 'docker.json');
+const all = JSON.parse(readFileSync(file, 'utf8'));
+// « #canevif » : la mise en service de Canevif, que rien d’autre ne distingue de celle de PostgreSQL seul.
+const line = args.join(' ') + (args.includes('up') && args.at(-1) === '240' ? ' #canevif' : '');
+appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify(args)}\n`);
+const finish = (text = '', code = 0) => {
+  if (code === 0 && all.couper && line.includes(all.couper)) {
+    all.couper = '';
+    writeFileSync(`${file}.neuf`, JSON.stringify(all)); renameSync(`${file}.neuf`, file);
+    process.kill(Number(readFileSync(join(here, 'pid'), 'utf8')), 'SIGKILL'); // Net : sinon PowerShell finit ce qu’il a commencé.
+  } else { writeFileSync(`${file}.neuf`, JSON.stringify(all)); renameSync(`${file}.neuf`, file); }
+  (code ? process.stderr : process.stdout).write(text);
+  process.exitCode = code;
+};
+// Sous Windows, cmd.exe relaie ces appels : il couperait un argument sans espace, donc sans guillemets, à ces caractères.
+if (args.some(arg => /[|&<>]/u.test(arg) && !/\s/u.test(arg))) { process.stderr.write('argument coupé par cmd.exe\n'); process.exit(1); }
+const versionOf = image => image.split(':').at(-1);
+
+function compose(rest) {
+  if (rest[0] === 'version') return finish('2.40.0');
+  const folder = rest[rest.indexOf('--project-directory') + 1];
+  const command = rest.slice(rest.lastIndexOf('-f', rest.findIndex(word => word.endsWith('reglages.json'))) + 2);
+  // Ce que Compose exige du fichier écrit par PowerShell : de vraies listes, même vides ou d’un élément.
+  const settings = JSON.parse(readFileSync(join(folder, 'reglages.json'), 'utf8'));
+  const [service] = Object.keys(settings.services);
+  const { volumes, extra_hosts: hosts } = settings.services[service];
+  if (!Array.isArray(volumes) || !Array.isArray(hosts) || process.env.CANEVIF_IMAGE !== settings['x-canevif'].image) return finish('reglages.json invalide', 1);
+  const version = versionOf(settings['x-canevif'].image);
+  const [verb] = command;
+  if (verb === 'pull' || verb === 'logs') return finish();
+  if (verb === 'stop') {
+    if (command[1] && ![service, 'postgres'].includes(command[1])) return finish(`no such service: ${command[1]}`, 1);
+    if (all.canevif?.service === service) all.canevif.sert = false;
+    return finish();
+  }
+  if (verb === 'cp') {
+    const [, from, to] = command;
+    if (from.startsWith(`${service}:`)) return finish('introuvable', 1);
+    writeFileSync(to, JSON.stringify(all.copies[basename(from)]));
+    return finish();
+  }
+  if (verb === 'up') {
+    // first-keys.mjs : la base a ses clés, pas ce service.
+    if (all.base && !all.volumes[`${service}-cles`]) return finish('Une installation à l’ancien nom est là', 1);
+    all.volumes[`${service}-cles`] ??= ['mots de passe']; all.volumes[`${service}-data`] ??= [];
+    all.base ??= { etapes: [], ecrits: [] };
+    all.postgres = { dossier: folder };
+    if (command.at(-1) === 'postgres') return finish();
+    if (all.abimee === version) return finish('unhealthy', 1);
+    if (all.canevif?.sert && all.canevif.service !== service) return finish('deux Canevif sur une base', 1);
+    // L’ancien service, sous un autre nom, laisse son conteneur arrêté.
+    if (all.canevif && all.canevif.service !== service) all.arrete = all.canevif.service;
+    if (all.arrete === service) all.arrete = '';
+    all.canevif = { service, image: settings['x-canevif'].image, sert: true, environnement: settings.services[service].environment, montages: volumes, acces: settings['x-canevif'] };
+    return finish();
+  }
+  if (verb === 'run') {
+    const unknown = all.base.etapes.find(name => name !== version);
+    if (unknown) return finish(`La base PostgreSQL porte l’étape « ${unknown} », inconnue de cette version de Canevif.`, 1);
+    if (all.etape === version) all.base.etapes.push(version);
+    return finish();
+  }
+  if (line.includes('sauvegarder.sh')) {
+    if (all.sauvegardeRatee) return finish('disque plein', 1);
+    all.rang = (all.rang ?? 0) + 1;
+    const name = `canevif-20260101-${String(all.rang).padStart(6, '0')}.dump`;
+    all.copies[name] = structuredClone(all.base);
+    return finish(`Sauvegarde : ${name}`);
+  }
+  if (line.includes('restaurer.sh')) { all.base = structuredClone(all.copies[command.at(-1)]); return finish('L’ancienne base : canevif_avant_20260101_000000'); }
+  if (line.includes('count(*) FROM users')) return finish(all.comptes === undefined ? '2|5' : all.comptes, all.comptes === '' ? 1 : 0);
+  if (line.includes('DELETE FROM sessions')) { all.sessions = 0; return finish(); }
+  if (line.includes('sha256sum')) return finish(`${createHash('sha256').update(JSON.stringify(all.copies[basename(command.at(-1))])).digest('hex')}  x`);
+  if (line.includes(' rm -f ')) { delete all.copies[basename(command.at(-1))]; return finish(); }
+  if (line.includes('manage-accounts.mjs administrator')) return finish(line.includes('--add') ? all.administre = command.at(-2) : all.administre ?? 'Personne');
+  return finish(`compose ${command.join(' ')} : non prévu`, 1);
+}
+
+const old = all.ancien && [{ Image: 'sha256:ancienne', Mounts: [{ Destination: `/var/lib/${all.formerName}`, Type: 'volume', Name: 'canevif-donnees' }],
+  Config: { Env: [`${all.formerName.toUpperCase()}_PUBLIC_ORIGIN=https://localhost:8443`, ...all.ancien.environnement] }, HostConfig: { Binds: [`canevif-donnees:/var/lib/${all.formerName}`, ...all.ancien.montages], ExtraHosts: null }, NetworkSettings: { Networks: { bridge: {} } } }];
+const [verb] = args;
+if (verb === 'compose') compose(args.slice(1));
+else if (verb === 'version') finish('linux');
+else if (verb === 'load') finish('Loaded image');
+else if (verb === 'image') finish(line.includes('Labels') ? JSON.stringify({ 'org.opencontainers.image.revision': all.commits[args.at(-1)] }) : line.includes('Env') ? '["PATH=/bin"]' : 'sha256:connue');
+else if (verb === 'volume') {
+  const name = /canevif-app_([\w-]+)/u.exec(args.at(-1))[1];
+  if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
+  if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) ? name : '');
+} else if (verb === 'run' && args.at(-2) === 'true') finish(all.processeur ?? '', all.processeur ? 127 : 0);
+else if (verb === 'run') {
+  // La comparaison de deux volumes : ce que l’un a et que l’autre n’a pas.
+  if (line.includes('/comparer.sh')) {
+    const [from, to] = ['de', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}:ro`, 'u').exec(line)[1]]);
+    const missing = from.find(piece => !to.includes(piece));
+    finish(missing ? `manque : ${missing}` : '', missing ? 1 : 0);
+  } else {
+  // La copie d’un volume : ce qui manque s’ajoute.
+  const [from, to] = ['de:ro', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}(?: |$)`, 'u').exec(line)[1]]);
+  if (all.canevif?.sert) finish('Canevif tourne encore', 1);
+  else { to.push(...from.filter(piece => !to.includes(piece))); finish(); }
+  }
+}
+else if (verb === 'rm') { if (args.at(-1) === `canevif-app-${all.arrete}-1`) { all.arrete = ''; finish(); } else finish('conteneur inconnu ou en marche', 1); }
+else if (verb === 'ps') {
+  // cmd.exe retire « ^ » d’un argument sans guillemets.
+  const volume = /volume=canevif-app_(\S+)/u.exec(line)?.[1];
+  if (volume) finish(all.tient === volume || (all.arrete && volume.startsWith(all.arrete)) ? 'abc123' : '');
+  else {
+  const names = [...line.matchAll(/name=\^?\/\?(\S+?)\$/gu)].map(found => found[1]), every = args[1] === '-aq';
+  const served = all.canevif && (every || all.canevif.sert);
+  const there = { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres, [`canevif-app-${all.canevif?.service}-1`]: served && !(line.includes('health=healthy') && all.muet), [`canevif-app-${all.arrete || '-'}-1`]: every };
+  // Plusieurs noms : l’un ou l’autre suffit, comme avec le vrai docker.
+  finish(names.some(name => there[name]) ? 'abc123' : '');
+  }
+} else if (verb === 'inspect') {
+  if (args.at(-1) === 'canevif-app-postgres-1') finish(JSON.stringify({ 'com.docker.compose.project.working_dir': all.postgres.dossier }));
+  else if (line.includes('.Mounts')) finish(['data', 'cles'].map(piece => `canevif-app_${all.canevif.service}-${piece}`).join('\n'));
+  else if (line.includes('PortBindings')) finish('{"4173/tcp":[{"HostIp":"127.0.0.1","HostPort":"8443"}]}');
+  else if (line.includes('range')) finish(old[0].Config.Env.join('\n'));
+  else if (line.includes('json .Config.Env')) finish(JSON.stringify(old[0].Config.Env));
+  else finish(JSON.stringify(old));
+} else if (verb === 'stop' && args.at(-1).startsWith('canevif-app-')) { all.canevif.sert = false; finish(); }
+else if (verb === 'start' || verb === 'stop') { all.ancien.sert = verb === 'start'; finish(); }
+else if (verb === 'exec') finish();
+else finish(`docker ${line} : non prévu`, 1);

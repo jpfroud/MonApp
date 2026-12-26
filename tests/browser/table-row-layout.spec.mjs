@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const records = [['Projet', 'Tâche'], ['Design', 'Prototype'], ['Déploiement', 'Publication'], ['Développement', 'Code']];
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
@@ -18,11 +18,12 @@ test('multiple prerequisites survive filtering, a sorted view, a row deletion an
     expect(response.status()).toBe(201);
     const { board } = await response.json();
     const endpoint = '/api/boards/' + board.id + '/table-fields/' + object.id;
-    const gridFields = () => page.request.get(endpoint, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const gridFields = () => page.request.get(endpoint, { headers: { 'X-Canevif-Table-Relations': '1' } });
     const url = '/?board=' + board.id + '#object=' + object.id;
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await Promise.all([reader.goto(url), page.goto(url)]);
     await Promise.all([live(page), live(reader)]);
+    await Promise.all([page, reader].map(view => showObjectProperties(view)));
     const edit = panel(page);
     const look = panel(reader);
     const summary = where => where.getByText('Dépendances entre les lignes', { exact: true });
@@ -63,6 +64,7 @@ test('multiple prerequisites survive filtering, a sorted view, a row deletion an
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await (await gridFields()).json()).rowLayout).toEqual(saved.rowLayout);
     await reader.reload();
+    await showObjectProperties(reader);
     await summary(look).click();
     await row(look).selectOption({ label: 'Ligne 2 · Déploiement' });
     await expect(containsDefinition(look, 'Ligne 1 · Design')).toBeVisible();

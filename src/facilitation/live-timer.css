@@ -1,0 +1,59 @@
+/* Visible de tous, dans la rangée des barres du haut ; dessous quand la place manque. */
+.workshop-live-timer {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 50%;
+  translate: -50%;
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--graphite, #263440);
+  color: #f0fafb;
+  box-shadow: 0 1px 3px #1a28354a, 0 10px 24px #1a283533;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.workshop-live-timer time {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workshop-live-timer[data-finished="true"] {
+  background: #b93545;
+  color: #fff;
+}
+
+.workshop-live-timer[data-finished="true"] > svg:first-child { animation: workshop-timer-shake .5s ease-in-out 4; }
+
+.workshop-live-timer__open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.workshop-live-timer__open:hover, .workshop-live-timer[data-open] .workshop-live-timer__open { background: #ffffff1f; }
+.workshop-live-timer__open:focus-visible { outline: 3px solid var(--selection); outline-offset: 2px; }
+
+@keyframes workshop-timer-shake {
+  0%, 100% { rotate: 0deg; }
+  25% { rotate: -16deg; }
+  75% { rotate: 16deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workshop-live-timer[data-finished="true"] > svg:first-child { animation: none; }
+}
+
+@media (max-width: 1240px) {
+  .board-app:not(.is-presenting) .workshop-live-timer { top: 68px; height: 40px; }
+}

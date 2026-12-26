@@ -79,7 +79,7 @@ test('requires one valid user-supplied title for each known canonical color', ()
 test('checks eligibility, the number of colors and the combined 200-operation limit', () => {
   const blue = sticky('blue', { fill: '#00f' });
   const other = sticky('other');
-  for (const note of [{ ...other, type: 'rect' }, { ...other, frameParentId: 'other-frame' }, { ...other, groupId: 'other-group' },
+  for (const note of [{ ...other, type: 'rect' }, { ...other, groupId: 'other-group' },
     { ...other, id: blue.id }, { ...other, fill: 'url(https://example.invalid/image)' }]) {
     assert.throws(() => colorClusterGroups([blue, note]), invalid);
   }

@@ -1,4 +1,5 @@
 import type { CardFields } from './card-fields';
+import { locale, t } from './i18n/text.ts';
 
 export type TimelineScale = 'week' | 'month' | 'quarter';
 export interface TimelineRange { startDay: number; endDay: number }
@@ -13,10 +14,10 @@ export type TimelineRow<T> = TimelineRange & TimelinePosition & { card: T; clipp
 const dayMs = 24 * 60 * 60 * 1000;
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const longestWindow: Record<TimelineScale, number> = { week: 7, month: 31, quarter: 92 };
-const dateLabel = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const weekdayLabel = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-const weekLabel = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const monthLabel = new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' });
+const dateLabel = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const weekdayLabel = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const weekLabel = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
 
 function dateAtDay(day: number) {
   return new Date(day * dayMs);
@@ -122,7 +123,7 @@ function columnLabel(first: number, last: number, scale: TimelineScale) {
 export function buildTimeline<T extends TimelineObject>(cards: readonly T[], window: TimelineRange, scale: TimelineScale) {
   const { startDay, endDay } = window;
   if (!validDay(startDay) || !validDay(endDay) || startDay > endDay || endDay - startDay + 1 > longestWindow[scale]) {
-    throw new RangeError('La fenêtre de chronologie dépasse l’échelle choisie.');
+    throw new RangeError(t('La fenêtre de chronologie dépasse l’échelle choisie.'));
   }
 
   const columns: TimelineColumn[] = [];

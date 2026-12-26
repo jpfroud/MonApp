@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, selectFromSearch, openExport, showObjectProperties } from './support.mjs';
 
 const preparation = 'Préparer une révélation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const note = (view, number) => view.getByRole('textbox', { name: `Note ${number}`, exact: true });
 const reveal = view => button(view, 'Révéler sur le tableau');
-const plan = view => button(view, 'Plan du tableau');
 const outlineText = (view, text) => view.locator('.outline-list').getByText(text, { exact: true });
 
 async function seedFrame(owner) {
@@ -26,15 +25,14 @@ async function json(response, status = 200) {
 
 async function selectFrame(view, frame) {
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await plan(view).click();
-  await outlineText(view, frame.text).click();
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await selectFromSearch(view, frame.text, { properties: true });
   await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(frame.text);
   return properties;
 }
 
 async function openPreparation(view, frame) {
-  const properties = await selectFrame(view, frame);
+  await selectFrame(view, frame);
+  const properties = await showObjectProperties(view, 'Animation et présentation');
   await button(properties, preparation).click();
   const dialog = view.getByRole('dialog', { name: preparation, exact: true });
   await expect(button(dialog, 'Ajouter une note privée')).toBeEnabled();
@@ -64,14 +62,15 @@ test('preparation is private until an owner reveals notes inside the frame', asy
     await Promise.all([page.goto(url), reader.goto(url)]);
     const [dialog, readerProperties] = await Promise.all([openPreparation(page, frame), selectFrame(reader, frame)]);
     await expect(button(readerProperties, preparation)).toHaveCount(0);
-    await plan(reader).click();
+    await openBoardSearch(reader);
+    await expect(outlineText(reader, frame.text)).toBeVisible();
     const before = await json(await page.request.get(boardPath));
     const texts = ['Jacinthes du laboratoire', 'Mésanges du catalogue'];
     const query = 'jacinthes laboratoire';
     await saveNotes(dialog, texts);
 
     const { user: readerAccount } = await json(await reader.request.get('/api/auth/me'));
-    const privateRoute = await reader.request.get(stagePath, { headers: { 'X-MonApp-Account': readerAccount.id } });
+    const privateRoute = await reader.request.get(stagePath, { headers: { 'X-Canevif-Account': readerAccount.id } });
     expect(privateRoute.status()).toBe(403);
     for (const view of [page, reader]) {
       const snapshot = await json(await view.request.get(boardPath));
@@ -83,6 +82,7 @@ test('preparation is private until an owner reveals notes inside the frame', asy
 
     await button(dialog, 'Fermer').click();
     await button(page, 'Options du tableau').click();
+    await openExport(page, 'Exporter le tableau (JSON)');
     const [download] = await Promise.all([
       page.waitForEvent('download'), button(page, 'Exporter le tableau (JSON)').click(),
     ]);
@@ -133,7 +133,7 @@ async function verifyLostRevealResponse(page) {
   const texts = ['Valider le budget', 'Annoncer le calendrier'];
   await saveNotes(dialog, texts);
   const before = await json(await page.request.get(boardPath));
-  const headers = { 'X-MonApp-Account': board.ownerId };
+  const headers = { 'X-Canevif-Account': board.ownerId };
   const saved = await json(await page.request.get(stagePath, { headers }));
 
   const attempts = [];
@@ -144,7 +144,7 @@ async function verifyLostRevealResponse(page) {
     if (request.method() !== 'POST') return route.continue();
     attempts.push(request.postDataJSON());
     if (attempts.length !== 1) return route.continue();
-    account = request.headers()['x-monapp-account'];
+    account = request.headers()['x-canevif-account'];
     ({ receipt: firstReceipt } = await json(await route.fetch()));
     await route.abort('failed');
   });

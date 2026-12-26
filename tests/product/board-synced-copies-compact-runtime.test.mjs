@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
-const projectionHeader = 'X-MonApp-Projection';
+const projectionHeader = 'X-Canevif-Projection';
 const validator = /^"linked-[0-9a-f]{64}"$/u;
 const boardPath = id => `/api/boards/${id}`;
 const note = (text, fill) => ({ id: randomUUID(), type: 'sticky', text, fill, x: 10, y: 30, w: 180, h: 100 });
@@ -12,7 +12,7 @@ const note = (text, fill) => ({ id: randomUUID(), type: 'sticky', text, fill, x:
 function projection(url, actor, path, { mode, tag } = {}) {
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(url + path, { signal: AbortSignal.timeout(5_000), headers: {
-      Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
+      Cookie: actor.cookie, 'X-Canevif-Account': actor.id,
       ...(mode !== undefined && { [projectionHeader]: mode }), ...(tag && { 'If-None-Match': tag }),
     } }, response => {
       const chunks = [];
@@ -38,7 +38,7 @@ function assertHeaders(response, status, mode) {
   assert.equal(response.headers['cache-control'], 'no-store');
   const vary = response.headers.vary?.toLowerCase().split(',').map(value => value.trim());
   assert.ok(vary?.includes(projectionHeader.toLowerCase()));
-  if (mode === 'compact') assert.ok(vary.includes('x-monapp-frame-projection'));
+  if (mode === 'compact') assert.ok(vary.includes('x-canevif-frame-projection'));
   assert.match(response.headers.etag, validator);
 }
 
@@ -91,7 +91,7 @@ test('compact linked copies deduplicate eligible originals and keep legacy and c
     const body = { id: randomUUID(), sourceBoardId: origin.boardId, sourceObjectId: origin.objectId, draftScope,
       x: 30 + placements.length * 25, y: 40 };
     const response = await fetch(service.url + path, { method: 'POST', signal: AbortSignal.timeout(5_000), headers: {
-      Cookie: owner.cookie, 'X-MonApp-Account': owner.id, 'Content-Type': 'application/json', Origin: service.url,
+      Cookie: owner.cookie, 'X-Canevif-Account': owner.id, 'Content-Type': 'application/json', Origin: service.url,
     }, body: JSON.stringify(body) });
     assert.equal(response.status, 201);
     const { copyId } = await response.json();

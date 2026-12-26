@@ -1,7 +1,8 @@
 import type { BoardStatus } from './model';
+import { t } from './i18n/text.ts';
 
 export const boardStatusLabels: Record<BoardStatus, string> = {
-  draft: 'Brouillon', 'in-review': 'En révision', approved: 'Approuvé', done: 'Terminé', outdated: 'Obsolète',
+  draft: t('Brouillon'), 'in-review': t('En révision'), approved: t('Approuvé'), done: t('Terminé'), outdated: t('Obsolète'),
 };
 
 export const boardStatuses = Object.keys(boardStatusLabels) as BoardStatus[];

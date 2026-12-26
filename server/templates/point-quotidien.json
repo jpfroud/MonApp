@@ -1,0 +1,285 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Point quotidien",
+ "description": "Quinze minutes debout : où en est chacun, ce qui vient et ce qui bloque.",
+ "category": "meetings",
+ "also": [
+  "agile"
+ ],
+ "keywords": "réunion quotidienne mêlée daily stand-up debout matin équipe",
+ "scene": {
+  "objects": [
+   {
+    "id": "c2077ddb-f052-5e42-a679-f042d7ad2398",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1720,
+    "h": 80,
+    "text": "Point quotidien",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "32dd0b2c-66da-5547-a4e5-c1825b099fa4",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1720,
+    "h": 37,
+    "text": "Chacun parle deux minutes. Ce qui demande plus de temps va à droite et se traite après, à quelques-uns.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "3c4fab10-c847-5998-af5e-93c02c8ba73e",
+    "type": "table",
+    "x": 0,
+    "y": 0,
+    "w": 1280,
+    "h": 720,
+    "text": "canevif/table\n[[\"Qui\",\"Fait depuis hier\",\"Prévu aujourd’hui\",\"Ce qui bloque\"],[\"Prénom\",\"Ce qui est terminé, pas ce qui est commencé\",\"Une ou deux choses, pas dix\",\"De qui ou de quoi j’ai besoin\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 220
+     },
+     {
+      "x": 2304257,
+      "y": 353
+     },
+     {
+      "x": 2304513,
+      "y": 353
+     },
+     {
+      "x": 2304769,
+      "y": 354
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 110
+     },
+     {
+      "x": 2330113,
+      "y": 110
+     },
+     {
+      "x": 2330369,
+      "y": 110
+     },
+     {
+      "x": 2330625,
+      "y": 110
+     },
+     {
+      "x": 2330881,
+      "y": 110
+     },
+     {
+      "x": 2331137,
+      "y": 110
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 948847
+     },
+     {
+      "x": 511,
+      "y": 948847
+     },
+     {
+      "x": 767,
+      "y": 948847
+     },
+     {
+      "x": 1023,
+      "y": 948847
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "type": "frame",
+    "x": 1320,
+    "y": 53,
+    "w": 400,
+    "h": 592,
+    "text": "À voir après le point",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "643d37a7-06a3-5806-a210-809118adbc5a",
+    "type": "sticky",
+    "x": 1340,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Un sujet et les personnes utiles",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "ab15628f-8d54-54eb-a0dd-01716456ff5a",
+    "type": "sticky",
+    "x": 1532,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "02c744af-e0f5-5e61-a750-e9ce8de905d9",
+    "type": "sticky",
+    "x": 1340,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "c52d2c27-2ee8-5146-a8cc-591bfaafbe1e",
+    "type": "sticky",
+    "x": 1532,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "2bce193b-bb3d-53a3-a10d-e023d7b95354",
+    "type": "sticky",
+    "x": 1340,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "2da66cfb-3263-5438-a109-8616ecbc4268",
+    "type": "sticky",
+    "x": 1532,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "layer": 1
+   },
+   {
+    "id": "7e1d152d-43e5-59f2-a009-1f6ae0582d9c",
+    "type": "text",
+    "x": 1320,
+    "y": 661,
+    "w": 400,
+    "h": 29,
+    "text": "Relisez cette liste avant de partir.",
+    "fontSize": 18,
+    "textColor": "#1f3547"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "7bbbf198-a63b-5b4a-a227-19285608ea13",
+    "noteIds": [
+     "643d37a7-06a3-5806-a210-809118adbc5a",
+     "ab15628f-8d54-54eb-a0dd-01716456ff5a",
+     "02c744af-e0f5-5e61-a750-e9ce8de905d9",
+     "c52d2c27-2ee8-5146-a8cc-591bfaafbe1e",
+     "2bce193b-bb3d-53a3-a10d-e023d7b95354",
+     "2da66cfb-3263-5438-a109-8616ecbc4268"
+    ]
+   }
+  ]
+ }
+}

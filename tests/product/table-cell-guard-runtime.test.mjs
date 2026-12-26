@@ -11,7 +11,7 @@ const grid = serializeTableText([['Dossier', 'Avis'], ['Zèbre', 'Ordinaire'], [
 const reviewed = serializeTableText([['Dossier', 'Avis'], ['Zèbre', 'Relu'], ['Éclat', 'À relire']]);
 const draft = serializeTableText([['Dossier', 'Avis'], ['Zèbre', 'Ordinaire'], ['Éclat', 'Proposition conservée']]);
 const oldGrid = 'Ancienne grille lisible';
-const malformedGrid = 'monapp-table/1\n[["cassé"],[]]';
+const malformedGrid = 'canevif/table\n[["cassé"],[]]';
 const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
 const guarded = (objectId, expectedText, text) => ({ ...update(objectId, { text }), expectedText });
 
@@ -187,7 +187,7 @@ test('an old malformed table stays readable, movable and recoverable and can be 
   assert.deepEqual(await readHistorical(), moved);
   assert.deepEqual(await reader.drain(), []);
 
-  const validText = 'monapp-table/1\n [ ["Dossier", "Avis"], ["Zèbre", "Relu"] ] ';
+  const validText = 'canevif/table\n [ ["Dossier", "Avis"], ["Zèbre", "Relu"] ] ';
   assert.equal((await submit(writer, guarded(historical.id, malformedGrid, validText))).revision, 2);
   assert.deepEqual(await readHistorical(), { ...moved, text: validText });
   const restored = await f.boardRequest(f.owner, '/versions/' + archived.data.version.id, 'POST', { name: 'Restauration du tableau historique' });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -14,13 +14,14 @@ async function readAccount(page) {
 
 async function writerHeaders(page, path) {
   const [account, board] = await Promise.all([readAccount(page), page.request.get(path).then(response => response.json())]);
-  return { 'X-MonApp-Account': account.id, 'X-MonApp-Draft-Scope': board.draftScope };
+  return { 'X-Canevif-Account': account.id, 'X-Canevif-Draft-Scope': board.draftScope };
 }
 
 async function openPlayer(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
   await button(page, 'Fichiers du tableau').click();
   const dialog = page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
   await button(dialog, `Lire ${clipName}`).click();
@@ -29,7 +30,7 @@ async function openPlayer(page, boardId) {
   return preview;
 }
 
-test('editors review a concurrent caption before publishing and readers receive or lose its track live', async ({ page, browser, baseURL }) => {
+test('editors review a concurrent caption before publishing and readers receive or lose its track live', async ({ browserName, page, browser, baseURL }) => {
   const [readerContext, editorContext] = await Promise.all([
     browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true }),
     browser.newContext({ baseURL, serviceWorkers: 'block' }),
@@ -47,7 +48,7 @@ test('editors review a concurrent caption before publishing and readers receive 
     const id = randomUUID();
     const clip = await readFile(new URL('../support/short-board-clip.webm', import.meta.url));
     const upload = await page.request.put(`${path}/attachments/${id}`, { data: clip, headers: {
-      ...ownerHeaders, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(clipName),
+      ...ownerHeaders, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(clipName),
     } });
     expect(upload.status()).toBe(201);
     const captions = `${path}/attachment-transcripts/${id}`;
@@ -90,7 +91,7 @@ test('editors review a concurrent caption before publishing and readers receive 
     expect(droppedReceipt).toBe(200);
     await expect(liveCaptions).toContainText('Passage relu & validé');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(readerVideo, 'Télécharger les sous-titres').click()]);
-    expect(download.suggestedFilename()).toBe('Démonstration de recette.vtt');
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Démonstration de recette.vtt', browserName));
     expect(await readFile(await download.path(), 'utf8')).toBe('WEBVTT\n\n00:00:00.000 --> 00:00:00.450\nPassage relu &amp; validé\n\n');
 
     const recovery = Promise.withResolvers();

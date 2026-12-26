@@ -10,8 +10,8 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
   await page.goto('/?board=' + boardId);
   await expect(page.locator('#connection-status')).toContainText('En direct');
 
-  const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-  const search = palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
+  const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+  const search = palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
   const shortcuts = [
     { key: 'Control+k', opener: page.getByTestId('board-canvas') },
     { key: 'Meta+k', opener: button(page, 'Sélection (V)') },
@@ -21,9 +21,9 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
     await expect(opener).toBeFocused();
     await page.keyboard.press(key);
     await expect(search).toBeFocused();
-    await page.keyboard.type('Plan du tableau');
-    await expect(search).toHaveValue('Plan du tableau');
-    await expect(button(palette, 'Plan du tableau')).toBeVisible();
+    await page.keyboard.type('Rechercher un objet');
+    await expect(search).toHaveValue('Rechercher un objet');
+    await expect(button(palette, 'Rechercher un objet')).toBeVisible();
     // Chromium and Firefox can consume Escape to clear a nonempty search field.
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');
@@ -36,8 +36,8 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
   const share = button(page, 'Partager');
   await share.focus();
   await page.keyboard.press('Enter');
-  const shareDialog = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-  await expect(button(shareDialog, 'Fermer')).toBeFocused();
+  const shareDialog = page.getByRole('dialog', { name: /^Partager « /u });
+  await expect(shareDialog.getByLabel('Adresse e-mail')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(shareDialog).toHaveCount(0);
   await expect(share).toBeFocused();

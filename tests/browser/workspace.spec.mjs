@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { register, sharingView } from './support.mjs';
+import { chooseOrganization, manageOrganization, openRoom, openSpaceMenu, spaceButton } from './home-support.mjs';
 
 test('an invited organization member inherits a private space board role and keeps a direct grant', async ({ page, browser, baseURL }) => {
   test.setTimeout(110_000);
@@ -8,15 +9,17 @@ test('an invited organization member inherits a private space board role and kee
     const member = await invited.newPage();
     const email = await register(member, 'Lina Brandt');
     await register(page, 'Noé David');
-    await page.getByRole('button', { name: 'Créer une organisation', exact: true }).click();
+    await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Créer une organisation', exact: true }).click();
     await page.getByLabel('Nom de l’organisation').fill('Studio Horizon');
     await page.getByRole('button', { name: 'Enregistrer l’organisation' }).click();
-    await page.getByRole('button', { name: 'Créer un espace', exact: true }).click();
-    await page.getByLabel('Nom de l’espace').fill('Conception');
-    await page.getByRole('button', { name: 'Créer l’espace privé' }).click();
+    await expect(page.getByRole('heading', { name: 'Salons', level: 1 })).toBeVisible();
+    await page.getByRole('main').getByRole('button', { name: 'Nouveau salon', exact: true }).click();
+    await page.getByLabel('Nom du salon').fill('Conception');
+    await page.getByRole('button', { name: 'Créer le salon', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Conception', level: 1 })).toBeVisible();
 
-    await page.getByText('Membres et invitations', { exact: true }).click();
+    await manageOrganization(page, undefined, 'Membres');
+    await page.getByRole('button', { name: 'Inviter', exact: true }).click();
     await page.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
     const invitation = page.getByLabel('Lien d’invitation à usage unique');
     await expect(invitation).toHaveValue(/#organization-invite=[a-f0-9]{64}$/);
@@ -25,24 +28,23 @@ test('an invited organization member inherits a private space board role and kee
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/organization-invites/redeem') redeems++;
     });
     await member.goto(await invitation.inputValue());
-    const memberOrganization = member.getByRole('combobox', { name: 'Organisation', exact: true });
-    await expect(memberOrganization.locator('option:checked')).toHaveText('Studio Horizon');
+    await expect(spaceButton(member, 'Studio Horizon')).toBeVisible();
     await expect(member.getByRole('button', { name: 'Conception', exact: true })).toHaveCount(0);
     expect(redeems).toBe(1);
 
     async function openSpace(view) {
-      await view.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption({ label: 'Studio Horizon' });
-      await view.getByRole('button', { name: 'Conception', exact: true }).click();
-      await expect(view.getByRole('heading', { name: 'Conception', level: 1 })).toBeVisible();
+      await chooseOrganization(view, { label: 'Studio Horizon' });
+      await openRoom(view, 'Conception');
     }
 
     await page.reload();
     await openSpace(page);
-    await page.getByText('Membres de l’espace « Conception »', { exact: true }).click();
+    await page.getByRole('button', { name: 'Accès et réglages', exact: true }).click();
+    await page.getByText('Membres du salon « Conception »', { exact: true }).click();
     await page.getByLabel('Membre de l’organisation').selectOption({ label: `Lina Brandt · ${email}` });
-    await page.getByLabel('Rôle dans l’espace').selectOption('editor');
-    await page.getByRole('button', { name: 'Ajouter à l’espace' }).click();
-    await expect(page.getByRole('button', { name: 'Retirer Lina Brandt de l’espace' })).toBeVisible();
+    await page.getByLabel('Rôle dans le salon').selectOption('editor');
+    await page.getByRole('button', { name: 'Ajouter au salon' }).click();
+    await expect(page.getByRole('button', { name: 'Retirer Lina Brandt du salon' })).toBeVisible();
 
     await page.locator('#create-board').click();
     await page.getByLabel('Nom du tableau').fill('Parcours Horizon');
@@ -55,24 +57,29 @@ test('an invited organization member inherits a private space board role and kee
     await openSpace(member);
     await member.locator('.board-grid').getByRole('button', { name: /^Parcours Horizon/ }).click();
     await expect(member.locator('#connection-status')).toContainText('En direct');
-    const edit = member.getByRole('button', { name: 'Note (N)', exact: true });
+    const edit = member.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(edit).toBeEnabled();
 
     await page.locator('#share-board').click();
-    const share = page.getByRole('dialog', { name: 'Partager le tableau' });
-    await expect(share.getByText('Espace · Éditeur')).toBeVisible();
+    const share = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(share, 'people');
+    await expect(share.getByText('Salon · Éditeur')).toBeVisible();
+    await sharingView(share, 'share');
     await share.getByLabel('Adresse e-mail').fill(email);
     await share.locator('select[name="role"]').selectOption('viewer');
-    await share.getByRole('button', { name: 'Donner accès' }).click();
+    await share.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(share, 'people');
     await expect(share.getByRole('button', { name: 'Retirer l’accès direct de Lina Brandt' })).toBeVisible();
     await expect(edit).toBeEnabled();
-    await share.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
 
     await page.locator('.home-mark').click();
     await openSpace(page);
-    await page.getByText('Membres de l’espace « Conception »', { exact: true }).click();
-    await page.getByRole('button', { name: 'Retirer Lina Brandt de l’espace' }).click();
-    await expect(edit).toBeDisabled();
+    await page.getByRole('button', { name: 'Accès et réglages', exact: true }).click();
+    await page.getByText('Membres du salon « Conception »', { exact: true }).click();
+    await page.getByRole('button', { name: 'Retirer Lina Brandt du salon' }).click();
+    // Un lecteur garde le tableau ouvert, sans les outils de création.
+    await expect(edit).toHaveCount(0);
     expect(new URL(member.url()).searchParams.get('board')).toBe(boardId);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     const snapshot = await member.request.get(`/api/boards/${boardId}`);

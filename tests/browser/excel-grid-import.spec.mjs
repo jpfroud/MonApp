@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
 import { syntheticXlsx } from './fixtures/xlsx.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const label = 'Importer un classeur Excel';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -45,13 +45,16 @@ test('le classeur reste local jusqu’à l’insertion de la feuille choisie et 
     const initial = await fetchScene();
     expect(initial.objects).toEqual([]);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
+    await reader.keyboard.press('Escape');
     await reader.keyboard.press('Escape');
 
     async function openImport() {
       const options = button(page, 'Options du tableau');
       await options.focus();
       await page.keyboard.press('Enter');
+      await showBoardOptionsGroup(page, 'Insérer et importer', 'keyboard');
       await button(page, label).focus();
       await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog', { name: label, exact: true });
@@ -93,8 +96,11 @@ test('le classeur reste local jusqu’à l’insertion de la feuille choisie et 
     await expect.poll(() => broadcasts.some(event => event.op?.object?.id === imported.id)).toBe(true);
 
     await reader.goto('/?board=' + board.id + '#object=' + imported.id);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader);
     await expect(grid(reader).getByText('Projet choisi', { exact: true })).toBeVisible();
     await expect(button(reader, 'Enregistrer les cellules')).toHaveCount(0);
+    await showObjectProperties(page);
     await grid(page).getByRole('textbox', { name: 'Cellule A2', exact: true }).fill('Projet modifié');
     await button(page, 'Enregistrer les cellules').click();
     await expect(grid(reader).getByText('Projet modifié', { exact: true })).toBeVisible();

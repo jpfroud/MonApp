@@ -1,0 +1,558 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Objectifs et résultats clés (OKR)",
+ "description": "Trois objectifs qui donnent envie, et pour chacun des résultats que l’on peut mesurer.",
+ "category": "strategy",
+ "also": [
+  "agile",
+  "project"
+ ],
+ "keywords": "okr indicateurs cibles trimestre mesure ambition cap",
+ "scene": {
+  "objects": [
+   {
+    "id": "d704b7c4-9b71-5de3-ac0a-6c4f8b260d9e",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1920,
+    "h": 80,
+    "text": "Objectifs et résultats clés",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "35b49627-1c08-533e-aa32-2249fdb9fd14",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1920,
+    "h": 37,
+    "text": "L’objectif dit où l’on va, sans chiffre. Les résultats clés disent comment on saura que l’on y est.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "8958b422-ed1e-5de3-a796-99d9d7230549",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 616,
+    "h": 936,
+    "text": "Objectif 1",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e35d755b-1305-5c1f-a952-8faf653f03de",
+    "type": "sticky",
+    "x": 24,
+    "y": 72,
+    "w": 568,
+    "h": 168,
+    "text": "Rendre une démarche simple pour tous",
+    "fill": "#cfe4fb",
+    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549",
+    "layer": 1
+   },
+   {
+    "id": "00e53205-056c-55d4-a3d8-c5a578f7d632",
+    "type": "table",
+    "x": 24,
+    "y": 272,
+    "w": 568,
+    "h": 440,
+    "text": "canevif/table\n[[\"Résultat clé\",\"Départ\",\"Cible\"],[\"Demandes complètes au premier envoi\",\"60 %\",\"85 %\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 328
+     },
+     {
+      "x": 2304257,
+      "y": 120
+     },
+     {
+      "x": 2304513,
+      "y": 120
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 96
+     },
+     {
+      "x": 2330113,
+      "y": 96
+     },
+     {
+      "x": 2330369,
+      "y": 96
+     },
+     {
+      "x": 2330625,
+      "y": 96
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549"
+   },
+   {
+    "id": "51390d97-f756-5db9-a212-5438f8b3b56d",
+    "type": "sticky",
+    "x": 24,
+    "y": 744,
+    "w": 168,
+    "h": 168,
+    "text": "Première action",
+    "fill": "#cfe4fb",
+    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549",
+    "layer": 1
+   },
+   {
+    "id": "06d2524f-c578-5881-ac4d-12e6064ac90a",
+    "type": "text",
+    "x": 216,
+    "y": 784,
+    "w": 376,
+    "h": 85,
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "8958b422-ed1e-5de3-a796-99d9d7230549",
+    "layer": 1
+   },
+   {
+    "id": "0ce59626-9eb4-5552-aae3-b525b9251620",
+    "type": "frame",
+    "x": 652,
+    "y": 0,
+    "w": 616,
+    "h": 936,
+    "text": "Objectif 2",
+    "fill": "#ecfaf8",
+    "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "a5254697-e478-5d18-aa81-eb1bc4c8d32f",
+    "type": "sticky",
+    "x": 676,
+    "y": 72,
+    "w": 568,
+    "h": 168,
+    "text": "Un objectif qui compte pour nos usagers",
+    "fill": "#c2ece6",
+    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620",
+    "layer": 1
+   },
+   {
+    "id": "a607935b-7957-5393-a8a1-a6bddccfbe71",
+    "type": "table",
+    "x": 676,
+    "y": 272,
+    "w": 568,
+    "h": 440,
+    "text": "canevif/table\n[[\"Résultat clé\",\"Départ\",\"Cible\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 328
+     },
+     {
+      "x": 2304257,
+      "y": 120
+     },
+     {
+      "x": 2304513,
+      "y": 120
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 96
+     },
+     {
+      "x": 2330113,
+      "y": 96
+     },
+     {
+      "x": 2330369,
+      "y": 96
+     },
+     {
+      "x": 2330625,
+      "y": 96
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 948847
+     },
+     {
+      "x": 511,
+      "y": 948847
+     },
+     {
+      "x": 767,
+      "y": 948847
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620"
+   },
+   {
+    "id": "f208073d-f914-5667-adbd-40cfbc3a0101",
+    "type": "sticky",
+    "x": 676,
+    "y": 744,
+    "w": 168,
+    "h": 168,
+    "text": "Première action",
+    "fill": "#c2ece6",
+    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620",
+    "layer": 1
+   },
+   {
+    "id": "311ea7c5-d136-5ef2-a23b-2d506cf7d2fb",
+    "type": "text",
+    "x": 868,
+    "y": 784,
+    "w": 376,
+    "h": 85,
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "0ce59626-9eb4-5552-aae3-b525b9251620",
+    "layer": 1
+   },
+   {
+    "id": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
+    "type": "frame",
+    "x": 1304,
+    "y": 0,
+    "w": 616,
+    "h": 936,
+    "text": "Objectif 3",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "6b7d458a-c992-5392-a86f-680552cc95ad",
+    "type": "sticky",
+    "x": 1328,
+    "y": 72,
+    "w": 568,
+    "h": 168,
+    "text": "Un objectif qui compte pour l’équipe",
+    "fill": "#e2d6f9",
+    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
+    "layer": 1
+   },
+   {
+    "id": "c24ff930-31b6-5e07-af4f-f0aa85c798c6",
+    "type": "table",
+    "x": 1328,
+    "y": 272,
+    "w": 568,
+    "h": 440,
+    "text": "canevif/table\n[[\"Résultat clé\",\"Départ\",\"Cible\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 328
+     },
+     {
+      "x": 2304257,
+      "y": 120
+     },
+     {
+      "x": 2304513,
+      "y": 120
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 96
+     },
+     {
+      "x": 2330113,
+      "y": 96
+     },
+     {
+      "x": 2330369,
+      "y": 96
+     },
+     {
+      "x": 2330625,
+      "y": 96
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 7292361
+     },
+     {
+      "x": 511,
+      "y": 7292361
+     },
+     {
+      "x": 767,
+      "y": 7292361
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977"
+   },
+   {
+    "id": "72382dff-a5b7-57af-ae3a-c55a023767a7",
+    "type": "sticky",
+    "x": 1328,
+    "y": 744,
+    "w": 168,
+    "h": 168,
+    "text": "Première action",
+    "fill": "#e2d6f9",
+    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
+    "layer": 1
+   },
+   {
+    "id": "e97fb2bc-a315-5554-a61f-a40b1dd0280d",
+    "type": "text",
+    "x": 1520,
+    "y": 784,
+    "w": 376,
+    "h": 85,
+    "text": "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "d0e25ec6-9c33-573e-a1af-2c63aa013977",
+    "layer": 1
+   }
+  ]
+ }
+}

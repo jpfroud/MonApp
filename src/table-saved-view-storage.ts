@@ -1,7 +1,10 @@
+import { carryFormerTableViews } from './former-database.ts';
+import { sealedName } from '../server/former-name.mjs';
 import type { SharedTableViewAccess } from './TableSharedView';
 import { requestBoardLocalDataKey } from './board-local-data-key';
 import { localBoardDataKey } from './board-outbox';
 import { tableViewLimit, validSavedTableView, type SavedTableView } from './table-saved-view';
+import { locale, t } from './i18n/text.ts';
 
 type LocalKeyMode = 'account' | 'board';
 export type TableViewContext = {
@@ -27,20 +30,20 @@ let opening: Promise<IDBDatabase> | undefined;
 
 function openDatabase() {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('monapp-table-views', 1);
+    const open = indexedDB.open('canevif-table-views', 1);
     open.onupgradeneeded = () => open.result.createObjectStore(storeName, { keyPath: ['scope', 'id'] }).createIndex('table', 'scope');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const database = open.result;
       database.onversionchange = () => { database.close(); opening = undefined; };
-      resolve(database);
+      void carryFormerTableViews(database).then(() => resolve(database));
     };
   }).catch(error => { opening = undefined; throw error; });
   return opening;
 }
 
 function associatedData(scope: RecordScope, id: string) {
-  return encoder.encode(JSON.stringify(['monapp-table-view', scope.length === 4 ? 1 : 2, scope, id]));
+  return encoder.encode(JSON.stringify([`${sealedName}-table-view`, scope.length === 4 ? 1 : 2, scope, id]));
 }
 
 function result<T>(request: IDBRequest<T>) {
@@ -74,6 +77,18 @@ function write(database: IDBDatabase, access: Access, apply: (store: IDBObjectSt
     transaction.onabort = () => { cleanup(); reject(failure ?? access.signal.reason ?? transaction.error); };
     guarded(() => apply(transaction.objectStore(storeName), guarded));
   });
+}
+
+/** Départ d’un tableau : plus aucune vue personnelle de ses grilles. Un tableau de clés vient après tout texte. */
+export async function forgetTableViews(accountId: string, boardId: string) {
+  const index = (await openDatabase()).transaction(storeName, 'readwrite').objectStore(storeName).index('table');
+  const request = index.openCursor(IDBKeyRange.bound([accountId, boardId], [accountId, boardId, []]));
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor) return;
+    cursor.delete();
+    cursor.continue();
+  };
 }
 
 async function decrypt(scope: RecordScope, row: StoredView, key: CryptoKey, access: Access): Promise<SavedTableView | null> {
@@ -165,10 +180,10 @@ export async function openTableViewStorage(scope: TableViewScope, mode: LocalKey
       const readKey = await key();
       const views = await Promise.all(stored.map(async (row, index): Promise<TableViewItem> => {
         const view = await decrypt(lane, row, readKey, access);
-        return view ? { ...view, id: row.id } : { id: row.id, name: `Vue illisible ${index + 1}`, unreadable: true };
+        return view ? { ...view, id: row.id } : { id: row.id, name: t('Vue illisible {number}', { number: index + 1 }), unreadable: true };
       }));
       access.assertCurrent();
-      return views.sort((left, right) => left.name.localeCompare(right.name, 'fr'));
+      return views.sort((left, right) => left.name.localeCompare(right.name, locale));
     },
     async save(view: SavedTableView) {
       access.assertCurrent();

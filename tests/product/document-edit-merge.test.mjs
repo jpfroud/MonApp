@@ -68,7 +68,7 @@ test('additions, deletions, replacement, reordering, kinds and checklist state r
 
 test('the merge requires canonical v1 input on all sides', () => {
   const valid = encodeBoardDocument(baseDocument());
-  for (const invalid of ['', valid + '\n', valid.replace('monapp-document/1', 'monapp-document/2')]) {
+  for (const invalid of ['', valid + '\n', valid.replace('canevif/document', 'canevif-document/2')]) {
     assert.equal(mergeBoardDocumentEdits(invalid, valid, valid), null);
     assert.equal(mergeBoardDocumentEdits(valid, invalid, valid), null);
     assert.equal(mergeBoardDocumentEdits(valid, valid, invalid), null);

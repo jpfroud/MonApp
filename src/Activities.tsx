@@ -5,6 +5,7 @@ import { isAudienceScope } from './activity-audience';
 import { participationLink } from './activity-participation';
 import { getApiError, type Point, type Role } from './model';
 import './activities.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 type Kind = 'scale' | 'text' | 'words' | 'rank' | 'matrix' | 'quiz' | 'poll';
 type MatrixValue = { row: number; column: number };
@@ -31,14 +32,18 @@ interface Results {
 export type Activity = Settings & {
   id: string; prompt: string; active: boolean; myResponse: { version: number; value: Value } | null; results: Results | null;
   timing?: { endsAt: number; serverNow: number };
+  speedBonus?: boolean;
   responseDeadline?: number;
 };
 export type StartActivityCommand = { action: 'start'; id: string; prompt: string } & StartSettings;
+export type QuizRoundOptions = { durationSeconds: number; speedBonus?: boolean };
 export type ActivityCommand = StartActivityCommand
   | { action: 'answer'; id: string; expectedResponseVersion: number; value: Value }
   | { action: 'close'; id: string };
-interface Snapshot { activity: Activity | null; expiresInMs?: number }
+interface Snapshot { activity: Activity | null; expiresInMs?: number; quizRankingEnabled?: true }
 interface ActivityClock { monotonic: number; wall: number }
+type ObservedSnapshot = Snapshot & { audienceDeadline?: ActivityClock };
+type AudienceRankingSlot = (props: { contextKey: string; deadline: ActivityClock; collecting: boolean }) => ReactNode;
 interface ActivityIdentity {
   boardId: string;
   accountId: string;
@@ -52,16 +57,19 @@ interface ActivitiesProps extends ActivityIdentity {
   onInserted: (ids: string[]) => void;
 }
 type ActivityPanelProps = (ActivitiesProps & { mode: 'board' }) | (ActivityIdentity & { mode: 'participant' })
-  | { mode: 'audience'; scope: string };
+  | { mode: 'audience'; scope: string; ranking?: AudienceRankingSlot };
 interface Actions { busy: boolean; write: (command: ActivityCommand) => Promise<boolean> }
 
-const kinds: Record<Kind, string> = { scale: 'Échelle', text: 'Texte libre', words: 'Nuage de mots', rank: 'Classement', matrix: 'Matrice', quiz: 'Quiz', poll: 'Sondage' };
-const defaultScale = { minLabel: 'Pas du tout', maxLabel: 'Tout à fait', steps: 5 };
+const kinds: Record<Kind, string> = { scale: t('Échelle'), text: t('Texte libre'), words: t('Nuage de mots'), rank: t('Classement'), matrix: t('Matrice'), quiz: t('Quiz'), poll: t('Sondage') };
+const defaultScale = { minLabel: t('Pas du tout'), maxLabel: t('Tout à fait'), steps: 5 };
 const tidy = (value: string) => value.replace(/\r\n?/gu, '\n').trim().normalize('NFC');
 const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/gu, ' ').trim();
-const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
-const percentFormat = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
+const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
 const maxAudienceLifetimeMs = 60 * 60 * 1000;
+const quizPoints = (speedBonus: boolean) => speedBonus
+  ? t('De 500 à 1\u202f000 points par bonne réponse selon le temps restant.')
+  : t('1\u202f000 points par bonne réponse.');
 const activityClock = (): ActivityClock => ({ monotonic: performance.now(), wall: Date.now() });
 
 class ActivityRequestError extends Error {
@@ -75,7 +83,7 @@ async function requestActivities(path: string, headers: Record<string, string>, 
   });
   if (!command && headers['If-None-Match'] && response.status === 304) return null;
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, 'Les activités sont indisponibles.'));
+  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, t('Les activités sont indisponibles.')));
   return data as Snapshot;
 }
 
@@ -130,7 +138,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     signal: AbortSignal; writing: boolean; refresh: () => void; cancelRead: () => void;
     checkExpiry: () => boolean; accessRevoked: () => void; accept: (result: Snapshot, startedAt: ActivityClock) => boolean;
   } | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<ObservedSnapshot | null>(null);
   const [syncError, setSyncError] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -200,7 +208,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
         if (checkExpiry()) return false;
         const duration = result.expiresInMs;
         if (typeof duration !== 'number' || !Number.isSafeInteger(duration) || duration < 0) {
-          throw new Error('Échéance de participation indisponible.');
+          throw new Error(t('Échéance de participation indisponible.'));
         }
         // The request start is a conservative bound for when the server measured the lifetime.
         const remaining = Math.min(duration, maxAudienceLifetimeMs);
@@ -213,9 +221,10 @@ function useActivities(path: string, header: string, scope: string, audience: bo
         closedTag = activity && !activity.active && isAudienceScope(activity.id) ? `"${scope}.${activity.id}"` : null;
       }
       active = Boolean(result.activity?.active);
+      const observed = audience && deadline ? { ...result, audienceDeadline: deadline } : result;
       setSnapshot(previous => result.activity ? {
-        ...result, activity: observeActivityDeadline(result.activity, receivedAt, previous?.activity),
-      } : result);
+        ...observed, activity: observeActivityDeadline(result.activity, receivedAt, previous?.activity),
+      } : observed);
       synced();
       return true;
     }
@@ -279,7 +288,7 @@ function useActivities(path: string, header: string, scope: string, audience: bo
     } catch (error) {
       if (!current.signal.aborted && !current.checkExpiry()) {
         if (accessLost(error)) current.accessRevoked();
-        setActionError(error instanceof ActivityRequestError ? error.message : 'L’action a été interrompue. Réessayez.');
+        setActionError(error instanceof ActivityRequestError ? error.message : t('L’action a été interrompue. Réessayez.'));
       }
       return false;
     } finally {
@@ -299,19 +308,19 @@ function distinct(labels: string[]) {
   return !keys.includes('') && new Set(keys).size === labels.length;
 }
 
-function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
-  legend: string; item: string; add: string; labels: string[]; limit: number;
+function ActivityLabels({ legend, name, removeName, add, labels, limit, change, remove }: {
+  legend: string; name: (number: number) => string; removeName: (number: number) => string; add: string; labels: string[]; limit: number;
   change: (labels: string[]) => void; remove?: (index: number) => void;
 }) {
   return <fieldset className="activity-options">
     <legend>{legend}</legend>
     {labels.map((label, index) => <div className="activity-option" key={index}>
-      <label>{item} {index + 1}<input required maxLength={80} value={label} onChange={event => {
+      <label>{name(index + 1)}<input required maxLength={80} value={label} onChange={event => {
         const value = event.currentTarget.value;
         change(labels.map((entry, position) => position === index ? value : entry));
       }}/></label>
-      {labels.length > 2 && <button className="workshop-text-button" type="button" aria-label={`Retirer ${item.toLocaleLowerCase('fr')} ${index + 1}`}
-        onClick={() => { remove?.(index); change(labels.filter((_, position) => index !== position)); }}>Retirer</button>}
+      {labels.length > 2 && <button className="workshop-text-button" type="button" aria-label={removeName(index + 1)}
+        onClick={() => { remove?.(index); change(labels.filter((_, position) => index !== position)); }}>{t('Retirer')}</button>}
     </div>)}
     <button className="workshop-text-button" type="button" disabled={labels.length >= limit} onClick={() => change([...labels, ''])}>{add}</button>
   </fieldset>;
@@ -319,7 +328,7 @@ function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
 
 export function StartActivity({ busy, write, cancel, finish, quizOnly = false }: {
   busy: boolean;
-  write: (command: StartActivityCommand, durationSeconds?: number) => Promise<boolean>;
+  write: (command: StartActivityCommand, quizOptions?: QuizRoundOptions) => Promise<boolean>;
   cancel: () => void; finish: () => void; quizOnly?: boolean;
 }) {
   const [kind, setKind] = useState<Kind>(quizOnly ? 'quiz' : 'scale');
@@ -333,6 +342,8 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
   const [correctOption, setCorrectOption] = useState(0);
   const [timed, setTimed] = useState(false);
   const [duration, setDuration] = useState('30');
+  const [speedBonus, setSpeedBonus] = useState(false);
+  const scoringDescription = useId();
   const [error, setError] = useState('');
   const attempt = useRef<{ signature: string; id: string } | null>(null);
 
@@ -340,28 +351,28 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
     event.preventDefault();
     setError('');
     const question = tidy(prompt);
-    if (!question) { setError('Renseignez la question de l’activité.'); return; }
+    if (!question) { setError(t('Renseignez la question de l’activité.')); return; }
     const minLabel = tidy(scale.minLabel);
     const maxLabel = tidy(scale.maxLabel);
     const choices = options.map(tidy);
     const pollChoices = pollOptions.map(tidy);
     const matrix = { rows: rows.map(tidy), columns: columns.map(tidy) };
-    if (kind === 'scale' && (!minLabel || !maxLabel)) { setError('Renseignez les deux libellés de l’échelle.'); return; }
+    if (kind === 'scale' && (!minLabel || !maxLabel)) { setError(t('Renseignez les deux libellés de l’échelle.')); return; }
     if ((kind === 'rank' || kind === 'quiz') && !distinct(choices)) {
-      setError('Renseignez des options distinctes.'); return;
+      setError(t('Renseignez des options distinctes.')); return;
     }
     if (kind === 'poll' && !distinct(pollChoices)) {
-      setError('Renseignez des choix distincts.'); return;
+      setError(t('Renseignez des choix distincts.')); return;
     }
     if (kind === 'quiz' && (!correctOption || correctOption > choices.length)) {
-      setError('Choisissez la réponse correcte.'); return;
+      setError(t('Choisissez la réponse correcte.')); return;
     }
     const durationSeconds = quizOnly && timed ? Number(duration) : undefined;
     if (durationSeconds !== undefined && (!Number.isInteger(durationSeconds) || durationSeconds < 15 || durationSeconds > 120)) {
-      setError('Saisissez une durée entière de 15 à 120 secondes.'); return;
+      setError(t('Saisissez une durée entière de 15 à 120 secondes.')); return;
     }
     if (kind === 'matrix' && (!distinct(matrix.rows) || !distinct(matrix.columns))) {
-      setError('Renseignez des libellés distincts sur chaque axe.'); return;
+      setError(t('Renseignez des libellés distincts sur chaque axe.')); return;
     }
     let details: StartSettings;
     switch (kind) {
@@ -372,60 +383,71 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
       case 'matrix': details = { kind, settings: matrix }; break;
       default: details = { kind, settings: {} };
     }
-    const signature = JSON.stringify([question, details, durationSeconds]);
+    const quizOptions = durationSeconds === undefined ? undefined : { durationSeconds, ...(speedBonus && { speedBonus }) };
+    const signature = JSON.stringify([question, details, quizOptions]);
     const id = attempt.current?.signature === signature ? attempt.current.id : crypto.randomUUID();
     attempt.current = { signature, id };
-    if (await write({ action: 'start', id, prompt: question, ...details }, durationSeconds)) finish();
+    if (await write({ action: 'start', id, prompt: question, ...details }, quizOptions)) finish();
   }
 
   return <form className="activity-form" onSubmit={start}>
     <fieldset disabled={busy}>
-      {!quizOnly && <label>Type d’activité<select autoFocus value={kind} onChange={event => { setKind(event.currentTarget.value as Kind); setError(''); }}>
+      {!quizOnly && <label>{t('Type d’activité')}<select autoFocus value={kind} onChange={event => { setKind(event.currentTarget.value as Kind); setError(''); }}>
         {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>}
-      <label>Question de l’activité<textarea autoFocus={quizOnly} required rows={2} maxLength={180} value={prompt} onChange={event => setPrompt(event.currentTarget.value)}/></label>
+      <label>{t('Question de l’activité')}<textarea autoFocus={quizOnly} required rows={2} maxLength={180} value={prompt} onChange={event => setPrompt(event.currentTarget.value)}/></label>
       {kind === 'scale' && <>
-        <label>Libellé minimum<input required maxLength={64} value={scale.minLabel} onChange={event => setScale({ ...scale, minLabel: event.currentTarget.value })}/></label>
-        <label>Libellé maximum<input required maxLength={64} value={scale.maxLabel} onChange={event => setScale({ ...scale, maxLabel: event.currentTarget.value })}/></label>
-        <label>Nombre de niveaux<select value={scale.steps} onChange={event => setScale({ ...scale, steps: Number(event.currentTarget.value) })}>
+        <label>{t('Libellé minimum')}<input required maxLength={64} value={scale.minLabel} onChange={event => setScale({ ...scale, minLabel: event.currentTarget.value })}/></label>
+        <label>{t('Libellé maximum')}<input required maxLength={64} value={scale.maxLabel} onChange={event => setScale({ ...scale, maxLabel: event.currentTarget.value })}/></label>
+        <label>{t('Nombre de niveaux')}<select value={scale.steps} onChange={event => setScale({ ...scale, steps: Number(event.currentTarget.value) })}>
           {Array.from({ length: 9 }, (_, index) => <option key={index + 2}>{index + 2}</option>)}
         </select></label>
       </>}
-      {(kind === 'rank' || kind === 'quiz') && <ActivityLabels legend={kind === 'rank' ? 'Options du classement' : 'Réponses proposées'}
-        item="Option" add="Ajouter une option" labels={options} limit={8} change={setOptions} remove={index => {
+      {(kind === 'rank' || kind === 'quiz') && <ActivityLabels legend={kind === 'rank' ? t('Options du classement') : t('Réponses proposées')}
+        name={number => t('Option {number}', { number })} removeName={number => t('Retirer option {number}', { number })} add={t('Ajouter une option')} labels={options} limit={8} change={setOptions} remove={index => {
           setCorrectOption(current => current === index + 1 ? 0 : current > index + 1 ? current - 1 : current);
         }}/>}
-      {kind === 'quiz' && <label>Réponse correcte<select required value={correctOption || ''} onChange={event => setCorrectOption(Number(event.currentTarget.value))}>
-        <option value="">Choisir une option</option>
-        {options.map((option, index) => <option key={index} value={index + 1}>{tidy(option) || `Option ${index + 1}`}</option>)}
+      {kind === 'quiz' && <label>{t('Réponse correcte')}<select required value={correctOption || ''} onChange={event => setCorrectOption(Number(event.currentTarget.value))}>
+        <option value="">{t('Choisir une option')}</option>
+        {options.map((option, index) => <option key={index} value={index + 1}>{tidy(option) || t('Option {number}', { number: index + 1 })}</option>)}
       </select></label>}
       {quizOnly && <>
-        <label>Temps de réponse<select value={timed ? 'timed' : 'unlimited'} onChange={event => {
-          setTimed(event.currentTarget.value === 'timed');
+        <label>{t('Temps de réponse')}<select value={timed ? 'timed' : 'unlimited'} onChange={event => {
+          const nextTimed = event.currentTarget.value === 'timed';
+          setTimed(nextTimed);
+          if (!nextTimed) setSpeedBonus(false);
           setDuration('30');
           setError('');
         }}>
-          <option value="unlimited">Sans limite</option>
-          <option value="timed">Chronométrée</option>
+          <option value="unlimited">{t('Sans limite')}</option>
+          <option value="timed">{t('Chronométrée')}</option>
         </select></label>
-        {timed && <label>Durée en secondes<input type="number" required min={15} max={120} step={1} value={duration}
-          onChange={event => setDuration(event.currentTarget.value)}/></label>}
+        {timed ? <>
+          <label>{t('Durée en secondes')}<input type="number" required min={15} max={120} step={1} value={duration}
+            onChange={event => setDuration(event.currentTarget.value)}/></label>
+          <fieldset className="activity-quiz" aria-describedby={scoringDescription}>
+            <legend>{t('Barème du quiz')}</legend>
+            <label><input type="radio" name={scoringDescription} checked={!speedBonus} onChange={() => setSpeedBonus(false)}/>{t('Barème fixe')}</label>
+            <label><input type="radio" name={scoringDescription} checked={speedBonus} onChange={() => setSpeedBonus(true)}/>{t('Bonus de vitesse')}</label>
+          </fieldset>
+          <p id={scoringDescription} className="workshop-muted">{quizPoints(speedBonus)}</p>
+        </> : <p className="workshop-muted">{t('Barème fixe · {quizPoints}', { quizPoints: quizPoints(false) })}</p>}
       </>}
       {kind === 'poll' && <>
-        <ActivityLabels legend="Options du sondage" item="Choix" add="Ajouter un choix" labels={pollOptions} limit={20}
+        <ActivityLabels legend={t('Options du sondage')} name={number => t('Choix {number}', { number })} removeName={number => t('Retirer choix {number}', { number })} add={t('Ajouter un choix')} labels={pollOptions} limit={20}
           change={next => { setPollOptions(next); setMaxSelections(current => Math.min(current, next.length)); }}/>
-        <label>Choix maximum par réponse<select value={maxSelections} onChange={event => setMaxSelections(Number(event.currentTarget.value))}>
+        <label>{t('Choix maximum par réponse')}<select value={maxSelections} onChange={event => setMaxSelections(Number(event.currentTarget.value))}>
           {pollOptions.map((_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
         </select></label>
       </>}
       {kind === 'matrix' && <>
-        <ActivityLabels legend="Lignes de la matrice" item="Ligne" add="Ajouter une ligne" labels={rows} limit={6} change={setRows}/>
-        <ActivityLabels legend="Colonnes de la matrice" item="Colonne" add="Ajouter une colonne" labels={columns} limit={6} change={setColumns}/>
+        <ActivityLabels legend={t('Lignes de la matrice')} name={number => t('Ligne {number}', { number })} removeName={number => t('Retirer ligne {number}', { number })} add={t('Ajouter une ligne')} labels={rows} limit={6} change={setRows}/>
+        <ActivityLabels legend={t('Colonnes de la matrice')} name={number => t('Colonne {number}', { number })} removeName={number => t('Retirer colonne {number}', { number })} add={t('Ajouter une colonne')} labels={columns} limit={6} change={setColumns}/>
       </>}
       {error && <p className="workshop-error" role="alert">{error}</p>}
       <div className="activity-actions">
-        <button className="button button-secondary" type="button" onClick={cancel}>Annuler</button>
-        <button className="button button-primary" type="submit">Démarrer l’activité</button>
+        <button className="button button-secondary" type="button" onClick={cancel}>{t('Annuler')}</button>
+        <button className="button button-primary" type="submit">{t('Démarrer l’activité')}</button>
       </div>
     </fieldset>
   </form>;
@@ -476,14 +498,14 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
   if (activity.kind === 'matrix') {
     const { settings } = activity;
     const choice = matrixValue(value) ? value : null;
-    return <fieldset><legend>Votre case</legend>
-      <MatrixGrid settings={settings} label="Choix de la matrice" cell={(row, column) => <input type="radio" name={radioName}
+    return <fieldset><legend>{t('Votre case')}</legend>
+      <MatrixGrid settings={settings} label={t('Choix de la matrice')} cell={(row, column) => <input type="radio" name={radioName}
         aria-label={`${settings.rows[row]} – ${settings.columns[column]}`} checked={choice?.row === row && choice.column === column}
         onChange={() => change({ row, column })}/>}/>
     </fieldset>;
   }
   if (activity.kind === 'quiz') return <fieldset className="activity-quiz">
-    <legend>Votre choix</legend>
+    <legend>{t('Votre choix')}</legend>
     {activity.settings.options.map((option, index) => <label key={option}>
       <input type="radio" name={radioName} checked={value === index + 1} onChange={() => change(index + 1)}/>{option}
     </label>)}
@@ -493,7 +515,7 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
     const selected = pollValue(value) ? value.choices : [];
     const multiple = maxSelections > 1;
     return <fieldset className="activity-quiz">
-      <legend>{multiple ? `Vos choix · ${maxSelections} au maximum` : 'Votre choix'}</legend>
+      <legend>{multiple ? t('Vos choix · {maxSelections} au maximum', { maxSelections }) : t('Votre choix')}</legend>
       {options.map((option, index) => {
         const choice = index + 1;
         const checked = selected.includes(choice);
@@ -512,7 +534,7 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
   if (activity.kind === 'scale') {
     const { minLabel, maxLabel, steps } = activity.settings;
     return <fieldset>
-      <legend>Votre note</legend>
+      <legend>{t('Votre note')}</legend>
       <div className="activity-scale-labels"><span>1 · {minLabel}</span><span>{steps} · {maxLabel}</span></div>
       <div className="activity-scale">{Array.from({ length: steps }, (_, index) => {
         const step = index + 1;
@@ -520,12 +542,12 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
       })}</div>
     </fieldset>;
   }
-  if (activity.kind === 'text') return <label>Votre réponse<textarea rows={3} maxLength={500} value={typeof value === 'string' ? value : ''}
+  if (activity.kind === 'text') return <label>{t('Votre réponse')}<textarea rows={3} maxLength={500} value={typeof value === 'string' ? value : ''}
     onChange={event => change(event.currentTarget.value)}/></label>;
   if (activity.kind === 'words') {
     const words = Array.isArray(value) ? value : [];
-    return <fieldset><legend>Vos mots</legend>
-      {Array.from({ length: 3 }, (_, index) => <label key={index}>Mot {index + 1}<input maxLength={32} value={words[index] ?? ''}
+    return <fieldset><legend>{t('Vos mots')}</legend>
+      {Array.from({ length: 3 }, (_, index) => <label key={index}>{t('Mot {number}', { number: index + 1 })}<input maxLength={32} value={words[index] ?? ''}
         onChange={event => { const next = event.currentTarget.value; change(Array.from({ length: 3 }, (_, position) => position === index ? next : String(words[position] ?? ''))); }}/></label>)}
     </fieldset>;
   }
@@ -539,11 +561,11 @@ function AnswerFields({ activity, value, change }: { activity: Activity; value: 
     [next[index], next[destination]] = [next[destination], next[index]];
     change(next);
   }
-  return <fieldset><legend>Votre classement</legend><ol className="activity-rank">
+  return <fieldset><legend>{t('Votre classement')}</legend><ol className="activity-rank">
     {ordering.map((entry, index) => <li key={entry}>
       <span>{options[entry]}</span>
-      <button className="button button-secondary" type="button" aria-label={`Monter ${options[entry]}`} aria-disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-      <button className="button button-secondary" type="button" aria-label={`Descendre ${options[entry]}`} aria-disabled={index === ordering.length - 1} onClick={() => move(index, 1)}>↓</button>
+      <button className="button button-secondary" type="button" aria-label={t('Monter {options}', { options: options[entry] })} aria-disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+      <button className="button button-secondary" type="button" aria-label={t('Descendre {options}', { options: options[entry] })} aria-disabled={index === ordering.length - 1} onClick={() => move(index, 1)}>↓</button>
     </li>)}
   </ol></fieldset>;
 }
@@ -569,14 +591,17 @@ export function OpenActivity({ activity, facilitator, busy, write, renderBeforeA
   return <>
     {renderBeforeAnswer?.(expired)}
     <h4 className="activity-question">{activity.prompt}</h4>
+    {activity.kind === 'quiz' && typeof activity.speedBonus === 'boolean' && <p className="workshop-muted">
+      {activity.speedBonus ? t('Bonus de vitesse') : t('Barème fixe')} · {quizPoints(activity.speedBonus)}
+    </p>}
     {seconds !== undefined && <div className="activity-response-timer" data-expired={expired}>
-      <span>Temps restant</span>
-      <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label="Temps restant pour répondre">
+      <span>{t('Temps restant')}</span>
+      <time dateTime={`PT${seconds}S`} role="timer" aria-live="off" aria-label={t('Temps restant pour répondre')}>
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
       </time>
-      <span role="status">{expired ? 'Temps écoulé. Les réponses sont arrêtées.' : ''}</span>
+      <span role="status">{expired ? t('Temps écoulé. Les réponses sont arrêtées.') : ''}</span>
     </div>}
-    {(activity.kind === 'text' || activity.kind === 'words') && <p className="workshop-muted">Les résultats sont publiés sans nom. Évitez les informations qui vous identifient.</p>}
+    {(activity.kind === 'text' || activity.kind === 'words') && <p className="workshop-muted">{t('Les résultats sont publiés sans nom. Évitez les informations qui vous identifient.')}</p>}
     <form className="activity-form" onSubmit={answer}>
       <fieldset disabled={busy} aria-disabled={expired || undefined} onClickCapture={event => {
         if (activityResponseExpired(activity)) { event.preventDefault(); event.stopPropagation(); }
@@ -585,16 +610,16 @@ export function OpenActivity({ activity, facilitator, busy, write, renderBeforeA
           if (!activityResponseExpired(activity)) setDraft({ value: next, version: draft && !saved ? draft.version : version });
         }}/>
         {conflict && <div className="activity-conflict" role="alert">
-          <p>Votre réponse enregistrée a changé.</p>
-          <button className="workshop-text-button" type="button" onClick={() => setDraft(null)}>Reprendre la réponse enregistrée</button>
-          <button className="workshop-text-button" type="button" onClick={() => { if (draft) setDraft({ ...draft, version }); }}>Garder ma réponse</button>
+          <p>{t('Votre réponse enregistrée a changé.')}</p>
+          <button className="workshop-text-button" type="button" onClick={() => setDraft(null)}>{t('Reprendre la réponse enregistrée')}</button>
+          <button className="workshop-text-button" type="button" onClick={() => { if (draft) setDraft({ ...draft, version }); }}>{t('Garder ma réponse')}</button>
         </div>}
-        {saved && <p className="workshop-vote-saved" role="status">Votre réponse a été enregistrée.</p>}
-        <button className="button button-primary workshop-button" type="submit" disabled={response === null || conflict || saved}>Envoyer ma réponse</button>
+        {saved && <p className="workshop-vote-saved" role="status">{t('Votre réponse a été enregistrée.')}</p>}
+        <button className="button button-primary workshop-button" type="submit" disabled={response === null || conflict || saved}>{t('Envoyer ma réponse')}</button>
       </fieldset>
     </form>
     {facilitator && <button className="button button-secondary workshop-button" type="button" disabled={busy}
-      onClick={() => void write({ action: 'close', id: activity.id })}>Clore l’activité</button>}
+      onClick={() => void write({ action: 'close', id: activity.id })}>{t('Clore l’activité')}</button>}
   </>;
 }
 
@@ -604,20 +629,22 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
   const max = kind === 'poll' ? Math.max(1, results.responseCount) : Math.max(1, ...results.entries.map(entry => entry.count));
   const bars = kind === 'scale' || kind === 'rank' || kind === 'quiz' || kind === 'poll';
   return <section className="activity-results" aria-labelledby={title}>
-    <h4 id={title}>Résultats de l’activité</h4>
+    <h4 id={title}>{t('Résultats de l’activité')}</h4>
     <p className="activity-question">{activity.prompt}</p>
-    <p className="workshop-muted">{results.responseCount} {results.responseCount === 1 ? 'réponse' : 'réponses'}</p>
-    {kind === 'poll' && <p className="workshop-muted">Total des sélections · {numberFormat.format(results.selectionCount ?? 0)}. Les pourcentages portent sur les répondants.</p>}
-    {results.omittedEntryCount !== undefined && <p className="workshop-muted">La synthèse conserve 100 libellés. {results.omittedEntryCount} autres libellés ont été écartés.</p>}
-    {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">Moyenne · {numberFormat.format(results.average)} / {activity.settings.steps}</p>}
-    {kind === 'matrix' && results.matrix && <MatrixGrid settings={activity.settings} label="Comptage des réponses" cell={(row, column) => results.matrix?.[row]?.[column] ?? 0}/>}
+    <p className="workshop-muted">{plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount })}</p>
+    {kind === 'poll' && <p className="workshop-muted">{t('Total des sélections · {value}. Les pourcentages portent sur les répondants.', { value: numberFormat.format(results.selectionCount ?? 0) })}</p>}
+    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
+    {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">{t('Moyenne · {average} / {steps}', { average: numberFormat.format(results.average), steps: activity.settings.steps })}</p>}
+    {kind === 'matrix' && results.matrix && <MatrixGrid settings={activity.settings} label={t('Comptage des réponses')} cell={(row, column) => results.matrix?.[row]?.[column] ?? 0}/>}
     {kind === 'quiz' && typeof results.correctOption === 'number' && <p className="activity-average">
-      Bonne réponse · {activity.settings.options[results.correctOption - 1]} ({results.correctCount ?? 0}/{results.responseCount})
+      {t('Bonne réponse · {answer} ({correct}/{total})', { answer: activity.settings.options[results.correctOption - 1], correct: results.correctCount ?? 0, total: results.responseCount })}
     </p>}
     {!!results.entries.length && <ul className={kind === 'words' ? 'activity-cloud' : 'activity-results-list'}>
       {results.entries.map(({ label, count }) => {
-        const unit = kind === 'rank' ? 'point' : kind === 'scale' ? 'note' : kind === 'quiz' ? 'réponse' : 'occurrence';
-        const countLabel = kind === 'poll' ? `${count} · ${percentFormat.format(count / max)}` : `${count} ${unit}${count === 1 ? '' : 's'}`;
+        const countLabel = kind === 'poll' ? `${count} · ${percentFormat.format(count / max)}` : kind === 'rank' ? plural(count, '1 point', '{count} points', { count })
+          : kind === 'scale' ? plural(count, '1 note', '{count} notes', { count })
+            : kind === 'quiz' ? plural(count, '1 réponse', '{count} réponses', { count })
+              : plural(count, '1 occurrence', '{count} occurrences', { count });
         return <li key={label}>
           <div className="activity-result-value"><span style={kind === 'words' ? { fontSize: `${0.8 + count / max * 0.45}rem` } : undefined}>{label}</span>
             <strong>{countLabel}</strong></div>
@@ -642,9 +669,9 @@ function ParticipationLink({ boardId }: { boardId: string }) {
   }
 
   return <div className="activity-participation-link">
-    <button className="button button-secondary workshop-button" type="button" onClick={() => void copy()}>Copier le lien de participation</button>
-    {copyStatus === 'copied' && <p className="workshop-muted" role="status">Lien de participation copié.</p>}
-    {copyStatus === 'manual' && <label className="activity-form">Lien de participation
+    <button className="button button-secondary workshop-button" type="button" onClick={() => void copy()}>{t('Copier le lien de participation')}</button>
+    {copyStatus === 'copied' && <p className="workshop-muted" role="status">{t('Lien de participation copié.')}</p>}
+    {copyStatus === 'manual' && <label className="activity-form">{t('Lien de participation')}
       <input readOnly value={url} onFocus={event => event.currentTarget.select()}/>
     </label>}
   </div>;
@@ -658,7 +685,7 @@ function ActivityPanel(props: ActivityPanelProps) {
   const createButton = useRef<HTMLButtonElement>(null);
   const [creatingFor, setCreatingFor] = useState<string | null>();
   const { snapshot, syncError, accessDenied, expired, actionError, busy, write, refresh } = useActivities(
-    path, audience ? 'X-MonApp-Activity-Session' : 'X-MonApp-Account', scope, audience,
+    path, audience ? 'X-Canevif-Activity-Session' : 'X-Canevif-Account', scope, audience,
   );
   const facilitator = props.mode === 'board' && (props.role === 'owner' || props.role === 'editor');
   const denied = props.mode !== 'board' && accessDenied;
@@ -667,11 +694,11 @@ function ActivityPanel(props: ActivityPanelProps) {
   const previousActivity = activity?.id ?? null;
   const creating = creatingFor === previousActivity;
   const actions = { busy, write };
-  return <section className="workshop-card activities" aria-labelledby={title}>
+  return <><section className="workshop-card activities" aria-labelledby={title}>
     <header className="workshop-card-heading">
       <span className="workshop-icon activities-icon" aria-hidden="true">▥</span>
-      <Heading id={title}>Activités</Heading>
-      {activity && <span className={`workshop-state${activity.active ? ' is-running' : ''}`} role="status">{activity.active ? 'En cours' : 'Clôturée'}</span>}
+      <Heading id={title}>{t('Activités')}</Heading>
+      {activity && <span className={`workshop-state${activity.active ? ' is-running' : ''}`} role="status">{activity.active ? t('En cours') : t('Clôturée')}</span>}
     </header>
     {props.mode === 'board' && props.role === 'owner' && <>
       <ParticipationLink boardId={props.boardId}/>
@@ -684,28 +711,35 @@ function ActivityPanel(props: ActivityPanelProps) {
           boardId={props.boardId} accountId={props.accountId} activityId={past.id} draftScope={props.draftScope}
           attemptCache={props.attemptCache} getCenter={props.getCenter} onInserted={props.onInserted}/>}
       </>}/>}
-    {!snapshot && !syncError && !actionError && !denied && <p className="workshop-muted" role="status">Chargement des activités…</p>}
+    {!snapshot && !syncError && !actionError && !denied && <p className="workshop-muted" role="status">{t('Chargement des activités…')}</p>}
     {denied && <div className="workshop-sync-error">
-      <p role="alert">{audience ? 'Cette participation a expiré ou a été fermée.' : 'Cet atelier n’est plus accessible avec ce compte.'}</p>
-      {!expired && <button className="workshop-text-button" type="button" onClick={refresh}>Réessayer</button>}
+      <p role="alert">{audience ? t('Cette participation a expiré ou a été fermée.') : t('Cet atelier n’est plus accessible avec ce compte.')}</p>
+      {!expired && <button className="workshop-text-button" type="button" onClick={refresh}>{t('Réessayer')}</button>}
     </div>}
     {syncError && !denied && <div className="workshop-sync-error" role="status">
-      <span>Les activités sont momentanément indisponibles.</span>
-      <button className="workshop-text-button" type="button" onClick={refresh}>Réessayer</button>
+      <span>{t('Les activités sont momentanément indisponibles.')}</span>
+      <button className="workshop-text-button" type="button" onClick={refresh}>{t('Réessayer')}</button>
     </div>}
     {actionError && !denied && <p className="workshop-error" role="alert">{actionError}</p>}
     {activity?.active ? <OpenActivity key={activity.id} activity={activity} facilitator={facilitator} {...actions}/> : <>
       {activity?.results && <ActivityResults activity={activity} results={activity.results}/>}
       {activity?.results && props.mode === 'board' && facilitator && <ActivityResultActions boardId={props.boardId} accountId={props.accountId} activityId={activity.id}
         draftScope={props.draftScope} attemptCache={props.attemptCache} getCenter={props.getCenter} onInserted={props.onInserted}/>}
-      {snapshot && !activity && !creating && <p className="workshop-muted">Aucune activité ouverte.</p>}
+      {snapshot && !activity && !creating && <p className="workshop-muted">{t('Aucune activité ouverte.')}</p>}
       {snapshot && facilitator && (creating ? <StartActivity {...actions} finish={() => setCreatingFor(undefined)} cancel={() => {
         setCreatingFor(undefined);
         requestAnimationFrame(() => createButton.current?.focus());
       }}/> : <button ref={createButton} className="button button-secondary workshop-button" type="button" disabled={busy}
-        onClick={() => setCreatingFor(previousActivity)}>Créer une activité</button>)}
+        onClick={() => setCreatingFor(previousActivity)}>{t('Créer une activité')}</button>)}
     </>}
-  </section>;
+  </section>
+    {props.mode === 'audience' && !denied && snapshot?.quizRankingEnabled === true && snapshot.audienceDeadline &&
+      props.ranking?.({
+        contextKey: `${activity?.id ?? ''}:${Boolean(activity?.active)}:${Boolean(activity?.myResponse)}`,
+        deadline: snapshot.audienceDeadline,
+        collecting: activity?.active === true,
+      })}
+  </>;
 }
 
 export default function Activities(props: ActivitiesProps) {
@@ -716,6 +750,6 @@ export function ParticipantActivities(props: ActivityIdentity) {
   return <ActivityPanel key={`${props.boardId}:${props.accountId}`} mode="participant" {...props}/>;
 }
 
-export function AudienceActivities({ scope }: { scope: string }) {
-  return <ActivityPanel key={scope} mode="audience" scope={scope}/>;
+export function AudienceActivities({ scope, ranking }: { scope: string; ranking?: AudienceRankingSlot }) {
+  return <ActivityPanel key={scope} mode="audience" scope={scope} ranking={ranking}/>;
 }

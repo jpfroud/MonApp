@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -18,7 +18,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     }
     const { user: owner } = await json(await page.request.get('/api/auth/me'));
     const { user: observer } = await json(await reader.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Équipe de la grille' } }), 201);
     const org = '/api/organizations/' + organization.id;
     const { space } = await json(await page.request.post(org + '/spaces', { data: { name: 'Vues de recette' } }), 201);
@@ -41,7 +41,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     const { board } = await json(await page.request.post('/api/boards', { data: {
       name: 'Tableau de vues partagées', spaceId: space.id,
     } }), 201);
-    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     const socket = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
     try {
       await socket.open;
@@ -65,6 +65,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     const grid = current => current.getByRole('region', { name: 'Données du tableau', exact: true });
 
     await page.goto(url);
+    await showObjectProperties(page);
     const ownerGrid = grid(page);
     await search(ownerGrid).fill('Planification');
     await sort(ownerGrid).selectOption('1');
@@ -76,6 +77,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     await expect(search(ownerGrid)).toHaveValue('Planification');
 
     await reader.goto(url);
+    await showObjectProperties(reader);
     const readerGrid = grid(reader);
     await shared(readerGrid).click();
     await expect(readerGrid.getByText('<Vue de livraison>', { exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { cyclicDrawioFixture, drawioPage, groupedDrawioFixture } from './fixtures/drawio.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { cyclicDrawioFixture, drawioDocumentationUrl, drawioPage, groupedDrawioFixture, linkedGroupedDrawioFixture } from './fixtures/drawio.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer une page Draw.io';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -12,7 +12,7 @@ const livePath = id => `/api/boards/${id}/live`;
 const sourceFile = contents => ({ name: 'dessin.DRAWIO', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(contents) });
 const cell = (id, label, width = 50) => `<mxCell id="${id}" vertex="1" parent="1" value="${label}"><mxGeometry x="20" y="30" width="${width}" height="35" as="geometry"/></mxCell>`;
 const firstPage = drawioPage(cell('first-shape', 'PremierTemoin', 200));
-const twoPages = `<mxfile><diagram name="Circuit">${firstPage}</diagram><diagram name="Circuit">${groupedDrawioFixture}</diagram></mxfile>`;
+const twoPages = `<mxfile><diagram name="Circuit">${firstPage}</diagram><diagram name="Circuit">${linkedGroupedDrawioFixture}</diagram></mxfile>`;
 
 async function open(view, id) {
   await view.goto(`/?board=${id}`);
@@ -21,6 +21,7 @@ async function open(view, id) {
 
 async function showDialog(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(fileInput(view)).toBeFocused();
 }
@@ -80,6 +81,11 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await grantByApi(page, id, email, 'viewer');
     const published = observe(reader, id, 'ops');
     const writes = observe(page, id, 'op-batch-create', 'framesent');
+    const destinationRequests = [];
+    await page.route(drawioDocumentationUrl, route => {
+      destinationRequests.push(route.request().url());
+      return route.abort();
+    });
     await page.addInitScript(() => {
       const create = URL.createObjectURL.bind(URL);
       window.drawioPreviews = new Map();
@@ -91,11 +97,12 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     });
     await Promise.all([open(page, id), open(reader, id)]);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
 
     await page.getByTestId('board-canvas').press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Draw.io');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Draw.io');
     await button(palette, label).click();
     await expect(fileInput(page)).toBeFocused();
     await fileInput(page).setInputFiles(sourceFile(twoPages));
@@ -105,8 +112,11 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await expect(choice.locator('option')).toHaveText(['1. Circuit', '2. Circuit']);
     await expect.poll(svg).toContain('PremierTemoin');
     await choice.selectOption('1');
-    await expect.poll(svg).toContain('>Forme');
+    // Le libellé « Forme A » est coupé en plusieurs lignes dans ces petites formes.
+    await expect.poll(svg).toContain('>For<');
     expect(await svg()).not.toContain('PremierTemoin');
+    expect(await svg()).not.toContain(drawioDocumentationUrl);
+    expect(await svg()).not.toMatch(/<a[\s>]/u);
     expect(writes).toHaveLength(0);
     expect((await snapshot(reader, id)).revision).toBe(0);
 
@@ -120,6 +130,7 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     expect(first.objects).toHaveLength(9);
     expect(first.objects.some(object => object.text === 'PremierTemoin')).toBe(false);
     const inserted = geometry(first.objects, 'Circuit');
+    expect(inserted.a.linkUrl).toBe(drawioDocumentationUrl);
     expect(first.objects.find(object => object.id === existing.id)).toMatchObject(existing);
 
     await button(page, 'Annuler (Ctrl+Z)').click();
@@ -133,10 +144,12 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await open(reader, id);
     const final = await snapshot(reader, id);
     const restored = geometry(final.objects, 'Circuit');
+    expect(restored.a.linkUrl).toBe(drawioDocumentationUrl);
     expect(final.revision).toBe(24);
     expect(restored.frame.id).not.toBe(inserted.frame.id);
     expect(restored.a.groupId).not.toBe(inserted.a.groupId);
     expect(restored.across.fromId).not.toBe(inserted.across.fromId);
+    expect(destinationRequests).toEqual([]);
     expect((await (await page.request.get('/api/boards')).json()).boards.map(board => board.id)).toEqual([id]);
   } finally { await readerContext.close(); }
 });
@@ -166,6 +179,7 @@ test('invalid, oversized or downgraded Draw.io previews never send an insertion'
     await grantByApi(page, id, email, 'viewer');
     await expect(dialog(editor)).toHaveCount(0);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
     expect(writes).toHaveLength(0);
     expect(await snapshot(page, id)).toMatchObject({ revision: 0, objects: [] });
@@ -178,27 +192,27 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     const editor = await editorContext.newPage();
     const editorName = 'Lina Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 900, h: 600, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 900, h: 600, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1400, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
-    const members = Array.from({ length: 189 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Note ${index + 1}`,
-      x: 150 + index % 20 * 40, y: 200 + Math.floor(index / 20) * 40, w: 30, h: 30, frameParentId: assigned.id }));
+    const members = Array.from({ length: 589 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Note ${index + 1}`,
+      x: 150 + index % 30 * 28, y: 200 + Math.floor(index / 30) * 28, w: 24, h: 24, frameParentId: assigned.id }));
     const id = await importBoard(page, 'Dessins en groupes', [assigned, other, ...members]);
     await grantByApi(page, id, email, 'editor');
     const published = observe(page, id, 'ops');
     const writes = observe(editor, id, 'op-batch-create', 'framesent');
     await Promise.all([open(page, id), open(editor, id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showDialog(editor);
     await fileInput(editor).setInputFiles(sourceFile(drawioPage(cell('too-wide', 'Trop large', 1_100))));
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toContainText('cadre d’atelier déverrouillé');
+    await expect(dialog(editor).getByRole('alert')).toContainText('zone d’atelier déverrouillée');
     expect(writes).toHaveLength(0);
     expect((await snapshot(page, id)).revision).toBe(0);
 
@@ -217,7 +231,7 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     await showDialog(editor);
     await fileInput(editor).setInputFiles(sourceFile(groupedDrawioFixture));
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toContainText('branche de cadres accepte jusqu’à 200 objets');
+    await expect(dialog(editor).getByRole('alert')).toContainText('Une zone et son contenu réunissent jusqu’à 600 objets');
     expect(writes).toHaveLength(2);
     expect(published).toHaveLength(1);
     expect(await snapshot(page, id)).toMatchObject({ revision: 8, objects: accepted.objects });

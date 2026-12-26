@@ -1,0 +1,22 @@
+{
+ "name": "Cause and effect",
+ "description": "A fishbone diagram to look for every cause of a problem before acting.",
+ "keywords": "ishikawa fishbone diagram root cause problem quality",
+ "texts": {
+  "Causes et effet": "Cause and effect",
+  "Écrivez le problème à droite. Cherchez des causes dans chaque famille, puis entourez les deux ou trois qui pèsent le plus.": "Write the problem on the right. Look for causes in each family, then mark the two or three that matter most.",
+  "Le problème, en une phrase": "The problem, in one sentence",
+  "Personnes": "People",
+  "Formation, effectif": "Training, staffing",
+  "Méthodes": "Methods",
+  "Règle, étape, contrôle": "Rule, step, check",
+  "Outils": "Tools",
+  "Logiciel, matériel": "Software, equipment",
+  "Information": "Information",
+  "Donnée, consigne": "Data, instructions",
+  "Lieux et délais": "Place and time",
+  "Locaux, calendrier": "Premises, schedule",
+  "Organisation": "Organization",
+  "Décision, partage des rôles": "Decision, split of roles"
+ }
+}

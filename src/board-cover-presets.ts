@@ -1,12 +1,14 @@
 import { boardCoverHeight, boardCoverWidth } from './board-cover-preview.ts';
+import { encodeCanvas } from './encode-canvas.ts';
+import { t } from './i18n/text.ts';
 
 export const boardCoverPresets = [
-  { id: 'workshop', label: 'Atelier', colors: ['#f8f0df', '#afe9dc', '#006e6c'] },
-  { id: 'journey', label: 'Parcours', colors: ['#e8f1fd', '#f6ce89', '#254773'] },
-  { id: 'dependencies', label: 'Dépendances', colors: ['#e5f4f1', '#a6d4d6', '#284e57'] },
-  { id: 'ideas', label: 'Idées', colors: ['#f2eafd', '#f4baa6', '#5b3b83'] },
-  { id: 'team', label: 'Équipe', colors: ['#faedf1', '#e3d8f7', '#7a3a60'] },
-  { id: 'roadmap', label: 'Feuille de route', colors: ['#eaf5ee', '#b9ddd5', '#264b43'] },
+  { id: 'workshop', label: t('Atelier'), colors: ['#f8f0df', '#afe9dc', '#006e6c'] },
+  { id: 'journey', label: t('Parcours'), colors: ['#e8f1fd', '#f6ce89', '#254773'] },
+  { id: 'dependencies', label: t('Dépendances'), colors: ['#e5f4f1', '#a6d4d6', '#284e57'] },
+  { id: 'ideas', label: t('Idées'), colors: ['#f2eafd', '#f4baa6', '#5b3b83'] },
+  { id: 'team', label: t('Équipe'), colors: ['#faedf1', '#e3d8f7', '#7a3a60'] },
+  { id: 'roadmap', label: t('Feuille de route'), colors: ['#eaf5ee', '#b9ddd5', '#264b43'] },
 ] as const;
 
 type Preset = (typeof boardCoverPresets)[number];
@@ -140,24 +142,21 @@ const artwork: Record<Preset['id'], Paint> = { workshop, journey, dependencies, 
 
 async function renderPreset(id: string, width: number, height: number): Promise<Blob> {
   const preset = boardCoverPresets.find(candidate => candidate.id === id);
-  if (!preset) throw new Error('Cette illustration de couverture est indisponible.');
+  if (!preset) throw new Error(t('Cette illustration de couverture est indisponible.'));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' });
-  if (!context) throw new Error('Le navigateur ne peut pas préparer cette illustration.');
+  if (!context) throw new Error(t('Le navigateur ne peut pas préparer cette illustration.'));
   context.fillStyle = preset.colors[0];
   context.fillRect(0, 0, width, height);
   context.lineCap = 'round';
   context.lineJoin = 'round';
   context.scale(width / boardCoverWidth, height / boardCoverHeight);
   artwork[preset.id](context, preset.colors);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (blob?.type === 'image/png' && blob.size) resolve(blob);
-      else reject(new Error('Le navigateur n’a pas pu créer la couverture PNG.'));
-    }, 'image/png');
-  });
+  const cover = await encodeCanvas(canvas, 'image/png');
+  if (cover?.type !== 'image/png' || !cover.size) throw new Error(t('Le navigateur n’a pas pu créer la couverture PNG.'));
+  return cover;
 }
 
 export const boardCoverThumbnailWidth = 192;

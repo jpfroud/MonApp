@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { coverRegion, coverWorldRegion } from './board-cover-region';
 import './board-cover-picker.css';
+import { t } from './i18n/text.ts';
 
 type Position = { x: number; y: number };
 type Region = Position & { w: number; h: number };
@@ -54,7 +55,7 @@ export default function BoardCoverPicker({ currentView, onSelect, onCancel }: Pr
   function apply() {
     if (!region || region.w < minimumWidth) return;
     try { onSelect(coverWorldRegion(region, size.current, currentView())); }
-    catch { setError('La surface du tableau est indisponible.'); }
+    catch { setError(t('La surface du tableau est indisponible.')); }
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -103,8 +104,8 @@ export default function BoardCoverPicker({ currentView, onSelect, onCancel }: Pr
     }
   }
 
-  return <section className="board-cover-picker" aria-label="Sélection de la zone de couverture">
-    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} aria-label="Zone de sélection de la couverture"
+  return <section className="board-cover-picker" aria-label={t('Sélection de la zone de couverture')}>
+    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} aria-label={t('Zone de sélection de la couverture')}
       aria-describedby="board-cover-picker-help" onKeyDown={onKeyDown}
       onPointerDown={begin} onPointerMove={update} onPointerUp={end}
       onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}>
@@ -114,9 +115,9 @@ export default function BoardCoverPicker({ currentView, onSelect, onCancel }: Pr
     <div className="board-cover-picker-actions" onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
     }}>
-      <p id="board-cover-picker-help">Tracez un rectangle. Les flèches déplacent la zone et les touches + et − la redimensionnent.</p>
-      <button type="button" className="button button-secondary" onClick={onCancel}>Annuler</button>
-      <button type="button" className="button button-primary" disabled={!region || region.w < minimumWidth} onClick={apply}>Utiliser cette zone</button>
+      <p id="board-cover-picker-help">{t('Tracez un rectangle. Les flèches déplacent la zone et les touches + et − la redimensionnent.')}</p>
+      <button type="button" className="button button-secondary" onClick={onCancel}>{t('Annuler')}</button>
+      <button type="button" className="button button-primary" disabled={!region || region.w < minimumWidth} onClick={apply}>{t('Utiliser cette zone')}</button>
       {error && <span className="form-error" role="alert">{error}</span>}
     </div>
   </section>;

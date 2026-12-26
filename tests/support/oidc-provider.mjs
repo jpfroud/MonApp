@@ -6,7 +6,7 @@ const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url
 const challengeFor = (value) => createHash('sha256').update(value).digest('base64url');
 
 export function createOidcTestProvider({
-  issuer, clientId, clientSecret, redirectUri, subject = 'monapp-loopback-subject', metadataChanges = {},
+  issuer, clientId, clientSecret, redirectUri, subject = 'canevif-loopback-subject', metadataChanges = {}, loginScope = 'openid', identity,
 }) {
   const issuerUrl = new URL(issuer);
   const callbackUrl = new URL(redirectUri);
@@ -31,8 +31,8 @@ export function createOidcTestProvider({
     assert.equal(params.get('response_type'), 'code');
     assert.equal(params.get('response_mode'), 'query');
     assert.equal(params.get('code_challenge_method'), 'S256');
-    assert.equal(params.get('scope'), 'openid');
     const fresh = params.get('max_age') === '0';
+    assert.equal(params.get('scope'), fresh ? 'openid' : loginScope);
     if (fresh) assert.equal(params.get('prompt'), 'login');
     const code = `fixture-code-${++sequence}`;
     codes.set(code, {
@@ -102,7 +102,8 @@ export function createOidcTestProvider({
       try {
         const url = new URL(request.url, issuerUrl);
         if (request.method === 'GET' && url.pathname === new URL(`${issuer}/authorize`).pathname) {
-          const callback = new URL(authorize(url, subject), callbackUrl.origin);
+          const selected = identity?.(url) ?? { subject };
+          const callback = new URL(authorize(url, selected.subject, selected), callbackUrl.origin);
           response.writeHead(303, { Location: callback.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
           response.end();
           return;

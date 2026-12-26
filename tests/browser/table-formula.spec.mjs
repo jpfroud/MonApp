@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test('row formulas preview, publish, and recalculate after moving a numeric source', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -20,6 +20,7 @@ test('row formulas preview, publish, and recalculate after moving a numeric sour
     const url = '/?board=' + board.id + '#object=' + object.id;
     await Promise.all([page.goto(url), reader.goto(url)]);
     await Promise.all([page, reader].map(tab => expect(tab.locator('#connection-status')).toContainText('En direct')));
+    await Promise.all([page, reader].map(tab => showObjectProperties(tab)));
     const properties = tab => tab.getByRole('region', { name: 'Données du tableau', exact: true });
     const owner = properties(page);
     const observer = properties(reader).getByRole('table', { name: 'Cellules du tableau' });
@@ -48,6 +49,7 @@ test('row formulas preview, publish, and recalculate after moving a numeric sour
     await expect(observer.getByText('6', { exact: true })).toBeVisible();
 
     await page.reload();
+    await showObjectProperties(page);
     await expect(cell('B2')).toHaveValue('4');
     await expect(cell('C2')).toHaveValue('6');
     await expect(cell('C2')).not.toBeEditable();

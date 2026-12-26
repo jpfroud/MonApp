@@ -38,7 +38,7 @@ async function fixture(t) {
   async function call(path, { actor = owner, pin = actor?.id, token, method = 'GET', body, status = 200, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { ...(actor && { Cookie: actor.cookie, Origin: app.url }), ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { ...(actor && { Cookie: actor.cookie, Origin: app.url }), ...(pin && { 'X-Canevif-Account': pin }),
         ...(token !== undefined && { Authorization: 'Bearer ' + token }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
@@ -47,7 +47,7 @@ async function fixture(t) {
     assert.equal(response.headers.get('cache-control'), 'no-store');
     if (code) assert.equal(data.code, code);
     if (status === 401 && path.startsWith('/api/v1/')) {
-      assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="MonApp"');
+      assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="Canevif"');
     }
     return data;
   }
@@ -92,7 +92,7 @@ test('only the pinned owner manages read grants and each lifecycle invalidates t
   assert.deepEqual(await f.call(management), { grants: [] });
 
   const short = await f.issue(board.id, { body: { ...grantInput, label: '  Suivi hebdomadaire  ' } });
-  assert.match(short.token, /^monapp_read_[a-zA-Z0-9_-]{43}$/u);
+  assert.match(short.token, /^canevif_read_[a-zA-Z0-9_-]{43}$/u);
   assert.deepEqual(short.grant, { id: short.grant.id, label: 'Suivi hebdomadaire',
     createdAt: new Date(f.now()).toISOString(), expiresAt: new Date(f.now() + hour).toISOString() });
   assert.deepEqual(await f.call(management), { grants: [short.grant] });
@@ -134,6 +134,14 @@ test('only the pinned owner manages read grants and each lifecycle invalidates t
   await f.read(beforeArchive.token, '/boards', invalidGrant);
   await f.call('/api/auth/logout', { actor: f.member, method: 'POST' });
   await f.issue(board.id, { actor: f.member, status: 401, code: 'unauthorized' });
+});
+
+test('a token reads four hundred times a minute, not at the pace given to a room of guests', { timeout: 18_000 }, async t => {
+  const f = await fixture(t);
+  const board = await f.create('Suivi');
+  const { token } = await f.issue(board.id);
+  for (let read = 0; read < 400; read += 40) await Promise.all(Array.from({ length: 40 }, () => f.read(token)));
+  await f.read(token, '/boards', { status: 429 });
 });
 
 test('delegated item pages keep their creation watermark and expose only portable metadata', { timeout: 18_000 }, async t => {
@@ -237,6 +245,10 @@ test('restricted classification forbids delegation by the owner and invalidates 
 
   const before = await f.issue(board.id);
   assert.equal((await f.read(before.token, readPath(board.id))).board.id, board.id);
+  // Un jeton de lecture n’ouvre que l’API de lecture : ni la miniature, ni l’administration de l’espace.
+  for (const closed of [path + '/preview', organizationPath + '/overview', organizationPath + '/members?details=1']) {
+    await f.call(closed, { actor: null, pin: f.owner.id, token: before.token, status: 401, code: 'unauthorized' });
+  }
   await assign(restricted.id);
   assert.deepEqual(await f.call(grantPath(board.id)), { grants: [] });
   await f.issue(board.id, { status: 403, code: 'board_read_grant_restricted' });

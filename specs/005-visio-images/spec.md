@@ -4,7 +4,7 @@
 - **Créée le** 3 décembre 2026
 - **État** Spécification de l’incrément
 
-MonApp importe déjà les pages de premier plan et les formes, textes et liaisons qu’il sait représenter depuis un fichier local `.vsdx`. Sur la base `2e3aeff`, les éléments visuels reconnus par l’import Visio sont des éléments de type boîte ou ligne. Une image réellement embarquée dans une page reste absente du tableau de destination.
+Canevif importe déjà les pages de premier plan et les formes, textes et liaisons qu’il sait représenter depuis un fichier local `.vsdx`. Sur la base `2e3aeff`, les éléments visuels reconnus par l’import Visio sont des éléments de type boîte ou ligne. Une image réellement embarquée dans une page reste absente du tableau de destination.
 
 Le parcours de référence documenté par Miro passe également par un fichier `.vsdx` et inclut le transfert des images. Lucid documente l’export dans ce format pour ses offres Individual, Team et Enterprise. La recette de cet incrément utilise deux archives synthétiques du dépôt. La compatibilité avec un export Lucidchart authentique reste à vérifier. [Aide Miro](https://help.miro.com/hc/en-us/articles/11840840023058-Import-Lucidchart-diagrams-to-Miro) · [Aide Lucid](https://help.lucid.co/hc/en-us/articles/16324571257492-Export-or-print-a-Lucid-document)
 

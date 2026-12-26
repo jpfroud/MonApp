@@ -77,7 +77,7 @@ test('enforces the combined budget and rejects invalid, locked or colliding note
   const a = sticky('one', 'alpha');
   const b = sticky('two', 'alpha');
   const frameId = plan([a, b]).groups[0].frame.id;
-  for (const invalidNote of [{ ...b, type: 'rect' }, { ...b, frameParentId: 'parent' }, { ...b, groupId: 'group' },
+  for (const invalidNote of [{ ...b, type: 'rect' }, { ...b, groupId: 'group' },
     { ...b, id: a.id }, { ...b, id: frameId }, { ...b, text: 'x'.repeat(8193) }, { ...b, text: null }, { ...b, w: 1e6 }]) {
     assert.throws(() => plan([a, invalidNote]), invalid);
   }

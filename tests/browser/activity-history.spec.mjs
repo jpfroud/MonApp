@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -20,7 +20,7 @@ async function snapshot(page, path) {
 }
 
 async function command(page, path, accountId, data) {
-  const response = await page.request.post(path, { headers: { 'X-MonApp-Account': accountId }, data });
+  const response = await page.request.post(path, { headers: { 'X-Canevif-Account': accountId }, data });
   expect(response.status()).toBe(200);
   return (await response.json()).activity;
 }
@@ -30,7 +30,7 @@ function observeHistoryReads(page, prefix) {
   page.on('request', request => {
     const url = new URL(request.url());
     if (request.method() === 'GET' && url.pathname.startsWith(`${prefix}/`)) {
-      observed.push({ path: url.pathname, query: url.search, account: request.headers()['x-monapp-account'] });
+      observed.push({ path: url.pathname, query: url.search, account: request.headers()['x-canevif-account'] });
     }
   });
   return observed;
@@ -93,7 +93,7 @@ test('closed activity history keeps an older publication recoverable and revokes
     await page.route(url => url.pathname === oldPath, async route => {
       const request = route.request();
       if (request.method() !== 'POST') return route.fallback();
-      attempts.push({ payload: request.postDataJSON(), account: request.headers()['x-monapp-account'] });
+      attempts.push({ payload: request.postDataJSON(), account: request.headers()['x-canevif-account'] });
       if (attempts.length > 1) return route.continue();
       const committed = await route.fetch();
       commitStatus = committed.status();
@@ -105,7 +105,7 @@ test('closed activity history keeps an older publication recoverable and revokes
     const readerReads = observeHistoryReads(reader, activityPath);
     await Promise.all([page.goto(`/?board=${boardId}`), reader.goto(`/?atelier=${boardId}`)]);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Atelier').click();
+    await openFacilitation(page, 'Activités');
     await expect(reader.getByRole('heading', { name: 'Participer à l’atelier', exact: true })).toBeVisible();
     const ownerPanel = activities(page);
     const readerPanel = activities(reader);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test as base } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const titleField = editor => editor.getByRole('textbox', { name: 'Titre du document', exact: true });
@@ -12,7 +12,7 @@ const conflict = editor => editor.getByText('Le document a changé sur le tablea
 
 async function openDocument(page) {
   await page.bringToFront();
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await button(properties, 'Modifier le document').click();
   const editor = page.getByRole('dialog', { name: 'Document', exact: true });
   await expect(titleField(editor)).toBeFocused();

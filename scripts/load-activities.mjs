@@ -9,7 +9,7 @@ import { account, request, temporaryDatabase } from '../tests/product/support.mj
 
 const { values } = parseArgs({ options: {
   clients: { type: 'string', default: '120' },
-  report: { type: 'string', default: `.local/recette-charge-activites-${randomUUID().slice(0, 8)}.json` },
+  report: { type: 'string', default: `.local/essai-charge-activites-${randomUUID().slice(0, 8)}.json` },
 } });
 const clients = Number(values.clients);
 if (!Number.isSafeInteger(clients) || clients < 2 || clients > 300) throw new Error('Le nombre de clients doit être un entier de 2 à 300.');
@@ -25,14 +25,14 @@ function within(promise, label, milliseconds = 15_000) {
 }
 
 async function isolatedServer(dbPath) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^MONAPP_/iu.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^CANEVIF_/iu.test(key)));
   const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath }, env });
   const exited = once(worker, 'exit').then(([code]) => code);
   void exited.catch(() => {});
   try {
     const [url] = await within(Promise.race([once(worker, 'message'), exited.then(code => {
       throw new Error(`Fin du serveur avant écoute (${code}).`);
-    })]), 'le serveur de recette');
+    })]), 'le serveur d’essai');
     assert.match(url, /^http:\/\/127\.0\.0\.1:[1-9]\d*$/u);
     return {
       url,
@@ -46,9 +46,9 @@ async function isolatedServer(dbPath) {
 }
 
 async function fixture(url) {
-  const owner = await account(url, 'Responsable de la recette');
+  const owner = await account(url, 'Responsable de l’essai');
   const created = await request(url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Charge activités' } });
-  assert.equal(created.status, 201, 'Création du tableau de recette.');
+  assert.equal(created.status, 201, 'Création du tableau d’essai.');
   const path = `/api/boards/${created.data.board.id}`;
   const actors = [owner];
   const roles = { owner: 1, editor: 0, commenter: 0, viewer: 0 };
@@ -58,7 +58,7 @@ async function fixture(url) {
     for (const actor of accounts) {
       const role = attendeeRoles[(actors.length - 1) % attendeeRoles.length];
       const grant = await request(url, `${path}/share`, { cookie: owner.cookie, method: 'POST', body: { email: actor.email, role } });
-      assert.equal(grant.status, 200, 'Autorisation du participant de recette.');
+      assert.equal(grant.status, 200, 'Autorisation du participant d’essai.');
       actors.push(actor);
       roles[role]++;
     }
@@ -111,7 +111,7 @@ try {
     const started = performance.now();
     const response = await fetch(service.url + endpoint, {
       method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(15_000),
-      headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...(body && { 'Content-Type': 'application/json' }) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await response.json();
@@ -122,7 +122,7 @@ try {
   }
 
   const settings = { minLabel: 'Faible', maxLabel: 'Fort', steps: 5 };
-  const start = { action: 'start', id: randomUUID(), kind: 'scale', prompt: 'Échelle de recette', settings };
+  const start = { action: 'start', id: randomUUID(), kind: 'scale', prompt: 'Échelle d’essai', settings };
   const [{ activity: opened }] = await runPhase(report, 'start', [owner], actor => makeRequest(actor, start));
   const openState = { id: start.id, prompt: start.prompt, settings, active: true, openedAt: opened.openedAt, closedAt: null };
   assert.ok(Number.isSafeInteger(opened.openedAt) && opened.openedAt > 0);

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { createBoardVersionCaptureExecutor, createBoardVersionReader } from '../../server/board-version-capture.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { createStore } from '../../server/store.mjs';
 import { request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -23,7 +23,7 @@ async function fixture(t) {
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     store.replaceSession(null, tokenHash, account.id, Date.now(), Date.now() + 60_000);
-    return { ...account, tokenHash, cookie: `monapp_session=${token}` };
+    return { ...account, tokenHash, cookie: `canevif_session=${token}` };
   }
   const owner = user('Propriétaire en cours de capture');
   function create(objects = [], options) {
@@ -77,6 +77,31 @@ test('named capture reads the scene and sidecars from one WAL snapshot and prese
     const restored = f.store.versions.restore(id, f.owner.id, version.id);
     assert.deepEqual(f.store.snapshot(restored.id, f.owner.id).objects, [first, second]);
     assert.deepEqual(f.store.timelineMilestones.read(restored.id, f.owner.id).milestones, [milestone]);
+  } finally { await executor.close(); }
+});
+
+test('a delayed named capture routes a shape format by the frozen scene after the live shape is removed', async t => {
+  const f = await fixture(t);
+  const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: 0, y: 0, w: 70, h: 40 };
+  const textFormats = [{ objectId: shape.id, format: { version: 1, label: { basis: shape.text,
+    runs: [{ start: 0, end: 6, bold: true }] } } }];
+  const { id } = f.store.importBoard(f.owner.id, 'Capture de forme', [shape], { shapeLabels: true, textFormats }, undefined,
+    { kind: 'member', accountId: f.owner.id, accountPins: [f.owner.id], sessionHash: f.owner.tokenHash });
+  const { anchor, byteBudget } = f.prepare(id);
+  const executor = createBoardVersionCaptureExecutor(f.database.path);
+  try {
+    const capture = await executor.capture(id, anchor, { byteBudget });
+    const deleted = f.store.applyOperation(id, f.owner.id, { id: randomUUID(), kind: 'delete', objectId: shape.id }, anchor.draftScope);
+    assert.ok(deleted.revision > capture.revision);
+    const version = f.commit(id, anchor, capture);
+    const preview = f.store.versions.preview(id, f.owner.id, version.id, undefined, { textFormats: true, shapeLabels: true });
+    assert.deepEqual(preview.objects, [shape]);
+    assert.deepEqual(preview.textFormats, textFormats);
+    const db = new DatabaseSync(f.database.path, { readOnly: true });
+    try {
+      assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_rich_text WHERE version_id = ?').get(version.id).count, 0);
+      assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_shape_rich_text WHERE version_id = ?').get(version.id).count, 1);
+    } finally { db.close(); }
   } finally { await executor.close(); }
 });
 
@@ -176,7 +201,7 @@ test('a warmed reader uses one worker without keeping SQLite open between reques
   };
   try {
     const owner = store.createUser('Propriétaire de recette', `${randomUUID()}@example.test`, 'inutilisable-fixture');
-    const id = store.importBoard(owner.id, 'Tableau du lecteur préchargé', [frame('Cadre stable', 0)]).id;
+    const id = store.importBoard(owner.id, 'Tableau du lecteur préchargé', [frame('Zone stable', 0)]).id;
     const sessionHash = randomBytes(32).toString('hex');
     const time = Date.now();
     store.replaceSession(null, sessionHash, owner.id, time, time + 60_000);
@@ -204,7 +229,7 @@ test('a warmed reader uses one worker without keeping SQLite open between reques
 test('HTTP disconnect and server shutdown cancel a running version reader before it can commit', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
   const id = f.create([frame('Capture interrompue', 0)]);
-  const app = createMonAppServer({ dbPath: f.database.path, staticDir: null });
+  const app = createCanevifServer({ dbPath: f.database.path, staticDir: null });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;

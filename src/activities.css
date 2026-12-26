@@ -168,6 +168,7 @@
 }
 
 .activity-matrix-scroll {
+  position: relative;
   overflow-x: auto;
   min-width: 0;
   border: 1px solid var(--border, #dce3eb);

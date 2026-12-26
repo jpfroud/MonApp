@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const guides = view => view.getByRole('checkbox', { name: 'Aligner sur les autres objets', exact: true });
 
 async function appearance(page) {
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await page.getByRole('button', { name: 'Apparence du tableau', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await expect(guides(dialog)).toBeVisible();
@@ -54,9 +55,8 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await page.goto(`/?board=${board.id}`);
   await ready();
   const initial = await appearance(page);
-  await expect(guides(initial)).not.toBeChecked();
+  await expect(guides(initial)).toBeChecked();
   await expect(initial.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true })).not.toBeChecked();
-  await guides(initial).check();
   await initial.getByRole('button', { name: 'Fermer', exact: true }).click();
   await page.getByRole('button', { name: 'Sélection (V)', exact: true }).click();
 
@@ -87,6 +87,22 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
   await expect.poll(snapshot).toEqual(withMove(0, 4));
 
+  // Change the modifier at rest after the final pointermove.
+  try {
+    await dragGroup(() => page.keyboard.down('Control'));
+  } finally { await page.keyboard.up('Control'); }
+  await expect.poll(snapshot).toEqual(withMove(rawDx, 6));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(snapshot).toEqual(withMove(0, 8));
+
+  await page.keyboard.down('Meta');
+  try {
+    await dragGroup(() => page.keyboard.up('Meta'));
+  } finally { await page.keyboard.up('Meta'); }
+  await expect.poll(snapshot).toEqual(withMove(rawDx + 3, 10));
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(snapshot).toEqual(withMove(0, 12));
+
   await page.reload();
   await ready();
   const restored = await appearance(page);
@@ -94,6 +110,6 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await guides(restored).uncheck();
   await restored.getByRole('button', { name: 'Fermer', exact: true }).click();
   await dragGroup();
-  await expect.poll(snapshot).toEqual(withMove(rawDx, 6));
+  await expect.poll(snapshot).toEqual(withMove(rawDx, 14));
   await expect(canvas).not.toHaveAttribute('data-drew-alignment-guide', 'true');
 });

@@ -1,0 +1,19 @@
+[
+  {"id": "CVE-2026-154195", "composant": "cryptsetup", "version": "2.8.8-1.el10", "corrige": null},
+  {"id": "CVE-2026-154197", "composant": "cryptsetup", "version": "2.8.8-1.el10", "corrige": null},
+  {"id": "CVE-2026-143951", "composant": "dbus", "version": "1.14.10-6.el10", "corrige": "1.14.10-6.el10_3.1"},
+  {"id": "CVE-2026-76641", "composant": "expat", "version": "2.7.3-4.el10", "corrige": null},
+  {"id": "CVE-2026-137717", "composant": "krb5", "version": "1.22.3-1.el10", "corrige": null},
+  {"id": "CVE-2026-144713", "composant": "krb5", "version": "1.22.3-1.el10", "corrige": null},
+  {"id": "CVE-2026-144715", "composant": "krb5", "version": "1.22.3-1.el10", "corrige": null},
+  {"id": "CVE-2026-4878", "composant": "libcap", "version": "2.69-7.el10", "corrige": "2.69-7.el10_2.1"},
+  {"id": "CVE-2026-103111", "composant": "pcre2", "version": "10.44-1.4.el10", "corrige": "10.44-1.5.el10_2"},
+  {"id": "CVE-2026-86145", "composant": "pcre2", "version": "10.44-1.4.el10", "corrige": "10.44-1.5.el10_2"},
+  {"id": "CVE-2026-89161", "composant": "pcre2", "version": "10.44-1.4.el10", "corrige": "10.44-1.5.el10_2"},
+  {"id": "CVE-2026-136440", "composant": "python-pip", "version": "23.3.2-11.el10", "corrige": null},
+  {"id": "CVE-2026-144304", "composant": "python-pip", "version": "23.3.2-11.el10", "corrige": null},
+  {"id": "CVE-2026-154739", "composant": "sqlite", "version": "3.46.1-7.el10", "corrige": "3.46.1-8.el10_3"},
+  {"id": "CVE-2026-154740", "composant": "sqlite", "version": "3.46.1-7.el10", "corrige": "3.46.1-8.el10_3"},
+  {"id": "CVE-2026-154491", "composant": "vim", "version": "9.1.083-26.el10", "corrige": null},
+  {"id": "CVE-2026-124851", "composant": "zstd", "version": "1.5.5-9.el10", "corrige": "1.5.5-9.el10_3.1"}
+]

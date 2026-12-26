@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Bloc de code', exact: true });
@@ -14,7 +14,7 @@ async function openBoard(view, boardId, objectId) {
 }
 
 async function openFromProperties(view, label = 'Modifier le code') {
-  await button(view.getByRole('complementary', { name: 'Propriétés', exact: true }), label).click();
+  await button(await showObjectProperties(view), label).click();
   const dialog = dialogFor(view);
   await expect(code(dialog)).toBeFocused();
   return dialog;
@@ -28,6 +28,7 @@ async function snapshot(view, boardId) {
 
 async function download(view, exportLabel) {
   await button(view, 'Options du tableau').click();
+  await openExport(view, exportLabel);
   const [file] = await Promise.all([view.waitForEvent('download'), button(view, exportLabel).click()]);
   return readFile(await file.path(), 'utf8');
 }
@@ -42,8 +43,8 @@ test('a code block preserves literal source through keyboard edits, undo and por
     await openBoard(page, boardId);
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Bloc de code');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Bloc de code');
     await button(palette, 'Bloc de code').click();
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, openBoardSearch } from './support.mjs';
 
 const label = 'Importer un organigramme CSV';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -32,11 +32,13 @@ test('a CSV organigram publishes native relations in a single undoable edit', as
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
-    await button(reader, 'Fermer les options').click();
+    await reader.keyboard.press('Escape');
 
     const options = button(page, 'Options du tableau');
     await options.press('Enter');
+    await showBoardOptionsGroup(page, 'Insérer et importer', 'keyboard');
     await button(page, label).press('Enter');
     const dialog = page.getByRole('dialog', { name: label, exact: true });
     const source = dialog.getByRole('textbox', { name: 'Contenu CSV', exact: true });
@@ -97,8 +99,10 @@ test('a CSV organigram publishes native relations in a single undoable edit', as
     const restoredAnalyst = checkObjects(restored.objects);
     expect(restoredAnalyst.id).not.toBe(originalAnalyst.id);
 
-    const plan = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
+    await openBoardSearch(page);
     await plan(page).getByRole('button', { name: /^Lina/u }).click();
+    await showObjectProperties(page);
     const x = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     const nextX = restoredAnalyst.x + 96;
     await x.fill(String(nextX));

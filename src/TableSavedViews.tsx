@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { tableViewLimit, tableViewName, tableViewNameLimit, type SavedTableView } from './table-saved-view';
 import { openTableViewStorage, type TableViewContext, type TableViewItem, type TableViewScope, type TableViewStorage } from './table-saved-view-storage';
+import { locale, t } from './i18n/text.ts';
 
 type Props = {
   scope: TableViewScope;
@@ -64,7 +65,7 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
       const sameLane = displayed.current?.mode === storage.mode && displayed.current.keyId === storage.keyId;
       if (!loading && !sameLane) {
         hideViews();
-        throw new Error('La protection des vues a changé.');
+        throw new Error(t('La protection des vues a changé.'));
       }
       if (loading && displayed.current && !sameLane) hideViews();
       const assertCurrent = () => { previous?.assertCurrent(); storage.assertCurrent(); };
@@ -79,7 +80,7 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
           const { signal, assertCurrent } = storage;
           const expire = () => {
             hideViews();
-            setFeedback({ error: true, message: 'La preuve d’accès aux vues a expiré. Réessayez.' });
+            setFeedback({ error: true, message: t('La preuve d’accès aux vues a expiré. Réessayez.') });
           };
           displayLease.current = { signal, assertCurrent, release: () => {
             signal.removeEventListener('abort', expire);
@@ -91,7 +92,7 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
       }
     } catch {
       if (!controller.signal.aborted && localKeyMode === 'board' && displayed.current) hideViews();
-      if (!access.aborted) setFeedback({ error: true, message: 'Les vues sur cet appareil sont indisponibles. Réessayez.' });
+      if (!access.aborted) setFeedback({ error: true, message: t('Les vues sur cet appareil sont indisponibles. Réessayez.') });
     } finally {
       current.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -110,14 +111,14 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
     event.preventDefault();
     if (!label || !saveReady || !views || views.length >= tableViewLimit) return;
     void run(async (storage, assertCurrent) => {
-      if (views.some(view => !view.unreadable && view.name.localeCompare(label, 'fr', { sensitivity: 'accent' }) === 0)) {
-        setFeedback({ error: true, message: 'Une vue porte déjà ce nom.' });
+      if (views.some(view => !view.unreadable && view.name.localeCompare(label, locale, { sensitivity: 'accent' }) === 0)) {
+        setFeedback({ error: true, message: t('Une vue porte déjà ce nom.') });
         return;
       }
       const view = await capture(label);
       assertCurrent();
       if (!view) {
-        setFeedback({ error: true, message: 'Complétez les filtres avant d’enregistrer la vue.' });
+        setFeedback({ error: true, message: t('Complétez les filtres avant d’enregistrer la vue.') });
         return;
       }
       const saved = await storage.save(view);
@@ -125,26 +126,26 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
       if (!saved) {
         await reload(storage);
         storage.assertCurrent();
-        setFeedback({ error: true, message: 'La grille accepte huit vues sur cet appareil.' });
+        setFeedback({ error: true, message: t('La grille accepte huit vues sur cet appareil.') });
         return;
       }
-      setViews(currentViews => [...(currentViews ?? []), saved].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+      setViews(currentViews => [...(currentViews ?? []), saved].sort((a, b) => a.name.localeCompare(b.name, locale)));
       setSelectedId(saved.id);
       setName('');
-      setFeedback({ message: 'Vue enregistrée.' });
+      setFeedback({ message: t('Vue enregistrée.') });
     });
   }
 
   return <details className="table-editor-columns table-saved-views" onToggle={event => {
     if (event.currentTarget.open) void run(reload, true);
   }}>
-    <summary>Vues sur cet appareil</summary>
+    <summary>{t('Vues sur cet appareil')}</summary>
     <div className="table-editor-column-settings">
-      <p>Retrouvez votre présentation et ses réglages de grille, de Kanban ou de chronologie sur cet appareil.</p>
+      <p>{t('Retrouvez votre présentation et ses réglages de grille, de Kanban ou de chronologie sur cet appareil.')}</p>
       <div className="table-editor-view">
-        <label>Vue enregistrée
+        <label>{t('Vue enregistrée')}
           <select value={selectedId} disabled={busy || !views?.length} onChange={event => setSelectedId(event.currentTarget.value)}>
-            <option value="">Choisir une vue</option>
+            <option value="">{t('Choisir une vue')}</option>
             {views?.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}
           </select>
         </label>
@@ -155,35 +156,35 @@ export default function TableSavedViews({ scope, protectAccess, localKeyMode, re
             const applied = await project(selected, assertCurrent);
             if (applied) appliedBoardView.current = localKeyMode === 'board';
             assertCurrent();
-            setFeedback(applied ? { message: 'Vue appliquée.' } : {
-              error: true, message: 'Les colonnes de cette vue ont changé. Choisissez une autre vue ou enregistrez la vue actuelle.',
+            setFeedback(applied ? { message: t('Vue appliquée.') } : {
+              error: true, message: t('Les colonnes de cette vue ont changé. Choisissez une autre vue ou enregistrez la vue actuelle.'),
             });
           });
-        }}>Appliquer la vue</button>
+        }}>{t('Appliquer la vue')}</button>
         <button className="text-button" type="button" disabled={busy || !selected} onClick={() => {
           if (selected) void run(async storage => {
             await storage.remove(selected.id);
             storage.assertCurrent();
             setViews(currentViews => currentViews?.filter(view => view.id !== selected.id));
             setSelectedId('');
-            setFeedback({ message: 'Vue supprimée.' });
+            setFeedback({ message: t('Vue supprimée.') });
           });
-        }}>Supprimer la vue</button>
+        }}>{t('Supprimer la vue')}</button>
       </div>
       <form className="table-editor-view table-saved-views-form" onSubmit={save}>
-        <label>Nom de la nouvelle vue
+        <label>{t('Nom de la nouvelle vue')}
           <input value={name} maxLength={tableViewNameLimit} disabled={busy || !saveReady || !views || views.length >= tableViewLimit}
             onChange={event => setName(event.currentTarget.value)}/>
         </label>
         <button className="button button-secondary" type="submit"
-          disabled={busy || !label || !saveReady || !views || views.length >= tableViewLimit}>Enregistrer la vue actuelle</button>
+          disabled={busy || !label || !saveReady || !views || views.length >= tableViewLimit}>{t('Enregistrer la vue actuelle')}</button>
       </form>
-      {views?.length === tableViewLimit && <p>La grille accepte huit vues sur cet appareil.</p>}
-      {selected?.unreadable && <p>Cette vue est illisible. Vous pouvez la supprimer.</p>}
-      {!ready && <p>Enregistrez ou annulez les changements de colonnes pour utiliser une vue.</p>}
-      {!views && feedback?.error && <button type="button" className="text-button" disabled={busy} onClick={() => void run(reload, true)}>Réessayer</button>}
+      {views?.length === tableViewLimit && <p>{t('La grille accepte huit vues sur cet appareil.')}</p>}
+      {selected?.unreadable && <p>{t('Cette vue est illisible. Vous pouvez la supprimer.')}</p>}
+      {!ready && <p>{t('Enregistrez ou annulez les changements de colonnes pour utiliser une vue.')}</p>}
+      {!views && feedback?.error && <button type="button" className="text-button" disabled={busy} onClick={() => void run(reload, true)}>{t('Réessayer')}</button>}
       {feedback?.error ? <p className="form-error" role="alert">{feedback.message}</p>
-        : <p className="table-editor-status" role="status">{busy ? 'Préparation des vues…' : feedback?.message ?? ''}</p>}
+        : <p className="table-editor-status" role="status">{busy ? t('Préparation des vues…') : feedback?.message ?? ''}</p>}
     </div>
   </details>;
 }

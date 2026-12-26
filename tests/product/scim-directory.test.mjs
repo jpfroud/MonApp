@@ -102,7 +102,8 @@ test('SCIM provisions a new account, scopes lookups and rejects identity adoptio
   assert.throws(() => scim.create({ ...another, id: 'collision', oidcIssuer: issuer }, account('duplicate@example.invalid', 'Subject-Case')), conflict);
   assert.equal(db.prepare('SELECT 1 FROM users WHERE email = ?').get('duplicate@example.invalid'), undefined);
 
-  assert.deepEqual(scim.list(directory, { ...take, count: 1, startIndex: 2 }), { totalResults: 2, rows: [z] });
+  assert.deepEqual(scim.list(directory, { ...take, count: 1, startIndex: 2 }),
+    { totalResults: 2, rows: [[a, z].sort((left, right) => left.id < right.id ? -1 : 1)[1]] });
   assert.deepEqual(scim.list(directory, { ...take, count: 0 }), { totalResults: 2, rows: [] });
   assert.deepEqual(scim.list(directory, { ...take, filter: { attribute: 'externalId', value: 'subject-case' } }), { totalResults: 1, rows: [a] });
   assert.deepEqual(scim.list(another, { ...take, filter: { attribute: 'userName', value: 'zeta@example.invalid' } }), { totalResults: 0, rows: [] });
@@ -168,4 +169,17 @@ test('SCIM suspension revokes credentials without removing ownership, then renew
     'scim.user.created', 'scim.user.name_changed', 'scim.user.suspended', 'scim.user.reactivated',
   ]);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('importing thousands of accounts never pushes a suspension out of the directory audit', t => {
+  const { db, scim } = fixture(t);
+  const person = scim.create(directory, account('partie@example.invalid', 'Partie'));
+  scim.patch(directory, person.id, { active: false });
+  const fill = db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 20000)
+    INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) SELECT ?, ?, 'scim.user.created', '2026-01-01' FROM rows`);
+  fill.run(directory.id, person.id);
+  for (let index = 0; index < 100; index++) scim.create(directory, account(`import-${index}@example.invalid`, `Import-${index}`));
+  const count = type => db.prepare('SELECT count(*) AS count FROM scim_directory_audit WHERE type = ?').get(type).count;
+  assert.equal(count('scim.user.suspended'), 1);
+  assert.ok(count('scim.user.created') >= 10_000 && count('scim.user.created') <= 10_100);
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { blankBoardChart, boardChartCsv, boardChartLimits, boardChartText, decodeBoardChart, encodeBoardChart, parseChartNumber } from '../../server/board-chart.mjs';
 import { parseTableCsv } from '../../src/table.ts';
 
-const prefix = 'monapp-chart/1\n';
+const prefix = 'canevif/chart\n';
 
 test('chart drafts normalize UTF-16 text line breaks and encode ordered keys and finite numbers exactly', () => {
   const draft = { rows: [{ value: -0, label: ' Premier\r\nsemestre 🤝 ' }, { value: -2.125, label: 'Second semestre' }],
@@ -21,7 +21,7 @@ test('chart drafts normalize UTF-16 text line breaks and encode ordered keys and
     null, {}, literal + '\n', prefix + ' ' + JSON.stringify(chart), prefix + JSON.stringify(draft),
     literal.replace('"value":0', '"value":-0'), literal.replace('"value":0', '"value":0.0'),
     literal.replace('"value":0', '"value":1e-6'), literal.replace('"kind":"line"', '"kind":"line","kind":"line"'),
-    literal.replace('"line"', '"scatter"'), literal.replace('monapp-chart/1', 'monapp-chart/2'),
+    literal.replace('"line"', '"scatter"'), literal.replace('canevif/chart', 'canevif-chart/2'),
     prefix + ' '.repeat(boardChartLimits.encoded),
   ]) assert.equal(decodeBoardChart(malformed), null);
 });

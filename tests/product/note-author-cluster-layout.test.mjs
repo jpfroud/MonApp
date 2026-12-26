@@ -84,7 +84,8 @@ test('rejects colliding ids, non-root notes, invalid attribution and unrepresent
   const b = sticky('two');
   const missing = new Map();
   const collision = plan([a, b], missing).groups[0].frame.id;
-  for (const candidate of [{ ...b, type: 'rect' }, { ...b, groupId: 'other-group' }, { ...b, frameParentId: 'other-frame' },
+  assert.deepEqual(plan([a, { ...b, frameParentId: 'zone' }], missing).notes.map(note => note.before.parentId), [null, 'zone']);
+  for (const candidate of [{ ...b, type: 'rect' }, { ...b, groupId: 'other-group' },
     { ...b, id: a.id }, { ...b, id: collision }, { ...b, w: 1e6 }]) {
     assert.throws(() => plan([a, candidate], missing), invalid);
   }

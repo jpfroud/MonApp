@@ -1,0 +1,10 @@
+export type AttachmentKind = 'pdf' | 'image' | 'word' | 'sheet' | 'slides' | 'text' | 'archive' | 'audio' | 'video';
+export type AttachmentFormat = { mediaType: string; kind: AttachmentKind; label: string };
+export const attachmentKinds: readonly AttachmentKind[];
+export const attachmentNameLimit: number;
+export const attachmentAccept: string;
+export function attachmentExtension(name: string): string;
+export function attachmentFormat(name: string): AttachmentFormat | undefined;
+export function attachmentFormatOf(mediaType: string): AttachmentFormat | undefined;
+export function refusedAttachmentName(name: string): object | undefined;
+export function tidyAttachmentName(input: string): string;

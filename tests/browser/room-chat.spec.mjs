@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardMenu, registerByApi, openExport } from './support.mjs';
 
 const headingName = 'Discussion du tableau';
 const composer = view => view.getByRole('textbox', { name: 'Message', exact: true });
@@ -11,7 +11,7 @@ async function accountHeader(view) {
   const response = await view.request.get('/api/auth/me');
   expect(response.status()).toBe(200);
   const { user } = await response.json();
-  return { 'X-MonApp-Account': user.id };
+  return { 'X-Canevif-Account': user.id };
 }
 
 async function openBoard(view, id) {
@@ -21,7 +21,7 @@ async function openBoard(view, id) {
 
 async function openDiscussion(view) {
   const heading = view.getByRole('heading', { name: headingName, exact: true });
-  if (!(await heading.isVisible())) await view.getByRole('button', { name: headingName, exact: true }).click();
+  if (!(await heading.isVisible())) await (await openBoardMenu(view)).getByRole('button', { name: new RegExp('^' + headingName, 'u') }).click();
   await expect(heading).toBeVisible();
   const log = view.getByRole('log');
   await expect(log).toBeVisible();
@@ -97,6 +97,7 @@ test('board discussion is live, paginated and durable for readers without enteri
     expect(await (await page.request.get(`${board}/history`)).json()).toEqual(historyBefore);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openExport(page, 'Exporter le tableau (JSON)');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);
@@ -106,9 +107,11 @@ test('board discussion is live, paginated and durable for readers without enteri
     expect(archive).not.toContain(seeds[0]);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openBoardMenu(page);
+    await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
     const [duplicateResponse] = await Promise.all([
       page.waitForResponse(response => isPost(response, `${board}/duplicate`)),
-      page.getByRole('button', { name: 'Dupliquer', exact: true }).click(),
+      page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }).getByRole('button', { name: 'Dupliquer', exact: true }).click(),
     ]);
     expect(duplicateResponse.status()).toBe(201);
     const { board: copied } = await duplicateResponse.json();

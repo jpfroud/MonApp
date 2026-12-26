@@ -1,0 +1,503 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Commencer, arrêter, continuer",
+ "description": "Un bilan court : ce que l’équipe commence, arrête et garde, puis trois décisions.",
+ "category": "reviewing",
+ "also": [
+  "agile",
+  "meetings"
+ ],
+ "keywords": "rétrospective rétro bilan amélioration continue équipe",
+ "scene": {
+  "objects": [
+   {
+    "id": "f28b5643-ce7a-5d82-a290-1084de517bf8",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1856,
+    "h": 80,
+    "text": "Commencer, arrêter, continuer",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "551b60ac-6b95-5371-a25d-e0f570322ac8",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1856,
+    "h": 37,
+    "text": "Pensez aux dernières semaines de travail ensemble.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "f3eaaad5-5883-5e27-a2f5-e8829b548c5c",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 0,
+    "y": 0,
+    "w": 44,
+    "h": 44,
+    "text": "1",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "37cf0107-1cad-5e84-a917-2199984f7c46",
+    "type": "text",
+    "x": 56,
+    "y": 6,
+    "w": 541.3333333333334,
+    "h": 58,
+    "text": "Cinq minutes : chacun écrit, une idée par post-it.",
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "d632290d-d6e9-5a40-ad45-de81316e7a28",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 629.3333333333334,
+    "y": 0,
+    "w": 44,
+    "h": 44,
+    "text": "2",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "59417602-082c-5311-a3c0-2d7e57302c5e",
+    "type": "text",
+    "x": 685.3333333333334,
+    "y": 6,
+    "w": 541.3333333333334,
+    "h": 58,
+    "text": "Dix minutes : on lit et on rapproche ce qui se ressemble.",
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "8503d452-78ac-529a-a0e8-96769b14c7d8",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1258.6666666666667,
+    "y": 0,
+    "w": 44,
+    "h": 44,
+    "text": "3",
+    "fill": "#5b7083",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center"
+   },
+   {
+    "id": "a623852d-c94a-5058-af51-796532ee874c",
+    "type": "text",
+    "x": 1314.6666666666667,
+    "y": 6,
+    "w": 541.3333333333334,
+    "h": 31,
+    "text": "Dix minutes : on choisit trois décisions, pas plus.",
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "type": "frame",
+    "x": 0,
+    "y": 157,
+    "w": 592,
+    "h": 400,
+    "text": "Commencer",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "d21e2b02-1f6c-5c80-a8d8-fa85b0d62d60",
+    "type": "sticky",
+    "x": 20,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui nous manque et que l’on peut essayer",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "a01b4874-9fa0-5ac6-a27b-9e745418875c",
+    "type": "sticky",
+    "x": 212,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "b849e728-250f-582b-a41e-aa59796ff3bd",
+    "type": "sticky",
+    "x": 404,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "bdc0936e-9fc9-563f-a4f9-64eda2a6b0d5",
+    "type": "sticky",
+    "x": 20,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "6333659f-47bd-5dc6-a335-9aa8348f9aeb",
+    "type": "sticky",
+    "x": 212,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "f4ad83c7-a3d7-5fbc-a2b1-3897e33a553c",
+    "type": "sticky",
+    "x": 404,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "layer": 1
+   },
+   {
+    "id": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "type": "frame",
+    "x": 632,
+    "y": 157,
+    "w": 592,
+    "h": 400,
+    "text": "Arrêter",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "2721d91e-4bf6-5560-ac3b-8efc65cd08fa",
+    "type": "sticky",
+    "x": 652,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui prend du temps sans rien apporter",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "5a7f2c16-b6d7-563b-a7eb-2c017797cf81",
+    "type": "sticky",
+    "x": 844,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "06fabcbe-6d49-54cf-af3c-1d87f2e42b58",
+    "type": "sticky",
+    "x": 1036,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "2876bf93-1f83-542b-af8f-d8e44d79072b",
+    "type": "sticky",
+    "x": 652,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "83b5258c-3c70-51be-a816-f49ad6424885",
+    "type": "sticky",
+    "x": 844,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "3779567c-0d3a-5cea-a4ca-6b6ce393f7b3",
+    "type": "sticky",
+    "x": 1036,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "layer": 1
+   },
+   {
+    "id": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "type": "frame",
+    "x": 1264,
+    "y": 157,
+    "w": 592,
+    "h": 400,
+    "text": "Continuer",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "1fc79fb3-617a-57ae-a3da-35f5112b975b",
+    "type": "sticky",
+    "x": 1284,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui marche et qu’il faut garder",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "82839874-6e1d-5100-a3c2-77b07af2574e",
+    "type": "sticky",
+    "x": 1476,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "bc255d9d-6d48-505f-a536-46c87a8b2491",
+    "type": "sticky",
+    "x": 1668,
+    "y": 177,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "7e70c4eb-209a-59e0-ac43-6713b330dee8",
+    "type": "sticky",
+    "x": 1284,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "b4bf6958-8bfd-5943-a616-d08ad956a85d",
+    "type": "sticky",
+    "x": 1476,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "9cab600c-e0f6-5451-aad1-339a1fbedca5",
+    "type": "sticky",
+    "x": 1668,
+    "y": 369,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "layer": 1
+   },
+   {
+    "id": "4575b8a1-e6b6-5f3f-a5b0-f512b84948e8",
+    "type": "table",
+    "x": 0,
+    "y": 597,
+    "w": 1856,
+    "h": 272,
+    "text": "canevif/table\n[[\"Ce que nous décidons\",\"Qui s’en charge\",\"On en reparle le\"],[\"Une action, pas une intention\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 1056
+     },
+     {
+      "x": 2304257,
+      "y": 400
+     },
+     {
+      "x": 2304513,
+      "y": 400
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "2ab62737-0ef8-5d07-a2cd-ec3bba0679da",
+    "noteIds": [
+     "d21e2b02-1f6c-5c80-a8d8-fa85b0d62d60",
+     "a01b4874-9fa0-5ac6-a27b-9e745418875c",
+     "b849e728-250f-582b-a41e-aa59796ff3bd",
+     "bdc0936e-9fc9-563f-a4f9-64eda2a6b0d5",
+     "6333659f-47bd-5dc6-a335-9aa8348f9aeb",
+     "f4ad83c7-a3d7-5fbc-a2b1-3897e33a553c"
+    ]
+   },
+   {
+    "objectId": "f3ab7035-e262-5d3a-a2ec-dca0a7f70918",
+    "noteIds": [
+     "2721d91e-4bf6-5560-ac3b-8efc65cd08fa",
+     "5a7f2c16-b6d7-563b-a7eb-2c017797cf81",
+     "06fabcbe-6d49-54cf-af3c-1d87f2e42b58",
+     "2876bf93-1f83-542b-af8f-d8e44d79072b",
+     "83b5258c-3c70-51be-a816-f49ad6424885",
+     "3779567c-0d3a-5cea-a4ca-6b6ce393f7b3"
+    ]
+   },
+   {
+    "objectId": "ddd11788-4db1-520f-a6ae-a26c30657d1b",
+    "noteIds": [
+     "1fc79fb3-617a-57ae-a3da-35f5112b975b",
+     "82839874-6e1d-5100-a3c2-77b07af2574e",
+     "bc255d9d-6d48-505f-a536-46c87a8b2491",
+     "7e70c4eb-209a-59e0-ac43-6713b330dee8",
+     "b4bf6958-8bfd-5943-a616-d08ad956a85d",
+     "9cab600c-e0f6-5451-aad1-339a1fbedca5"
+    ]
+   }
+  ]
+ }
+}

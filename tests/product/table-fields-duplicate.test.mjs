@@ -23,7 +23,7 @@ test('board duplication preserves active table fields with an independent genera
   ]);
   async function call(actor, path, status, method = 'GET', body) {
     const response = await request(app.url, path, {
-      cookie: actor.cookie, method, body, headers: { Origin: app.url, 'X-MonApp-Account': actor.id },
+      cookie: actor.cookie, method, body, headers: { Origin: app.url, 'X-Canevif-Account': actor.id },
     });
     assert.equal(response.status, status, response.data?.code);
     return response.data;

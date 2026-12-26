@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { parseTableText, serializeTableText } from '../../server/table-text.mjs';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { applyTableFormulas, parseTableFormula } from '../../server/table-formula.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const properties = tab => tab.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -45,6 +45,7 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const actor of [page, reader]) {
       await expect(actor.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(actor);
       await expect(properties(actor).getByRole('columnheader', { name: /^B\s*Décimal$/u })).toBeVisible();
     }
     const edit = properties(page);
@@ -71,6 +72,7 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     expect(xmlOf(draft)).not.toMatch(/<f(?:\s|>)/u);
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     await dialog.getByLabel('Classeur Excel', { exact: true }).setInputFiles({
@@ -83,8 +85,11 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     await expect(dialog.getByRole('status')).toHaveText('5 lignes, 5 colonnes.');
     await button(dialog, 'Importer la feuille').click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(async () => (await scene()).revision).toBe(1);
+    // La feuille se pose à côté de la grille, sans entrer dans une cellule ni la changer.
+    await expect.poll(async () => (await scene()).objects.length).toBe(2);
     const { objects } = await scene();
+    const sheet = objects.find(item => item.id !== object.id);
+    expect(sheet.x >= object.x + object.w || sheet.x + sheet.w <= object.x || sheet.y >= object.y + object.h || sheet.y + sheet.h <= object.y).toBe(true);
     expect(objects.find(item => item.id === object.id)).toEqual(object);
     expect(parseTableText(objects.find(item => item.id !== object.id).text)).toEqual([
       rows[0], ['Nord', '15.25', '2032-04-04', '30.5', rows[1][4]],

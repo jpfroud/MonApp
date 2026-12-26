@@ -1,0 +1,28 @@
+{
+ "name": "Swimlane process",
+ "description": "Who does what, in what order, from the request to the reply.",
+ "keywords": "swimlane flowchart procedure steps workflow bpmn diagram",
+ "texts": {
+  "Processus par couloirs": "Swimlane process",
+  "Un couloir par acteur, une action par case. Décrivez ce qui se passe vraiment, puis cherchez les attentes et les allers-retours.": "One lane per actor, one action per box. Describe what really happens, then look for delays and back-and-forth.",
+  "Usager": "Applicant",
+  "Accueil": "Front desk",
+  "Service instructeur": "Case team",
+  "Début": "Start",
+  "Dépose sa demande": "Submits a request",
+  "Vérifie les pièces": "Checks the documents",
+  "Complet ?": "Complete?",
+  "Envoie les pièces manquantes": "Sends missing documents",
+  "Étudie le dossier": "Reviews the case",
+  "Prend la décision": "Makes the decision",
+  "Prépare la réponse": "Prepares the reply",
+  "Reçoit la réponse": "Receives the reply",
+  "Fin": "End",
+  "Non": "No",
+  "Oui": "Yes",
+  "Ce que nous pourrions simplifier": "What we could simplify",
+  "Une attente trop longue": "A wait that is too long",
+  "Une étape en double": "A duplicated step",
+  "Une pièce déjà connue": "A document we already have"
+ }
+}

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -10,7 +11,7 @@ const publicationTitle = 'Confirmer la publication';
 const fileName = 'Compte rendu — atelier.txt';
 const fileBytes = Buffer.from('Synthèse de l’atelier de recette.\n', 'utf8');
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -22,15 +23,16 @@ async function openBoard(page, boardId) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
-async function openBoardDialog(page, name) {
+async function openBoardDialog(page, name, group = 'Insérer et importer') {
   await button(page, 'Options du tableau').click();
-  await button(page, name).click();
+  const options = await showBoardOptionsGroup(page, group);
+  await button(options, name).click();
   const dialog = page.getByRole('dialog', { name, exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-test('publishing a replication restriction disables a live editor download while board owners retain access', async ({ page, browser, baseURL }) => {
+test('publishing a replication restriction disables a live editor download while board owners retain access', async ({ page, browser, baseURL, browserName }) => {
   test.setTimeout(120_000);
   const editorContext = await browser.newContext({ baseURL, serviceWorkers: 'block', acceptDownloads: true });
   try {
@@ -88,9 +90,8 @@ test('publishing a replication restriction disables a live editor download while
 
     const administration = await page.context().newPage();
     await administration.goto('/');
-    await administration.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await administration.getByText('Classification des tableaux', { exact: true }).click();
-    const catalogPanel = administration.locator('details.organization-classification');
+    await manageOrganization(administration, organization.id, 'Données et classification');
+    const catalogPanel = administration.getByRole('region', { name: 'Classification des tableaux', exact: true });
     await catalogPanel.getByRole('button', { name: /^Diffusion ciblée\b/u }).click();
     const option = catalogPanel.getByRole('checkbox', { name: 'Restreindre la réplication', exact: true });
     const confirmation = catalogPanel.getByRole('group', { name: publicationTitle, exact: true });
@@ -133,12 +134,12 @@ test('publishing a replication restriction disables a live editor download while
 
     await expect(ownerDownload).toBeEnabled();
     const [download] = await Promise.all([page.waitForEvent('download'), ownerDownload.click()]);
-    expect(download.suggestedFilename()).toBe(fileName);
+    expect(download.suggestedFilename()).toBe(expectedDownloadFilename(fileName, browserName));
     expect(await readFile(await download.path())).toEqual(fileBytes);
 
     await button(editorFiles, 'Fermer').click();
     await expect(editorFiles).toHaveCount(0);
-    const classification = await openBoardDialog(editor, classificationTitle);
+    const classification = await openBoardDialog(editor, classificationTitle, 'Accès et collaboration');
     const level = classification.getByRole('combobox', { name: 'Niveau', exact: true });
     await expect(level).toHaveValue('controlled');
     await expect(level).toBeEnabled();

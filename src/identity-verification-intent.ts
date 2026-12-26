@@ -35,7 +35,8 @@ export function isOrganizationSsoClosure(code: number, reason: string): boolean 
 
 
 export type IdentityInvitation = { kind: 'board' | 'organization'; token: string };
-export type IdentityInvitationIntent = { accountId: string; invitation: IdentityInvitation; action: 'link' | 'verify' };
+/** `confirm` : l’invitation attendait encore l’accord de la personne au départ chez le fournisseur ; elle l’attend toujours au retour. */
+export type IdentityInvitationIntent = { accountId: string; invitation: IdentityInvitation; action: 'link' | 'verify'; confirm?: true };
 
 export function isIdentityInvitation(value: unknown): value is IdentityInvitation {
   return typeof value === 'object' && value !== null && 'kind' in value && 'token' in value
@@ -48,10 +49,10 @@ export function sameInvitation(left?: IdentityInvitation | null, right?: Identit
 
 export function readIdentityInvitationIntent(raw: string, now: number): IdentityInvitationIntent | null {
   try {
-    const { accountId, invitation, action, expiresAt } = JSON.parse(raw);
+    const { accountId, invitation, action, confirm, expiresAt } = JSON.parse(raw);
     if (typeof accountId !== 'string' || !accountId || (action !== 'link' && action !== 'verify') || !isIdentityInvitation(invitation)
       || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + identityVerificationLifetime) return null;
-    return { accountId, action, invitation: { kind: invitation.kind, token: invitation.token } };
+    return { accountId, action, invitation: { kind: invitation.kind, token: invitation.token }, ...(confirm !== undefined && { confirm: true }) };
   } catch { return null; }
 }
 

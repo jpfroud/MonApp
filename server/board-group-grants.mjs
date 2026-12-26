@@ -1,3 +1,4 @@
+import { phrase } from './phrase.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 export const boardGroupGrantsSchema = `
@@ -120,8 +121,8 @@ export function createBoardGroupGrants(db, { roleLevels }) {
       if (old) {
         statement.update.run(role, boardId, organizationId, groupId);
       } else {
-        if (statement.boardCount.get(boardId).count >= boardGrantLimit) throw limit(`Un tableau accepte jusqu’à ${boardGrantLimit} groupes d’annuaire.`);
-        if (statement.groupCount.get(directory, groupId).count >= groupBoardLimit) throw limit(`Un groupe d’annuaire peut accéder à ${groupBoardLimit} tableaux au plus.`);
+        if (statement.boardCount.get(boardId).count >= boardGrantLimit) throw limit(phrase('Un tableau accepte jusqu’à {count} groupes d’annuaire.', { count: boardGrantLimit }));
+        if (statement.groupCount.get(directory, groupId).count >= groupBoardLimit) throw limit(phrase('Un groupe d’annuaire peut accéder à {count} tableaux au plus.', { count: groupBoardLimit }));
         statement.insert.run(organizationId, boardId, directory, groupId, role);
       }
       const userIds = statement.members.all(directory, groupId).map(({ userId }) => userId);

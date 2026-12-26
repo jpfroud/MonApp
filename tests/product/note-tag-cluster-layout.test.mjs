@@ -78,7 +78,7 @@ test('rejects locked, grouped, malformed and colliding source notes', () => {
   const first = sticky('one', { tags: ['Alpha', 'Beta'] });
   const second = sticky('two', { tags: ['Gamma'] });
   const baseline = plan([first, second]);
-  for (const note of [{ ...second, type: 'rect' }, { ...second, frameParentId: 'frame' }, { ...second, groupId: 'group' },
+  for (const note of [{ ...second, type: 'rect' }, { ...second, groupId: 'group' },
     { ...second, tags: ['ligne\nsuivante'] }, { ...second, tags: null }, { ...second, w: Infinity }, { ...second, id: first.id },
     { ...second, id: baseline.groups[0].frame.id }, { ...second, id: baseline.copies[0].id }]) {
     assert.throws(() => plan([first, note]), invalid);

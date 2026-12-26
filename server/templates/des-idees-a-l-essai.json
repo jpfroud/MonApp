@@ -1,0 +1,283 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Des idées à l’essai",
+ "description": "Une question, des idées en nombre, puis le plus petit essai à lancer cette semaine.",
+ "category": "ideas",
+ "also": [
+  "design-thinking"
+ ],
+ "keywords": "expérimentation prototype test hypothèse brainstorming",
+ "scene": {
+  "objects": [
+   {
+    "id": "441c4f6e-cbe2-5af2-8c5c-76429e6fdbc4",
+    "type": "text",
+    "x": 0,
+    "y": -160,
+    "w": 1880,
+    "h": 72,
+    "text": "Des idées à l’essai",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "dd224bf5-185f-598e-bb3f-755f32905b50",
+    "type": "text",
+    "x": 0,
+    "y": -78,
+    "w": 1880,
+    "h": 40,
+    "text": "Partez d’une question précise, proposez sans juger, puis gardez ce qui peut se tester en une semaine.",
+    "fontSize": 22,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "f0e796ff-2492-5643-b740-bd24fa2552ac",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 440,
+    "h": 580,
+    "text": "1. Notre question",
+    "fill": "#fffbe6",
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "46aac7e2-c1da-5332-a384-b14a635dbe8e",
+    "type": "sticky",
+    "x": 120,
+    "y": 80,
+    "w": 200,
+    "h": 200,
+    "text": "Comment pourrions-nous…",
+    "fill": "#fff2a8",
+    "layer": 1,
+    "frameParentId": "f0e796ff-2492-5643-b740-bd24fa2552ac"
+   },
+   {
+    "id": "337f5e49-2a86-5ac6-b631-07f68ee42717",
+    "type": "text",
+    "x": 32,
+    "y": 340,
+    "w": 376,
+    "h": 120,
+    "text": "Pour qui ? Qu’est-ce qui ne va pas aujourd’hui ? À quoi verra-t-on que c’est mieux ?",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "f0e796ff-2492-5643-b740-bd24fa2552ac",
+    "layer": 1
+   },
+   {
+    "id": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170",
+    "type": "frame",
+    "x": 560,
+    "y": 0,
+    "w": 760,
+    "h": 580,
+    "text": "2. Toutes les idées",
+    "fill": "#f0f6fe",
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "e6a958c9-0dd9-5eb8-a60f-228267141f57",
+    "type": "sticky",
+    "x": 592,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Une idée par post-it",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "684d50d5-f4f5-51e1-971b-4e25661dedf7",
+    "type": "sticky",
+    "x": 772,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "a14cb16e-89cd-5706-8c95-fc770febb584",
+    "type": "sticky",
+    "x": 952,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "bfa2cb77-90a1-523b-9aab-a142c5ca0e8b",
+    "type": "sticky",
+    "x": 1132,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "dbb182bc-ecb5-5b6e-92a0-a289592fe1a7",
+    "type": "sticky",
+    "x": 592,
+    "y": 280,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "87ce4a5f-3f19-5b9c-b05e-33f6201655a4",
+    "type": "sticky",
+    "x": 772,
+    "y": 280,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "7d3409a4-76d1-5205-9f1c-edc32f708611",
+    "type": "sticky",
+    "x": 952,
+    "y": 280,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "80be2455-36f7-567a-aa70-90f1fbf803ac",
+    "type": "sticky",
+    "x": 1132,
+    "y": 280,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "layer": 1,
+    "frameParentId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170"
+   },
+   {
+    "id": "b04daaf7-c2e8-5e48-9aa1-86fbb257e336",
+    "type": "frame",
+    "x": 1440,
+    "y": 0,
+    "w": 440,
+    "h": 580,
+    "text": "3. À essayer",
+    "fill": "#f1faf2",
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "eb007446-1712-58ef-85a5-9fae7f5bcfac",
+    "type": "sticky",
+    "x": 1472,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Le plus petit essai possible",
+    "fill": "#c9edcf",
+    "layer": 1,
+    "frameParentId": "b04daaf7-c2e8-5e48-9aa1-86fbb257e336"
+   },
+   {
+    "id": "6cb02171-f504-591a-9ba8-89c4d125e5b2",
+    "type": "sticky",
+    "x": 1656,
+    "y": 80,
+    "w": 168,
+    "h": 168,
+    "text": "Qui le lance ?",
+    "fill": "#c9edcf",
+    "layer": 1,
+    "frameParentId": "b04daaf7-c2e8-5e48-9aa1-86fbb257e336"
+   },
+   {
+    "id": "47e21c83-7876-5c4a-89d7-d885ab19d703",
+    "type": "text",
+    "x": 1472,
+    "y": 340,
+    "w": 376,
+    "h": 90,
+    "text": "Ce que l’on espère voir, et le jour où l’on regarde le résultat.",
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "b04daaf7-c2e8-5e48-9aa1-86fbb257e336",
+    "layer": 1
+   },
+   {
+    "id": "614c3776-7a93-575e-9e9c-51c7b71cd271",
+    "type": "connector",
+    "lineAnchors": "outline",
+    "x": 440,
+    "y": 290,
+    "w": 120,
+    "h": 0,
+    "fromId": "f0e796ff-2492-5643-b740-bd24fa2552ac",
+    "toId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     }
+    ],
+    "stroke": "#5b7183",
+    "strokeWidth": 3
+   },
+   {
+    "id": "d6870832-6896-58ea-9a7c-168736aa8508",
+    "type": "connector",
+    "lineAnchors": "outline",
+    "x": 1320,
+    "y": 290,
+    "w": 120,
+    "h": 0,
+    "fromId": "e2cd6c93-6956-5faa-8bbb-f5d5b65cc170",
+    "toId": "b04daaf7-c2e8-5e48-9aa1-86fbb257e336",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1,
+      "y": 0
+     }
+    ],
+    "stroke": "#5b7183",
+    "strokeWidth": 3
+   }
+  ],
+  "textFormats": [],
+  "gridAreas": []
+ }
+}

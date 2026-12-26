@@ -61,3 +61,52 @@ test('movement adds hidden members only when every visible member of that group 
   assert.deepEqual(hiddenMembersOfSelectedGroups(objects, visible, [first.id, second.id, otherVisible.id]), [hidden, otherHidden]);
   assert.deepEqual(hiddenMembersOfSelectedGroups(objects, visible, [first.id, second.id, hidden.id]), []);
 });
+
+test('packing a row, column, grid or type bands keeps deterministic spacing for uneven objects', () => {
+  const board = [
+    note('a', { x: 120 }),
+    note('b', { type: 'rect', x: 10, y: 60, w: 40, h: 70 }),
+    note('c', { x: 80, y: 45, w: 60, h: 40 }),
+    note('d', { type: 'rect', x: 220, y: 110, w: 110, h: 25 }),
+  ];
+  const layouts = {
+    'pack-row': [[158, 0], [10, 0], [74, 0], [282, 0]],
+    'pack-column': [[10, 0], [10, 138], [10, 74], [10, 232]],
+    'pack-grid': [[10, 0], [10, 74], [134, 0], [134, 74]],
+    'pack-type': [[10, 0], [10, 98], [134, 0], [74, 98]],
+  };
+  for (const [mode, expected] of Object.entries(layouts)) {
+    const changes = arrange(board, board, mode);
+    const packed = board.map(object => ({ ...object, ...changes.find(change => change.objectId === object.id)?.patch }));
+    assert.deepEqual(packed.map(({ x, y }) => [x, y]), expected, mode);
+    assert.deepEqual(packed.map(({ w, h }) => [w, h]), board.map(({ w, h }) => [w, h]), mode);
+    assert.deepEqual(arrange(packed, packed, mode), [], mode);
+  }
+});
+
+test('packing moves a frame, its nested contents and a group spanning its boundary in a single guarded translation', () => {
+  const outside = note('outside');
+  const frame = note('frame', { type: 'frame', x: 300, y: 80, w: 200, h: 180 });
+  const inner = note('inner', { type: 'frame', x: 320, y: 90, frameParentId: frame.id });
+  const child = note('child', { x: 330, y: 100, frameParentId: inner.id, groupId: 'mixed' });
+  const mate = note('mate', { x: 620, y: 195, groupId: 'mixed' });
+  const board = [outside, frame, inner, child, mate];
+  const selection = [outside, frame, inner, mate];
+  assert.deepEqual(arrange(board, selection, 'pack-row'), [frame, inner, child, mate].map(object => ({
+    objectId: object.id, patch: { x: object.x - 176, y: object.y - 80 },
+    expectedFrameLayout: { x: object.x, y: object.y, parentId: object.frameParentId ?? null },
+  })));
+  const locked = board.map(object => object === child ? { ...object, locked: true } : object);
+  assert.throws(() => arrange(locked, selection, 'pack-row'), /Déverrouillez/);
+  assert.throws(() => arrange(board, [outside, frame], 'pack-row'), /groupe entier/);
+});
+
+test('a freely anchored connector follows positioned objects and an external free end is never moved indirectly', () => {
+  const first = note('first');
+  const second = note('second', { x: 180, y: 80 });
+  const connector = note('connector', { type: 'connector', fromId: first.id, toId: second.id });
+  const board = [first, second, connector];
+  assert.deepEqual(arrange(board, board, 'pack-row').map(change => change.objectId), [second.id]);
+  const partial = { ...connector, toId: undefined };
+  assert.throws(() => arrange([first, second, partial], [first, second, partial], 'pack-row'), /points d’ancrage/);
+});

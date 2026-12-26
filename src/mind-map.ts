@@ -1,15 +1,15 @@
 import { isConnectionLine } from './connection-line.ts';
 import type { BoardObject, Point } from './model';
+import { defaultMindMapBranchStyle, mindMapBranchStyles, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 
 export type MindMapNode = BoardObject & { type: 'rect'; mindMapParentId: string | null };
 export type MindMapRelation = 'child' | 'sibling';
 
 const nodeWidth = 176;
 const nodeHeight = 56;
-const columnGap = 68;
-const rowGap = 24;
+export const mindMapNodeSize = { w: nodeWidth, h: nodeHeight };
 const coordinateLimit = 1e8;
-const branchColor = '#438b87';
+const branchColor = defaultMindMapBranchStyle.stroke;
 
 export function isMindMapNode(object?: BoardObject): object is MindMapNode {
   return object?.type === 'rect' && object.mindMapParentId !== undefined;
@@ -28,33 +28,19 @@ export function createMindMapRoot(id: string, point: Point): MindMapNode {
   return createMindMapNode(id, coordinate(point.x - nodeWidth / 2), coordinate(point.y - nodeHeight / 2), null);
 }
 
-export function createMindMapBranch(id: string, objects: readonly BoardObject[], selectedId: string, relation: MindMapRelation): MindMapNode | null {
-  const selected = objects.find(object => object.id === selectedId);
-  if (!isMindMapNode(selected)) return null;
-  const parent = relation === 'child' ? selected : objects.find(object => object.id === selected.mindMapParentId);
-  if (!isMindMapNode(parent)) return null;
-  const right = parent.x + parent.w + columnGap;
-  const x = right <= coordinateLimit ? right : parent.x - columnGap - nodeWidth;
-  const siblings = objects.filter(object => isMindMapNode(object) && object.mindMapParentId === parent.id
-    && object.x <= x + nodeWidth + rowGap && object.x + object.w + rowGap >= x).sort((first, second) => first.y - second.y);
-  let y = coordinate(parent.y + (parent.h - nodeHeight) / 2);
-  for (const sibling of siblings) {
-    if (y + nodeHeight + rowGap <= sibling.y) break;
-    if (y < sibling.y + sibling.h + rowGap) y = sibling.y + sibling.h + rowGap;
-  }
-  return y <= coordinateLimit ? createMindMapNode(id, x, y, parent.id) : null;
-}
-
 export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObject[] {
   const branches: BoardObject[] = [];
   let indexed: Map<string, BoardObject> | undefined;
+  let styles: Map<string, MindMapBranchStyle> | undefined;
   for (const child of objects) {
     if (!isMindMapNode(child) || child.mindMapParentId === null) continue;
     indexed ??= new Map(objects.map(object => [object.id, object]));
     const parent = indexed.get(child.mindMapParentId);
     if (!isMindMapNode(parent)) continue;
+    styles ??= mindMapBranchStyles(objects);
     branches.push({ id: `mind-map-branch:${child.id}`, type: 'line', x: 0, y: 0, w: 0, h: 0,
-      fromId: parent.id, toId: child.id, stroke: branchColor, strokeWidth: 2.5 });
+      // La liaison s’arrête au bord des nœuds : sa pointe ne passe pas dessous.
+      fromId: parent.id, toId: child.id, lineAnchors: 'outline', lineRoute: 'curve', ...styles.get(child.id), ...child.mindMapBranchLabel });
   }
   return branches;
 }
@@ -68,6 +54,29 @@ function mindMapChildren(objects: readonly BoardObject[]) {
     else children.set(object.mindMapParentId, [object.id]);
   }
   return children;
+}
+
+/** Nœuds de chaque carte mentale du tableau. Un nœud dont le parent a disparu commence sa propre carte. */
+export function mindMapsOf(objects: readonly BoardObject[]): MindMapNode[][] {
+  const nodes = objects.filter(isMindMapNode);
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const maps = new Map<string, MindMapNode[]>();
+  const roots = new Map<string, string>();
+  for (const node of nodes) {
+    const path = new Set<string>();
+    let id = node.id;
+    while (!roots.has(id) && !path.has(id)) {
+      path.add(id);
+      const parentId = byId.get(id)!.mindMapParentId;
+      if (parentId !== null && byId.has(parentId)) id = parentId;
+    }
+    const root = roots.get(id) ?? id;
+    for (const step of path) roots.set(step, root);
+    const map = maps.get(root);
+    if (map) map.push(node);
+    else maps.set(root, [node]);
+  }
+  return [...maps.values()];
 }
 
 function descendantIds(children: Map<string, string[]>, roots: Iterable<string>) {

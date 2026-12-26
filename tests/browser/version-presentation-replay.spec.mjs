@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openBoardSearch, showObjectProperties, openVersionHistory, openVersionDetails, versionActions } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -27,7 +27,7 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     const first = frame('A · Introduction figée', 0, 0, 350, 240);
     const next = frame('B · Analyse figée', 460, 0, 350, 240);
     const child = frame('C · Annexe imbriquée', 515, 68, 130, 100, next.id);
-    const omitted = frame('D · Cadre écarté', 920, 0, 350, 240);
+    const omitted = frame('D · Zone écarté', 920, 0, 350, 240);
     const historicalOrder = [rank(next), rank(first), rank(omitted, true), rank(child)];
     const imported = await page.request.post('/api/boards/import', { data: { name: 'Présentation de la revue',
       objects: [first, next, child, omitted], background: 'sand', presentationSequence: historicalOrder } });
@@ -73,8 +73,10 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await page.bringToFront();
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await expect(page.locator('#board-app .monapp-canvas')).toHaveCSS('background-color', night);
+    await expect(page.locator('#board-app .canevif-canvas')).toHaveCSS('background-color', night);
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^B · Analyse figée/ }).click();
+    await showObjectProperties(page);
     const editableLabel = page.getByRole('textbox', { name: 'Texte', exact: true });
     const currentTitle = 'B · Analyse actuelle';
     await editableLabel.fill(currentTitle);
@@ -83,21 +85,19 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     const live = await getJson(page, path);
     expect(sockets).toEqual([`${path}/live`]);
 
-    await button(page, 'Historique').click();
-    const opener = button(page, `Aperçu de la version ${versionName}`);
+    await openVersionHistory(page);
     observingReplay = true;
-    await opener.click();
-    const preview = page.getByRole('dialog', { name: versionName, exact: true });
-    const previewCanvas = preview.getByRole('region', { name: 'Canevas de la version', exact: true }).locator('.monapp-canvas');
+    const preview = await openVersionDetails(page, versionName);
+    const previewCanvas = preview.getByRole('region', { name: 'Canevas de la version', exact: true }).locator('.canevif-canvas');
     const replay = preview.getByRole('group', { name: 'Lecture de la version', exact: true });
-    const firstScreen = replay.getByText(`Cadre 1 sur 2 · ${next.text}`, { exact: true });
-    const secondScreen = replay.getByText(`Cadre 2 sur 2 · ${first.text}`, { exact: true });
-    await expect(button(replay, 'Lire les cadres')).toBeVisible();
+    const firstScreen = replay.getByText(`Zone 1 sur 2 · ${next.text}`, { exact: true });
+    const secondScreen = replay.getByText(`Zone 2 sur 2 · ${first.text}`, { exact: true });
+    await expect(button(replay, 'Lire les zones')).toBeVisible();
     await expect(button(preview, next.text)).toBeVisible();
     await expect(preview.getByText(currentTitle, { exact: true })).toHaveCount(0);
 
     await page.clock.install();
-    await button(replay, 'Lire les cadres').click();
+    await button(replay, 'Lire les zones').click();
     await expect(firstScreen).toBeVisible();
     await expect(previewCanvas).toHaveCSS('background-color', sand);
     await button(replay, 'Mettre en pause').click();
@@ -107,20 +107,20 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await button(replay, 'Reprendre la lecture').click();
     await page.clock.runFor(5_100);
     await expect(secondScreen).toBeVisible();
-    await expect(button(replay, 'Relire les cadres')).toBeVisible();
+    await expect(button(replay, 'Relire les zones')).toBeVisible();
 
-    await button(replay, 'Cadre précédent').press('ArrowLeft');
+    await button(replay, 'Zone précédente').press('ArrowLeft');
     await expect(firstScreen).toBeVisible();
-    await button(replay, 'Cadre suivant').press('ArrowRight');
+    await button(replay, 'Zone suivante').press('ArrowRight');
     await expect(secondScreen).toBeVisible();
-    await button(replay, 'Cadre précédent').press('Home');
+    await button(replay, 'Zone précédente').press('Home');
     await expect(firstScreen).toBeVisible();
-    await button(replay, 'Cadre suivant').press('End');
+    await button(replay, 'Zone suivante').press('End');
     await expect(secondScreen).toBeVisible();
-    await button(replay, 'Relire les cadres').click();
+    await button(replay, 'Relire les zones').click();
     await expect(firstScreen).toBeVisible();
     await button(preview, 'Fermer').click();
-    await expect(opener).toBeFocused();
+    await expect(versionActions(page, versionName)).toBeFocused();
 
     expect(sockets).toEqual([`${path}/live`]);
     expect(writes).toEqual([]);

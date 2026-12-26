@@ -1,8 +1,9 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -10,6 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { WebSocket } from 'ws';
 import { oidcOptions } from '../../server/oidc.mjs';
 import { createActivityWriteQueue } from '../../server/activity-write-queue.mjs';
+import { quizPublicationBatch } from '../../server/presentation-quiz-publication-store.mjs';
 import { createStore } from '../../server/store.mjs';
 import { createBoardBatchImportExecutor } from '../../server/board-batch-import-executor.mjs';
 import { createBoardVersionCaptureExecutor } from '../../server/board-version-capture.mjs';
@@ -24,14 +26,14 @@ import { createOidcTestProvider } from '../support/oidc-provider.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const environment = {
-  MONAPP_OIDC_ISSUER: 'https://127.0.0.1:4494/mock',
-  MONAPP_OIDC_CLIENT_ID: 'monapp-local-test',
-  MONAPP_OIDC_CLIENT_SECRET: 'fixture-credential',
-  MONAPP_PUBLIC_ORIGIN: 'https://127.0.0.1:4495',
+  CANEVIF_OIDC_ISSUER: 'https://127.0.0.1:4494/mock',
+  CANEVIF_OIDC_CLIENT_ID: 'canevif-local-test',
+  CANEVIF_OIDC_CLIENT_SECRET: 'fixture-credential',
+  CANEVIF_PUBLIC_ORIGIN: 'https://127.0.0.1:4495',
 };
-const issuer = environment.MONAPP_OIDC_ISSUER;
-const clientId = environment.MONAPP_OIDC_CLIENT_ID;
-const origin = environment.MONAPP_PUBLIC_ORIGIN;
+const issuer = environment.CANEVIF_OIDC_ISSUER;
+const clientId = environment.CANEVIF_OIDC_CLIENT_ID;
+const origin = environment.CANEVIF_PUBLIC_ORIGIN;
 const callbackPath = '/api/auth/oidc/callback';
 const callbackUrl = origin + callbackPath;
 const startPath = '/api/auth/oidc/start';
@@ -39,12 +41,12 @@ const linkPath = '/api/auth/oidc/link';
 const configPath = '/api/auth/oidc/config';
 const genericFailure = '/?oidc=error';
 const password = 'Local-fixture-password';
-const appCookie = (lines) => lines.find((line) => line.startsWith('monapp_session='))?.split(';')[0];
-const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-monapp-oidc='))?.split(';')[0];
+const appCookie = (lines) => lines.find((line) => line.startsWith('canevif_session='))?.split(';')[0];
+const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif-oidc='))?.split(';')[0];
 
 function mockProvider(options = {}) {
   return createOidcTestProvider({
-    issuer, clientId, clientSecret: environment.MONAPP_OIDC_CLIENT_SECRET, redirectUri: callbackUrl, ...options,
+    issuer, clientId, clientSecret: environment.CANEVIF_OIDC_CLIENT_SECRET, redirectUri: callbackUrl, ...options,
   });
 }
 
@@ -69,11 +71,11 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
 
   async function call(path, { method = 'GET', cookie, body, crossSite = false, accountId, originHeader, authorization,
     extraHeaders, bytes, binary = false, signal, beforeBody } = {}) {
-    const publicOrigin = new URL(options.oidcTest.env.MONAPP_PUBLIC_ORIGIN);
+    const publicOrigin = new URL(options.oidcTest.env.CANEVIF_PUBLIC_ORIGIN);
     const headers = { Host: publicOrigin.host };
     if (cookie) headers.Cookie = cookie;
     if (authorization !== undefined) headers.Authorization = authorization;
-    if (accountId !== undefined) headers['X-MonApp-Account'] = accountId;
+    if (accountId !== undefined) headers['X-Canevif-Account'] = accountId;
     if (originHeader !== undefined) {
       if (originHeader !== null) headers.Origin = originHeader;
     } else if (method !== 'GET' || crossSite) headers.Origin = crossSite ? new URL(issuer).origin : publicOrigin.origin;
@@ -107,9 +109,9 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     };
   }
 
-  function live(boardId, cookie, accounts, query = []) {
-    const publicOrigin = new URL(options.oidcTest.env.MONAPP_PUBLIC_ORIGIN);
-    const url = new URL(`/api/boards/${boardId}/live`, app.url.replace(/^http/u, 'ws'));
+  function liveSocket(path, cookie, accounts, query = []) {
+    const publicOrigin = new URL(options.oidcTest.env.CANEVIF_PUBLIC_ORIGIN);
+    const url = new URL(path, app.url.replace(/^http/u, 'ws'));
     for (const account of accounts) url.searchParams.append('account', account);
     for (const [name, value] of query) url.searchParams.append(name, value);
     const socket = new WebSocket(url, {
@@ -128,7 +130,7 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     return { id: result.data.user.id, name, email, cookie: appCookie(result.cookies) };
   }
   const complete = (path, cookie) => call(path, { cookie, crossSite: true });
-  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('monapp_session='.length)).digest('hex');
+  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('canevif_session='.length)).digest('hex');
   function proofFor(cookie, { includeAuthTime = false, includeFingerprints = false } = {}) {
     const hash = fixtureSessionHash(cookie);
     const db = new DatabaseSync(database.path, { readOnly: true });
@@ -141,7 +143,9 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     } finally { db.close(); }
   }
   return {
-    provider, call, callPost, complete, register, proofFor, fixtureSessionHash, live, now: () => time,
+    provider, call, callPost, complete, register, proofFor, fixtureSessionHash, now: () => time,
+    live: (boardId, cookie, accounts, query) => liveSocket(`/api/boards/${boardId}/live`, cookie, accounts, query),
+    visitorLive: cookie => liveSocket('/api/visitors/live', cookie, []),
     fixtureDatabasePath: database.path,
     executeFixtureSql(sql, ...values) {
       const db = new DatabaseSync(database.path);
@@ -200,7 +204,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const attempt = await callPost(linkPath, { password }, owner.cookie);
   assert.equal(attempt.status, 200);
   assert.equal(attempt.cookies.length, 1);
-  assert.match(attempt.cookies[0], /^__Host-monapp-oidc=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=300$/);
+  assert.match(attempt.cookies[0], /^__Host-canevif-oidc=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=300$/);
   assert.equal(attempt.cache, 'no-store');
   assert.equal(appCookie(attempt.cookies), undefined);
   const path = provider.authorize(attempt.data.authorizationUrl, 'stable-subject', { claims: { email: other.email } });
@@ -228,7 +232,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const cancelledPath = provider.authorize(completedByProvider.data.authorizationUrl, 'stable-subject');
   const localLogin = await callPost('/api/auth/login', { email: other.email, password }, flowCookie(completedByProvider.cookies));
   assert.ok(appCookie(localLogin.cookies));
-  assert.match(localLogin.cookies.find((line) => line.startsWith('__Host-monapp-oidc=')), /Max-Age=0$/);
+  assert.match(localLogin.cookies.find((line) => line.startsWith('__Host-canevif-oidc=')), /Max-Age=0$/);
   assert.equal((await complete(cancelledPath, flowCookie(completedByProvider.cookies))).location, genericFailure);
 
   await restart();
@@ -238,7 +242,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
   assert.equal(login.location, '/');
-  assert.match(login.cookies.find((line) => line.startsWith('monapp_session=')), /SameSite=Strict; .*; Secure$/);
+  assert.match(login.cookies.find((line) => line.startsWith('canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
   assert.deepEqual(proofFor(oidcCookie), { issuer, verifiedAt: now() });
@@ -269,6 +273,32 @@ test('a local password and OIDC proof bind an existing account without email ado
   const ended = await call('/api/auth/sessions/' + oidcSession.id, { cookie: passwordCookie, method: 'DELETE' });
   assert.deepEqual(ended.data, { endedCount: 1 });
   assert.equal(proofFor(oidcCookie), null);
+});
+
+test('a projected OIDC client secret authenticates both account linking and login after restart', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.register('Nour');
+  const root = dirname(f.fixtureDatabasePath);
+  const version = join(root, '..2026_12_14');
+  mkdirSync(version);
+  const key = join(version, 'client-secret');
+  writeFileSync(key, environment.CANEVIF_OIDC_CLIENT_SECRET + '\r\n');
+  symlinkSync(version, join(root, '..data'), process.platform === 'win32' ? 'junction' : 'dir');
+  const file = process.platform === 'win32' ? join(root, '..data', 'client-secret') : join(root, 'client-secret');
+  if (process.platform !== 'win32') symlinkSync('..data/client-secret', file);
+  await f.restart({ CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file });
+  writeFileSync(key, 'unused-until-restart');
+  await linkVerificationAccount(f, owner, 'projected-subject');
+
+  writeFileSync(key, environment.CANEVIF_OIDC_CLIENT_SECRET + '\n');
+  await f.restart();
+  const start = await f.callPost(startPath, {});
+  const callback = f.provider.authorize(start.data.authorizationUrl, 'projected-subject');
+  const login = await f.complete(callback, flowCookie(start.cookies));
+  assert.equal(login.location, '/');
+  const cookie = appCookie(login.cookies);
+  assert.deepEqual(f.proofFor(cookie), { issuer, verifiedAt: f.now() });
+  assert.equal((await f.call('/api/auth/me', { cookie })).data.user.id, owner.id);
 });
 
 test('invalid callbacks share one public result and prevent replay, expiry and revoked-session binding', { timeout: 15_000 }, async (t) => {
@@ -332,9 +362,9 @@ test('invalid callbacks share one public result and prevent replay, expiry and r
 test('OIDC is opt-in, HTTPS-only and refuses unsupported or redirected provider metadata', { timeout: 15_000 }, async (t) => {
   assert.equal(oidcOptions({}, false), null);
   assert.throws(() => oidcOptions(environment, false), /secure cookies/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
-  assert.throws(() => oidcOptions({ ...environment, MONAPP_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
   const currentMode = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
@@ -421,7 +451,7 @@ async function startVerification(f, owner) {
   const flow = flowCookie(start.cookies);
   assert.ok(flow);
   assert.equal(appCookie(start.cookies), undefined);
-  assert.ok(start.cookies.some(line => line.startsWith('__Host-monapp-oidc=')
+  assert.ok(start.cookies.some(line => line.startsWith('__Host-canevif-oidc=')
     && line.includes('HttpOnly') && line.includes('Secure') && line.includes('SameSite=Lax')));
   return { authorizationUrl: start.data.authorizationUrl, flow };
 }
@@ -513,9 +543,9 @@ test('OIDC verification proves fresh identity without a member cookie at callbac
   assertVerificationDenied(replay, replay.status, replay.status === 401 ? 'unauthorized' : 'oidc_verification_unavailable');
   assert.equal(success.data.user.id, owner.id);
   assert.equal(success.cache, 'no-store');
-  assert.ok(success.cookies.some(line => line.startsWith('monapp_session=') && line.includes('SameSite=Strict')
+  assert.ok(success.cookies.some(line => line.startsWith('canevif_session=') && line.includes('SameSite=Strict')
     && line.includes('HttpOnly') && line.includes('Secure')));
-  assert.ok(success.cookies.some(line => line.startsWith('__Host-monapp-oidc=') && line.includes('Max-Age=0')));
+  assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif-oidc=') && line.includes('Max-Age=0')));
   const rotated = appCookie(success.cookies);
   assert.ok(rotated && rotated !== owner.cookie && rotated !== siblingCookie);
   assert.deepEqual(f.proofFor(rotated, { includeAuthTime: true }), { issuer, verifiedAt, authTime: assertedAuthentication });
@@ -665,9 +695,9 @@ test('SSO preflight is a pinned owner-only read scoped to one organization', { t
   await linkVerificationAccount(f, owner, subject);
   const scimToken = randomBytes(32).toString('base64url');
   const directory = {
-    MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: org.id,
-    MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1',
+    CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: org.id,
+    CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(scimToken).digest('hex'),
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(), CANEVIF_SCIM_BIND_OIDC_SUBJECT: '1',
   };
   await f.restart(directory);
   for (const active of [true, false]) {
@@ -724,7 +754,7 @@ test('SSO preflight is a pinned owner-only read scoped to one organization', { t
   assert.equal(archived.pendingBoardInvites, 0);
   assert.equal(archived.unexpiredBoardReadGrants, 0);
 
-  await f.restart({ ...directory, MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
+  await f.restart({ ...directory, CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() - 60_000).toISOString() });
   const expiredDirectory = (await read(owner)).data.preflight.scope;
   assert.equal(expiredDirectory.scimService, 'expired');
   assert.equal(expiredDirectory.scimManagedActive, 1);
@@ -791,8 +821,8 @@ test('SSO preflight freshness survives the same profile restart and still requir
   assert.deepEqual(await read(), fresh);
 
   for (const profileChange of [
-    { MONAPP_OIDC_CLIENT_ID: 'monapp-second-client' },
-    { MONAPP_PUBLIC_ORIGIN: 'https://127.0.0.1:4496' },
+    { CANEVIF_OIDC_CLIENT_ID: 'canevif-second-client' },
+    { CANEVIF_PUBLIC_ORIGIN: 'https://127.0.0.1:4496' },
   ]) {
     await f.restart(profileChange);
     assert.equal((await f.call('/api/auth/me', { cookie: owner.cookie })).data.user.id, owner.id);
@@ -1347,7 +1377,9 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   const before = visibleState();
   const denied = { cookie: passwordCookie };
   assertVerificationDenied(await call(`${board}?metadata=1`, denied), 403, 'organization_sso_required');
+  assertVerificationDenied(await call(`${board}?metadata=1&members=0`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(`${board}/native-archive`, denied), 403, 'organization_sso_required');
+  assertVerificationDenied(await call(`${board}/preview`, denied), 403, 'organization_sso_required');
   assertVerificationDenied(await call(board, { ...denied, method: 'PATCH', body: { name: 'Tableau de recette' } }),
     403, 'organization_sso_required');
   assertVerificationDenied(await call('/api/boards', { ...denied, method: 'POST', body: { name: 'Création refusée', spaceId } }),
@@ -1362,6 +1394,11 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   assert.equal(snapshot.status, 200);
   assert.equal(snapshot.data.board.description, 'Signal de recette');
   assert.equal(snapshot.data.revision, 0);
+  const { members, ...metadata } = snapshot.data;
+  assert.ok(members.length > 0);
+  const opening = await call(`${board}?metadata=1&members=0`);
+  assert.equal(opening.status, 200);
+  assert.deepEqual(opening.data, metadata);
   assert.equal((await call(`${board}/native-archive`)).status, 200);
   assert.equal(visibleState().audit, before.audit + 1);
 
@@ -1566,6 +1603,10 @@ test('SSO protects version history, Worker publication, cached replays and same-
     [recovery, 'POST', recoveryInput], [version, 'POST', { name: 'Copie refusée' }],
     [`${board}/duplicate`, 'POST', {}], [`${board}/versions`, 'POST', { name: 'Version refusée' }],
     [`${board}/replays`, 'POST', { versionId }], [replayPath, 'DELETE'],
+    [version, 'PATCH', { name: 'Renommage refusé', expectedName: 'État présenté' }], [version, 'DELETE'],
+    [`${board}/presentation-outline/covers`, 'PATCH', { action: 'hide', objectId: frame.id, generation: 1, draftScope }],
+    [`${board}/share`, 'PATCH', { userId: randomUUID(), role: 'viewer', expectedRole: 'editor' }],
+    [`${board}/invite`, 'DELETE'], [`${board}/invite`, 'DELETE', { token: 'a'.repeat(64) }],
   ]) {
     assertVerificationDenied(await call(path, method, body, passwordCookie), 403, 'organization_sso_required');
   }
@@ -1685,9 +1726,9 @@ async function protectedAttachmentFixture(t, transcriptionTest) {
   const filePath = id => `${listPath}/${id}`;
   const transcriptPath = id => `${boardPath}/attachment-transcripts/${id}`;
   const pagePath = id => `${boardPath}/attachment-pages/${id}`;
-  const writeHeaders = (draftScope, version) => ({ 'X-MonApp-Draft-Scope': draftScope, ...(version && { 'If-Match': `"${version}"` }) });
+  const writeHeaders = (draftScope, version) => ({ 'X-Canevif-Draft-Scope': draftScope, ...(version && { 'If-Match': `"${version}"` }) });
   const uploadOptions = (draftScope, name, bytes) => ({ method: 'PUT', bytes, extraHeaders: { ...writeHeaders(draftScope),
-    'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(name) } });
+    'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) } });
   async function upload(name, bytes) {
     const response = await call(verifiedOwner, filePath(randomUUID()), uploadOptions(ownerScope, name, bytes));
     assert.equal(response.status, 201, response.data?.code);
@@ -1904,7 +1945,7 @@ function expectPrivateDenial(response, status, code) {
 test('explicit organization SSO runtime restarts without a test bypass and requires the owner to refresh expired proof', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner, boardPath } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   assert.equal((await h.call(owner, boardPath)).status, 200);
   expectPrivateDenial(await h.call(passwordOwner, boardPath), 403, 'organization_sso_required');
   const personal = await h.post(passwordOwner, '/api/boards', { name: 'Tableau personnel de recette' });
@@ -1923,7 +1964,7 @@ test('explicit organization SSO runtime restarts without a test bypass and requi
 test('a pinned audit window rechecks fresh organization proof before resolving either checkpoint', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner, organizationPath, outsider } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const path = organizationPath + '/audit/changes';
   const opening = await h.call(owner, path);
   assert.equal(opening.status, 200);
@@ -1964,7 +2005,7 @@ test('organization retention rechecks current SSO before changing an archive hol
     },
   });
   const { f, board, owner, passwordOwner, organizationPath, outsider } = h;
-  await f.restart({ MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const retention = organizationPath + '/retention';
   const hold = retention + '/' + board.id;
   expectPrivateDenial(await h.call(passwordOwner, retention), 403, 'organization_sso_required');
@@ -2030,6 +2071,14 @@ test('protected member invitations stay private and redeem once after an invited
   expectPrivateDenial(ineligible, 404, 'invite_unavailable');
   assert.deepEqual((await redeemBoard(outsider, randomBytes(32).toString('hex'))).data, ineligible.data);
   expectPrivateDenial(await redeemOrganization(invited, orgToken), 403, 'organization_sso_required');
+  const preview = (actor, kind, token) => h.call(actor, `/api/${kind}/preview`, { method: 'POST', body: { token } });
+  // Sans preuve d’identité, le nom reste caché : la réponse n’a que son code et son message.
+  const hidden = async (actor, kind, token) => {
+    const answer = await preview(actor, kind, token);
+    expectPrivateDenial(answer, 403, 'organization_sso_required');
+    for (const name of [h.organization.name, h.board.name]) assert.ok(!JSON.stringify(answer.data).includes(name));
+  };
+  await hidden(invited, 'organization-invites', orgToken);
   expectPrivateDenial(await h.call(invited, `${h.organizationPath}/members`), 404, 'organization_not_found');
   assert.deepEqual((await h.call(invited, configPath)).data, { enabled: true, linked: false });
   let member = await h.verifyInvitee();
@@ -2040,7 +2089,9 @@ test('protected member invitations stay private and redeem once after an invited
   expectPrivateDenial(await redeemOrganization(member, orgToken), 404, 'organization_invite_unavailable');
   const passwordMember = await h.passwordSession(member);
   expectPrivateDenial(await redeemBoard(passwordMember, boardToken), 403, 'organization_sso_required');
-  expectPrivateDenial(await redeemBoard(member, boardToken, { accountId: h.owner.id }), 403, 'organization_sso_required');
+  await hidden(passwordMember, 'invites', boardToken);
+  assert.deepEqual((await preview(member, 'invites', boardToken)).data, { invitation: { name: h.board.name, role: 'editor', member: false } });
+  expectPrivateDenial(await redeemBoard(member, boardToken, { accountId: h.owner.id }), 403, 'invitation_account_changed');
   expectPrivateDenial(await h.call(member, h.boardPath), 404, 'board_not_found');
 
   let beforeBody = false;
@@ -2130,6 +2181,7 @@ test('protected organization administration checks current identity and ordinary
   await h.post(member, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
   const passwordMember = await h.passwordSession(member);
   const members = `${organizationPath}/members`;
+  const administration = [`${organizationPath}/overview`, `${members}?details=1`];
   const spaces = `${organizationPath}/spaces`;
   const groups = `${organizationPath}/directory-groups`;
   const space = `/api/spaces/${h.board.spaceId}`;
@@ -2139,7 +2191,7 @@ test('protected organization administration checks current identity and ordinary
   const orgMembership = `${members}/${member.id}`;
   const role = (actor, value) => h.call(actor, membership, { method: 'PUT', body: { role: value } });
 
-  for (const [path, options] of [[members, {}], [spaces, {}], [roster, {}], [groups, {}], [spaceGroups, {}],
+  for (const [path, options] of [[members, {}], ...administration.map(path => [path, {}]), [spaces, {}], [roster, {}], [groups, {}], [spaceGroups, {}],
     [spaces, { method: 'POST', body: { name: 'Espace refusé' } }],
     [membership, { method: 'PUT', body: { role: 'editor' } }],
     [membership, { method: 'DELETE' }], [orgMembership, { method: 'DELETE' }],
@@ -2154,8 +2206,13 @@ test('protected organization administration checks current identity and ordinary
     expectPrivateDenial(await h.call(outsider, path), 404, code);
   }
   expectPrivateDenial(await h.call(member, members), 403, 'forbidden');
+  for (const path of administration) {
+    expectPrivateDenial(await h.call(member, path), 403, 'forbidden');
+    expectPrivateDenial(await h.call(outsider, path), 404, 'organization_not_found');
+    assert.equal((await h.call(owner, path)).status, 200);
+  }
   expectPrivateDenial(await h.call(member, roster), 404, 'space_not_found');
-  assert.deepEqual((await h.call(member, spaces)).data, { spaces: [] });
+  assert.deepEqual((await h.call(member, spaces)).data, { roomNotes: true, spaces: [] });
   expectPrivateDenial(await h.call(passwordMember, spaces), 403, 'organization_sso_required');
 
   assert.equal((await h.call(owner, groups)).status, 200);
@@ -2179,7 +2236,7 @@ test('protected organization administration checks current identity and ordinary
   assert.equal((await h.call(member, boardPath)).data.board.role, 'viewer');
   assert.equal((await h.call(owner, membership, { method: 'DELETE' })).status, 200);
   expectPrivateDenial(await h.call(member, boardPath), 404, 'board_not_found');
-  assert.deepEqual((await h.call(member, spaces)).data, { spaces: [] });
+  assert.deepEqual((await h.call(member, spaces)).data, { roomNotes: true, spaces: [] });
   assert.equal((await h.call(owner, orgMembership, { method: 'DELETE' })).status, 200);
   expectPrivateDenial(await h.call(member, spaces), 404, 'organization_not_found');
 });
@@ -2330,7 +2387,7 @@ test('facilitator lock rechecks organization proof before release and an exact r
   assert.equal(editorScene.status, 200);
   const editorScope = editorScene.data.draftScope;
   assert.ok(editorScope);
-  const editorRead = (actor, scope = editorScope) => h.call(actor, lock, { extraHeaders: { 'X-MonApp-Draft-Scope': scope } });
+  const editorRead = (actor, scope = editorScope) => h.call(actor, lock, { extraHeaders: { 'X-Canevif-Draft-Scope': scope } });
   assert.deepEqual((await editorRead(editor)).data, { ordinaryUnlockAllowed: false });
   expectPrivateDenial(await editorRead(editor, [editorScope, editorScope]), 403, 'write_scope_changed');
   expectPrivateDenial(await editorRead(await h.passwordSession(editor)), 403, 'organization_sso_required');
@@ -2496,7 +2553,7 @@ test('SSO board contributions protect private reads, receipts and writes after r
   const { socket, snapshot: { draftScope }, waitForFrame } = await contributionSocket(h, owner);
   assert.ok(draftScope);
 
-  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Cadre de recette' };
+  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Zone de recette' };
   const docTitle = 'Revue privée';
   const document = { ...frame, id: randomUUID(), type: 'document', text: encodeBoardDocument({ title: docTitle, blocks: [] }) };
   async function addObject(object) {
@@ -2523,7 +2580,7 @@ test('SSO board contributions protect private reads, receipts and writes after r
   await h.post(owner, suggestions, {
     ...suggestion, action: 'propose', target: { kind: 'title' }, expectedText: docTitle, text: 'Proposition de recette',
   });
-  const draftHeader = { 'X-MonApp-Draft-Scope': draftScope };
+  const draftHeader = { 'X-Canevif-Draft-Scope': draftScope };
   assert.equal((await h.call(owner, follows)).status, 200);
   assert.equal((await h.call(owner, notes)).data.note.frameRevision, frameRevision);
   assert.equal((await h.call(owner, chat)).data.messages.length, 1);
@@ -2624,11 +2681,153 @@ async function workshopFrames(connection, names) {
   return frames;
 }
 
+test('a rich-text commit does not send its plain or enriched payload after receiving proof is withdrawn', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const viewer = await activityParticipant(h, 'viewer');
+  const legacy = await contributionSocket(h, viewer);
+  const richQuery = [['richText', '1']];
+  const recipient = await contributionSocket(h, viewer, richQuery);
+  const sender = await contributionSocket(h, h.owner, richQuery);
+  const draftScope = sender.snapshot.draftScope;
+  assert.equal(recipient.snapshot.richText.version, 1);
+
+  const object = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 200, h: 160, text: 'Texte partagé' };
+  const create = { id: randomUUID(), kind: 'create', object };
+  sender.socket.send(JSON.stringify({ type: 'op', draftScope, op: create }));
+  const { revision: observedRevision } = await sender.waitForFrame(frame => frame.op?.id === create.id);
+  await Promise.all([legacy, recipient].map(client => client.waitForFrame(frame => frame.op?.id === create.id)));
+
+  const legacyClosed = once(legacy.socket, 'close', { signal: AbortSignal.timeout(4000) });
+  const closed = withdrawWorkshopProof(h, viewer, recipient);
+  const text = 'Texte enrichi confirmé';
+  const textFormat = { version: 1, label: { basis: text, defaults: { underline: true } } };
+  const op = { id: randomUUID(), kind: 'update', objectId: object.id, observedRevision, expectedText: object.text,
+    expectedTextFormat: null, patch: { text }, textFormat };
+  sender.socket.send(JSON.stringify({ type: 'op-rich-text', draftScope, op }));
+  const confirmed = await sender.waitForFrame(frame => frame.op?.id === op.id);
+  assert.deepEqual(confirmed.textFormat, textFormat);
+  await Promise.all([legacyClosed, closed].map(expectWorkshopProofClose));
+  for (const client of [legacy, recipient]) assert.ok(!client.frames.some(frame => frame.op?.id === op.id));
+});
+
+test('a rich copy batch rechecks SSO before delivery and exact replay', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner } = h;
+  const viewer = await activityParticipant(h, 'viewer');
+  const capabilities = [['richText', '1'], ['richTextLists', '1'], ['richTextLinks', '1'], ['richCopy', '1']];
+  const [author, recipient, legacy] = await Promise.all([
+    contributionSocket(h, owner, capabilities), contributionSocket(h, viewer, capabilities), contributionSocket(h, viewer),
+  ]);
+  assert.equal(author.snapshot.richText.createBatch, true);
+  assert.equal(recipient.snapshot.richText.createBatch, true);
+
+  const packet = text => {
+    const object = { id: randomUUID(), type: 'sticky', text, x: 10, y: 20, w: 200, h: 160 };
+    const op = { id: randomUUID(), kind: 'create', object };
+    const format = { version: 1, label: { basis: text,
+      runs: [{ start: 0, end: text.length, underline: true, link: 'https://example.test/fiche' }] } };
+    return { type: 'op-batch-create-rich-text', id: op.id, draftScope: author.snapshot.draftScope,
+      operations: [op], textFormats: [{ objectId: object.id, format }] };
+  };
+  const receiptEntry = (frame, command) => frame.type === 'ops' && frame.operations.find(({ op }) => op.id === command.id);
+  const waitForCommit = (connection, command) => connection.waitForFrame(frame => receiptEntry(frame, command));
+  const first = packet('Copie de référence');
+  author.socket.send(JSON.stringify(first));
+  const [firstCommit, richDelivery, plainDelivery] = await Promise.all([author, recipient, legacy].map(connection => waitForCommit(connection, first)));
+  const firstRevision = receiptEntry(firstCommit, first).revision;
+  assert.deepEqual(receiptEntry(richDelivery, first).textFormat, first.textFormats[0].format);
+  assert.equal(Object.hasOwn(receiptEntry(plainDelivery, first), 'textFormat'), false);
+
+  const legacyClosed = once(legacy.socket, 'close', { signal: AbortSignal.timeout(4000) });
+  const recipientClosed = withdrawWorkshopProof(h, viewer, recipient);
+  const second = packet('Copie réservée');
+  author.socket.send(JSON.stringify(second));
+  const secondEntry = receiptEntry(await waitForCommit(author, second), second);
+  assert.equal(secondEntry.revision, firstRevision + 1);
+  assert.deepEqual(secondEntry.textFormat, second.textFormats[0].format);
+  await Promise.all([legacyClosed, recipientClosed].map(expectWorkshopProofClose));
+  for (const connection of [recipient, legacy]) {
+    assert.ok(!connection.frames.some(frame => frame.op?.id === second.id || receiptEntry(frame, second)));
+  }
+
+  const authorClosed = withdrawWorkshopProof(h, owner, author);
+  assert.equal((await h.call(owner, '/api/auth/me')).status, 200);
+  author.socket.send(JSON.stringify(second));
+  await expectWorkshopProofClose(authorClosed);
+  const isReplayReceipt = frame => frame.type === 'ack' && frame.opId === second.id;
+  assert.ok(!author.frames.some(isReplayReceipt));
+
+  const renewed = await contributionSocket(h, await h.verify(owner), capabilities);
+  assert.equal(renewed.snapshot.draftScope, second.draftScope);
+  assert.equal(renewed.snapshot.revision, secondEntry.revision);
+  assert.deepEqual(renewed.snapshot.textFormats.find(({ objectId }) => objectId === second.operations[0].object.id), second.textFormats[0]);
+  renewed.socket.send(JSON.stringify(second));
+  assert.equal((await renewed.waitForFrame(isReplayReceipt)).revision, secondEntry.revision);
+  assert.equal(f.readFixtureSql('SELECT revision FROM boards WHERE id = ?', h.board.id).revision, secondEntry.revision);
+});
+
 function withdrawWorkshopProof(h, actor, connection) {
   const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(4000) });
   h.f.executeFixtureSql('DELETE FROM session_oidc_proofs WHERE token_hash = ?', h.f.fixtureSessionHash(actor.cookie));
   return closed;
 }
+
+test('rich table cells require current SSO before both mutation and replay', { timeout: 15_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, board, boardPath, owner, passwordOwner } = h;
+  const capabilities = [['richText', '1'], ['richTextCells', '1']];
+  const live = await contributionSocket(h, owner, capabilities);
+  const { draftScope } = live.snapshot;
+  assert.equal(live.snapshot.richText.cells, true);
+  const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 360, h: 220,
+    text: serializeTableText([['Suivi'], ['Réserve']]) };
+  const fields = [{ id: randomUUID(), kind: 'text' }];
+  const rowLayout = { ids: [randomUUID()], edges: [] };
+  async function commit(type, data) {
+    const op = { id: randomUUID(), ...data };
+    live.socket.send(JSON.stringify({ type, draftScope, op }));
+    const frame = await live.waitForFrame(message => (message.op?.id ?? message.opId) === op.id);
+    assert.equal(frame.type, 'op', frame.code);
+    return { op, frame };
+  }
+  const { frame: created } = await commit('op', { kind: 'create', object: table });
+  const expectedTableFields = { generation: created.revision, fields, rowLayout };
+  const { frame: initialized } = await commit('op', { kind: 'update', objectId: table.id, expectedText: table.text,
+    expectedTableFields: { generation: created.revision, fields: null }, patch: { text: table.text, tableFields: fields, tableRowLayout: rowLayout } });
+  const expectedText = 'Réserve';
+  const textFormat = { version: 1, label: { basis: expectedText, defaults: { underline: true } } };
+  const accepted = await commit('op-rich-cell', { objectId: table.id, observedRevision: initialized.revision, expectedTableFields,
+    rowId: rowLayout.ids[0], columnId: fields[0].id, expectedText, expectedTextFormat: null, text: expectedText, textFormat });
+  assert.equal(accepted.frame.tableTextFormat.cells.length, 1);
+
+  const config = { allowOrganizationSsoPolicySlice: true, organizationSsoNow: f.now,
+    organizationSsoProfile: { issuer, fingerprint: organizationSsoProfileFingerprint({ publicOrigin: origin, issuer, clientId }) } };
+  const db = createStore(f.fixtureDatabasePath, {}, {}, undefined, config);
+  const apply = (actor, op) => {
+    const sessionHash = f.fixtureSessionHash(actor.cookie);
+    const principal = { kind: 'member', accountId: actor.id, accountPins: [actor.id], sessionHash };
+    return db.applyRichCell(board.id, owner.id, op, draftScope, sessionHash, principal);
+  };
+  try {
+    const pending = { ...accepted.op, id: randomUUID(), observedRevision: accepted.frame.revision,
+      expectedTextFormat: textFormat, textFormat: null };
+    assert.throws(() => apply(passwordOwner, pending), { code: 'organization_sso_required' });
+    assert.equal((await h.call(owner, boardPath)).data.revision, accepted.frame.revision);
+    const closed = withdrawWorkshopProof(h, owner, live);
+    assert.throws(() => apply(owner, accepted.op), { code: 'organization_sso_required' });
+    live.socket.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op: accepted.op }));
+    await expectWorkshopProofClose(closed);
+    assert.ok(!live.frames.some(frame => frame.type === 'ack' && frame.opId === accepted.op.id));
+    const renewed = await contributionSocket(h, await h.verify(owner), capabilities);
+    assert.equal(renewed.snapshot.draftScope, draftScope);
+    assert.equal(renewed.snapshot.revision, accepted.frame.revision);
+    assert.deepEqual(renewed.snapshot.tableTextFormats, [{ objectId: table.id, format: accepted.frame.tableTextFormat }]);
+    renewed.socket.send(JSON.stringify({ type: 'op-rich-cell', draftScope, op: accepted.op }));
+    const ack = await renewed.waitForFrame(message => message.type === 'ack' && message.opId === accepted.op.id);
+    assert.equal(ack.revision, accepted.frame.revision);
+    assert.equal(ack.richCellTargetCurrent, true);
+  } finally { db.close(); }
+});
 
 async function expectWorkshopProofClose(closed) {
   const [code, reason] = await closed;
@@ -2694,7 +2893,7 @@ test('a shared presentation veil rechecks the receiving and presenting SSO proof
   const capability = [['presentationVeil', '1']];
   const sender = await contributionSocket(h, owner, capability);
   const recipient = await contributionSocket(h, member, capability);
-  await workshopFrames(sender, ['Cadre de présentation']);
+  await workshopFrames(sender, ['Zone de présentation']);
   const present = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const started = (await sender.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2724,7 +2923,7 @@ test('shared presentation comments do not reach members after proof withdrawal a
   const capability = [['presentationComments', '1']];
   const sender = await contributionSocket(h, owner, capability);
   const recipient = await contributionSocket(h, member, capability);
-  await workshopFrames(sender, ['Cadre de présentation']);
+  await workshopFrames(sender, ['Zone de présentation']);
   const present = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const started = (await sender.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2753,7 +2952,7 @@ test('posting a frame comment rechecks participant and host SSO after the panel 
   const author = await activityParticipant(h, 'commenter');
   const query = [['presentationComments', '1'], ['presentationCommentPosting', '1']];
   const [host, first] = await Promise.all([contributionSocket(h, owner, query), contributionSocket(h, author, query)]);
-  await workshopFrames(host, ['Cadre de présentation']);
+  await workshopFrames(host, ['Zone de présentation']);
   const send = (target, input) => target.socket.send(JSON.stringify(input));
   send(host, { type: 'shared-presentation-start', draftScope: host.snapshot.draftScope });
   const session = (await host.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.canControl)).presentation;
@@ -2794,7 +2993,7 @@ test('a late authorized viewer cannot inherit comments after the presenter loses
   const capability = [['presentationComments', '1']];
   const host = await contributionSocket(h, owner, capability);
   const observing = await contributionSocket(h, viewer, capability);
-  await workshopFrames(host, ['Cadre de présentation']);
+  await workshopFrames(host, ['Zone de présentation']);
   const present = input => host.socket.send(JSON.stringify({ ...input, draftScope: host.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const session = (await host.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2817,7 +3016,7 @@ test('SSO workshop events recheck receiving proof before shared slides or anonym
   const { owner, boardPath } = h;
   let member = await activityParticipant(h, 'editor');
   const sender = await contributionSocket(h, owner);
-  const [slide] = await workshopFrames(sender, ['Cadre de présentation']);
+  const [slide] = await workshopFrames(sender, ['Zone de présentation']);
   const presenter = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
 
   let recipient = await contributionSocket(h, member);
@@ -2857,7 +3056,7 @@ test('SSO private frame preparation and favorites preserve role, transactional p
   assert.ok(editorScope);
 
   const { socket, snapshot: { draftScope }, waitForFrame } = await contributionSocket(h, owner);
-  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Cadre de recette' };
+  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Zone de recette' };
   const op = { id: randomUUID(), kind: 'create', object: frame };
   socket.send(JSON.stringify({ type: 'op', draftScope, op }));
   const committed = await waitForFrame(message => message.op?.id === op.id || message.operations?.some(entry => entry.op.id === op.id));
@@ -3172,7 +3371,7 @@ test('a linked consultation layout rechecks SSO after reading its bounded public
   await h.post(owner, boardPath + '/synced-copies', { id: copy, sourceBoardId: h.board.id,
     sourceObjectId: object.id, draftScope, x: 200, y: 200 });
   const endpoint = boardPath + '/synced-copies/' + copy;
-  const headers = { 'X-MonApp-Table-Presentation': '1', 'X-MonApp-Table-Relations': '1' };
+  const headers = { 'X-Canevif-Table-Presentation': '1', 'X-Canevif-Table-Relations': '1' };
   const visible = await h.call(owner, endpoint + '?view=table', { extraHeaders: headers });
   assert.equal(visible.status, 200);
   const { copyGeneration, sourceGeneration, tag } = visible.data.table.savedPresentation;
@@ -3191,7 +3390,7 @@ test('a linked consultation layout rechecks SSO after reading its bounded public
   const saved = await h.call(renewed, path, { method: 'PUT', body, binary: true });
   assert.equal(saved.status, 200);
   assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')).savedPresentation.presentation, body.presentation);
-  assert.ok(Number(saved.headers['x-monapp-view-lease-ms']) > 0);
+  assert.ok(Number(saved.headers['x-canevif-view-lease-ms']) > 0);
 });
 
 test('linked copies enforce proof before projection, navigation and writes and invalidate live access', { timeout: 15_000 }, async t => {
@@ -3302,12 +3501,12 @@ test('linked copies enforce proof before projection, navigation and writes and i
 
   const expectedLease = actor => (actor.authTime + maxAge) * 1000 - f.now();
   const project = (actor, location, etag) => call(actor, location.path + '/synced-copies', { extraHeaders: {
-    'X-MonApp-Projection': 'compact', ...(etag && { 'If-None-Match': etag }),
+    'X-Canevif-Projection': 'compact', ...(etag && { 'If-None-Match': etag }),
   } });
   const locate = (actor, location, object) => call(actor, location.path + '/synced-copies/' + object);
   function denied(response, status = 403, code = 'organization_sso_required') {
     assertVerificationDenied(response, status, code);
-    for (const header of ['etag', 'x-monapp-view-lease-ms']) assert.equal(response.headers[header], undefined);
+    for (const header of ['etag', 'x-canevif-view-lease-ms']) assert.equal(response.headers[header], undefined);
     assert.equal(response.cache, 'no-store');
     assert.deepEqual(Object.keys(response.data).sort(), ['code', 'message']);
   }
@@ -3315,18 +3514,18 @@ test('linked copies enforce proof before projection, navigation and writes and i
   assert.equal(active.status, 200);
   assert.deepEqual(active.data.copies, [{ id: copyTarget.id, material: 0 }, { id: tableTarget.id, material: 1 }]);
   assert.equal(active.data.materials[0].content.text, note.text);
-  assert.equal(active.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(active.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   const etag = active.headers.etag;
   assert.ok(etag);
   const conditional = await project(editor, target, etag);
   assert.equal(conditional.status, 304);
-  assert.equal(conditional.headers['x-monapp-view-lease-ms'], active.headers['x-monapp-view-lease-ms']);
+  assert.equal(conditional.headers['x-canevif-view-lease-ms'], active.headers['x-canevif-view-lease-ms']);
   assert.equal(conditional.bytes.length, 0);
   const locations = await locate(editor, target, copyTarget.id);
   assert.equal(locations.status, 200);
   assert.equal(locations.data.navigation.original.boardId, source.id);
   assert.ok(locations.data.navigation.copies.some(item => item.boardId === sibling.id));
-  assert.equal(locations.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(locations.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   denied(await call(passwordEditor, source.path));
   denied(await project(passwordEditor, target, etag));
   denied(await locate(passwordEditor, target, copyTarget.id));
@@ -3335,7 +3534,7 @@ test('linked copies enforce proof before projection, navigation and writes and i
   const tablePath = target.path + '/synced-copies/' + tableTarget.id + '?view=table';
   const initialTable = await call(editor, tablePath);
   assert.equal(initialTable.status, 200);
-  assert.equal(initialTable.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(initialTable.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   assert.equal(initialTable.data.table.text, protectedTable.text);
   assert.equal(initialTable.data.table.adjustable, true);
   const edit = { id: randomUUID(), draftScope: editorScope, expectedText: protectedTable.text,
@@ -3348,7 +3547,7 @@ test('linked copies enforce proof before projection, navigation and writes and i
   assert.equal((await call(editor, source.path)).data.revision, sourceBefore);
   const publishedTable = await writeTable(editor);
   assert.equal(publishedTable.status, 200);
-  assert.equal(publishedTable.headers['x-monapp-view-lease-ms'], String(expectedLease(editor)));
+  assert.equal(publishedTable.headers['x-canevif-view-lease-ms'], String(expectedLease(editor)));
   assert.equal(publishedTable.data.table.text, edit.text);
   assert.equal(publishedTable.data.revision, sourceBefore + 1);
   assert.deepEqual((await writeTable(editor)).data, publishedTable.data);
@@ -3503,7 +3702,7 @@ test('SSO guards discovery administration and discards a manual worker result af
   const admin = organizationPath + '/data-discovery';
   const scanPath = boardPath + '/data-discovery';
   const { draftScope } = (await h.call(owner, boardPath)).data;
-  const latest = { extraHeaders: { 'X-MonApp-Draft-Scope': draftScope } };
+  const latest = { extraHeaders: { 'X-Canevif-Draft-Scope': draftScope } };
   const prepare = { method: 'PUT', body: { expectedVersion: 0, rules: [
     { id: 'ssotest', name: 'Règle synthétique', phrases: ['Projet de test'], objectTypes: [] },
   ] } };
@@ -3746,7 +3945,7 @@ async function stageCanvasOperation(connection, actor, operation) {
 async function protectedCanvasRoom(t, { groupCanvasWrites, batchingSetting, needsEditor = false } = {}) {
   const h = await protectedSharingFixture(t, { extras: () => ({ groupCanvasWrites }) });
   if (batchingSetting !== undefined) {
-    await h.f.restart({ MONAPP_CANVAS_WRITE_BATCHING: batchingSetting }, undefined, true);
+    await h.f.restart({ CANEVIF_CANVAS_WRITE_BATCHING: batchingSetting }, undefined, true);
   }
   const actor = needsEditor ? await activityParticipant(h, 'editor') : h.owner;
   const [sender, peer] = await Promise.all([
@@ -3844,10 +4043,10 @@ test('live board embeds use bearer without cookies and stay personal under an ac
     return { staticDir };
   } });
   const { f, owner, passwordOwner, organization, organizationPath, boardPath } = h;
-  await f.restart({ MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+  await f.restart({ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_ORGANIZATION_SSO_RUNTIME: '1' });
   const publishInput = () => {
     const token = randomBytes(32).toString('base64url');
-    const digest = createHash('sha256').update('monapp-live-board-embed\0').update(token).digest('hex');
+    const digest = createHash('sha256').update(`${sealedName}-live-board-embed\0`).update(token).digest('hex');
     return { token, body: { id: randomUUID(), parentOrigin: 'https://parent.example.test', days: 1, digest } };
   };
 
@@ -3915,10 +4114,114 @@ test('live board embeds use bearer without cookies and stay personal under an ac
   assert.equal((await read(conditional)).status, 404);
 });
 
+test('visitor comments remain private through export, import, embeds and transfer into protected member access', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t, { extras(databasePath) {
+    const staticDir = join(dirname(databasePath), 'embed-shell');
+    mkdirSync(staticDir, { recursive: true });
+    writeFileSync(join(staticDir, 'embed.html'), '<!doctype html><title>Intégration de recette</title>');
+    return { staticDir };
+  } });
+  const { f, owner, passwordOwner, outsider } = h;
+  await f.restart({ CANEVIF_ORGANIZATION_SSO_RUNTIME: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
+    CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_VERSION_EMBEDS: '1' });
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de placement', x: 20, y: 30, w: 188, h: 160 };
+  const { board } = await h.post(passwordOwner, '/api/boards/import', { name: 'Tableau à transférer', objects: [note] });
+  const path = `/api/boards/${board.id}`;
+  const issued = await h.post(passwordOwner, path + '/visitor-link', { role: 'contribute', durationHours: 1, noteComments: true });
+  const admitted = await f.callPost('/api/visitors/redeem', { token: issued.token });
+  assert.equal(admitted.status, 200);
+  const cookie = admitted.cookies[0].split(';', 1)[0];
+  assert.match(cookie, /^__Host-canevif_visitor=/u);
+  const live = f.visitorLive(cookie);
+  await once(live, 'open', { signal: AbortSignal.timeout(5_000) });
+  const readyFrame = once(live, 'message', { signal: AbortSignal.timeout(5_000) });
+  live.send(JSON.stringify({ type: 'join', linkId: issued.link.id }));
+  const [payload] = await readyFrame;
+  const ready = JSON.parse(String(payload));
+  assert.equal(ready.type, 'ready');
+  assert.equal(ready.writable, true);
+  assert.match(ready.scope, /^[a-f0-9]{64}$/u);
+  const visit = { cookie, extraHeaders: { 'X-Canevif-Visit': issued.link.id, 'X-Canevif-Visit-Scope': ready.scope } };
+  const scene = () => f.call('/api/visitors/board', visit);
+  const initial = await scene();
+  assert.equal(initial.status, 200);
+  assert.equal(initial.data.contribution.noteComments, true);
+  const { createdRevision } = initial.data.contribution.notes.find(item => item.id === note.id);
+  const anchor = new URLSearchParams({ objectId: note.id, createdRevision: String(createdRevision) });
+  const thread = `/api/visitors/comments?${anchor}`;
+  const memberThread = `${path}/visitor-comments?${anchor}`;
+  const text = 'Témoin réservé au fil visiteur ' + randomUUID();
+  const command = { id: randomUUID(), objectId: note.id, expectedCreatedRevision: createdRevision, text };
+  const write = (body = command) => f.call('/api/visitors/comments', { ...visit, method: 'POST', body });
+  const posted = await write();
+  assert.equal(posted.status, 201);
+  const { comment } = posted.data;
+  assert.equal(comment.text, text);
+  assert.deepEqual((await f.call(thread, visit)).data.comments, [comment]);
+
+  function expectExcluded(response) {
+    assert.equal(response.status, 200);
+    assert.ok(response.data.objects.some(item => item.id === note.id && item.text === note.text));
+    const json = JSON.stringify(response.data);
+    assert.equal(json.includes(text) || json.includes(comment.id), false);
+  }
+  expectExcluded(await scene());
+  expectPrivateDenial(await f.call(memberThread, { cookie }), 401, 'unauthorized');
+  const archive = await h.call(passwordOwner, path + '/native-archive', { extraHeaders: { 'X-Canevif-Native-Archive-Version': '2' } });
+  expectExcluded(archive);
+  const { archiveVersion, ...archivedScene } = archive.data;
+  assert.equal(archiveVersion, 2);
+  const { board: copy } = await h.post(passwordOwner, '/api/boards/import',
+    { format: 'canevif-board', version: 2, name: 'Copie de recette sans fil', scene: archivedScene });
+  const copyPath = `/api/boards/${copy.id}`;
+  const imported = await h.call(passwordOwner, copyPath);
+  assert.equal(imported.status, 200);
+  const importedNote = imported.data.objects.find(item => item.type === 'sticky' && item.text === note.text);
+  assert.ok(importedNote);
+  const importedThread = await h.call(passwordOwner, `${copyPath}/visitor-comments?${new URLSearchParams({ objectId: importedNote.id })}`);
+  assert.equal(importedThread.status, 200);
+  assert.deepEqual(importedThread.data.comments, []);
+
+  const { version } = await h.post(passwordOwner, path + '/versions', { name: 'Version de recette sans fil' });
+  for (const [kind, suffix, discriminator] of [['live-board', 'live-embed', 'live/'], ['version', 'version-embed', '']]) {
+    const token = randomBytes(32).toString('base64url');
+    const digest = createHash('sha256').update(`${sealedName}-` + kind + '-embed\0').update(token).digest('hex');
+    const id = randomUUID();
+    await h.post(passwordOwner, `${path}/${suffix}`, { id, parentOrigin: 'https://parent.example.test', days: 1, digest,
+      ...(kind === 'version' && { versionId: version.id }) });
+    expectExcluded(await f.call(`/api/embeds/${discriminator}${id}`, { authorization: 'Bearer ' + token }));
+  }
+
+  // The product has no personal-to-organization transfer route. Apply the genuine placement trigger to this disposable fixture.
+  f.executeFixtureSql('INSERT INTO organization_boards(board_id, organization_id, space_id) VALUES (?, ?, ?)',
+    board.id, h.organization.id, h.board.spaceId);
+  assert.equal((await f.call(thread, visit)).status, 401);
+  assert.equal((await write()).status, 401);
+  assert.equal((await write({ ...command, id: randomUUID() })).status, 401);
+
+  const { space: destination } = await h.post(owner, h.organizationPath + '/spaces', { name: 'Espace de destination' });
+  const placed = await h.call(owner, path);
+  assert.equal(placed.status, 200);
+  const move = { destinationSpaceId: destination.id, draftScope: placed.data.draftScope };
+  const { preview } = await h.post(owner, path + '/space-move/preview', move, 200);
+  const moved = await h.post(owner, path + '/space-move', { ...move, previewToken: preview.token }, 200);
+  assert.equal(moved.board.spaceId, destination.id);
+
+  const viewer = await h.verifyInvitee();
+  await h.post(viewer, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
+  const invite = await h.post(owner, path + '/invite', { role: 'viewer' });
+  await h.post(viewer, '/api/invites/redeem', { token: invite.token }, 200);
+  const member = await h.call(viewer, memberThread);
+  assert.equal(member.status, 200);
+  assert.deepEqual(member.data, { comments: [comment], createdRevision, nextCursor: null });
+  expectPrivateDenial(await h.call(await h.passwordSession(viewer), memberThread), 403, 'organization_sso_required');
+  expectPrivateDenial(await h.call(outsider, memberThread), 404, 'board_not_found');
+});
+
 test('protected organization policy leaves anonymous audiences on personal boards independent', { timeout: 15_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { f, owner, passwordOwner } = h;
-  await f.restart({ MONAPP_ACTIVITY_AUDIENCE: '1' }, undefined, true);
+  await f.restart({ CANEVIF_ACTIVITY_AUDIENCE: '1' }, undefined, true);
   const protectedId = randomUUID();
   const protectedActivities = `${h.boardPath}/activities`;
   await h.post(owner, protectedActivities, protectedScale(protectedId), 200);
@@ -3933,9 +4236,9 @@ test('protected organization policy leaves anonymous audiences on personal board
   const { code } = await h.post(passwordOwner, `${activities}/audience`, { activityId: id, lifetimeMinutes: 10 });
   const joined = await f.call('/api/audience/join', { method: 'POST', body: { code } });
   assert.equal(joined.status, 200);
-  const cookie = joined.cookies.find(value => value.startsWith('__Host-monapp_activity='))?.split(';')[0];
+  const cookie = joined.cookies.find(value => value.startsWith('__Host-canevif_activity='))?.split(';')[0];
   assert.ok(cookie);
-  const headers = { 'X-MonApp-Activity-Session': joined.data.scope };
+  const headers = { 'X-Canevif-Activity-Session': joined.data.scope };
   const vote = await f.call('/api/audience/round', { cookie, method: 'POST', body: protectedBallot(id, 3), extraHeaders: headers });
   assert.equal(vote.status, 200);
   assert.deepEqual(vote.data.activity.myResponse, { version: 1, value: 3 });
@@ -3998,7 +4301,7 @@ test('SSO guards note grouping previews, receipts and both sides of keyword anal
     return send.call(this, message, ...transfer);
   });
 
-  for (const [section, fields] of [[manual, { title: 'Cadre de recette' }], ['note-color-clusters', { titles: null }],
+  for (const [section, fields] of [[manual, { title: 'Zone de recette' }], ['note-color-clusters', { titles: null }],
     ['note-tag-clusters', {}], ['note-author-clusters', { publishNames: false }], [keywords, {}]]) {
     const request = { ...input(), ...fields };
     expectPrivateDenial(await call(passwordOwner, section, '/preview', request), 403, 'organization_sso_required');
@@ -4008,7 +4311,7 @@ test('SSO guards note grouping previews, receipts and both sides of keyword anal
       previousRequestId: request.requestId, direction: 'undo' }), 403, 'organization_sso_required');
   }
   assert.deepEqual(dispatched, []);
-  const manualInput = { ...input(), title: 'Cadre de recette' };
+  const manualInput = { ...input(), title: 'Zone de recette' };
   const initialRevision = revision();
   expectPrivateDenial(await call(outsider, manual, '/preview', manualInput), 404, 'board_not_found');
   expectPrivateDenial(await call(owner, manual, '/preview', { ...manualInput, draftScope: randomUUID() }), 403, 'write_scope_changed');
@@ -4075,10 +4378,10 @@ test('a configured media relay rechecks the verified board proof immediately bef
   const h = await protectedSharingFixture(t);
   const { f, board, owner } = h;
   await f.restart({
-    MONAPP_BOARD_CALLS: '1',
-    MONAPP_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
-    MONAPP_CALL_TURN_SECRET: 'synthetic-turn-sso-key-only-for-this-test',
-    MONAPP_ORGANIZATION_SSO_RUNTIME: '1',
+    CANEVIF_BOARD_CALLS: '1',
+    CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp',
+    CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-sso-key-only-for-this-test',
+    CANEVIF_ORGANIZATION_SSO_RUNTIME: '1',
   });
   const socket = f.live(board.id, owner.cookie, [owner.id]);
   const frames = [];
@@ -4210,4 +4513,285 @@ test('presentation quiz checks current organization proofs for participants and 
   assert.equal(hidden.status, 409);
   assert.equal(hidden.data.code, 'presentation_quiz_changed');
   assert.equal(Object.hasOwn(hidden.data, 'frame'), false);
+});
+
+function seedProtectedSpeedBallots(h, run, round, count) {
+  const db = new DatabaseSync(h.f.fixtureDatabasePath, { enableForeignKeyConstraints: true });
+  const boardId = h.board.id;
+  try {
+    const user = db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)');
+    const organization = db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')");
+    const member = db.prepare("INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, 'viewer')");
+    const enroll = db.prepare('INSERT INTO board_presentation_quiz_members (board_id, run_id, user_id, pseudonym) VALUES (?, ?, ?, ?)');
+    const answer = db.prepare('INSERT INTO board_activity_responses (board_id, activity_id, user_id, version, value) VALUES (?, ?, ?, 1, ?)');
+    db.exec('BEGIN IMMEDIATE');
+    for (let index = 0; index < count; index++) {
+      const id = randomUUID();
+      user.run(id, `Participant synthétique ${index}`, `${id}@example.test`, 'fixture-without-login');
+      organization.run(h.organization.id, id);
+      member.run(boardId, id);
+      enroll.run(boardId, run, id, `Joueur ${index.toString(16).padStart(16, '0')}`);
+      answer.run(boardId, round, id, '1');
+    }
+    db.prepare('UPDATE board_presentation_quizzes SET enrolled = ? WHERE board_id = ? AND id = ?').run(count, boardId, run);
+    db.exec('COMMIT');
+    const scores = db.prepare(`SELECT count(*) AS total, min(speed_points) AS low, max(speed_points) AS high
+      FROM board_presentation_quiz_ballot_speed WHERE board_id = ? AND run_id = ? AND activity_id = ?`).get(boardId, run, round);
+    assert.equal(scores.total, count);
+    assert.ok(scores.low >= 500 && scores.high <= 1000);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    db.close();
+  }
+}
+
+async function withdrawProofAfterFirstQuizBlock(t, h, actor, run, publish) {
+  const db = new DatabaseSync(h.f.fixtureDatabasePath, { enableForeignKeyConstraints: true });
+  const progress = db.prepare(`SELECT work.written, run.status, run.score_version AS scoreVersion,
+    (SELECT count(*) FROM board_presentation_quiz_members member
+      WHERE member.board_id = work.board_id AND member.run_id = work.run_id AND member.position IS NOT NULL) AS ranked
+    FROM board_presentation_quiz_publications work JOIN board_presentation_quizzes run
+      ON run.board_id = work.board_id AND run.id = work.run_id
+    WHERE work.board_id = ? AND work.run_id = ?`);
+  const removeProof = db.prepare('DELETE FROM session_oidc_proofs WHERE token_hash = ?');
+  const hash = h.f.fixtureSessionHash(actor.cookie);
+  const exec = DatabaseSync.prototype.exec;
+  let checkpoint;
+  let largestBlock = 0;
+  let removed = 0;
+  // The actual COMMIT returns before this second connection sees the staged rows and withdraws the proof.
+  // The ranking worker runs independently with its normal SQLite snapshot and native protocol.
+  const committed = connection => {
+    if (connection === db) return;
+    const current = progress.get(h.board.id, run);
+    if (current) largestBlock = Math.max(largestBlock, current.written);
+    if (!checkpoint && current?.written === quizPublicationBatch) {
+      checkpoint = { ...current };
+      removed = removeProof.run(hash).changes;
+    }
+  };
+  const observedCommit = t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+    const result = Reflect.apply(exec, this, [sql]);
+    if (sql === 'COMMIT') committed(this);
+    return result;
+  });
+  // A remote database groups the round trips of a transaction: its COMMIT does not go through exec.
+  const { transact } = DatabaseSync.prototype;
+  const observedTransaction = transact && t.mock.method(DatabaseSync.prototype, 'transact', function (...args) {
+    const result = Reflect.apply(transact, this, args);
+    if (!this.isTransaction) committed(this);
+    return result;
+  });
+  try {
+    const response = await publish();
+    assert.deepEqual(checkpoint, { written: quizPublicationBatch, status: 'draft', scoreVersion: 0, ranked: quizPublicationBatch });
+    assert.equal(removed, 1);
+    assert.equal(largestBlock, quizPublicationBatch, 'No additional block may commit after the proof withdrawal');
+    return response;
+  } finally {
+    observedCommit.mock.restore();
+    observedTransaction?.mock.restore();
+    db.close();
+  }
+}
+
+for (const lostRole of ['host', 'publisher']) {
+  test(`presentation quiz rechecks the ${lostRole} SSO proof after the first committed speed-score block`, { timeout: 25_000 }, async t => {
+    const h = await protectedSharingFixture(t);
+    const { f, board, boardPath } = h;
+    let host = h.owner;
+    let publisher = await activityParticipant(h, 'editor');
+    assert.notEqual(publisher.id, host.id);
+    assert.equal((await h.call(host, boardPath)).data.board.role, 'owner');
+    assert.equal((await h.call(publisher, boardPath)).data.board.role, 'editor');
+    assert.ok(f.proofFor(host.cookie));
+    assert.ok(f.proofFor(publisher.cookie));
+
+    let connection = await contributionSocket(h, host);
+    const [first, second, final] = await workshopFrames(connection, ['Quiz vitesse', 'Quiz fixe', 'Classement']);
+    let presentation;
+    const send = frame => connection.socket.send(JSON.stringify({ ...frame, draftScope: connection.snapshot.draftScope }));
+    const wait = predicate => connection.waitForFrame(event => event.type === 'shared-presentation'
+      && event.presentation && predicate(event.presentation)).then(event => event.presentation);
+    async function start() {
+      send({ type: 'shared-presentation-start' });
+      presentation = await wait(state => state.step === 0 && state.frameId === first.frameId);
+    }
+    async function select(frame) {
+      const { id, step } = presentation;
+      send({ type: 'shared-presentation-frame', id, step, frameId: frame.frameId });
+      presentation = await wait(state => state.id === id && state.step > step && state.frameId === frame.frameId);
+    }
+    const route = () => `${boardPath}/presentation-quiz?${new URLSearchParams({
+      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+    })}`;
+    const run = randomUUID();
+    const question = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+      settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+    const close = activity => h.post(host, boardPath + '/activities', { action: 'close', id: activity.id }, 200);
+    await start();
+    await h.post(host, route(), { action: 'create', id: run, frames: [first.frameId, second.frameId], finalFrame: final.frameId }, 200);
+    const speed = question('Question chronométrée');
+    const opened = await h.post(host, route(), { action: 'open', id: run, activity: speed, durationSeconds: 120, speedBonus: true }, 200);
+    assert.equal(opened.frame.activity.speedBonus, true);
+    const count = quizPublicationBatch + 1;
+    seedProtectedSpeedBallots(h, run, speed.id, count);
+    await close(speed);
+    await select(second);
+    const fixed = question('Question fixe');
+    await h.post(host, route(), { action: 'open', id: run, activity: fixed }, 200);
+    await close(fixed);
+    await select(final);
+
+    const draft = { run: { id: run, status: 'draft', total: 2, closed: 2 }, frame: { kind: 'results', results: null } };
+    assert.deepEqual((await h.call(publisher, route())).data, draft);
+    const body = { action: 'publish', id: run };
+    const publish = () => h.call(publisher, route(), { method: 'POST', body });
+    const affected = lostRole === 'host' ? host : publisher;
+    const unaffected = lostRole === 'host' ? publisher : host;
+    const denied = await withdrawProofAfterFirstQuizBlock(t, h, affected, run, publish);
+    expectPrivateDenial(denied, lostRole === 'host' ? 409 : 403,
+      lostRole === 'host' ? 'presentation_quiz_changed' : 'organization_sso_required');
+    assert.equal((await h.call(affected, '/api/auth/me')).status, 200);
+    assert.equal(f.proofFor(affected.cookie), null);
+    assert.ok(f.proofFor(unaffected.cookie));
+    assert.equal((await h.call(unaffected, boardPath)).status, 200);
+    assert.deepEqual(f.readFixtureSql('SELECT status, score_version AS scoreVersion FROM board_presentation_quizzes WHERE board_id = ? AND id = ?',
+      board.id, run), { status: 'draft', scoreVersion: 0 });
+    if (lostRole === 'host') {
+      expectPrivateDenial(await h.call(publisher, route()), 409, 'presentation_quiz_changed');
+      if (connection.socket.readyState !== WebSocket.CLOSED) {
+        const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(4_000) });
+        connection.socket.terminate();
+        await closed;
+      }
+      host = await h.verify(host);
+      connection = await contributionSocket(h, host);
+      await start();
+      await select(final);
+    } else {
+      assert.deepEqual((await h.call(host, route())).data, draft);
+      publisher = await h.verify(publisher);
+    }
+
+    assert.deepEqual((await h.call(publisher, route())).data, draft);
+    const published = await publish();
+    assert.equal(published.status, 200, published.data?.code);
+    assert.equal(published.data.run.status, 'published');
+    assert.ok(published.data.frame.results.nextAfter);
+    for (const entry of published.data.frame.results.entries) {
+      assert.deepEqual(Object.keys(entry).sort(), ['points', 'pseudonym', 'rank']);
+      assert.ok(entry.points >= 500 && entry.points <= 1000);
+    }
+    assert.deepEqual(f.readFixtureSql(`SELECT status, score_version AS scoreVersion,
+      (SELECT count(*) FROM board_presentation_quiz_members WHERE board_id = ? AND run_id = ? AND position IS NOT NULL) AS ranked
+      FROM board_presentation_quizzes WHERE board_id = ? AND id = ?`, board.id, run, board.id, run),
+    { status: 'published', scoreVersion: 1, ranked: count });
+  });
+}
+
+/** Présenter, tenir la vue et animer des groupes sous une connexion d’organisation : `renew` prouve de nouveau l’identité, comme depuis un autre onglet. */
+async function hostedWorkshop(t) {
+  const h = await protectedSharingFixture(t);
+  const member = await activityParticipant(h, 'editor');
+  const query = tab => [['presentationVeil', '1'], ['followControls', '1'], ['tab', tab], ['page', 'canevif']];
+  const open = async (actor, tab = randomUUID()) => {
+    const connection = await contributionSocket(h, actor, query(tab));
+    const closed = once(connection.socket, 'close', { signal: AbortSignal.timeout(10_000) });
+    closed.catch(() => {});
+    return { ...connection, actor, tab, closed,
+      send: (type, input) => connection.socket.send(JSON.stringify({ type, draftScope: connection.snapshot.draftScope, ...input })) };
+  };
+  async function renew(page) {
+    const actor = await h.verify(page.actor);
+    const [code, reason] = await page.closed;
+    assert.deepEqual([code, reason.toString()], [1008, 'Session renewed']);
+    return actor;
+  }
+  return { h, member, open, renew };
+}
+const presents = frame => frame.type === 'shared-presentation';
+
+test('renewing an organization proof keeps the shared presentation, its veil and everyone in it', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [host, guest] = [await open(h.owner), await open(member)];
+  await workshopFrames(host, ['Accueil', 'Budget']);
+  host.send('shared-presentation-start');
+  const { id, step } = (await host.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  host.send('shared-presentation-veil', { id, step, veiled: true });
+  await guest.waitForFrame(frame => presents(frame) && frame.presentation?.veiled);
+  const seen = guest.frames.length;
+
+  const owner = await renew(host);
+  // Personne ne prend la place, pas même un autre onglet du même compte.
+  const second = await open(owner);
+  const other = (await second.waitForFrame(presents)).presentation;
+  assert.deepEqual([other.id, other.veiled, other.canControl], [id, true, undefined]);
+  const back = await open(owner, host.tab);
+  const state = (await back.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  assert.deepEqual([state.id, state.veiled], [id, true]);
+  // Une personne qui suit renouvelle aussi la sienne : elle retrouve la même présentation, sans la commander.
+  const returned = await open(await renew(guest), guest.tab);
+  const followed = (await returned.waitForFrame(presents)).presentation;
+  assert.deepEqual([followed.id, followed.veiled, followed.canControl], [id, true, undefined]);
+  back.send('shared-presentation-veil', { id, step: state.step, veiled: false });
+  await returned.waitForFrame(frame => presents(frame) && frame.presentation && !frame.presentation.veiled);
+  assert.ok(guest.frames.slice(seen).filter(presents).every(({ presentation }) => presentation?.veiled), 'la présentation s’est arrêtée ou découverte');
+});
+
+test('renewing an organization proof keeps the held view and the breakout rooms', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [host, guest] = [await open(h.owner), await open(member)];
+  const rooms = await workshopFrames(host, ['Groupe A', 'Groupe B']);
+  guest.send('follow', { userId: h.owner.id });
+  await host.waitForFrame(({ type, count }) => type === 'followers' && count === 1);
+  host.send('follow-hold', { active: true });
+  await guest.waitForFrame(({ type, active }) => type === 'follow-hold' && active);
+  let owner = await renew(host);
+  let back = await open(owner, host.tab);
+  await back.waitForFrame(({ type, count, hold }) => type === 'followers' && count === 1 && hold);
+  assert.ok(!guest.frames.some(({ type }) => type === 'follow-ended'), 'le suivi s’est arrêté');
+
+  back.send('breakout-start', { rooms, assignments: [{ userId: member.id, frameId: rooms[1].frameId }] });
+  await guest.waitForFrame(({ type, session }) => type === 'breakout-state' && session?.frameId === rooms[1].frameId);
+  owner = await renew(back);
+  back = await open(owner, host.tab);
+  await back.waitForFrame(({ type, session }) => type === 'breakout-state' && session?.canControl && session.assignments.length === 1);
+  const returned = await open(await renew(guest), guest.tab);
+  assert.equal((await returned.waitForFrame(({ type }) => type === 'breakout-state')).session?.frameId, rooms[1].frameId);
+  assert.ok(!guest.frames.some(({ type, session }) => type === 'breakout-state' && !session), 'les groupes se sont arrêtés');
+});
+
+test('a presenter whose right or session really ends does not keep the presentation by renewing a proof', { timeout: 20_000 }, async t => {
+  const { h, member, open, renew } = await hostedWorkshop(t);
+  const [watcher, host] = [await open(h.owner), await open(member)];
+  await workshopFrames(watcher, ['Accueil', 'Budget']);
+  const present = async page => {
+    page.send('shared-presentation-start');
+    return (await page.waitForFrame(frame => presents(frame) && frame.presentation?.canControl)).presentation;
+  };
+  const stoppedFor = id => {
+    const from = watcher.frames.findIndex(frame => presents(frame) && frame.presentation?.id === id);
+    return watcher.waitForFrame(frame => presents(frame) && frame.presentation === null && watcher.frames.indexOf(frame) > from);
+  };
+  let { id } = await present(host);
+  await watcher.waitForFrame(frame => presents(frame) && frame.presentation?.id === id);
+  const renewed = await renew(host);
+  assert.ok(!watcher.frames.some(frame => presents(frame) && frame.presentation === null));
+  const role = async (value, expectedRole) => {
+    assert.equal((await h.call(h.owner, `${h.boardPath}/share`, { method: 'PATCH', body: { userId: member.id, role: value, expectedRole } })).status, 200);
+  };
+  await role('viewer', 'editor');
+  const back = await open(renewed, host.tab);
+  await stoppedFor(id);
+  assert.ok(!back.frames.some(frame => presents(frame) && frame.presentation?.canControl), 'la main est revenue sans le droit');
+
+  await role('editor', 'viewer');
+  const again = await open(renewed, host.tab);
+  ({ id } = await present(again));
+  await watcher.waitForFrame(frame => presents(frame) && frame.presentation?.id === id);
+  // Une déconnexion n’est pas un renouvellement.
+  assert.equal((await h.call(renewed, '/api/auth/logout', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await again.closed)[1].toString(), 'Session ended');
+  await stoppedFor(id);
 });

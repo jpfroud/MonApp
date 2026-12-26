@@ -17,19 +17,19 @@ function validUrl(value) {
 }
 
 export function callTurnCredentials(env) {
-  const configuredUrls = env.MONAPP_CALL_TURN_URLS;
-  const secret = env.MONAPP_CALL_TURN_SECRET;
+  const configuredUrls = env.CANEVIF_CALL_TURN_URLS;
+  const secret = env.CANEVIF_CALL_TURN_SECRET;
   if (!configuredUrls && !secret) return undefined;
   const urls = configuredUrls?.split(',').map(url => url.trim()) ?? [];
   if (urls.length < 1 || urls.length > 4 || new Set(urls).size !== urls.length
     || urls.some(url => url.length > 320 || !validUrl(url)) || typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/u.test(secret)) {
-    throw new Error('MONAPP_CALL_TURN_URLS et MONAPP_CALL_TURN_SECRET nécessitent une configuration TURN valide.');
+    throw new Error('CANEVIF_CALL_TURN_URLS et CANEVIF_CALL_TURN_SECRET nécessitent une configuration TURN valide.');
   }
   return (participantScope, now, validUntil) => {
     const currentSecond = Math.floor(now / 1000);
     const expires = Math.min(currentSecond + credentialLifetimeSeconds, Math.floor(validUntil / 1000));
     if (expires <= currentSecond) return undefined;
-    const label = createHmac('sha256', secret).update('monapp-turn-user\0').update(participantScope).digest('hex').slice(0, 32);
+    const label = createHmac('sha256', secret).update('canevif-turn-user\0').update(participantScope).digest('hex').slice(0, 32);
     const username = expires + ':' + label;
     const credential = createHmac('sha1', secret).update(username).digest('base64');
     return { expiresAt: expires * 1000, renewAt: Math.max(now + 5_000, expires * 1000 - renewalLeadMs), parameters: { urls, username, credential } };

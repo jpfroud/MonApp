@@ -1,12 +1,12 @@
+import { eitherName } from './former-name.mjs';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
-import { createVisitorRateLimits } from './visitor-links.mjs';
+import { identifier, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 
 const lifetimes = new Map([['1h', 60 * 60_000], ['24h', 24 * 60 * 60_000]]);
 const maximumActiveGrants = 8;
 const pageSize = 50;
 const maximumPageBytes = 512 * 1024;
-const tokenPattern = /^Bearer (monapp_read_[a-zA-Z0-9_-]{43})$/iu;
+const tokenPattern = new RegExp(`^Bearer (${eitherName}_read_[a-zA-Z0-9_-]{43})$`, 'iu');
 const cursorPattern = /^[a-zA-Z0-9_-]{1,250}\.[a-zA-Z0-9_-]{43}$/u;
 
 export const boardReadGrantSchema = `
@@ -77,7 +77,7 @@ export function delegatedBoardBearer(request) {
 export function boardReadGrantInput(value) {
   const input = requireRecord(value);
   if (Object.keys(input).length !== 2 || !lifetimes.has(input.lifetime)) throw invalid('Choisissez la durée du jeton de lecture.');
-  return { label: requiredText(input.label, 'Le nom du jeton', 80), duration: lifetimes.get(input.lifetime) };
+  return { label: nameText(input.label, 'Le nom du jeton', 80), duration: lifetimes.get(input.lifetime) };
 }
 
 export function boardReadPageQuery(params) {
@@ -170,10 +170,10 @@ function itemSummary({ id, type, x, y, w, h, rotation, text, description, status
 export function createBoardReadGrants(db, {
   access, requireBoard, requireCurrentSession, accountActive, policy, readDetails, transaction, recordBoardEvent, now = Date.now,
 }) {
-  const limitRead = createVisitorRateLimits({ now });
   const byDigest = db.prepare('SELECT * FROM board_read_grants WHERE digest = ? AND expires_at > ?');
   const byBoard = db.prepare(`SELECT id, label, created_at, expires_at FROM board_read_grants
     WHERE board_id = ? AND owner_id = ? AND policy_guard = ? AND expires_at > ? ORDER BY created_at DESC, id DESC`);
+  const anyActive = db.prepare('SELECT 1 FROM board_read_grants WHERE board_id = ? AND expires_at > ? LIMIT 1');
   const removeInactive = db.prepare('DELETE FROM board_read_grants WHERE board_id = ? AND (expires_at <= ? OR policy_guard <> ?)');
   const insert = db.prepare(`INSERT INTO board_read_grants
     (id, board_id, owner_id, label, digest, cursor_key, policy_guard, created_at, expires_at)
@@ -189,7 +189,10 @@ export function createBoardReadGrants(db, {
         WHEN 'update' THEN json_extract(payload, '$.objectId')
         WHEN 'delete' THEN json_extract(payload, '$.objectId')
       END AS objectId
-    FROM board_operations WHERE board_id = ? AND revision > ? AND revision <= ?
+    FROM board_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
+    UNION ALL
+    SELECT revision, json_extract(payload, '$.kind') AS kind, object_id AS objectId
+    FROM board_visitor_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
     ORDER BY revision LIMIT ${pageSize + 1}`);
   const findItem = db.prepare(`${itemRows} AND id = :id`);
 
@@ -203,11 +206,17 @@ export function createBoardReadGrants(db, {
     if (current.ssoRestricted) throw grantUnavailable();
     if (current.restricted) throw grantRestricted();
     if (current.guard !== grant.policy_guard) throw grantUnavailable();
-    limitRead('read', grant.id);
     return { board, grant };
   }
 
   return {
+    /** Le jeton encore valable que désigne cette empreinte, sur ce tableau : ses lectures se comptent avant de commencer. */
+    counted(digest, boardId) {
+      const grant = byDigest.get(digest, now());
+      return grant && (boardId === undefined || grant.board_id === boardId) && accountActive(grant.owner_id) ? grant.id : null;
+    },
+    /** Vrai tant qu’un jeton déjà remis court encore : il lit aussi les étapes masquées du plan. */
+    hasActive: boardId => Boolean(anyActive.get(boardId, now())),
     list(boardId, userId, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, role => role === 'owner', principal);
@@ -229,7 +238,7 @@ export function createBoardReadGrants(db, {
           throw new RequestError(409, 'read_grant_limit', 'Révoquez un jeton actif avant d’en créer un autre.');
         }
         const id = randomUUID();
-        const token = `monapp_read_${randomBytes(32).toString('base64url')}`;
+        const token = `canevif_read_${randomBytes(32).toString('base64url')}`;
         const expiresAt = time + duration;
         insert.run(id, boardId, userId, label, digestToken(token), randomBytes(32).toString('hex'), current.guard, time, expiresAt);
         recordBoardEvent(boardId, 'board.read_grant.created', userId, { subjectId: id });
@@ -288,7 +297,7 @@ export function createBoardReadGrants(db, {
       return transaction(() => {
         const { board, grant } = authorize(digest, boardId);
         const { afterRevision, throughRevision } = changeWindow(grant, query, board.revision);
-        const rows = readChanges.all(boardId, afterRevision, throughRevision);
+        const rows = readChanges.all({ boardId, afterRevision, throughRevision });
         const page = rows.slice(0, pageSize);
         const changes = page.filter(row => row.objectId !== null).map(row =>
           ({ revision: row.revision, kind: row.kind, objectId: identifier(row.objectId) }));

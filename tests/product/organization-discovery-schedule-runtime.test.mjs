@@ -41,7 +41,7 @@ test('scheduled discovery records a private read-only report and persists it unt
   async function call(actor, path, { method = 'GET', body, pin = actor.id, scope, status = 200, code } = {}) {
     const response = await fetch(service.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }), ...(scope && { 'X-MonApp-Draft-Scope': scope }),
+      headers: { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }), ...(scope && { 'X-Canevif-Draft-Scope': scope }),
         ...(method !== 'GET' && { Origin: service.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });

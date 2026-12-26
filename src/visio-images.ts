@@ -1,6 +1,7 @@
 import { imageFromFile } from './board-files';
 import type { OfficePackage } from './pptx-package';
 import { inspectVisioJpeg, invalidVisioJpeg } from './visio-jpeg.ts';
+import { t } from './i18n/text.ts';
 
 const mediaLimit = 12 * 1024 ** 2;
 const sideLimit = 8_000;
@@ -25,13 +26,13 @@ type Bitmap = Png | Jpeg;
 
 function invalidImage(mime: ImageMime = 'image/png'): never {
   if (mime === 'image/jpeg') throw invalidVisioJpeg();
-  throw new Error('Une image PNG du dessin Visio est invalide.');
+  throw new Error(t('Une image PNG du dessin Visio est invalide.'));
 }
 
 function checkDimensions(width: number, height: number, mime: ImageMime) {
   if (!width || !height) invalidImage(mime);
   if (Math.max(width, height) > sideLimit || width * height > imagePixelLimit) {
-    throw new Error(`Une image ${mime === 'image/png' ? 'PNG' : 'JPEG'} du dessin Visio dépasse la limite de dimensions ou de pixels.`);
+    throw new Error(t('Une image {format} du dessin Visio dépasse la limite de dimensions ou de pixels.', { format: mime === 'image/png' ? 'PNG' : 'JPEG' }));
   }
 }
 
@@ -175,7 +176,7 @@ export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneL
     if (Math.abs((w * height) / (h * width) - 1) > aspectTolerance) return undefined;
     if (!bitmap.url) {
       pixels += bitmap.width * bitmap.height;
-      if (pixels > drawingPixelLimit) throw new Error('Les images dépassent la limite de pixels du dessin Visio.');
+      if (pixels > drawingPixelLimit) throw new Error(t('Les images dépassent la limite de pixels du dessin Visio.'));
       bytes ??= read(path, mime);
       try {
         bitmap.url = await convertBitmap(bytes, bitmap, signal);
@@ -188,7 +189,7 @@ export function visioImageReader(pkg: OfficePackage, signal: AbortSignal, sceneL
     }
     // The full scene is measured on assembly. Bound the retained data URLs while reading pages too.
     imageBytes += bitmap.url.length;
-    if (imageBytes > sceneLimit) throw new Error('Les objets du dessin Visio dépassent la capacité du tableau.');
+    if (imageBytes > sceneLimit) throw new Error(t('Les objets du dessin Visio dépassent la capacité du tableau.'));
     return bitmap.url;
   };
 }

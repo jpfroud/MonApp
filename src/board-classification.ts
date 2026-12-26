@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export const classificationColors = ['neutral', 'teal', 'blue', 'amber', 'violet', 'red'] as const;
 
 export type ClassificationColor = typeof classificationColors[number];
@@ -48,9 +49,9 @@ export type ClassificationImpact = {
 export const initialClassificationCatalog: ClassificationCatalog = {
   defaultId: 'internal',
   labels: [
-    { id: 'public', name: 'Public', description: 'Information destinée à être diffusée.', color: 'teal', guidelineUrl: null },
-    { id: 'internal', name: 'Interne', description: 'Information utilisée dans l’organisation.', color: 'blue', guidelineUrl: null },
-    { id: 'confidential', name: 'Confidentiel', description: 'Information sensible à diffusion limitée.', color: 'amber', guidelineUrl: null },
-    { id: 'restricted', name: 'Restreint', description: 'Information réservée aux personnes habilitées.', color: 'red', guidelineUrl: null },
+    { id: 'public', name: t('Public'), description: t('Information destinée à être diffusée.'), color: 'teal', guidelineUrl: null },
+    { id: 'internal', name: t('Interne'), description: t('Information utilisée dans l’organisation.'), color: 'blue', guidelineUrl: null },
+    { id: 'confidential', name: t('Confidentiel'), description: t('Information sensible à diffusion limitée.'), color: 'amber', guidelineUrl: null },
+    { id: 'restricted', name: t('Restreint'), description: t('Information réservée aux personnes habilitées.'), color: 'red', guidelineUrl: null },
   ],
 };

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AudienceActivities } from './Activities';
+import AudienceQuizRanking from './AudienceQuizRanking';
 import { AudienceHttpError, audienceRequest, audienceSessionHeader, audienceSessionKey, isAudienceScope, normalizeAudienceCode } from './activity-audience';
 import './workshop.css';
 import './activity-participation.css';
 import './audience-participation.css';
+import { LanguageMenu } from './i18n/LanguageChoice';
+import { keepForReload } from './i18n/reload-link.ts';
+import { t } from './i18n/text.ts';
 
 function savedScope(): string | null {
   try {
@@ -24,8 +28,8 @@ function rememberScope(scope: string | null) {
   }
 }
 
-const joinFailure = 'Impossible de rejoindre l’activité pour le moment.';
-const leaveFailure = 'Impossible de quitter la participation pour le moment.';
+const joinFailure = t('Impossible de rejoindre l’activité pour le moment.');
+const leaveFailure = t('Impossible de quitter la participation pour le moment.');
 
 export default function AudienceParticipation({ initialCode }: { initialCode: string | null }) {
   const [scope, setScope] = useState(savedScope);
@@ -82,7 +86,7 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
     const normalized = normalizeAudienceCode(code);
     if (!normalized) {
       setInvalidCode(true);
-      setFailure('Saisissez les 10 caractères du code de participation.');
+      setFailure(t('Saisissez les 10 caractères du code de participation.'));
       codeInput.current?.focus();
       return;
     }
@@ -126,31 +130,36 @@ export default function AudienceParticipation({ initialCode }: { initialCode: st
   return <main className="activity-participant audience-participant" aria-labelledby="audience-participation-title">
     <div className="activity-participation-page">
       <header className="activity-participation-header">
-        <h1 id="audience-participation-title" ref={title} tabIndex={-1}>Participer sans compte</h1>
+        <h1 id="audience-participation-title" ref={title} tabIndex={-1}>{t('Participer sans compte')}</h1>
       </header>
       {enter ? <section className="workshop-card audience-join-card" aria-labelledby="audience-join-title">
-        <h2 id="audience-join-title">Rejoindre une activité</h2>
+        <h2 id="audience-join-title">{t('Rejoindre une activité')}</h2>
         <form className="audience-join-form" noValidate onSubmit={event => void join(event)}>
-          <label htmlFor="audience-code">Code de participation</label>
+          <label htmlFor="audience-code">{t('Code de participation')}</label>
           <input id="audience-code" ref={codeInput} className="audience-code" type="text" value={code} maxLength={64}
             autoCapitalize="characters" autoComplete="off" spellCheck={false} required disabled={busy}
             aria-invalid={invalidCode || undefined} aria-describedby={failure ? 'audience-entry-error' : undefined}
             onChange={event => { setCode(event.currentTarget.value); setFailure(''); setInvalidCode(false); }}/>
           {failure && <p id="audience-entry-error" className="workshop-error" role="alert">{failure}</p>}
-          <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Connexion…' : 'Rejoindre l’activité'}</button>
+          <button type="submit" className="button button-primary" disabled={busy}>{busy ? t('Connexion…') : t('Rejoindre l’activité')}</button>
         </form>
         {scope && <button className="workshop-text-button" type="button" disabled={busy} onClick={() => {
           setCode('');
           setFailure('');
           setInvalidCode(false);
           setEntering(false);
-        }}>Reprendre la participation</button>}
+        }}>{t('Reprendre la participation')}</button>}
+        <LanguageMenu keep={() => {
+          const typed = normalizeAudienceCode(code);
+          if (typed) keepForReload({ code: typed });
+        }}/>
       </section> : <>
-        <AudienceActivities scope={scope}/>
+        <AudienceActivities scope={scope} ranking={busy ? undefined : ({ contextKey, deadline, collecting }) =>
+          <AudienceQuizRanking key={contextKey} scope={scope} deadline={deadline} collecting={collecting}/>}/>
         <div className="audience-participant-actions">
-          <button type="button" className="button button-secondary" disabled={busy} onClick={reset}>Saisir un autre code</button>
+          <button type="button" className="button button-secondary" disabled={busy} onClick={reset}>{t('Saisir un autre code')}</button>
           <button type="button" className="workshop-text-button" disabled={busy} onClick={() => void leave()}>
-            {busy ? 'Sortie en cours…' : 'Quitter la participation'}
+            {busy ? t('Sortie en cours…') : t('Quitter la participation')}
           </button>
         </div>
         {failure && <p className="workshop-error" role="alert">{failure}</p>}

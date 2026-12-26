@@ -1,0 +1,1018 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Planning de projet",
+ "description": "Douze semaines d’un coup d’œil : les étapes, qui les mène et les jalons à tenir.",
+ "category": "planning",
+ "also": [
+  "project"
+ ],
+ "keywords": "gantt calendrier jalons étapes semaines échéancier rétroplanning",
+ "scene": {
+  "objects": [
+   {
+    "id": "88afb65a-0ec3-56d0-a60a-ce8be271cdcf",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1828,
+    "h": 80,
+    "text": "Planning de projet",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "6b92449d-4f43-566d-aba0-5426a58a4622",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1828,
+    "h": 37,
+    "text": "Étirez une barre pour changer sa durée, glissez-la pour la décaler. Un losange marque une date à tenir.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1828,
+    "h": 736,
+    "text": "Semaine après semaine",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "def1e464-fa9b-5490-a496-95c860816a23",
+    "type": "table",
+    "x": 20,
+    "y": 68,
+    "w": 1788,
+    "h": 652,
+    "text": "canevif/table\n[[\"Étape\",\"Sem. 1\",\"Sem. 2\",\"Sem. 3\",\"Sem. 4\",\"Sem. 5\",\"Sem. 6\",\"Sem. 7\",\"Sem. 8\",\"Sem. 9\",\"Sem. 10\",\"Sem. 11\",\"Sem. 12\"],[\"Cadrer le besoin\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Consulter les usagers\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Concevoir\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Réaliser\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Essayer avec un service\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Former et informer\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],[\"Ouvrir à tous\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 300
+     },
+     {
+      "x": 2304257,
+      "y": 124
+     },
+     {
+      "x": 2304513,
+      "y": 124
+     },
+     {
+      "x": 2304769,
+      "y": 124
+     },
+     {
+      "x": 2305025,
+      "y": 124
+     },
+     {
+      "x": 2305281,
+      "y": 124
+     },
+     {
+      "x": 2305537,
+      "y": 124
+     },
+     {
+      "x": 2305793,
+      "y": 124
+     },
+     {
+      "x": 2306049,
+      "y": 124
+     },
+     {
+      "x": 2306305,
+      "y": 124
+     },
+     {
+      "x": 2306561,
+      "y": 124
+     },
+     {
+      "x": 2306817,
+      "y": 124
+     },
+     {
+      "x": 2307073,
+      "y": 124
+     },
+     {
+      "x": 2329601,
+      "y": 64
+     },
+     {
+      "x": 2329857,
+      "y": 84
+     },
+     {
+      "x": 2330113,
+      "y": 84
+     },
+     {
+      "x": 2330369,
+      "y": 84
+     },
+     {
+      "x": 2330625,
+      "y": 84
+     },
+     {
+      "x": 2330881,
+      "y": 84
+     },
+     {
+      "x": 2331137,
+      "y": 84
+     },
+     {
+      "x": 2331393,
+      "y": 84
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 1535,
+      "y": 5992579
+     },
+     {
+      "x": 1791,
+      "y": 5992579
+     },
+     {
+      "x": 2047,
+      "y": 5992579
+     },
+     {
+      "x": 2303,
+      "y": 5992579
+     },
+     {
+      "x": 2559,
+      "y": 5992579
+     },
+     {
+      "x": 2815,
+      "y": 5992579
+     },
+     {
+      "x": 3071,
+      "y": 5992579
+     },
+     {
+      "x": 3327,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1032
+     },
+     {
+      "x": 2561535,
+      "y": 16777215
+     },
+     {
+      "x": 5121281,
+      "y": 1032
+     },
+     {
+      "x": 2561791,
+      "y": 16777215
+     },
+     {
+      "x": 5121537,
+      "y": 1032
+     },
+     {
+      "x": 2562047,
+      "y": 16777215
+     },
+     {
+      "x": 5121793,
+      "y": 1032
+     },
+     {
+      "x": 2562303,
+      "y": 16777215
+     },
+     {
+      "x": 5122049,
+      "y": 1032
+     },
+     {
+      "x": 2562559,
+      "y": 16777215
+     },
+     {
+      "x": 5122305,
+      "y": 1032
+     },
+     {
+      "x": 2562815,
+      "y": 16777215
+     },
+     {
+      "x": 5122561,
+      "y": 1032
+     },
+     {
+      "x": 2563071,
+      "y": 16777215
+     },
+     {
+      "x": 5122817,
+      "y": 1032
+     },
+     {
+      "x": 2563327,
+      "y": 16777215
+     },
+     {
+      "x": 5123073,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5146625,
+      "y": 8
+     },
+     {
+      "x": 5146881,
+      "y": 8
+     },
+     {
+      "x": 5147137,
+      "y": 8
+     },
+     {
+      "x": 5147393,
+      "y": 8
+     },
+     {
+      "x": 5147649,
+      "y": 8
+     },
+     {
+      "x": 5147905,
+      "y": 8
+     },
+     {
+      "x": 5148161,
+      "y": 8
+     },
+     {
+      "x": 5148417,
+      "y": 8
+     },
+     {
+      "x": 5148673,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5172225,
+      "y": 8
+     },
+     {
+      "x": 5172481,
+      "y": 8
+     },
+     {
+      "x": 5172737,
+      "y": 8
+     },
+     {
+      "x": 5172993,
+      "y": 8
+     },
+     {
+      "x": 5173249,
+      "y": 8
+     },
+     {
+      "x": 5173505,
+      "y": 8
+     },
+     {
+      "x": 5173761,
+      "y": 8
+     },
+     {
+      "x": 5174017,
+      "y": 8
+     },
+     {
+      "x": 5174273,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     },
+     {
+      "x": 5197825,
+      "y": 8
+     },
+     {
+      "x": 5198081,
+      "y": 8
+     },
+     {
+      "x": 5198337,
+      "y": 8
+     },
+     {
+      "x": 5198593,
+      "y": 8
+     },
+     {
+      "x": 5198849,
+      "y": 8
+     },
+     {
+      "x": 5199105,
+      "y": 8
+     },
+     {
+      "x": 5199361,
+      "y": 8
+     },
+     {
+      "x": 5199617,
+      "y": 8
+     },
+     {
+      "x": 5199873,
+      "y": 8
+     },
+     {
+      "x": 5222401,
+      "y": 1024
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5223169,
+      "y": 8
+     },
+     {
+      "x": 5223425,
+      "y": 8
+     },
+     {
+      "x": 5223681,
+      "y": 8
+     },
+     {
+      "x": 5223937,
+      "y": 8
+     },
+     {
+      "x": 5224193,
+      "y": 8
+     },
+     {
+      "x": 5224449,
+      "y": 8
+     },
+     {
+      "x": 5224705,
+      "y": 8
+     },
+     {
+      "x": 5224961,
+      "y": 8
+     },
+     {
+      "x": 5225217,
+      "y": 8
+     },
+     {
+      "x": 5225473,
+      "y": 8
+     },
+     {
+      "x": 5248001,
+      "y": 1024
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5248769,
+      "y": 8
+     },
+     {
+      "x": 5249025,
+      "y": 8
+     },
+     {
+      "x": 5249281,
+      "y": 8
+     },
+     {
+      "x": 5249537,
+      "y": 8
+     },
+     {
+      "x": 5249793,
+      "y": 8
+     },
+     {
+      "x": 5250049,
+      "y": 8
+     },
+     {
+      "x": 5250305,
+      "y": 8
+     },
+     {
+      "x": 5250561,
+      "y": 8
+     },
+     {
+      "x": 5250817,
+      "y": 8
+     },
+     {
+      "x": 5251073,
+      "y": 8
+     },
+     {
+      "x": 5273601,
+      "y": 1024
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     },
+     {
+      "x": 5274369,
+      "y": 8
+     },
+     {
+      "x": 5274625,
+      "y": 8
+     },
+     {
+      "x": 5274881,
+      "y": 8
+     },
+     {
+      "x": 5275137,
+      "y": 8
+     },
+     {
+      "x": 5275393,
+      "y": 8
+     },
+     {
+      "x": 5275649,
+      "y": 8
+     },
+     {
+      "x": 5275905,
+      "y": 8
+     },
+     {
+      "x": 5276161,
+      "y": 8
+     },
+     {
+      "x": 5276417,
+      "y": 8
+     },
+     {
+      "x": 5276673,
+      "y": 8
+     },
+     {
+      "x": 5299201,
+      "y": 1024
+     },
+     {
+      "x": 5299457,
+      "y": 8
+     },
+     {
+      "x": 5299713,
+      "y": 8
+     },
+     {
+      "x": 5299969,
+      "y": 8
+     },
+     {
+      "x": 5300225,
+      "y": 8
+     },
+     {
+      "x": 5300481,
+      "y": 8
+     },
+     {
+      "x": 5300737,
+      "y": 8
+     },
+     {
+      "x": 5300993,
+      "y": 8
+     },
+     {
+      "x": 5301249,
+      "y": 8
+     },
+     {
+      "x": 5301505,
+      "y": 8
+     },
+     {
+      "x": 5301761,
+      "y": 8
+     },
+     {
+      "x": 5302017,
+      "y": 8
+     },
+     {
+      "x": 5302273,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d"
+   },
+   {
+    "id": "e850a39a-8bf0-5ac2-aeac-dfcaca63772b",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 328,
+    "y": 150,
+    "w": 232,
+    "h": 48,
+    "text": "Qui ?",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "77e2bc49-2317-5a90-a0d2-5174d93058f8",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 452,
+    "y": 234,
+    "w": 356,
+    "h": 48,
+    "text": "",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "5936e1c9-6c22-5945-a94c-3f6f33ce3090",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 700,
+    "y": 318,
+    "w": 356,
+    "h": 48,
+    "text": "",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "63548150-8737-5382-a147-5303bb3a02ea",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 948,
+    "y": 402,
+    "w": 480,
+    "h": 48,
+    "text": "",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "f00b176c-8439-5ab4-a6df-9e4bf2051143",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1320,
+    "y": 486,
+    "w": 232,
+    "h": 48,
+    "text": "",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "76c3b9b0-3f0f-5d94-a054-4152f5ba3e9a",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1320,
+    "y": 570,
+    "w": 356,
+    "h": 48,
+    "text": "",
+    "fill": "#c25700",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "76493839-c151-5804-a835-1cb8157f4ade",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1692,
+    "y": 654,
+    "w": 108,
+    "h": 48,
+    "text": "",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "6573e6a9-38fa-5868-adc9-610e5ff3c97e",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 574,
+    "y": 152,
+    "w": 44,
+    "h": 44,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "6d26446f-1e64-5f89-a4d7-022ebcbcd481",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 1318,
+    "y": 404,
+    "w": 44,
+    "h": 44,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "e6c8d54b-8993-504e-af1d-f0ccbfa945aa",
+    "type": "rect",
+    "shape": "diamond",
+    "x": 1632,
+    "y": 656,
+    "w": 44,
+    "h": 44,
+    "text": "",
+    "fill": "#c2255c",
+    "stroke": "#ffffff",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "61a51413-6dd8-5d3b-a7ec-c58d7585068d",
+    "layer": 1
+   },
+   {
+    "id": "eb601e59-5b1a-5821-aefd-a8388c77d363",
+    "type": "frame",
+    "x": 0,
+    "y": 768,
+    "w": 588,
+    "h": 268,
+    "text": "Jalons",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "21cb06c8-f612-5fe3-a6c5-29033265cef2",
+    "type": "sticky",
+    "x": 18,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "Une date et ce qui doit être prêt",
+    "fill": "#f9d3e0",
+    "frameParentId": "eb601e59-5b1a-5821-aefd-a8388c77d363",
+    "layer": 1
+   },
+   {
+    "id": "cca56c4c-5bb6-563c-a745-868001838530",
+    "type": "sticky",
+    "x": 210,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "eb601e59-5b1a-5821-aefd-a8388c77d363",
+    "layer": 1
+   },
+   {
+    "id": "e45e9403-02d8-53e2-a3bb-695cff32a1ea",
+    "type": "sticky",
+    "x": 402,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "eb601e59-5b1a-5821-aefd-a8388c77d363",
+    "layer": 1
+   },
+   {
+    "id": "9a126a93-665f-5a95-acfd-39741ba3b7dd",
+    "type": "frame",
+    "x": 620,
+    "y": 768,
+    "w": 588,
+    "h": 268,
+    "text": "Dépendances",
+    "fill": "#fff5eb",
+    "stroke": "#ffdcb8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "5da25837-c5f2-5bb2-a81a-06e7a76a99b5",
+    "type": "sticky",
+    "x": 638,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "Ce que nous attendons des autres",
+    "fill": "#ffdcb8",
+    "frameParentId": "9a126a93-665f-5a95-acfd-39741ba3b7dd",
+    "layer": 1
+   },
+   {
+    "id": "cc00d559-10db-5200-a29a-2494f003ee60",
+    "type": "sticky",
+    "x": 830,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9a126a93-665f-5a95-acfd-39741ba3b7dd",
+    "layer": 1
+   },
+   {
+    "id": "73ab29a5-dc19-531a-ad40-437c5f010a2d",
+    "type": "sticky",
+    "x": 1022,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "9a126a93-665f-5a95-acfd-39741ba3b7dd",
+    "layer": 1
+   },
+   {
+    "id": "8b9f8001-3adf-5d61-aff5-88c9cf754a51",
+    "type": "frame",
+    "x": 1240,
+    "y": 768,
+    "w": 588,
+    "h": 268,
+    "text": "Points d’attention",
+    "fill": "#f7f3fd",
+    "stroke": "#e2d6f9",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "b30c71bd-76fd-5f71-ade5-72f08e83b8a1",
+    "type": "sticky",
+    "x": 1258,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "Congés, marché, validation",
+    "fill": "#e2d6f9",
+    "frameParentId": "8b9f8001-3adf-5d61-aff5-88c9cf754a51",
+    "layer": 1
+   },
+   {
+    "id": "179a9aaf-262e-5038-a8af-80328add3b04",
+    "type": "sticky",
+    "x": 1450,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8b9f8001-3adf-5d61-aff5-88c9cf754a51",
+    "layer": 1
+   },
+   {
+    "id": "065c2990-090e-5151-a245-2c149af1b08f",
+    "type": "sticky",
+    "x": 1642,
+    "y": 840,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "8b9f8001-3adf-5d61-aff5-88c9cf754a51",
+    "layer": 1
+   }
+  ]
+ }
+}

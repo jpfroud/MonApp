@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: canevif }
+spec:
+  replicas: null # Le nombre de pods appartient à l’autoscaler : l’écrire ici le remettrait à cette valeur à chaque application.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  minReadySeconds: 31 # Deux attentes dépassent le délai de grâce : jamais trois anciens pods qui finissent ensemble.
+  progressDeadlineSeconds: 900
+  template:
+    spec:
+      # 10 s pour que la Route et le Service cessent d’envoyer ici, puis 28 s d’arrêt propre (server/index.mjs), et de la marge.
+      terminationGracePeriodSeconds: 60
+      # Préférés, pas exigés : sur un petit cluster, deux pods sur un nœud valent mieux qu’une mise à jour bloquée. Chaque version se répartit à part.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, nodeTaintsPolicy: Honor, labelSelector: { matchLabels: { app.kubernetes.io/name: canevif } }, matchLabelKeys: [pod-template-hash] }
+        - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, nodeTaintsPolicy: Honor, labelSelector: { matchLabels: { app.kubernetes.io/name: canevif } }, matchLabelKeys: [pod-template-hash] }
+      initContainers:
+        - { name: schema, $patch: delete } # Le Job s’en charge : le mot de passe du propriétaire quitte ces pods.
+      containers:
+        - name: canevif
+          ports: [{ name: pods, containerPort: 4174, protocol: TCP }] # Entre pods : ni dans le Service, ni dans la Route.
+          env:
+            # Une surcouche passe devant : ce nom doit précéder l’adresse qui s’en sert, sinon Kubernetes ne le remplace pas.
+            - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - name: CANEVIF_DB
+              value: postgres://canevif@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt
+            - { name: CANEVIF_KEYS, value: /run/canevif-cles }
+            - { name: CANEVIF_POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: CANEVIF_POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
+            - { name: CANEVIF_POD_PORT, value: '4174' }
+            - { name: CANEVIF_BOARD_DESKS, value: '4' } # Fixé : le compte des connexions en dépend.
+          resources: { requests: { memory: 1Gi } }
+          lifecycle: { preStop: { exec: { command: [node, -e, 'setTimeout(() => {}, 10000)'] } } }
+          volumeMounts:
+            - { mountPath: /var/lib/canevif, $patch: delete }
+            - { name: canevif-cles, mountPath: /run/canevif-cles, readOnly: true }
+      volumes:
+        - { name: data, $patch: delete }
+        - { name: canevif-schema, $patch: delete }
+        - { name: canevif-cles, secret: { secretName: canevif-cles, optional: false, defaultMode: 0440 } }

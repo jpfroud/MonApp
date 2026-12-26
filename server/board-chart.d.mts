@@ -19,4 +19,4 @@ export function encodeBoardChart(chart: BoardChart): string;
 export function decodeBoardChart(value: unknown): BoardChart | null;
 export function boardChartText(chart: BoardChart): string;
 export function parseChartNumber(raw: string): number | null;
-export function boardChartCsv(chart: BoardChart): string;
+export function boardChartCsv(chart: BoardChart, headings?: { category?: string; value?: string }): string;

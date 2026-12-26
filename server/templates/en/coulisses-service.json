@@ -1,0 +1,31 @@
+{
+ "name": "Service blueprint",
+ "description": "What the public sees, what staff do behind the scenes, and the tools that hold it together.",
+ "keywords": "service blueprint backstage frontstage staff back office journey",
+ "texts": {
+  "Les coulisses d’un service": "Service blueprint",
+  "Décrivez d’abord le chemin de l’usager. Descendez ensuite, étape par étape, jusqu’à ce qui rend ce chemin possible.": "Describe the path people follow first. Then go down, step by step, to what makes that path possible.",
+  "Étape par étape": "Step by step",
+  "Découvrir": "Discover",
+  "Demander": "Request",
+  "Échanger": "Exchange",
+  "Recevoir": "Receive",
+  "Après": "Afterwards",
+  "Ce que l’usager reçoit ou voit": "What people receive or see",
+  "Ce que fait l’usager": "What people do",
+  "Un courriel, un reçu": "An email, a receipt",
+  "Remplit le formulaire": "Fills in the form",
+  "Ligne de contact : ici, l’usager rencontre un agent": "Contact line: this is where people meet staff",
+  "Les agents en contact": "Staff in contact",
+  "Répond aux questions": "Answers questions",
+  "Ligne de visibilité : au-dessous, l’usager ne voit rien": "Visibility line: below it, people see nothing",
+  "Les agents en coulisse": "Staff behind the scenes",
+  "Outils et partenaires": "Tools and partners",
+  "Contrôle le dossier": "Checks the case",
+  "Logiciel de suivi": "Tracking software",
+  "Où cela coince": "Where it gets stuck",
+  "Une attente, une double saisie": "A delay, typing things twice",
+  "Ce que nous améliorons d’abord": "What we improve first",
+  "Un changement visible par l’usager": "A change people will notice"
+ }
+}

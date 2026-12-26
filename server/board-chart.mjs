@@ -1,4 +1,6 @@
-const prefix = 'monapp-chart/1\n';
+import { prefixOf, writtenPrefix } from './former-name.mjs';
+import { named, phrase, spokenError } from './phrase.mjs';
+
 const kinds = new Set(['bar', 'line', 'pie']);
 const chartKeys = ['kind', 'title', 'series', 'unit', 'rows'];
 const rowKeys = ['label', 'value'];
@@ -18,9 +20,9 @@ function hasExactKeys(value, keys) {
 }
 
 function boundedText(value, limit, label) {
-  if (typeof value !== 'string' || nonPortableText.test(value)) throw new TypeError(`${label} contient du texte invalide.`);
+  if (typeof value !== 'string' || nonPortableText.test(value)) throw spokenError(phrase('{label} contient du texte invalide.', { label: named(label) }), TypeError);
   const text = value.replace(/\r\n?/gu, '\n');
-  if (text.length > limit) throw new RangeError(`${label} accepte jusqu’à ${limit} caractères.`);
+  if (text.length > limit) throw spokenError(phrase('{label} accepte jusqu’à {max} caractères.', { label: named(label), max: limit }), RangeError);
   return text;
 }
 
@@ -38,20 +40,20 @@ export function parseChartNumber(raw) {
 
 function normalizeChart(chart) {
   if (!hasExactKeys(chart, chartKeys) || !kinds.has(chart.kind) || !Array.isArray(chart.rows)) {
-    throw new TypeError('Le format du graphique est invalide.');
+    throw spokenError('Le format du graphique est invalide.', TypeError);
   }
-  if (chart.rows.length > boardChartLimits.rows) throw new RangeError(`Le graphique accepte jusqu’à ${boardChartLimits.rows} lignes.`);
+  if (chart.rows.length > boardChartLimits.rows) throw spokenError(phrase('Le graphique accepte jusqu’à {rows} lignes.', { rows: boardChartLimits.rows }), RangeError);
   const { kind } = chart;
   const title = boundedText(chart.title, boardChartLimits.title, 'Le titre du graphique');
   const series = boundedText(chart.series, boardChartLimits.series, 'Le nom de la série');
   const unit = boundedText(chart.unit, boardChartLimits.unit, 'L’unité');
   const rows = [];
   for (const row of chart.rows) {
-    if (!hasExactKeys(row, rowKeys)) throw new TypeError('Une ligne du graphique est invalide.');
+    if (!hasExactKeys(row, rowKeys)) throw spokenError('Une ligne du graphique est invalide.', TypeError);
     const label = boundedText(row.label, boardChartLimits.label, 'Un libellé');
-    if (!/[^\s\p{Cf}]/u.test(label)) throw new TypeError('Chaque ligne du graphique doit avoir un libellé.');
-    if (!validValue(row.value)) throw new RangeError('Saisissez un nombre entre −1 000 000 000 et 1 000 000 000 avec six décimales au maximum.');
-    if (kind === 'pie' && row.value < 0) throw new RangeError('Les secteurs exigent des valeurs positives ou nulles.');
+    if (!/[^\s\p{Cf}]/u.test(label)) throw spokenError('Chaque ligne du graphique doit avoir un libellé.', TypeError);
+    if (!validValue(row.value)) throw spokenError('Saisissez un nombre entre −1 000 000 000 et 1 000 000 000 avec six décimales au maximum.', RangeError);
+    if (kind === 'pie' && row.value < 0) throw spokenError('Les secteurs exigent des valeurs positives ou nulles.', RangeError);
     const value = row.value === 0 ? 0 : row.value;
     rows.push({ label, value });
   }
@@ -59,16 +61,18 @@ function normalizeChart(chart) {
 }
 
 export function encodeBoardChart(chart) {
-  const encoded = prefix + JSON.stringify(normalizeChart(chart));
-  if (encoded.length > boardChartLimits.encoded) throw new RangeError('Les données du graphique dépassent la taille disponible. Raccourcissez quelques libellés.');
+  const encoded = writtenPrefix('chart') + JSON.stringify(normalizeChart(chart));
+  if (encoded.length > boardChartLimits.encoded) throw spokenError('Les données du graphique dépassent la taille disponible. Raccourcissez quelques libellés.', RangeError);
   return encoded;
 }
 
 export function decodeBoardChart(value) {
-  if (typeof value !== 'string' || value.length > boardChartLimits.encoded || !value.startsWith(prefix)) return null;
+  const prefix = prefixOf('chart', value);
+  if (!prefix || value.length > boardChartLimits.encoded) return null;
   try {
-    const chart = JSON.parse(value.slice(prefix.length));
-    return encodeBoardChart(chart) === value ? chart : null;
+    const written = value.slice(prefix.length);
+    const chart = JSON.parse(written);
+    return JSON.stringify(normalizeChart(chart)) === written ? chart : null;
   } catch {
     return null;
   }
@@ -83,10 +87,10 @@ function csvText(value) {
   return `"${literal.replaceAll('"', '""')}"`;
 }
 
-export function boardChartCsv(chart) {
+export function boardChartCsv(chart, { category = 'Catégorie', value = 'Valeur' } = {}) {
   const { series, unit, rows } = normalizeChart(chart);
-  const seriesLabel = series.trim() ? series : 'Valeur';
+  const seriesLabel = series.trim() ? series : value;
   const valueHeading = unit.trim() ? `${seriesLabel} (${unit})` : seriesLabel;
-  const lines = [`${csvText('Catégorie')},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
+  const lines = [`${csvText(category)},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
   return `\ufeff${lines.join('\r\n')}\r\n`;
 }

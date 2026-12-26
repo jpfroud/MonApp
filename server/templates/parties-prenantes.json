@@ -1,0 +1,483 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Carte des parties prenantes",
+ "description": "Situer autour du projet ceux qui décident, ceux qui y travaillent et ceux qu’il concerne.",
+ "category": "strategy",
+ "also": [
+  "project",
+  "research"
+ ],
+ "keywords": "acteurs partenaires influence cercle écosystème alliés communication",
+ "scene": {
+  "objects": [
+   {
+    "id": "d6495f26-5d01-590a-aff7-a7d9cd9d0ac2",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1960,
+    "h": 80,
+    "text": "Carte des parties prenantes",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "43c4e1ee-1f58-5586-a5d4-3d335dc64f78",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1960,
+    "h": 37,
+    "text": "Un post-it par personne ou par service. Plus il est près du centre, plus il pèse sur le projet.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1180,
+    "h": 1190,
+    "text": "Autour du projet",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "70a59d54-351f-518a-ad88-87fbd11374b6",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 45,
+    "y": 75,
+    "w": 1090,
+    "h": 1090,
+    "text": "",
+    "fill": "#e2eefc",
+    "stroke": "#9dc0ea",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "f609aece-f1ff-5456-a65e-aee89dc92692",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 190,
+    "y": 220,
+    "w": 800,
+    "h": 800,
+    "text": "",
+    "fill": "#c9dff8",
+    "stroke": "#7fabdf",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "2bfcac32-4daf-56e1-aa4b-68ae9171e4dc",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 340,
+    "y": 370,
+    "w": 500,
+    "h": 500,
+    "text": "",
+    "fill": "#a9cbf2",
+    "stroke": "#5c92d2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "770a197c-fccd-57aa-ab9a-d5b6db374933",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 502,
+    "y": 532,
+    "w": 176,
+    "h": 176,
+    "text": "Notre projet",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "f2eee279-a57d-507a-a3b8-d93fcf0001c4",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 500,
+    "y": 89,
+    "w": 180,
+    "h": 44,
+    "text": "Concernés",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "8e12c032-fde7-5fd8-ad7b-4ce60991722c",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 500,
+    "y": 234,
+    "w": 180,
+    "h": 44,
+    "text": "Contribuent",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "96d4c92e-6398-5602-a797-71fb7d9c7eca",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 500,
+    "y": 384,
+    "w": 180,
+    "h": 44,
+    "text": "Décident",
+    "fill": "#ffffff",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#143f78",
+    "fontSize": 20,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "55054b44-7e43-5017-aa05-d69d6ea0a263",
+    "type": "sticky",
+    "x": 372,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "Direction",
+    "fill": "#f9d3e0",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "c17cdf6c-17e2-5c7e-aead-146f87ecacdc",
+    "type": "sticky",
+    "x": 684,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "18fb49c7-a2c8-5a03-a2ce-59b0cbaab34b",
+    "type": "sticky",
+    "x": 203,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "Équipe projet",
+    "fill": "#ffdcb8",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "8430c4f4-aa99-59c9-afdb-0e6be6c12a96",
+    "type": "sticky",
+    "x": 853,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "2f621ad2-fce2-5d79-a3c4-ca6347bdaf2a",
+    "type": "sticky",
+    "x": 366,
+    "y": 839,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "f9f58d19-d7f3-592e-af33-1f66631255a4",
+    "type": "sticky",
+    "x": 690,
+    "y": 839,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "04ec4a36-d253-523e-a6c0-0fd2e1dcd0e3",
+    "type": "sticky",
+    "x": 56,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "Usagers",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "18d04298-307e-5e33-a388-cbd2f97e87ec",
+    "type": "sticky",
+    "x": 1000,
+    "y": 558,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "140f52b2-0e87-5206-af5f-57da8d6dc4be",
+    "type": "sticky",
+    "x": 141,
+    "y": 829,
+    "w": 124,
+    "h": 124,
+    "text": "Élus",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "e056067f-e3b1-53cb-a1a7-9ddfaefa256e",
+    "type": "sticky",
+    "x": 915,
+    "y": 829,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "80efb6e5-932e-5b00-a560-edd74d962aaf",
+    "type": "sticky",
+    "x": 141,
+    "y": 287,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "5e2bcd41-8510-538e-ac6a-e7668c5353a1",
+    "type": "sticky",
+    "x": 915,
+    "y": 287,
+    "w": 124,
+    "h": 124,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "2412182e-a1fc-591c-aadd-816241d1b80c",
+    "layer": 1
+   },
+   {
+    "id": "2ac02635-eaf2-5b55-ac1d-e18114670574",
+    "type": "table",
+    "x": 1220,
+    "y": 0,
+    "w": 740,
+    "h": 876,
+    "text": "canevif/table\n[[\"Qui\",\"Ce qu’ils attendent\",\"Prochain contact\"],[\"\",\"Des preuves, un délai, un service\",\"Quand et comment\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 250
+     },
+     {
+      "x": 2304257,
+      "y": 250
+     },
+     {
+      "x": 2304513,
+      "y": 240
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 102
+     },
+     {
+      "x": 2330113,
+      "y": 102
+     },
+     {
+      "x": 2330369,
+      "y": 102
+     },
+     {
+      "x": 2330625,
+      "y": 102
+     },
+     {
+      "x": 2330881,
+      "y": 102
+     },
+     {
+      "x": 2331137,
+      "y": 102
+     },
+     {
+      "x": 2331393,
+      "y": 102
+     },
+     {
+      "x": 2331649,
+      "y": 102
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 1861058
+     },
+     {
+      "x": 511,
+      "y": 1861058
+     },
+     {
+      "x": 767,
+      "y": 1861058
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "00fb9bf6-5665-5503-a1d2-2f5b6b2581fa",
+    "type": "frame",
+    "x": 1220,
+    "y": 908,
+    "w": 740,
+    "h": 282,
+    "text": "Qui avons-nous oublié ?",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "3ccd2b92-2e31-5824-aa16-110cc1057431",
+    "type": "sticky",
+    "x": 1248,
+    "y": 986,
+    "w": 168,
+    "h": 168,
+    "text": "Ceux qui ne viennent jamais aux réunions",
+    "fill": "#fff2a8",
+    "frameParentId": "00fb9bf6-5665-5503-a1d2-2f5b6b2581fa",
+    "layer": 1
+   },
+   {
+    "id": "4b312d73-cd5b-5d75-a5cc-425395f7f6e4",
+    "type": "sticky",
+    "x": 1440,
+    "y": 986,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "00fb9bf6-5665-5503-a1d2-2f5b6b2581fa",
+    "layer": 1
+   },
+   {
+    "id": "3746903a-b7be-583c-a8dc-9d632a2916d7",
+    "type": "sticky",
+    "x": 1632,
+    "y": 986,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "00fb9bf6-5665-5503-a1d2-2f5b6b2581fa",
+    "layer": 1
+   }
+  ]
+ }
+}

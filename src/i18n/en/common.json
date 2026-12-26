@@ -1,0 +1,4 @@
+{
+  "{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.": "{label} contains invisible characters that could be misleading. Type it again.",
+  "{label} doit contenir entre 1 et {max} caractères.": "{label} must be between 1 and {max} characters long."
+}

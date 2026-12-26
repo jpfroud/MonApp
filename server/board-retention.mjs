@@ -63,7 +63,7 @@ function boardSummary(row, time) {
     state: held_at !== null ? 'held' : recoveryDeadline === null ? 'active' : recoveryDeadline <= time ? 'expired' : 'recoverable' };
 }
 
-export function createBoardRetention(db, { transaction, requireOwner, requireCurrentSession, audit, now = Date.now }) {
+export function createBoardRetention(db, { transaction, requireAdministrator, requireOwner, isOwner, requireCurrentSession, audit, now = Date.now }) {
   const scope = `FROM organization_boards o JOIN boards b ON b.id = o.board_id
     LEFT JOIN board_archive_dates a ON a.board_id = b.id AND a.owner_id = b.owner_id AND b.archived = 1
     LEFT JOIN board_retention_holds h ON h.board_id = b.id AND h.organization_id = o.organization_id
@@ -80,40 +80,49 @@ export function createBoardRetention(db, { transaction, requireOwner, requireCur
     ON CONFLICT (board_id) DO UPDATE SET held_at = excluded.held_at, version = board_retention_holds.version + 1
     WHERE board_retention_holds.organization_id = excluded.organization_id`);
 
-  function authorize(organizationId, principal) {
+  const opens = db.prepare('SELECT 1 FROM board_members WHERE board_id = ? AND user_id = ?');
+
+  function authorize(organizationId, principal, requireRole) {
     requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
-    requireOwner(organizationId, principal.accountId, principal);
+    requireRole(organizationId, principal.accountId, principal);
+  }
+
+  /** Un administrateur ne lit pas le nom d’un tableau qu’il ne peut pas ouvrir ; le propriétaire de l’espace, si. */
+  function visibleSummary(organizationId, principal, row, time) {
+    const summary = boardSummary(row, time);
+    return isOwner(organizationId, principal.accountId) || opens.get(row.board_id, principal.accountId) ? summary : { ...summary, name: null };
   }
 
   return {
     list(organizationId, principal, { limit, cursor }) {
       return transaction(() => {
-        authorize(organizationId, principal);
+        authorize(organizationId, principal, requireAdministrator);
         const time = now();
         const rows = cursor === null ? newest.all(organizationId, time, limit + 1)
           : older.all(organizationId, time, cursor.archived_at, cursor.board_id, limit + 1);
         const page = rows.slice(0, limit);
-        return { boards: page.map(row => boardSummary(row, time)),
+        return { boards: page.map(row => visibleSummary(organizationId, principal, row, time)),
           nextCursor: rows.length > limit ? encodeArchiveCursor(page.at(-1)) : null };
       }, 'DEFERRED');
     },
     setHold(organizationId, boardId, principal, { held, expectedVersion }) {
       return transaction(() => {
-        authorize(organizationId, principal);
+        // Conserver protège des données ; lever la conservation peut les laisser disparaître.
+        authorize(organizationId, principal, held ? requireAdministrator : requireOwner);
         const time = now();
         const current = board.get(organizationId, time, boardId);
         if (!current) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
         if (current.version !== expectedVersion) {
           throw new RequestError(409, 'board_retention_changed', 'L’état du gel a changé. Actualisez la liste.');
         }
-        if ((current.held_at !== null) === held) return { board: boardSummary(current, time) };
+        if ((current.held_at !== null) === held) return { board: visibleSummary(organizationId, principal, current, time) };
         const heldAt = held ? time : null;
         if (save.run(boardId, organizationId, heldAt).changes !== 1) {
           throw new RequestError(409, 'board_retention_changed', 'L’état du gel a changé. Actualisez la liste.');
         }
         audit.record(organizationId, { actorId: principal.accountId, boardId, spaceId: current.space_id,
           type: held ? 'board.retention_hold.placed' : 'board.retention_hold.released', createdAt: new Date(time).toISOString() });
-        return { board: boardSummary({ ...current, held_at: heldAt, version: current.version + 1 }, time) };
+        return { board: visibleSummary(organizationId, principal, { ...current, held_at: heldAt, version: current.version + 1 }, time) };
       });
     },
   };

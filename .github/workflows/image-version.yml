@@ -1,0 +1,44 @@
+name: Image d’une version
+# Construit l’image Linux de la version suivante et la garde 90 jours dans les artefacts de la passe.
+# Ne publie rien et ne vaut pas accord : les risques acceptés sont dans docs/security/controls.md.
+# scripts/agent/bouton/version.json : « suivante » est le commit à construire ; « publiee », celui que le bouton propose.
+# Ne changer « publiee » qu’une fois la version contrôlée. Quand les deux sont égaux, l’image existe déjà : rien n’est reconstruit.
+on:
+  push:
+    branches: [main, codex/canevif-suite-v3]
+    paths: [scripts/agent/bouton/version.json]
+permissions:
+  contents: read
+jobs:
+  image:
+    name: Image Linux à valider
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: version
+        name: Lire le commit, et refuser un commit étranger à cette branche
+        run: |
+          commit=$(jq -r 'if .suivante == .publiee then "" else .suivante // "" end' scripts/agent/bouton/version.json)
+          if [ -n "$commit" ]; then
+            [[ $commit =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$commit" HEAD
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Construire l’image
+        if: steps.version.outputs.commit != ''
+        run: scripts/agent/paquet.sh "$COMMIT" "$RUNNER_TEMP/version" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.commit != ''
+        with:
+          name: canevif-image-a-valider-${{ steps.version.outputs.commit }}
+          path: ${{ runner.temp }}/version/paquet/canevif-linux-amd64.tar
+          if-no-files-found: error
+          retention-days: 90

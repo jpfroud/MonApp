@@ -138,14 +138,19 @@ async function readTrace(session, { stream, dataLossOccurred }) {
 }
 
 async function chromiumRenderer(session) {
-  const [{ gpu }, processes] = await Promise.all([
+  const [{ gpu, commandLine }, processes] = await Promise.all([
     session.send('SystemInfo.getInfo'), session.send('SystemInfo.getProcessInfo').catch(() => ({ processInfo: [] })),
   ]);
+  const tokens = commandLine?.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g);
+  const [executable, ...args] = tokens ?? [];
   return { renderer: gpu.auxAttributes?.glRenderer ?? null, compositing: gpu.featureStatus?.gpu_compositing ?? null,
     rasterization: gpu.featureStatus?.rasterization ?? null,
     canvas2d: gpu.featureStatus?.['2d_canvas'] ?? null,
     webgl: gpu.featureStatus?.webgl ?? null,
     webgl2: gpu.featureStatus?.webgl2 ?? null,
+    launch: executable ? { enableGpu: args.includes('--enable-gpu'),
+      headless: args.some((arg) => arg === '--headless' || arg.startsWith('--headless=')),
+      headlessShell: /(?:^|[\\/])(?:chrome[-_]headless[-_]shell|headless_shell)(?:\.exe)?$/i.test(executable.replace(/^["']|["']$/g, '')) } : null,
     devices: gpu.devices.map(({ vendorId, deviceId, vendorString, deviceString, driverVersion }) => (
       { vendorId, deviceId, vendorString, deviceString, driverVersion }
     )),

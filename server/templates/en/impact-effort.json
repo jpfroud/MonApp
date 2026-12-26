@@ -1,0 +1,21 @@
+{
+ "name": "Impact and effort",
+ "description": "Sort ideas by what they bring and what they cost, to know where to start.",
+ "keywords": "matrix priorities quick wins value cost 2x2 decide",
+ "texts": {
+  "Impact et effort": "Impact and effort",
+  "Placez d’abord chaque idée de bas en haut selon son impact, puis de gauche à droite selon l’effort. Comparez, ne notez pas.": "Place each idea bottom to top by impact first, then left to right by effort. Compare rather than score.",
+  "Idées à classer": "Ideas to sort",
+  "Une idée par post-it": "One idea per note",
+  "À faire tout de suite": "Do right away",
+  "Beaucoup d’effet pour peu d’effort": "A lot of effect for little effort",
+  "À préparer": "Plan ahead",
+  "Vaut l’effort, avec un plan": "Worth the effort, with a plan",
+  "Si le temps le permet": "If time allows",
+  "Facile, mais change peu": "Easy, but changes little",
+  "À laisser de côté": "Set aside",
+  "Coûte plus que cela n’apporte": "Costs more than it brings",
+  "Effort": "Effort",
+  "Impact": "Impact"
+ }
+}

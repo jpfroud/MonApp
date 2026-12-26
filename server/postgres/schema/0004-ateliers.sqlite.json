@@ -1,0 +1,6 @@
+{
+ "statements": [
+  "CREATE TABLE live_workshops (\n    board_id TEXT NOT NULL,\n    kind TEXT NOT NULL CHECK (kind IN ('presentation', 'breakout', 'follow')),\n    host_id TEXT,\n    state TEXT NOT NULL CHECK (length(state) <= 262144),\n    touched_at INTEGER NOT NULL,\n    PRIMARY KEY (board_id, kind)\n  ) STRICT",
+  "CREATE INDEX live_workshops_touched ON live_workshops(touched_at)"
+ ]
+}

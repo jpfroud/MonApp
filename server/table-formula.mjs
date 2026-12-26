@@ -1,9 +1,11 @@
+import { spokenError } from './phrase.mjs';
+
 const scale = 100_000_000n;
 const maximum = 10n ** 20n - 1n;
 const decimal = /^([+-]?)(\d{0,12})(?:[.,](\d{1,8}))?$/u;
 const tokenLimit = 32;
 const arithmetic = new Set(['+', '-', '*', '/', '(', ')']);
-const formulaError = message => new Error(message);
+const formulaError = message => spokenError(message);
 
 function decimalValue(value) {
   const match = decimal.exec(value.trim());

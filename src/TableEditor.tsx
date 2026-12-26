@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { normalizeTableFieldLayout, sameTableFieldLayout, sameTableFieldState, tableFieldKinds, validateTableFieldCells,
   type FieldKind, type TableField, type TableFieldLayout, type TableFieldState } from '../server/table-field-data.mjs';
 import { normalizeTableRowLayout, projectTableRows, sameTableRowLayout, type TableRowLayout } from '../server/table-row-layout.mjs';
@@ -11,14 +11,20 @@ import TableTimeline, { defaultTableTimelineSettings, tableTimelineColumns, tabl
 import TableRowRelations, { type TableRelationAnchor } from './TableRowRelations';
 import TableSavedViews from './TableSavedViews';
 import TableSharedView from './TableSharedView';
+import TableRichCellEditor, { TableRichCellText, type TableEditorRichCells, type TableRichCellAnchor } from './TableRichCellEditor';
+import BoardRichTextLinks from './BoardRichTextLinks';
+import { boardRichTextLinks } from './board-rich-text-links';
 import { tableViewPresentationFits } from '../server/table-view-schema.mjs';
 import { captureTableView, projectTableView, remapTablePresentation, type SavedTableView, type SyncedTablePresentation,
   type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
 import { calendarDate, parseCalendarDay } from './timeline';
 import type { TableViewContext } from './table-saved-view-storage';
 import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, readDelimitedRows, serializeTableText,
-  tableCellLimit, tableColumnLimit, tableFilterOperators, tableRowLimit, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
+  tableCellLimit, tableColumnLimit, tableFilterOperators, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
+import { ordinaryTable } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity';
 import './table-editor.css';
+import { plural, t, tc } from './i18n/text.ts';
 
 interface Completion {
   accept: () => void;
@@ -41,6 +47,7 @@ interface Props {
   columnFields?: TableFieldState;
   rowFormulas?: boolean;
   rowRelations?: boolean;
+  richCells?: TableEditorRichCells;
   readTimelineResizeAnchor?: (fields: TableFieldState) => TableTimelineResizeAnchor | undefined;
   viewContext?: TableViewContext & { objectId: string };
   linkedView?: {
@@ -56,6 +63,9 @@ interface Props {
 }
 
 export type TableFieldChange = { expected: TableFieldState; fields: TableFieldLayout; rowLayout?: TableRowLayout | null };
+export type { TableEditorRichCells, TableRichCellCommand } from './TableRichCellEditor';
+type RichCellSelection = { row: number; columnId: string; generation: number; rowId?: string };
+type RichCellInitialization = { scope: string; source: string; observedRevision: number; rowId: string; columnId: string; state: TableFieldState };
 interface Draft {
   source: string | null;
   sourceFields?: TableFieldState;
@@ -75,7 +85,7 @@ interface RowSelection { indices: ReadonlySet<number>; column: number; value: st
 type ColumnCalculation = Parameters<typeof calculateTableColumn>[3];
 
 const calculationLabels: Record<ColumnCalculation, string> = {
-  count: 'Décompte', sum: 'Somme', average: 'Moyenne', min: 'Minimum', max: 'Maximum',
+  count: t('Décompte'), sum: t('Somme'), average: tc('calcul', 'Moyenne'), min: t('Minimum'), max: t('Maximum'),
 };
 
 const emptyRowSelection: RowSelection = { indices: new Set(), column: 0, value: '' };
@@ -83,7 +93,7 @@ const noCollapsedGroups: ReadonlySet<string> = new Set();
 const noHiddenColumns: ReadonlySet<number> = new Set();
 
 function columnLabel(index: number) { return String.fromCharCode(65 + index); }
-const saveFailure = 'Les cellules n’ont pas pu être enregistrées.';
+const saveFailure = t('Les cellules n’ont pas pu être enregistrées.');
 
 // External text has no column IDs. Keep the known positions and assign IDs to appended columns.
 function resizeColumnIds(ids: number[], columns: number) {
@@ -137,22 +147,22 @@ function TableFormulaControl({ expression, sourceColumns, disabled, onApply }: {
   const hint = useId();
   const input = useRef<HTMLInputElement>(null);
   return <div className="table-editor-formula">
-    <label>Formule par ligne<input ref={input} value={value} maxLength={240} disabled={disabled} aria-describedby={hint}
+    <label>{t('Formule par ligne')}<input ref={input} value={value} maxLength={240} disabled={disabled} aria-describedby={hint}
       onChange={event => setValue(event.currentTarget.value)}/></label>
-    <p id={hint}>Utilisez les lettres des colonnes décimales, des nombres et les signes + − × ÷.</p>
+    <p id={hint}>{t('Utilisez les lettres des colonnes décimales, des nombres et les signes + − × ÷.')}</p>
     <div className="table-editor-resize">
-      {!!sourceColumns.length && <label>Ajouter une colonne décimale<select value="" disabled={disabled} onChange={event => {
+      {!!sourceColumns.length && <label>{t('Ajouter une colonne décimale')}<select value="" disabled={disabled} onChange={event => {
         const letter = event.currentTarget.value;
         setValue(current => (current.trimEnd() + ' ' + letter).trimStart().slice(0, 240));
         input.current?.focus();
       }}>
-        <option value="" disabled>Choisir une colonne</option>
+        <option value="" disabled>{t('Choisir une colonne')}</option>
         {sourceColumns.map(({ label, letter }) => <option key={letter} value={letter}>{letter} · {label}</option>)}
       </select></label>}
       <button className="button button-secondary" type="button" disabled={disabled || !value.trim() || value === expression}
-        onClick={() => onApply(value)}>Appliquer au brouillon</button>
+        onClick={() => onApply(value)}>{t('Appliquer au brouillon')}</button>
       {expression && <button className="text-button" type="button" disabled={disabled}
-        onClick={() => onApply('')}>Retirer la formule</button>}
+        onClick={() => onApply('')}>{t('Retirer la formule')}</button>}
     </div>
   </div>;
 }
@@ -166,7 +176,8 @@ function selectedColumnId(ids: number[], value: string) {
   return value === '' ? null : ids[Number(value)] ?? null;
 }
 
-export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
+export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
+  readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
   const expanded = expansion?.expanded ?? false;
   const canAdjustView = linkedView?.adjustable !== false;
   const canChangeStructure = canEdit && !linkedView;
@@ -207,6 +218,13 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const wasExpanded = useRef(expanded);
   const submission = useRef<{ text: string; fieldChange?: TableFieldChange } | null>(null);
   const gridScroll = useRef<HTMLDivElement>(null);
+  const [richSelection, setRichSelection] = useState<RichCellSelection>();
+  /** Cellule choisie avant l’arrivée des types de colonnes, dans le contenu affiché alors. */
+  const awaitingRichCell = useRef<{ row: number; column: number; source: string | null } | null>(null);
+  const [richCellDraft, setRichCellDraft] = useState<{ anchor: TableRichCellAnchor; address: string; scope: string }>();
+  const [richInitialization, setRichInitialization] = useState<RichCellInitialization>();
+  const richCellOrigin = useRef<HTMLElement | null>(null);
+  const restoreRichCellFocus = useRef<TableRichCellAnchor | null>(null);
   const selectVisibleRows = useRef<HTMLInputElement>(null);
   const groupId = useId();
   const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
@@ -231,6 +249,11 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const confirmedLayout = confirmedColumns.state?.fields;
   const fields = activeDraft ? activeDraft.fields : confirmedLayout?.length === columns ? confirmedLayout : null;
   const rowLayout = activeDraft ? activeDraft.rowLayout : confirmedColumns.state?.rowLayout;
+  const cellFormats = linkedView ? undefined : richCells?.formats;
+  const formatsByCell = useMemo(() => new Map(cellFormats?.cells.map(entry => [`${entry.rowId}/${entry.columnId}`, entry.format])), [cellFormats]);
+  const richDraftScope = !linkedView && richCells?.save ? richCells.scope : undefined;
+  const richScope = canEdit ? richDraftScope : undefined;
+  const activeCellEditor = richCellDraft?.scope === richDraftScope ? richCellDraft : undefined;
   const draftColumnIds = activeDraft?.columnIds;
   const columnIds = draftColumnIds ?? confirmedColumnIds;
   const displayOrder = columnDisplayOrder
@@ -245,7 +268,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const activeSortColumn = columnIndex(columnIds, sortColumnId);
   const activeGroupColumn = columnIndex(columnIds, groupColumnId);
   const structureColumn = columnIndex(columnIds, structureColumnId) ?? 0;
-  const filterColumns = columnIds.map((id, index) => ({ id, label: rows[0][index]?.trim() || `Colonne ${columnLabel(index)}`,
+  const filterColumns = columnIds.map((id, index) => ({ id, label: rows[0][index]?.trim() || t('Colonne {letter}', { letter: columnLabel(index) }),
     kind: fields?.[index]?.kind ?? 'text' as const, fieldId: fields?.[index]?.id }));
   const textColumns = filterColumns.filter(column => column.kind === 'text');
   const kanbanGroup = textColumns.find(column => column.id === kanbanGroupId) ?? textColumns[1] ?? textColumns[0];
@@ -291,9 +314,119 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const selectedCount = selectedRows.length;
   const allVisibleSelected = selectedCount > 0 && selectedCount === visibleDataRows.length;
   const partiallySelected = selectedCount > 0 && !allVisibleSelected;
-  const duplicateFits = rows.length + selectedCount <= tableRowLimit;
+  // Les colonnes typées gardent les bornes que leur donne la base de données.
+  const { rows: rowLimit, columns: columnLimit } = fields ? ordinaryTable : tableCapacity;
+  const duplicateFits = rows.length + selectedCount <= rowLimit;
   const valueChangesRows = !fields?.[rowSelection.column]?.formula
     && selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value);
+  const richCandidate = richSelection && availableFields?.generation === richSelection.generation ? richSelection : undefined;
+  const richCandidateColumn = availableFields?.fields?.findIndex(field => field.id === richCandidate?.columnId && field.kind === 'text' && !field.formula) ?? -1;
+  const richCandidateRow = richCandidate?.rowId ? (availableFields?.rowLayout?.ids.indexOf(richCandidate.rowId) ?? -1) + 1
+    : richCandidate?.row ?? 0;
+  const richCandidateVisible = richCandidateColumn >= 0 && visibleColumns.includes(richCandidateColumn) && visibleDataRows.includes(richCandidateRow);
+
+  function cellFormat(row: number, column: number) {
+    const rowId = rowLayout?.ids[row - 1];
+    const columnId = fields?.[column]?.id;
+    return rowId && columnId ? formatsByCell.get(`${rowId}/${columnId}`) : undefined;
+  }
+
+  function rememberRichCell(row: number, column: number) {
+    awaitingRichCell.current = availableFields ? null : { row, column, source };
+    const field = availableFields?.fields?.[column];
+    setRichSelection(richScope && availableFields && !activeDraft && row > 0 && field?.kind === 'text' && !field.formula
+      ? { row, columnId: field.id, generation: availableFields.generation, rowId: availableFields.rowLayout?.ids[row - 1] } : undefined);
+  }
+
+  useEffect(() => {
+    const awaiting = awaitingRichCell.current;
+    if (!awaiting || !availableFields) return;
+    awaitingRichCell.current = null;
+    if (awaiting.source === source && !activeDraft) rememberRichCell(awaiting.row, awaiting.column);
+  });
+
+  function openConfirmedRichCell(state: TableFieldState, rowId: string, columnId: string, scope: string, observedRevision: number) {
+    const row = (state.rowLayout?.ids.indexOf(rowId) ?? -1) + 1;
+    const column = state.fields?.findIndex(field => field.id === columnId && field.kind === 'text' && !field.formula) ?? -1;
+    const expectedText = row > 0 && column >= 0 ? original[row]?.[column] : undefined;
+    if (expectedText === undefined) return;
+    const format = formatsByCell.get(`${rowId}/${columnId}`);
+    if (format && format.basis !== expectedText.replace(/\r\n?/gu, '\n')) {
+      setError(t('Attendez la synchronisation du format de la cellule.'));
+      return;
+    }
+    setRichCellDraft({ scope, address: `${columnLabel(column)}${row + 1}`, anchor: {
+      observedRevision, expectedTableFields: state, rowId, columnId, expectedText,
+      expectedTextFormat: format ? { version: 1, label: format } : null,
+    } });
+  }
+
+  function requestRichCell(row: number, column: number, trigger: HTMLElement) {
+    const state = availableFields;
+    const field = state?.fields?.[column];
+    if (!richScope || !richCells || !state?.fields || activeCellEditor || richInitialization || activeDraft || submission.current
+      || row <= 0 || !original[row] || field?.kind !== 'text' || field.formula) return;
+    richCellOrigin.current = trigger;
+    if (state.rowLayout) {
+      const rowId = state.rowLayout.ids[row - 1];
+      if (rowId) openConfirmedRichCell(state, rowId, field.id, richScope, richCells.observedRevision);
+      return;
+    }
+    if (source === null) return;
+    const rowLayout = { ids: original.slice(1).map(() => crypto.randomUUID()), edges: [] };
+    const fieldChange = { expected: state, fields: state.fields, rowLayout };
+    const attempt = { text: source, fieldChange };
+    const needsIdentity = { scope: richScope, source, observedRevision: richCells.observedRevision,
+      rowId: rowLayout.ids[row - 1], columnId: field.id, state: { ...state, rowLayout } };
+    const finish = (accepted: boolean, message = saveFailure) => {
+      if (submission.current !== attempt) return;
+      submission.current = null;
+      setPending(false);
+      if (accepted) setRichInitialization(needsIdentity);
+      else setError(message);
+    };
+    submission.current = attempt;
+    setPending(true);
+    setError('');
+    try {
+      if (!onSave(source, source, { accept: () => finish(true), reject: message => finish(false, message) }, fieldChange)) {
+        finish(false, t('Attendez la synchronisation de la grille, puis réessayez.'));
+      }
+    } catch (cause) { finish(false, cause instanceof Error ? cause.message : saveFailure); }
+  }
+
+  function closeRichCell() {
+    if (activeCellEditor) restoreRichCellFocus.current = activeCellEditor.anchor;
+    setRichCellDraft(undefined);
+  }
+
+  useLayoutEffect(() => {
+    if (richCellDraft && richCellDraft.scope !== richDraftScope) {
+      setRichCellDraft(undefined);
+      richCellOrigin.current = null;
+    }
+    if (!activeCellEditor && restoreRichCellFocus.current) {
+      const { rowId, columnId } = restoreRichCellFocus.current;
+      restoreRichCellFocus.current = null;
+      const origin = richCellOrigin.current;
+      richCellOrigin.current = null;
+      const cell = gridScroll.current?.querySelector<HTMLElement>(`[data-rich-cell-target="${CSS.escape(`${rowId}/${columnId}`)}"]`);
+      const target = origin?.isConnected && !origin.matches(':disabled') ? origin : cell ?? gridScroll.current;
+      target?.focus({ preventScroll: true });
+    }
+    if (!richInitialization) return;
+    const { state, rowId, columnId, scope, source: requestedSource, observedRevision } = richInitialization;
+    if (!richCells || scope !== richScope || source !== requestedSource || (availableFields && availableFields.generation !== state.generation)) {
+      setRichInitialization(undefined);
+      if (scope === richScope) setError(t('La grille a changé. Sélectionnez de nouveau la cellule.'));
+      return;
+    }
+    if (richCells.observedRevision > observedRevision && availableFields?.rowLayout) {
+      setRichInitialization(undefined);
+      if (sameTableFieldState(state, availableFields)) openConfirmedRichCell(availableFields, rowId, columnId, scope, richCells.observedRevision);
+      else setError(t('La disposition a changé. Sélectionnez de nouveau la cellule.'));
+    }
+  });
 
   useLayoutEffect(() => {
     setRowSelection(emptyRowSelection);
@@ -418,7 +551,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     const isCurrent = ({ index, id, cells }: TableRelationAnchor) => rows[index + 1] === cells
       && (rowLayout?.ids[index] ?? String(index)) === id;
     if (!isCurrent(prerequisite) || !isCurrent(blocked)) {
-      setError('Une ligne a changé. Choisissez de nouveau les lignes à relier.');
+      setError(t('Une ligne a changé. Choisissez de nouveau les lignes à relier.'));
       return;
     }
     const nextFields = fields ?? rows[0].map(textField);
@@ -434,12 +567,12 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       change(rows, undefined, undefined, nextFields, undefined, next);
       return next;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'La dépendance n’a pas pu être ajoutée.');
+      setError(cause instanceof Error ? cause.message : t('La dépendance n’a pas pu être ajoutée.'));
     }
   }
 
   function appendRow(cells = Array<string>(columns).fill(''), reference?: TableRows) {
-    if (!canChangeStructure || pending || submission.current || rows.length >= tableRowLimit) return false;
+    if (!canChangeStructure || pending || submission.current || rows.length >= rowLimit) return false;
     changeRows([...rows, cells], [...rows.slice(1).map((_, index) => index), null], reference);
     return true;
   }
@@ -505,7 +638,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }
 
   function addColumn() {
-    if (!canEdit || submission.current || columns >= tableColumnLimit) return;
+    if (!canEdit || submission.current || columns >= columnLimit) return;
     const id = nextDraftColumnId.current--;
     changeStructure(rows.map(row => [...row, '']), undefined, [...columnIds, id], fields ? [...fields, textField()] : null);
   }
@@ -528,7 +661,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   function removeColumn(index: number) {
     if (!canEdit || submission.current || columns <= 1) return;
     if (fields?.some(field => field.formula?.some(token => typeof token === 'object' && 'fieldId' in token && token.fieldId === fields[index].id))) {
-      setError('Modifiez les formules qui utilisent cette colonne avant de la retirer.');
+      setError(t('Modifiez les formules qui utilisent cette colonne avant de la retirer.'));
       return;
     }
     projectColumns(columnIds.map((_, position) => position).filter(position => position !== index));
@@ -552,7 +685,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     try {
       change(rows, undefined, undefined, normalizeTableFieldLayout(next), activeDraft?.sourceFields ?? availableFields);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'La formule est invalide.');
+      setError(cause instanceof Error ? cause.message : t('La formule est invalide.'));
     }
   }
 
@@ -565,7 +698,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       next[index] = { id: next[index].id, kind: 'decimal', ...(formula && { formula }) };
       changeFieldLayout(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'La formule est invalide.');
+      setError(cause instanceof Error ? cause.message : t('La formule est invalide.'));
     }
   }
 
@@ -580,6 +713,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function applyRowValue() {
     if (!valueChangesRows || rowSelection.value.length > tableCellLimit) return;
+    if (selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value && cellFormat(index, rowSelection.column))) {
+      setError(t('Modifiez les cellules enrichies dans leur éditeur dédié.'));
+      return;
+    }
     const next = rows.slice();
     for (const index of selectedRows) {
       const row = rows[index].slice();
@@ -591,6 +728,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function duplicateRows() {
     if (!selectedCount || !duplicateFits) return;
+    if (cellFormats && selectedRows.some(row => rows[row].some((_, column) => cellFormat(row, column)))) {
+      setError(t('La duplication de lignes ne conserve pas encore les formats des cellules enrichies.'));
+      return;
+    }
     changeRows([...rows, ...selectedRows.map(index => rows[index].slice())],
       [...rows.slice(1).map((_, index) => index), ...selectedRows.map(() => null)]);
     gridScroll.current?.focus();
@@ -633,20 +774,29 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     const block = fitsClipboard ? readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t') : null;
     if (block?.length === 1 && block[0].length === 1) return;
     event.preventDefault();
-    if (!fitsClipboard) { setError('Le bloc à coller dépasse la taille maximale.'); return; }
-    if (!block?.length) { setError('Les guillemets du bloc à coller sont mal formés.'); return; }
+    if (!fitsClipboard) { setError(t('Le bloc à coller dépasse la taille maximale.')); return; }
+    if (!block?.length) { setError(t('Les guillemets du bloc à coller sont mal formés.')); return; }
     const width = block[0].length;
-    if (block.some(cells => cells.length !== width)) { setError('Les lignes du bloc doivent avoir le même nombre de cellules.'); return; }
+    if (block.some(cells => cells.length !== width)) { setError(t('Les lignes du bloc doivent avoir le même nombre de cellules.')); return; }
 
     const displayedRows = [0, ...visibleDataRows];
     const startRow = displayedRows.indexOf(row);
     const startColumn = visibleColumns.indexOf(column);
     if (startRow < 0 || startColumn < 0 || startRow + block.length > displayedRows.length || startColumn + width > visibleColumns.length) {
-      setError('Le bloc dépasse les cellules visibles. Affichez plus de lignes ou de colonnes.');
+      setError(t('Le bloc dépasse les cellules visibles. Affichez plus de lignes ou de colonnes.'));
       return;
     }
     if (startRow + block.length > 1 && visibleColumns.slice(startColumn, startColumn + width).some(index => fields?.[index]?.formula)) {
-      setError('Le bloc recouvre une colonne à formule. Collez-le dans des colonnes à saisir.');
+      setError(t('Le bloc recouvre une colonne à formule. Collez-le dans des colonnes à saisir.'));
+      return;
+    }
+    if (cellFormats && block.some((cells, rowOffset) =>
+      cells.some((value, columnOffset) => {
+        const row = displayedRows[startRow + rowOffset];
+        const column = visibleColumns[startColumn + columnOffset];
+        return value.replace(/\r\n?/gu, '\n') !== rows[row][column] && cellFormat(row, column);
+      }))) {
+      setError(t('Le bloc recouvre une cellule enrichie. Modifiez-la dans son éditeur dédié.'));
       return;
     }
     const next = rows.slice();
@@ -660,7 +810,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       serializeTableText(next);
       change(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Le bloc n’a pas pu être collé.');
+      setError(cause instanceof Error ? cause.message : t('Le bloc n’a pas pu être collé.'));
     }
   }
 
@@ -685,7 +835,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     const fieldChange = activeDraft.fields && activeDraft.sourceFields ? { expected: activeDraft.sourceFields, fields: activeDraft.fields,
       ...(activeDraft.rowLayout && { rowLayout: activeDraft.rowLayout }) } : undefined;
     if (activeDraft.fields && !fieldChange) {
-      setError('Rechargez les types de colonnes avant d’enregistrer.');
+      setError(t('Rechargez les types de colonnes avant d’enregistrer.'));
       return;
     }
     let next: string;
@@ -727,7 +877,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       const completion: Completion = { accept: () => finish(true), reject: message => finish(false, message) };
       const started = fieldChange ? onSave(next, activeDraft.source, completion, fieldChange) : onSave(next, activeDraft.source, completion);
       if (!started) {
-        finish(false, 'Attendez la synchronisation du tableau, puis réessayez.');
+        finish(false, t('Attendez la synchronisation du tableau, puis réessayez.'));
       }
     } catch (cause) {
       finish(false, cause instanceof Error ? cause.message : saveFailure);
@@ -740,27 +890,27 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function exportCsv() {
     if (!canExportCells()) return;
-    downloadFile(new Blob([tableToCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'tableau.csv');
+    downloadFile(new Blob([tableToCsv(rows)], { type: 'text/csv;charset=utf-8' }), t('tableau.csv'));
   }
 
   function exportExcel() {
     if (!canExportCells()) return;
     try {
       const bytes = gridToXlsx(rows, fields);
-      downloadFile(new Blob([bytes], { type: gridWorkbookMime }), 'tableau.xlsx');
+      downloadFile(new Blob([bytes], { type: gridWorkbookMime }), t('tableau.xlsx'));
       setWorkbookError('');
     } catch (cause) {
-      setWorkbookError(cause instanceof Error ? cause.message : 'Le classeur Excel n’a pas pu être créé.');
+      setWorkbookError(cause instanceof Error ? cause.message : t('Le classeur Excel n’a pas pu être créé.'));
     }
   }
 
-  const columnOptions = rows[0].map((_, column) => <option key={column} value={column}>Colonne {columnLabel(column)}</option>);
+  const columnOptions = rows[0].map((_, column) => <option key={column} value={column}>{t('Colonne {letter}', { letter: columnLabel(column) })}</option>);
   function renderRow(rowIndex: number) {
     const selected = canEdit && rowSelection.indices.has(rowIndex);
     return <tr key={rowIndex} data-selected={selected || undefined}>
       <th scope="row">{canEdit && rowIndex > 0
         ? <label className="table-editor-row-select">
-            <input type="checkbox" aria-label={`Sélectionner la ligne ${rowIndex + 1}`} checked={selected} disabled={pending}
+            <input type="checkbox" aria-label={t('Sélectionner la ligne {number}', { number: rowIndex + 1 })} checked={selected} disabled={pending}
               onChange={event => selectRow(rowIndex, event.currentTarget.checked)}/>
             {rowIndex + 1}
           </label>
@@ -768,11 +918,38 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       {visibleColumns.map(column => {
         const cell = rows[rowIndex][column];
         const calculated = rowIndex > 0 && Boolean(fields?.[column]?.formula);
+        const format = cellFormat(rowIndex, column);
+        const address = `${columnLabel(column)}${rowIndex + 1}`;
+        const rowId = rowLayout?.ids[rowIndex - 1];
+        const columnId = fields?.[column]?.id;
+        const key = rowId && columnId ? `${rowId}/${columnId}` : undefined;
+        const generation = availableFields?.generation;
+        const authorize = richCells?.authorizeLink;
+        const cellLinks = format && authorize && rowId && columnId && generation !== undefined && !activeDraft
+          ? boardRichTextLinks(cell, { version: 1, label: format }) : [];
+        const richAction = richScope && richCandidateVisible && richCandidateRow === rowIndex && richCandidateColumn === column && !activeCellEditor;
         return <td key={columnIds[column]}>
-          {canEdit
-            ? <textarea aria-label={`Cellule ${columnLabel(column)}${rowIndex + 1}`} rows={1} maxLength={Math.max(tableCellLimit, cell.length)}
-                value={cell} readOnly={pending || calculated} onChange={event => edit(rowIndex, column, event.currentTarget)}
+          {format ? <>
+            <span className="table-rich-cell-value">
+              <TableRichCellText text={cell} format={format}/>
+            </span>
+            {cellLinks.length > 0 && authorize && rowId && columnId && generation !== undefined &&
+              <BoardRichTextLinks key={`${key}/${generation}`} links={cellLinks} label={t('Liens de la cellule {address}', { address })} guardedActivation
+                authorize={range => authorize({ rowId, columnId, generation }, range)}/>}
+            {richScope && <button className="text-button table-rich-cell-action" type="button" aria-label={t('Modifier la cellule {address}', { address })}
+              data-rich-cell-target={key}
+              disabled={pending || Boolean(activeDraft || activeCellEditor || richInitialization)}
+              onClick={event => requestRichCell(rowIndex, column, event.currentTarget)}>{t('Modifier')}</button>}
+          </> : canEdit
+            ? <><textarea aria-label={t('Cellule {name}', { name: address })} rows={1} maxLength={Math.max(tableCellLimit, cell.length)}
+                data-rich-cell-target={key}
+                value={cell} readOnly={pending || calculated} onFocus={() => rememberRichCell(rowIndex, column)}
+                onChange={event => edit(rowIndex, column, event.currentTarget)}
                 onPaste={event => pasteRange(rowIndex, column, event)}/>
+              {richAction && <button className="text-button table-rich-cell-action" type="button"
+                disabled={pending || Boolean(activeDraft || richInitialization)}
+                onClick={event => requestRichCell(rowIndex, column, event.currentTarget)}>{t('Mettre en forme la cellule {address}', { address })}</button>}
+            </>
             : <span>{cell}</span>}
         </td>;
       })}
@@ -781,16 +958,16 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   function renderGroup([value, indices]: [string, number[]], index: number) {
     const expanded = !collapsedGroups.has(value);
-    const label = value || 'Sans valeur';
+    const label = value || t('Sans valeur');
     const captionId = `${groupId}-${index}`;
     const heading = <tr key={`group:${value}`} className="table-editor-group-row">
       <td colSpan={visibleColumns.length + 1}>
         <button className="table-editor-group-toggle" type="button" aria-expanded={expanded}
-          aria-label={value ? `Groupe « ${value} »` : 'Groupe Sans valeur'} aria-describedby={captionId}
+          aria-label={value ? t('Groupe « {value} »', { value }) : t('Groupe Sans valeur')} aria-describedby={captionId}
           onClick={() => toggleGroup(value)}>
           <span className="table-editor-group-chevron" aria-hidden="true"/>
           <bdi className="table-editor-group-name" data-empty={!value || undefined} title={label}>{label}</bdi>
-          <span id={captionId} className="table-editor-group-count">{indices.length} {indices.length === 1 ? 'ligne' : 'lignes'}</span>
+          <span id={captionId} className="table-editor-group-count">{plural(indices.length, '1 ligne', '{count} lignes', { count: indices.length })}</span>
         </button>
       </td>
     </tr>;
@@ -911,26 +1088,26 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
 
   const body = <div className="table-editor-body">
     <div className="table-editor-heading">
-      <h3>Cellules</h3>
+      <h3>{t('Cellules')}</h3>
       <div className="table-editor-heading-actions">
         <span>{rows.length} × {columns}</span>
         {expansion && !expanded && <button ref={expansionTrigger} className="button button-secondary" type="button"
-          aria-haspopup="dialog" onClick={expansion.open}>Agrandir la grille</button>}
+          aria-haspopup="dialog" onClick={expansion.open}>{t('Agrandir la grille')}</button>}
       </div>
     </div>
-    {(canChoosePresentation || canEditLinkedViews) && <div className="table-editor-mode" role="group" aria-label="Présentation des lignes">
+    {(canChoosePresentation || canEditLinkedViews) && <div className="table-editor-mode" role="group" aria-label={t('Présentation des lignes')}>
       <button className="button button-secondary" type="button" aria-pressed={gridMode}
-        onClick={() => canEditLinkedViews ? setLinkedEditMode('grid') : choosePresentation('grid')}>Grille</button>
+        onClick={() => canEditLinkedViews ? setLinkedEditMode('grid') : choosePresentation('grid')}>{tc('vue', 'Grille')}</button>
       <button className="button button-secondary" type="button" aria-pressed={kanban}
-        onClick={() => canEditLinkedViews ? setLinkedEditMode('kanban') : choosePresentation('kanban')}>Kanban</button>
+        onClick={() => canEditLinkedViews ? setLinkedEditMode('kanban') : choosePresentation('kanban')}>{t('Kanban')}</button>
       {(canChoosePresentation || canEditLinkedTimeline) && <button className="button button-secondary" type="button" aria-pressed={mode === 'timeline'}
-        onClick={() => canEditLinkedTimeline ? setLinkedEditMode('timeline') : choosePresentation('timeline')}>Chronologie</button>}
+        onClick={() => canEditLinkedTimeline ? setLinkedEditMode('timeline') : choosePresentation('timeline')}>{t('Chronologie')}</button>}
     </div>}
     {canChoosePresentation && linkedView?.savePresentation && <div className="table-editor-actions">
       <button className="button button-secondary" type="button"
         disabled={linkedView.refreshing || linkedView.savingPresentation || (!gridMode && !linkedLayoutToSave)}
         onClick={() => void linkedView.savePresentation?.(gridMode ? null : linkedLayoutToSave)}>
-        Enregistrer la disposition de cette copie
+        {t('Enregistrer la disposition de cette copie')}
       </button>
     </div>}
     {!linkedView && viewContext && canReplicateContent && viewFields && <TableSavedViews
@@ -943,38 +1120,38 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       access={viewContext.shared} objectId={viewContext.objectId} generation={availableFields.generation}
       ready={viewReady} writable={canEdit} capture={name => saveView(name, true)}
       project={(view, assertCurrent) => applyView(view, assertCurrent, 'shared')} clearProjection={clearSharedProjection}/>}
-    {canAdjustView && <><div className="table-editor-view" role="group" aria-label="Vue des cellules">
-      <label>Filtrer les lignes
+    {canAdjustView && <><div className="table-editor-view" role="group" aria-label={t('Vue des cellules')}>
+      <label>{t('Filtrer les lignes')}
         <input type="search" maxLength={tableCellLimit} value={query} onChange={event => {
           setQuery(event.currentTarget.value);
           setRowSelection(emptyRowSelection);
         }}/>
       </label>
-      <label>Colonne du filtre
+      <label>{t('Colonne du filtre')}
         <select value={activeFilterColumn ?? ''} onChange={event => {
           setFilterColumnId(selectedColumnId(columnIds, event.currentTarget.value));
           setRowSelection(emptyRowSelection);
         }}>
-          <option value="">Toutes les colonnes</option>{columnOptions}
+          <option value="">{t('Toutes les colonnes')}</option>{columnOptions}
         </select>
       </label>
-      <label>Colonne du tri
+      <label>{t('Colonne du tri')}
         <select value={activeSortColumn ?? ''} onChange={event => setSortColumnId(selectedColumnId(columnIds, event.currentTarget.value))}>
-          <option value="">Ordre d’origine</option>{columnOptions}
+          <option value="">{t('Ordre d’origine')}</option>{columnOptions}
         </select>
       </label>
-      <label>Sens du tri
+      <label>{t('Sens du tri')}
         <select value={sortDirection} disabled={activeSortColumn === null} onChange={event => setSortDirection(event.currentTarget.value === 'desc' ? 'desc' : 'asc')}>
-          <option value="asc">Croissant</option><option value="desc">Décroissant</option>
+          <option value="asc">{t('Croissant')}</option><option value="desc">{t('Décroissant')}</option>
         </select>
       </label>
-      {gridMode && <label>Grouper les lignes
+      {gridMode && <label>{t('Grouper les lignes')}
         <select value={activeGroupColumn ?? ''} onChange={event => {
           setGroupColumnId(selectedColumnId(columnIds, event.currentTarget.value));
           setCollapsedGroups(noCollapsedGroups);
           setRowSelection(emptyRowSelection);
         }}>
-          <option value="">Aucun regroupement</option>{columnOptions}
+          <option value="">{t('Aucun regroupement')}</option>{columnOptions}
         </select>
       </label>}
     </div>
@@ -985,7 +1162,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         setRowSelection(emptyRowSelection);
       }}
       onAddRule={() => {
-        if (visibleFilterRules.length >= tableColumnLimit || !filterColumns.length) return;
+        if (visibleFilterRules.length >= ordinaryTable.columns || !filterColumns.length) return;
         const column = filterColumns.find(item => !visibleFilterRules.some(rule => rule.columnId === item.id)) ?? filterColumns[0];
         const rule = { id: nextFilterId.current++, columnId: column.id, operator: tableFilterOperators(column.kind)[0], value: '' };
         setFilterRules(previous => [...previous, rule]);
@@ -996,24 +1173,24 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         setRowSelection(emptyRowSelection);
       }}/>
     {gridMode && <details className="table-editor-columns" open={displaySettingsOpen} onToggle={event => setDisplaySettingsOpen(event.currentTarget.open)}>
-      <summary>Colonnes affichées</summary>
+      <summary>{t('Colonnes affichées')}</summary>
       <div className="table-editor-column-settings">
-        <ul className="table-editor-column-list" aria-label="Ordre d’affichage des colonnes">
+        <ul className="table-editor-column-list" aria-label={t('Ordre d’affichage des colonnes')}>
           {displayedColumnIds.map(id => {
             const label = columnLabel(columnIds.indexOf(id));
             const position = visibleColumnIds.indexOf(id);
             const visible = position >= 0;
             return <li className="table-editor-column-choice" key={id}>
               <label>
-                <input type="checkbox" aria-label={`Afficher la colonne ${label}`} checked={visible}
+                <input type="checkbox" aria-label={t('Afficher la colonne {name}', { name: label })} checked={visible}
                   disabled={visible && visibleColumns.length === 1}
                   onChange={event => changeColumnVisibility(id, event.currentTarget.checked)}/>
-                Colonne {label}
+                {t('Colonne {letter}', { letter: label })}
               </label>
               {visible && <div className="table-editor-column-moves">
-                <button className="button button-secondary" type="button" aria-label={`Monter la colonne ${label}`}
+                <button className="button button-secondary" type="button" aria-label={t('Monter la colonne {label}', { label })}
                   aria-disabled={position === 0} onClick={event => moveDisplayedColumn(id, -1, event.currentTarget)}>↑</button>
-                <button className="button button-secondary" type="button" aria-label={`Descendre la colonne ${label}`}
+                <button className="button button-secondary" type="button" aria-label={t('Descendre la colonne {label}', { label })}
                   aria-disabled={position === visibleColumns.length - 1} onClick={event => moveDisplayedColumn(id, 1, event.currentTarget)}>↓</button>
               </div>}
             </li>;
@@ -1022,18 +1199,18 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         {columns > 1 && <button className="text-button" type="button" aria-disabled={visibleColumns.length === columns}
           onClick={() => {
             if (visibleColumns.length < columns) setHiddenColumnIds(current => new Set([...current].filter(id => !columnIds.includes(id))));
-          }}>Tout réafficher</button>}
-        {visibleColumns.length === 1 && columns > 1 && <p>Au moins une colonne reste affichée.</p>}
+          }}>{t('Tout réafficher')}</button>}
+        {visibleColumns.length === 1 && columns > 1 && <p>{t('Au moins une colonne reste affichée.')}</p>}
       </div>
     </details>}</>}
-    {visible.length === 1 && query.trim() && rows.length > 1 && <p className="panel-empty" role="status">Aucune ligne correspondante.</p>}
+    {visible.length === 1 && query.trim() && rows.length > 1 && <p className="panel-empty" role="status">{t('Aucune ligne correspondante.')}</p>}
     {kanban && <>
-      {kanbanGroup && kanbanTitle && <div className="table-editor-view" role="group" aria-label="Champs du Kanban">
-        <label>Colonne de regroupement<select value={kanbanGroup.id} disabled={canEditLinkedViews}
+      {kanbanGroup && kanbanTitle && <div className="table-editor-view" role="group" aria-label={t('Champs du Kanban')}>
+        <label>{t('Colonne de regroupement')}<select value={kanbanGroup.id} disabled={canEditLinkedViews}
           onChange={event => setKanbanGroupId(Number(event.currentTarget.value))}>
           {textColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
         </select></label>
-        <label>Titre des cartes<select value={kanbanTitle.id} disabled={canEditLinkedViews}
+        <label>{t('Titre des cartes')}<select value={kanbanTitle.id} disabled={canEditLinkedViews}
           onChange={event => setKanbanTitleId(Number(event.currentTarget.value))}>
           {filterColumns.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
         </select></label>
@@ -1044,7 +1221,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         rename={canChangeStructure && kanbanTitle ? { fieldId: kanbanTitle.id, editable: kanbanTitleEditable,
           disabled: !canStageCellChange, apply: renameKanbanCard } : undefined}
         creation={kanbanGroup && canChangeStructure && !fields?.[kanbanGroupColumn]?.formula ? {
-          disabled: !canStageCellChange || rows.length >= tableRowLimit, titleEditable: kanbanTitleEditable,
+          disabled: !canStageCellChange || rows.length >= rowLimit, titleEditable: kanbanTitleEditable,
           hasDraft: !!activeDraft, add: createKanbanCard,
         } : undefined}/>
     </>}
@@ -1058,10 +1235,13 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
             ? { fields: availableFields.fields, rowIds: availableFields.rowLayout?.ids,
               readAnchor: () => readTimelineResizeAnchor(availableFields) } : undefined } : undefined}/>}
     {gridMode && <>
-    <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label="Grille défilante" tabIndex={0}>
-      <table className="table-editor-grid" aria-label="Cellules du tableau">
+    {activeCellEditor && richCells?.save && <TableRichCellEditor anchor={activeCellEditor.anchor} address={activeCellEditor.address}
+      save={richCells.save} onDraftChange={richCells.onDraftChange} lists={richCells.lists === true} links={richCells.links === true}
+      locked={!canEdit} close={closeRichCell} canCopy={canExportCells}/>}
+    <div ref={gridScroll} className="table-editor-scroll" role="region" aria-label={t('Grille défilante')} tabIndex={0}>
+      <table className="table-editor-grid" aria-label={t('Cellules du tableau')}>
         <thead><tr><td className={canEdit ? 'table-editor-select-all' : undefined}>{canEdit && <label className="table-editor-row-select">
-          <input ref={selectVisibleRows} type="checkbox" aria-label="Sélectionner les lignes visibles" checked={allVisibleSelected}
+          <input ref={selectVisibleRows} type="checkbox" aria-label={t('Sélectionner les lignes visibles')} checked={allVisibleSelected}
             disabled={pending || !visibleDataRows.length} onChange={event => {
               const indices = event.currentTarget.checked ? new Set(visibleDataRows) : emptyRowSelection.indices;
               setRowSelection(current => ({ ...current, indices }));
@@ -1069,24 +1249,24 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         </label>}</td>{visibleColumns.map(column => <th key={columnIds[column]} scope="col"
           aria-sort={column === activeSortColumn ? sortDirection === 'asc' ? 'ascending' : 'descending' : undefined}>
           {columnLabel(column)}
-          {availableFields && fields && <span className="table-editor-field-kind">{fields[column].formula ? 'Formule' : fieldKindLabels[fields[column].kind]}</span>}
+          {availableFields && fields && <span className="table-editor-field-kind">{fields[column].formula ? t('Formule') : fieldKindLabels[fields[column].kind]}</span>}
         </th>)}</tr>
           {renderRow(0)}</thead>
         <tbody>{groups ? groups.flatMap(renderGroup) : visibleDataRows.map(renderRow)}</tbody>
       </table>
     </div>
-    {canEdit && selectedCount > 0 && <div className="table-editor-bulk" role="group" aria-label="Actions sur les lignes sélectionnées">
+    {canEdit && selectedCount > 0 && <div className="table-editor-bulk" role="group" aria-label={t('Actions sur les lignes sélectionnées')}>
       <span className="table-editor-bulk-count" role="status">
-        {selectedCount} {selectedCount === 1 ? 'ligne sélectionnée' : 'lignes sélectionnées'}
+        {plural(selectedCount, '1 ligne sélectionnée', '{count} lignes sélectionnées', { count: selectedCount })}
       </span>
       <div className="table-editor-bulk-fields">
-        <label>Colonne à modifier
+        <label>{t('Colonne à modifier')}
           <select value={rowSelection.column} disabled={pending} onChange={event => {
             const column = Number(event.currentTarget.value);
             setRowSelection(current => ({ ...current, column }));
           }}>{columnOptions}</select>
         </label>
-        <label>Valeur à appliquer
+        <label>{t('Valeur à appliquer')}
           <textarea rows={1} maxLength={tableCellLimit} value={rowSelection.value} readOnly={pending} onChange={event => {
             const value = event.currentTarget.value;
             setRowSelection(current => ({ ...current, value }));
@@ -1094,43 +1274,43 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         </label>
       </div>
       <div className="table-editor-resize">
-        <button className="button button-secondary" type="button" disabled={pending || !valueChangesRows} onClick={applyRowValue}>Appliquer la valeur</button>
+        <button className="button button-secondary" type="button" disabled={pending || !valueChangesRows} onClick={applyRowValue}>{t('Appliquer la valeur')}</button>
         {canChangeStructure && <>
-          <button className="button button-secondary" type="button" disabled={pending || !duplicateFits} onClick={duplicateRows}>Dupliquer les lignes</button>
-          <button className="text-button" type="button" disabled={pending} onClick={removeRows}>Retirer les lignes</button>
+          <button className="button button-secondary" type="button" disabled={pending || !duplicateFits} onClick={duplicateRows}>{t('Dupliquer les lignes')}</button>
+          <button className="text-button" type="button" disabled={pending} onClick={removeRows}>{t('Retirer les lignes')}</button>
         </>}
       </div>
-      {canChangeStructure && !duplicateFits && <p>La grille accepte jusqu’à {tableRowLimit} lignes.</p>}
+      {canChangeStructure && !duplicateFits && <p>{t('La grille accepte jusqu’à {count} lignes.', { count: rowLimit })}</p>}
     </div>}
     {canChangeStructure && <div className="table-editor-resize">
-      <button className="button button-secondary" type="button" disabled={pending || rows.length >= tableRowLimit}
-        onClick={() => appendRow()}>Ajouter une ligne</button>
-      <button className="button button-secondary" type="button" disabled={pending || columns >= tableColumnLimit}
-        onClick={addColumn}>Ajouter une colonne</button>
+      <button className="button button-secondary" type="button" disabled={pending || rows.length >= rowLimit}
+        onClick={() => appendRow()}>{t('Ajouter une ligne')}</button>
+      <button className="button button-secondary" type="button" disabled={pending || columns >= columnLimit}
+        onClick={addColumn}>{t('Ajouter une colonne')}</button>
       <button className="text-button" type="button" disabled={pending || rows.length === 1}
-        title="Retire la dernière ligne dans l’ordre d’origine."
+        title={t('Retire la dernière ligne dans l’ordre d’origine.')}
         onClick={() => changeRows(rows.slice(0, -1), rows.slice(2).map((_, index) => index),
-          (activeDraft?.reference ?? original).slice(0, rows.length - 1))}>Retirer la dernière ligne</button>
+          (activeDraft?.reference ?? original).slice(0, rows.length - 1))}>{t('Retirer la dernière ligne')}</button>
       <button className="text-button" type="button" disabled={pending || columns === 1}
-        onClick={() => removeColumn(columns - 1)}>Retirer la dernière colonne</button>
+        onClick={() => removeColumn(columns - 1)}>{t('Retirer la dernière colonne')}</button>
     </div>}
     {(rowLayout || rowRelations && canChangeStructure && !!availableFields && rows.length > 2) && <TableRowRelations rows={rows}
       layout={rowLayout} editable={!!rowRelations && canChangeStructure && !!availableFields && !pending && !conflict} onChange={changeRelation}/>}
     {canChangeStructure && <details className="table-editor-structure" open={structureOpen} onToggle={event => setStructureOpen(event.currentTarget.open)}>
-      <summary>Modifier les colonnes du tableau</summary>
+      <summary>{t('Modifier les colonnes du tableau')}</summary>
       <div className="table-editor-column-settings">
-        <p>Ces changements seront partagés après l’enregistrement.</p>
-        <label className="table-editor-structure-column">Colonne à modifier dans le tableau
+        <p>{t('Ces changements seront partagés après l’enregistrement.')}</p>
+        <label className="table-editor-structure-column">{t('Colonne à modifier dans le tableau')}
           <select value={structureColumn} disabled={pending} onChange={event => setStructureColumnId(selectedColumnId(columnIds, event.currentTarget.value))}>
             {columnOptions}
           </select>
         </label>
         {availableFields && <div className="table-editor-bulk-fields table-editor-field-settings">
-          <label>Nom de la colonne {columnLabel(structureColumn)}
+          <label>{t('Nom de la colonne {label}', { label: columnLabel(structureColumn) })}
             <textarea rows={1} value={rows[0][structureColumn]} maxLength={Math.max(tableCellLimit, rows[0][structureColumn].length)} readOnly={pending}
               onChange={event => changeColumnName(structureColumn, event.currentTarget.value)}/>
           </label>
-          <label>Type de la colonne {columnLabel(structureColumn)}
+          <label>{t('Type de la colonne {label}', { label: columnLabel(structureColumn) })}
             <select value={fields?.[structureColumn].kind ?? 'text'} disabled={pending || conflict} onChange={event => {
               const kind = tableFieldKinds.find(value => value === event.currentTarget.value);
               if (kind) changeColumnKind(structureColumn, kind);
@@ -1142,20 +1322,20 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         {availableFields && rowFormulas && <TableFormulaControl key={JSON.stringify([columnIds[structureColumn], fields])}
           expression={fields ? formatTableFormula(fields[structureColumn]?.formula, fields) : ''}
           sourceColumns={fields?.flatMap((field, index) => field.kind === 'decimal' && !field.formula && index !== structureColumn
-            ? [{ label: rows[0][index].trim() || 'Colonne ' + columnLabel(index), letter: columnLabel(index) }] : []) ?? []}
+            ? [{ label: rows[0][index].trim() || t('Colonne {letter}', { letter: columnLabel(index) }), letter: columnLabel(index) }] : []) ?? []}
           disabled={pending || conflict} onApply={value => editFormula(structureColumn, value)}/>}
         <div className="table-editor-resize">
           <button className="button button-secondary" type="button" aria-disabled={pending || structureColumn === 0}
-            onClick={() => moveColumn(structureColumn, -1)}>Déplacer avant</button>
+            onClick={() => moveColumn(structureColumn, -1)}>{t('Déplacer avant')}</button>
           <button className="button button-secondary" type="button" aria-disabled={pending || structureColumn === columns - 1}
-            onClick={() => moveColumn(structureColumn, 1)}>Déplacer après</button>
+            onClick={() => moveColumn(structureColumn, 1)}>{t('Déplacer après')}</button>
           <button className="text-button" type="button" aria-disabled={pending || columns === 1}
-            onClick={() => removeColumn(structureColumn)}>Supprimer la colonne</button>
+            onClick={() => removeColumn(structureColumn)}>{t('Supprimer la colonne')}</button>
         </div>
       </div>
     </details>}
     {canAdjustView && <details className="table-editor-calculations" open={calculationsOpen} onToggle={event => setCalculationsOpen(event.currentTarget.open)}>
-      <summary>Calculs de colonnes</summary>
+      <summary>{t('Calculs de colonnes')}</summary>
       <div className="table-editor-calculation-list">
         {visibleColumns.map(column => {
           const label = columnLabel(column);
@@ -1163,8 +1343,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
           const mode = columnCalculations.get(id) ?? '';
           const result = mode ? calculateTableColumn(rows, visibleDataRows, column, mode) : null;
           return <div className="table-editor-calculation" key={id}>
-            <label>Colonne {label}
-              <select aria-label={`Calcul de la colonne ${label}`} value={mode} onChange={event => {
+            <label>{t('Colonne {letter}', { letter: label })}
+              <select aria-label={t('Calcul de la colonne {label}', { label })} value={mode} onChange={event => {
                 const nextMode = event.currentTarget.value as ColumnCalculation | '';
                 setColumnCalculations(current => {
                   const next = new Map(current);
@@ -1173,15 +1353,15 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
                   return next;
                 });
               }}>
-                <option value="">Aucun calcul</option>
+                <option value="">{t('Aucun calcul')}</option>
                 {Object.entries(calculationLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </select>
             </label>
-            {mode && <output className="table-editor-calculation-result" aria-label={`Résultat de la colonne ${label}`}>
+            {mode && <output className="table-editor-calculation-result" aria-label={t('Résultat de la colonne {label}', { label })}>
               {result ? <>
                 <strong>{result.text}</strong>
-                {result.approximate && <span>{mode === 'average' ? 'Moyenne arrondie' : 'Valeur arrondie'}</span>}
-              </> : 'Aucune valeur numérique'}
+                {result.approximate && <span>{mode === 'average' ? t('Moyenne arrondie') : t('Valeur arrondie')}</span>}
+              </> : t('Aucune valeur numérique')}
             </output>}
           </div>;
         })}
@@ -1193,24 +1373,26 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const footer = <div className="table-editor-footer">
     {canEdit && error && <p className="form-error" role="alert">{error}</p>}
     {canReplicateContent && workbookError && <p className="form-error" role="alert">{workbookError}</p>}
-    {waitingForFields && <p className="field-hint" role="status">Les types de colonnes sont en cours de synchronisation.</p>}
-    {conflict && <p className="form-error" role="alert">Le tableau a changé depuis le début de votre saisie.{' '}
-      {canReplicateContent ? 'Vous pouvez exporter votre brouillon, puis recharger les cellules.' : 'Rechargez les cellules pour reprendre.'}</p>}
+    {waitingForFields && <p className="field-hint" role="status">{t('Les types de colonnes sont en cours de synchronisation.')}</p>}
+    {conflict && <p className="form-error" role="alert">{t('Le tableau a changé depuis le début de votre saisie.')}{' '}
+      {canReplicateContent ? t('Vous pouvez exporter votre brouillon, puis recharger les cellules.') : t('Rechargez les cellules pour reprendre.')}</p>}
     {(!linkedView || canEdit) && <div className="table-editor-actions">
       {canEdit && <button className="button button-primary" type="button" disabled={!activeDraft || conflict || pending || waitingForFields || linkedView?.refreshing}
-        onClick={save}>Enregistrer les cellules</button>}
+        onClick={save}>{t('Enregistrer les cellules')}</button>}
       {!linkedView && <>
-        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportCsv}>Exporter en CSV</button>
-        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportExcel}>Exporter en Excel</button>
+        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportCsv}>{t('Exporter en CSV')}</button>
+        <button className="button button-secondary" type="button" disabled={!canReplicateContent} onClick={exportExcel}>{t('Exporter en Excel')}</button>
       </>}
-      {activeDraft && <button className="text-button" type="button" disabled={pending || linkedView?.refreshing} onClick={undoDraft}>{conflict ? 'Recharger les cellules' : 'Annuler le brouillon'}</button>}
-      {linkedView && !activeDraft && <button className="text-button" type="button" onClick={linkedView.finishEditing}>Terminer l’édition</button>}
+      {activeDraft && <button className="text-button" type="button" disabled={pending || linkedView?.refreshing} onClick={undoDraft}>{conflict ? t('Recharger les cellules') : t('Annuler le brouillon')}</button>}
+      {linkedView && !activeDraft && <button className="text-button" type="button" onClick={linkedView.finishEditing}>{t('Terminer l’édition')}</button>}
     </div>}
     {canEdit && <span className="table-editor-status" role="status">
-      {pending ? 'Enregistrement des cellules…' : linkedView?.refreshing ? 'Actualisation des cellules…' : saved ? 'Cellules enregistrées.' : ''}
+      {pending ? t('Enregistrement des cellules…') : linkedView?.refreshing ? t('Actualisation des cellules…') : saved ? t('Cellules enregistrées.') : ''}
     </span>}
   </div>;
-  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label="Données du tableau">
+  const content = <section className={expanded ? 'table-editor table-editor-expanded' : 'table-editor'} aria-label={t('Données du tableau')}
+    onCopy={event => { if (cellFormats && !canExportCells()) event.preventDefault(); }}
+    onCut={event => { if (cellFormats && !canExportCells()) event.preventDefault(); }}>
     {body}
     {footer}
   </section>;

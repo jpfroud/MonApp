@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
-import { identifier, invalid, operationInput, requiredText, requireRecord, signature, stripCardAssignee } from './validation.mjs';
+import { identifier, invalid, operationInput, nameText, requireRecord, signature, stripCardAssignee } from './validation.mjs';
 
 export const boardBatchImportBodyLimit = 12 * 1024 * 1024;
 const importedSceneByteLimit = 6 * 1024 * 1024;
@@ -55,7 +55,7 @@ export async function prepareBoardBatchImport(bytes, { signal } = {}) {
     }
     if (byteLength > importedSceneByteLimit) throw invalid('Une scène est trop volumineuse.');
     encodedBytes += byteLength;
-    const title = requiredText(name, 'Le nom du tableau', 120);
+    const title = nameText(name, 'Le nom du tableau', 120);
     // Keep the historical receipt digest over the canonical names and objects.
     if (inputs.length) digest.update(',');
     digest.update('{"name":').update(signature(title)).update(',"objects":[');

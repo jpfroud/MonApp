@@ -12,7 +12,7 @@ test('captures the actual defaults and legacy text and contour colors', () => {
     kind: 'text', textColor: '#314789', fontSize: 23, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 1,
   });
   assert.deepEqual(copyBoardObjectStyle(object('ellipse', { color: '#998844', opacity: 0 })), {
-    kind: 'shape', textColor: '#29263d', fontSize: 17, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 0,
+    kind: 'shape', textColor: '#29263d', fontSize: null, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 0,
     fill: '#fff', stroke: '#998844', strokeWidth: 1.8,
   });
   assert.equal(copyBoardObjectStyle(object('rect')).stroke, '#8065e9');
@@ -43,10 +43,46 @@ test('only typographic and opacity fields cross between text and shapes', () => 
   assert.deepEqual(boardStylePatch(copyBoardObjectStyle(text), targetShape), {
     fontSize: 23, fontWeight: 'bold', textColor: '#141',
   });
-  for (const type of ['sticky', 'card', 'image', 'frame', 'connector', 'document']) {
+  for (const type of ['card', 'image', 'frame', 'document']) {
     assert.equal(copyBoardObjectStyle(object(type)), null);
     assert.equal(boardStylePatch(sourceShape, object(type)), null);
   }
+  assert.equal(boardStylePatch(sourceShape, object('connector')), null);
+  assert.equal(boardStylePatch(sourceShape, object('sticky')), null);
+});
+
+test('copies the effective native connection style and keeps labels, attachments and coordinates private to their target', () => {
+  const source = object('arrow', { id: 'sample', text: 'Source', fromId: 'one', toId: 'two', lineRoute: 'curve', linePattern: 'dashed',
+    lineStartArrow: 'arrow', lineEndArrow: 'none', color: '#123', strokeWidth: 4, fontSize: 24, fontWeight: 'bold', fontStyle: 'italic',
+    textColor: '#456', opacity: 0.6 });
+  const sample = copyBoardObjectStyle(source);
+  assert.deepEqual(sample, { kind: 'connection', lineRoute: 'curve', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'none',
+    startTip: null, endTip: null, dashGap: null,
+    stroke: '#123', strokeWidth: 4, textColor: '#456', fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', opacity: 0.6 });
+  const target = object('connector', { id: 'target', text: 'Cible', fromId: 'three', toId: 'four', lineAnchors: 'outline', color: '#abc' });
+  const patch = boardStylePatch(sample, target);
+  assert.deepEqual(patch, { lineRoute: 'curve', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'none',
+    stroke: '#123', strokeWidth: 4, textColor: '#456', fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', opacity: 0.6 });
+  assert.equal(boardStylePatch(sample, { ...target, ...patch }), null);
+  assert.equal(boardStylePatch(sample, object('text')), null);
+  assert.equal(copyBoardObjectStyle({ ...target, cardDependency: {} }), null);
+  assert.deepEqual(copyBoardObjectStyle(object('line', { opacity: 0, strokeWidth: 0 })), { kind: 'connection', lineRoute: 'straight', linePattern: 'solid',
+    lineStartArrow: 'none', lineEndArrow: 'none', startTip: null, endTip: null, dashGap: null, stroke: '#8065e9', strokeWidth: 0, fontSize: 15, fontWeight: 'normal', fontStyle: 'normal',
+    textColor: '#29263d', opacity: 0 });
+});
+
+test('sticky samples retain automatic text size and border mode without importing their shape or content', () => {
+  const source = object('sticky', { color: '#bde9e1', strokeWidth: 0, textAlign: 'left', textColor: '#123456',
+    text: 'Original', shape: 'ellipse', tags: ['Garder'], opacity: 0.4 });
+  const sample = copyBoardObjectStyle(source);
+  assert.deepEqual(sample, { kind: 'sticky', fill: '#bde9e1', stroke: null, strokeWidth: 0,
+    opacity: 0.4, fontSize: null, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', textColor: '#123456' });
+  const target = object('sticky', { text: 'Copie', shape: 'rectangle', fill: '#BDE9E1', stroke: '#456789',
+    strokeWidth: 2, fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', tags: ['Conserver'] });
+  assert.deepEqual(boardStylePatch(sample, target), { stroke: null, strokeWidth: 0, fontSize: null,
+    fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', textColor: '#123456', opacity: 0.4 });
+  assert.equal(boardStylePatch(sample, object('text')), null);
+  assert.equal(boardStylePatch(copyBoardObjectStyle(object('sticky')), object('sticky', { fill: '#fff1a5', strokeWidth: 1 })), null);
 });
 
 test('recognizes equivalent color encodings and preserves explicit zero opacity or stroke', () => {
@@ -69,4 +105,13 @@ test('matches board-surface ink and centered BPMN labels while preserving the ta
   assert.equal(copyBoardObjectStyle({ ...gate, textColor: '#112233' }, 'night').textColor, '#112233');
   assert.deepEqual(boardStylePatch(style, text, 'night'), { fontSize: 17, textAlign: 'center' });
   assert.deepEqual(boardStylePatch(style, task, 'night'), { textColor: '#f2f6fc' });
+});
+
+test('une taille automatique copiée reste automatique sur une forme', () => {
+  const automatic = copyBoardObjectStyle(object('rect', { text: 'Bref' }));
+  const wordy = object('rect', { text: 'Un texte long qui doit rester visible en entier dans sa forme', fontSize: 32 });
+  assert.equal(boardStylePatch(automatic, wordy).fontSize, null);
+  assert.equal(boardStylePatch(automatic, object('ellipse', { text: 'Une autre' }))?.fontSize, undefined);
+  // Un nœud de carte mentale ne s’ajuste pas : il reçoit la taille de base.
+  assert.equal(boardStylePatch(automatic, object('rect', { mindMapParentId: 'racine', fontSize: 32 })).fontSize, 17);
 });

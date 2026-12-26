@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const rows = [
   ['Projet', 'Début', 'Fin', 'Équipe'],
@@ -32,6 +32,7 @@ test('a table timeline uses typed dates, filters and a stable period while a rem
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const actor of [page, reader]) {
       await expect(actor.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(actor);
       await expect(panel(actor).getByRole('table', { name: 'Cellules du tableau', exact: true })).toBeVisible();
       await button(panel(actor), 'Chronologie').click();
     }
@@ -95,7 +96,10 @@ test('a reader sees only the current dated row dependencies and can read them wi
     await grantByApi(page, board.id, email, 'viewer');
     const url = '/?board=' + board.id + '#object=' + object.id;
     await Promise.all([page.goto(url), reader.goto(url)]);
-    for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
+    for (const actor of [page, reader]) {
+      await expect(actor.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(actor);
+    }
     await button(panel(reader), 'Chronologie').click();
 
     const read = timeline(panel(reader));

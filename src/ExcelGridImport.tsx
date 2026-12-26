@@ -3,11 +3,12 @@ import type { ExcelWorkbook, ExcelWorksheet, excelWorksheetToTable } from './exc
 import type { BoardObject, Point } from './model';
 import { officePackageLimits } from './pptx-package';
 import './excel-grid-import.css';
+import { plural, t } from './i18n/text.ts';
 
 type Loaded = { workbook: ExcelWorkbook; toTable: typeof excelWorksheetToTable };
 type Props = { center: () => Point; close: () => void; insert: (object: BoardObject) => boolean };
 const format = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const message = (error: unknown) => error instanceof Error ? error.message : 'Le classeur Excel n’a pas pu être lu.';
+const message = (error: unknown) => error instanceof Error ? error.message : t('Le classeur Excel n’a pas pu être lu.');
 
 export default function ExcelGridImport({ center, close, insert }: Props) {
   const reading = useRef<AbortController | null>(null);
@@ -36,7 +37,7 @@ export default function ExcelGridImport({ center, close, insert }: Props) {
     setSheet(undefined);
     setError('');
     if (!/\.xlsx$/iu.test(file.name) || !file.size || file.size > officePackageLimits.archiveBytes) {
-      setError('Sélectionnez un classeur .xlsx de 32 Mio maximum.');
+      setError(t('Sélectionnez un classeur .xlsx de 32 Mio maximum.'));
       return;
     }
     const controller = new AbortController();
@@ -63,22 +64,21 @@ export default function ExcelGridImport({ center, close, insert }: Props) {
     event.preventDefault();
     if (busy || !loaded || !sheet) return;
     if (insert(loaded.toTable(sheet, center()))) close();
-    else setError('La feuille n’a pas été ajoutée. Vérifiez que vous pouvez modifier le tableau.');
+    else setError(t('La feuille n’a pas été ajoutée. Vérifiez que vous pouvez modifier le tableau.'));
   }
 
   const sample = sheet?.rows.slice(0, 5);
   return <form className="stack-form" onSubmit={submit}>
-    <label>Classeur Excel<input type="file" autoFocus accept={'.xlsx,' + format} onChange={event => void readFile(event)}/></label>
-    {busy && <p className="field-hint" role="status">Lecture du classeur…</p>}
-    {loaded && <label>Feuille de calcul<select value={selected} onChange={event => selectSheet(loaded.workbook, event.currentTarget.value)}>
+    <label>{t('Classeur Excel')}<input type="file" autoFocus accept={'.xlsx,' + format} onChange={event => void readFile(event)}/></label>
+    {busy && <p className="field-hint" role="status">{t('Lecture du classeur…')}</p>}
+    {loaded && <label>{t('Feuille de calcul')}<select value={selected} onChange={event => selectSheet(loaded.workbook, event.currentTarget.value)}>
       {loaded.workbook.sheets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>}
     {sheet && sample && <>
-      <p className="field-hint" role="status">{sheet.rows.length} {sheet.rows.length === 1 ? 'ligne' : 'lignes'}, {sheet.rows[0].length} {sheet.rows[0].length === 1 ? 'colonne' : 'colonnes'}.
-        {sheet.uncachedFormulas > 0 && (sheet.uncachedFormulas === 1 ? ' Une formule sans valeur enregistrée restera vide.'
-          : ` ${sheet.uncachedFormulas} formules sans valeur enregistrée resteront vides.`)}</p>
-      <div className="excel-import-preview" role="region" aria-label="Aperçu de la feuille" tabIndex={0}>
-        <table aria-label="Premières lignes de la feuille Excel">
+      <p className="field-hint" role="status">{plural(sheet.rows.length, '1 ligne', '{count} lignes', { count: sheet.rows.length })}, {plural(sheet.rows[0].length, '1 colonne', '{count} colonnes', { count: sheet.rows[0].length })}.
+        {sheet.uncachedFormulas > 0 && <> {plural(sheet.uncachedFormulas, 'Une formule sans valeur enregistrée restera vide.', '{uncachedFormulas} formules sans valeur enregistrée resteront vides.', { uncachedFormulas: sheet.uncachedFormulas })}</>}</p>
+      <div className="excel-import-preview" role="region" aria-label={t('Aperçu de la feuille')} tabIndex={0}>
+        <table aria-label={t('Premières lignes de la feuille Excel')}>
           <thead><tr>{sample[0].map((cell, index) => <th scope="col" key={index}>{cell}</th>)}</tr></thead>
           <tbody>{sample.slice(1).map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}</tbody>
         </table>
@@ -86,8 +86,8 @@ export default function ExcelGridImport({ center, close, insert }: Props) {
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={busy || !sheet}>Importer la feuille</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={busy || !sheet}>{t('Importer la feuille')}</button>
     </div>
   </form>;
 }

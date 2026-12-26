@@ -1,0 +1,26 @@
+# Pendant une mise à jour à plusieurs pods : les pages déjà ouvertes finissent de se charger. Chaque pod neuf copie les fichiers de l’image d’avant,
+# que la surcouche nomme : images, name: canevif-precedent.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: canevif }
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: version-precedente
+                image: canevif-precedent
+                imagePullPolicy: IfNotPresent
+                command: [node, -e, "require('node:fs').cpSync('dist/assets', '/run/canevif-avant/assets', { recursive: true })"]
+                securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+                volumeMounts: [{ name: version-precedente, mountPath: /run/canevif-avant }]
+            containers:
+              - name: canevif
+                env: [{ name: CANEVIF_PREVIOUS_STATIC, value: /run/canevif-avant }]
+                volumeMounts: [{ name: version-precedente, mountPath: /run/canevif-avant, readOnly: true }]
+            volumes:
+              - { name: version-precedente, emptyDir: { sizeLimit: 128Mi } }

@@ -11,7 +11,7 @@ const transcript = { language: 'fr', cues: [
 ] };
 
 function startFixture(dbPath, worker) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     return startServer(dbPath, { staticDir: null, secureCookies: false, transcriptionTest: worker });
@@ -21,7 +21,15 @@ function startFixture(dbPath, worker) {
 async function fixture(t, worker, people = []) {
   const database = await temporaryDatabase();
   let app;
-  t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
+  t.after(async () => {
+    try {
+      const closed = app?.close();
+      // Comme à l’arrêt réel. Après une demande abandonnée, le client de Node 24.22 et 24.23 ouvre une connexion de rechange
+      // où rien ne passe : Node ne la compte pas comme inactive, et la fermeture l’attendait cinq minutes.
+      app?.server.closeAllConnections();
+      await closed;
+    } finally { await database.close(); }
+  });
   app = await startFixture(database.path, worker);
   const [owner, ...members] = await Promise.all(['Propriétaire', ...people].map(name => account(app.url, name)));
   const call = (path, actor = owner, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body });
@@ -40,13 +48,13 @@ async function fixture(t, worker, people = []) {
     const deadline = AbortSignal.timeout(5_000);
     return fetch(`${app.url}${path}`, { method, body,
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }), ...headers },
+      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }), ...headers },
     });
   }
   async function upload(name, bytes = videoBytes) {
     const id = randomUUID();
     const response = await send(`${attachments}/${id}`, { method: 'PUT', body: bytes, headers: {
-      'X-MonApp-Draft-Scope': ownerScope, 'X-MonApp-File-Name': encodeURIComponent(name),
+      'X-Canevif-Draft-Scope': ownerScope, 'X-Canevif-File-Name': encodeURIComponent(name),
       'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
     } });
     assert.equal(response.status, 201);
@@ -54,13 +62,13 @@ async function fixture(t, worker, people = []) {
   }
   function change(file, restore = false) {
     return send(`${attachments}/${file.id}`, { method: restore ? 'PATCH' : 'DELETE', headers: {
-      'X-MonApp-Draft-Scope': ownerScope, 'If-Match': restore ? '"2"' : `"${file.version}"`,
+      'X-Canevif-Draft-Scope': ownerScope, 'If-Match': restore ? '"2"' : `"${file.version}"`,
       ...(restore && { 'Content-Type': 'application/json' }),
     }, body: restore ? JSON.stringify({ action: 'restore' }) : undefined });
   }
   function transcribe(file, { actor = owner, pin = actor?.id, draftScope = ownerScope, match = `"${file.version}"`, body = {}, signal } = {}) {
     return send(`${attachments}/${file.id}`, { method: 'POST', actor, pin, headers: {
-      'Content-Type': 'application/json', ...(draftScope && { 'X-MonApp-Draft-Scope': draftScope }), ...(match && { 'If-Match': match }),
+      'Content-Type': 'application/json', ...(draftScope && { 'X-Canevif-Draft-Scope': draftScope }), ...(match && { 'If-Match': match }),
     }, body: JSON.stringify(body), signal });
   }
   return { owner, members, board, attachments, call, share, scope, send, upload, change, transcribe };

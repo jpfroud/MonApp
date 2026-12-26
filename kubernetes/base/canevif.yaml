@@ -1,0 +1,112 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: canevif-data # Fichiers propres à l’application, comme la clé des liens visiteurs. Les tableaux sont dans PostgreSQL.
+  labels: { app.kubernetes.io/name: canevif }
+spec:
+  accessModes: [ReadWriteOnce]
+  volumeMode: Filesystem
+  resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: canevif }
+  ports: [{ name: http, port: 4173, targetPort: http, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # Un second Canevif refuse une base déjà servie : une mise à jour roulante resterait bloquée.
+  selector:
+    matchLabels: { app.kubernetes.io/name: canevif }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: canevif }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Installe l’étape de schéma qui manque. Seul à lire le mot de passe du propriétaire du schéma.
+        - name: schema
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          command: [node, server/postgres/manage.mjs, migrate]
+          env:
+            - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - name: CANEVIF_POSTGRES_OWNER
+              value: postgres://canevif_proprietaire@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
+            - { name: CANEVIF_POSTGRES_ACCOUNT, value: canevif }
+          securityContext: &durci
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: '1', memory: 512Mi }
+          volumeMounts:
+            - { name: canevif-schema, mountPath: /run/secrets/canevif-schema, readOnly: true }
+            - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
+      containers:
+        - name: canevif
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 4173, protocol: TCP }]
+          envFrom: [{ configMapRef: { name: canevif } }]
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: HOST, value: 0.0.0.0 }
+            - { name: PORT, value: '4173' }
+            - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - name: CANEVIF_DB
+              value: postgres://canevif@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif
+          securityContext: *durci
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { cpu: '2', memory: 2Gi }
+          startupProbe:
+            httpGet: { path: /api/health, port: http, scheme: HTTP }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 24
+          # 503 dès que la base ne répond plus, ou que l’arrêt commence.
+          readinessProbe:
+            httpGet: { path: /api/ready, port: http, scheme: HTTP }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Une base muette arrête le service 90 s au plus : le tuer avant n’arrangerait rien et retarderait la reprise.
+          livenessProbe:
+            httpGet: { path: /api/health, port: http, scheme: HTTP }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 12
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/canevif }
+            - { name: tmp, mountPath: /tmp }
+            - { name: canevif-postgres, mountPath: /run/secrets/canevif-postgres, readOnly: true }
+            - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: canevif-data } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+        # Chaque conteneur ne monte que son mot de passe.
+        - { name: canevif-postgres, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: service-password, path: service-password }] } }
+        - { name: canevif-schema, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: owner-password, path: owner-password }] } }
+        - { name: canevif-postgres-ca, secret: { secretName: canevif-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

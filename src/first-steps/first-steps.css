@@ -1,0 +1,71 @@
+/* Au-dessus de la barre du bas, sous les outils et l’en-tête : leurs infobulles et leurs menus passent par-dessus la bulle. */
+.first-steps {
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  width: min(312px, calc(100vw - 16px));
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 1px #20324414, 0 3px 8px #20324417, 0 20px 46px #20324433;
+  transition: opacity 120ms ease;
+  animation: first-steps-in 200ms ease-out;
+}
+.first-steps[data-aside] { opacity: 0; pointer-events: none; }
+/* La bulle posée sur la barre du bas laisse voir le nom de ses boutons. */
+@media (min-width: 840px) { .first-steps[data-side='above'] { z-index: 3; } }
+.first-steps:is([hidden], [data-lost]), .first-steps__ring:is([hidden], [data-lost]) { display: none; }
+.first-steps::before { position: absolute; width: 14px; height: 14px; border-radius: 3px; background: inherit; content: ''; rotate: 45deg; }
+.first-steps[data-side='right']::before { top: calc(var(--arrow) - 7px); left: -6px; }
+.first-steps[data-side='left']::before { top: calc(var(--arrow) - 7px); right: -6px; }
+.first-steps[data-side='below']::before { top: -6px; left: calc(var(--arrow) - 7px); }
+.first-steps[data-side='above']::before { bottom: -6px; left: calc(var(--arrow) - 7px); }
+.first-steps[data-side='panel']::before, .first-steps[data-brief] .first-steps__art { display: none; }
+
+.first-steps__card { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; border-radius: inherit; scrollbar-width: thin; }
+.first-steps__art { position: relative; flex: none; overflow: hidden; margin: 8px 8px 0; border-radius: 10px; background: #e3f6f4 radial-gradient(circle, #a9dcd7 1px, transparent 1.4px) 0 0 / 14px 14px; }
+.first-steps__art svg { display: block; width: 100%; height: auto; }
+.first-steps__praise { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 14px; background: #0a7f7a; color: #fff; font-size: 15px; font-weight: 700; animation: first-steps-praise 260ms ease-out; }
+.first-steps__praise > span { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 50%; background: #fff; color: #0a7f7a; animation: first-steps-tick 420ms cubic-bezier(.3, 1.6, .6, 1); }
+
+.first-steps__text { display: grid; gap: 5px; padding: 13px 18px 0; }
+.first-steps__text h2 { color: #1f303d; font-size: 16.5px; font-weight: 730; letter-spacing: -.015em; line-height: 1.25; }
+.first-steps__text p { color: #4a5e6e; font-size: 13.5px; line-height: 1.45; text-wrap: pretty; }
+
+.first-steps__footer { display: flex; align-items: center; gap: 14px; padding: 12px 14px 14px 13px; }
+.first-steps__footer ol { display: flex; flex: 1; margin: 0; padding: 0; list-style: none; }
+.first-steps__footer li button { display: grid; width: 24px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; }
+.first-steps__footer li i { display: grid; width: 9px; height: 9px; place-items: center; border-radius: 9px; box-shadow: inset 0 0 0 1.5px #7b909f; color: #fff; transition: background-color 160ms ease; }
+.first-steps__footer li button:hover i { background: #b9c8d3; }
+.first-steps__footer li button[data-done] i { width: 16px; height: 16px; background: #0a7f7a; box-shadow: none; }
+.first-steps__footer li button[aria-current] i { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0a7f7a; }
+.first-steps__footer li button:focus-visible { outline-offset: -1px; }
+.first-steps__footer .text-button { min-height: 36px; padding: 0 4px; color: #4a5e6e; font-size: 13px; }
+.first-steps__footer .button { min-height: 36px; padding: 0 16px; }
+
+.first-steps__ring { position: fixed; z-index: 8; border-radius: 9px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 4.5px #12a59d; pointer-events: none; animation: first-steps-ring 900ms ease-out 2; }
+
+@keyframes first-steps-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes first-steps-praise { from { opacity: 0; } }
+@keyframes first-steps-tick { from { scale: .3; } }
+@keyframes first-steps-ring { 0% { box-shadow: 0 0 0 1.5px #fff, 0 0 0 4.5px #12a59d, 0 0 0 4.5px #12a59d80; } 100% { box-shadow: 0 0 0 1.5px #fff, 0 0 0 4.5px #12a59d, 0 0 0 18px #12a59d00; } }
+
+.first-steps__paper { filter: drop-shadow(0 3px 5px #1b56522b); }
+.first-steps__caret { animation: first-steps-caret 1.1s steps(1) 6; }
+.first-steps__drop { animation: first-steps-drop 520ms cubic-bezier(.3, 1.4, .6, 1) 160ms backwards; }
+.first-steps__pan { animation: first-steps-pan 1.8s ease-in-out 2; }
+@keyframes first-steps-caret { 50% { opacity: 0; } }
+@keyframes first-steps-drop { from { opacity: 0; translate: -14px -10px; } }
+@keyframes first-steps-pan { 35% { translate: 14px 5px; } 70% { translate: -10px -4px; } }
+
+@media (pointer: coarse) {
+  .first-steps__footer { padding-block: 8px 12px; }
+  .first-steps__footer li button { width: 30px; height: 40px; }
+  .first-steps__footer :is(.button, .text-button) { min-height: 42px; }
+}
+/* Un téléphone couché n’a pas la hauteur du dessin. */
+@media (max-height: 520px) {
+  .first-steps__art { display: none; }
+  .first-steps[data-praised] .first-steps__art { display: block; }
+  .first-steps[data-praised] .first-steps__art svg { visibility: hidden; height: 40px; }
+}

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { sealedName } from '../../server/former-name.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -18,7 +19,7 @@ async function json(response, status = 200) {
 
 async function localRows(page, injectDamagedView = false) {
   return page.evaluate(inject => new Promise((resolve, reject) => {
-    const open = indexedDB.open('monapp-table-views', 1);
+    const open = indexedDB.open('canevif-table-views', 1);
     open.onupgradeneeded = () => open.transaction.abort();
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
@@ -59,7 +60,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await json(await editor.request.post('/api/organization-invites/redeem', { data: { token } }));
     await json(await page.request.put(`/api/spaces/${space.id}/members/${author.id}`, { data: { role: 'editor' } }));
     const classification = `${organizationPath}/classification`;
-    const headers = { 'X-MonApp-Account': owner.id };
+    const headers = { 'X-Canevif-Account': owner.id };
     const level = { id: 'team', name: 'Usage équipe', description: '', color: 'blue', guidelineUrl: null };
     async function publish(expectedVersion, restricted) {
       const catalog = { defaultId: level.id, labels: [restricted ? { ...level, restrictReplication: true } : level] };
@@ -71,7 +72,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Vues et droits', spaceId: space.id } }), 201);
     const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 500, h: 300,
       text: serializeTableText([['Equipe', 'Priorité'], ['Azur', '1'], ['Ocre', '2']]) };
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -85,6 +86,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await editor.goto(destination);
     await editor.bringToFront();
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const view = editor.getByRole('region', { name: 'Données du tableau', exact: true });
     const excel = button(view, 'Exporter en Excel');
     await expect(excel).toBeEnabled();
@@ -92,7 +94,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await savedViews(view).click();
     await expect(nameInput(view)).toBeEnabled();
 
-    await editor.evaluate(() => {
+    await editor.evaluate(sealed => {
       const release = Promise.withResolvers();
       const gate = { release: release.resolve, encrypted: false, writeAttempts: 0 };
       window.__tableViewGate = gate;
@@ -100,7 +102,7 @@ test('saved views cancel across a replication revocation and recover valid entri
       SubtleCrypto.prototype.encrypt = async function(algorithm, key, data) {
         const ciphertext = await encrypt.call(this, algorithm, key, data);
         if (!gate.encrypted && typeof algorithm === 'object' && algorithm.additionalData &&
-          new TextDecoder().decode(algorithm.additionalData).startsWith('["monapp-table-view",')) {
+          new TextDecoder().decode(algorithm.additionalData).startsWith(`["${sealed}-table-view",`)) {
           gate.encrypted = true;
           await release.promise;
         }
@@ -108,10 +110,10 @@ test('saved views cancel across a replication revocation and recover valid entri
       };
       const add = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function(...args) {
-        if (this.name === 'views' && this.transaction.db.name === 'monapp-table-views') gate.writeAttempts++;
+        if (this.name === 'views' && this.transaction.db.name === 'canevif-table-views') gate.writeAttempts++;
         return add.apply(this, args);
       };
-    });
+    }, sealedName);
     await search.fill('Ocre');
     await nameInput(view).fill('Tentative révoquée');
     await button(view, 'Enregistrer la vue actuelle').click();
@@ -142,6 +144,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     expect(valid.scope).toEqual([author.id, board.id, table.id, revision]);
 
     await editor.reload();
+    await showObjectProperties(editor);
     await savedViews(view).click();
     await expect(selection(view).getByRole('option', { name: validName, exact: true })).toHaveCount(1);
     const unreadable = selection(view).getByRole('option', { name: /^Vue illisible \d+$/u });

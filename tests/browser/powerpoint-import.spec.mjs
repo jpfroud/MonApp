@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { powerPointFixture } from './fixtures/powerpoint.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openExport, chooseLibraryImport } from './support.mjs';
 
 const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const importPath = '/api/boards/import';
@@ -14,7 +14,7 @@ const titleField = dialog => dialog.getByRole('textbox', { name: 'Nom du tableau
 const titleList = dialog => dialog.getByRole('listitem');
 
 async function openImport(page) {
-  await button(page, 'Importer une présentation').click();
+  await chooseLibraryImport(page, 'PowerPoint');
   return page.getByRole('dialog', { name: 'Importer une présentation PowerPoint', exact: true });
 }
 
@@ -55,7 +55,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
       window.fetch = async (url, init) => {
         const response = await regularFetch(url, init);
         if (init?.method !== 'POST' || new URL(url, location.href).pathname !== path) return response;
-        const account = new Headers(init.headers).get('X-MonApp-Account');
+        const account = new Headers(init.headers).get('X-Canevif-Account');
         window.powerPointReceipts.push({ account, request: JSON.parse(init.body), status: response.status, result: await response.clone().json() });
         if (window.powerPointReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette.');
         return response;
@@ -128,12 +128,13 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect((await json(await page.request.get(path))).objects).toEqual(committed.objects);
     await page.locator('#present-board').click();
-    await expect(page.getByRole('combobox', { name: 'Cadre présenté', exact: true }).locator('option')).toHaveText(expectedTitles);
-    await button(page, 'Quitter la présentation').click();
+    await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true }).locator('option')).toHaveText(expectedTitles);
+    await button(page, 'Terminer la présentation').click();
 
     await button(page, 'Options du tableau').click();
+    await openExport(page, 'Exporter les zones en PowerPoint');
     const [roundtrip] = await Promise.all([
-      page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click(),
+      page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
     ]);
     const exported = await readFile(await roundtrip.path());
     await page.goto('/');

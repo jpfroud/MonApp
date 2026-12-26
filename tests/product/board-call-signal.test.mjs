@@ -14,7 +14,7 @@ const validateV0 = resumeV0.replace('/rtc?', '/rtc/validate?');
 
 function request(kind, url, overrides = {}) {
   return { method: 'GET', url, ...overrides, headersDistinct: {
-    host: ['board.example.test:8443'], cookie: ['monapp_session=synthetic-session'],
+    host: ['board.example.test:8443'], cookie: ['canevif_session=synthetic-session'],
     ...(kind === 'upgrade' ? { origin: [publicOrigin], upgrade: ['websocket'] } : { 'sec-fetch-site': ['same-origin'] }),
     ...overrides.headersDistinct,
   } };
@@ -28,7 +28,7 @@ function fixture() {
   const roomName = 'opaque-room';
   let tokenScope = { roomName, mediaIdentity: admission.mediaIdentity,
     expiresAt: Date.now() + 60_000 };
-  let resolve = req => req.headersDistinct.cookie?.[0] === 'monapp_session=synthetic-session' && registry.isActive(admission)
+  let resolve = req => req.headersDistinct.cookie?.[0] === 'canevif_session=synthetic-session' && registry.isActive(admission)
     ? { admission, roomName }
     : null;
   const resolvers = [];
@@ -100,7 +100,7 @@ test('upgrades require a single canonical Origin and validation without Origin r
     { host: ['other.example.test'] }, { host: ['board.example.test:8443', 'board.example.test:8443'] },
     { upgrade: ['websocket', 'websocket'] }, { upgrade: undefined }, { 'sec-fetch-site': ['cross-site'] },
     { authorization: ['Bearer another-token'] },
-    { cookie: ['monapp_session=synthetic-session; theme=dark; monapp_session=another-session'] },
+    { cookie: ['canevif_session=synthetic-session; theme=dark; canevif_session=another-session'] },
   ]) assert.equal(await f.signal.prepare(request('upgrade', v1, { headersDistinct }), 'upgrade'), null);
   for (const headersDistinct of [
     { 'sec-fetch-site': undefined }, { 'sec-fetch-site': ['same-origin', 'same-origin'] }, { 'sec-fetch-site': ['same-site'] },

@@ -1,0 +1,53 @@
+.pictogram-colors { display: flex; align-items: center; justify-content: space-between; gap: 1px; }
+.icons-panel > .pictogram-colors { flex: none; margin: 0 14px 10px; }
+.pictogram-colors--space { flex-wrap: wrap; justify-content: flex-start; font-size: 12.5px; }
+.pictogram-colors--space strong { flex-basis: 100%; }
+.pictogram-colors :is(label, button) {
+  position: relative;
+  display: grid;
+  width: 33px;
+  height: 33px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.pictogram-colors :is(label, button):hover { background: #edf3fb; }
+.pictogram-colors button::before { width: 18px; height: 18px; border: 1px solid #263d4d28; border-radius: 50%; background: var(--pigment); content: ''; }
+.pictogram-colors button[aria-pressed='true']::before { box-shadow: 0 0 0 2px white, 0 0 0 3.5px #30475a; }
+.pictogram-colors input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pictogram-colors label:focus-within { outline: 2px solid #14877e; }
+.pictogram-colors label[data-custom] { border-bottom: 4px solid var(--pigment); }
+.icons-panel { --columns: 5; }
+.icons-panel__touch { display: none; }
+.icons-panel .tool-panel__body { color: var(--pigment); }
+.icons-panel__grid { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 6px; padding-block-end: 12px; }
+/* « pan-y » : au doigt, la liste défile même quand le geste commence sur une icône. */
+.icons-panel__grid button { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; background: var(--tile); color: inherit; cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; }
+.icons-panel__grid button:is(:hover, :focus-visible, [data-held]) { border-color: var(--selection); background: color-mix(in srgb, var(--selection) 8%, var(--tile)); }
+.icons-panel__grid button:active { cursor: grabbing; }
+.icons-panel__grid button[data-held] { scale: 1.12; }
+.icons-panel__grid svg { width: 58%; pointer-events: none; }
+.icons-panel .tool-panel__body { padding-block-start: 0; }
+/* Une icône atteinte au clavier ne se glisse pas sous le titre collant. */
+.icons-panel__category .icons-panel__grid button { scroll-margin-top: 36px; }
+.icons-panel h3 { position: sticky; z-index: 1; top: 0; padding-block: 6px; background: var(--panel); }
+.icons-panel h3 small { margin-inline-start: 4px; color: #617688; font-size: 12px; font-weight: 450; }
+/* Même hauteur que la grille à venir : un remplissage en pourcentage se mesure sur la largeur. */
+.icons-panel__reserve { --rows: var(--rows-5); padding-block-start: calc(var(--rows) * (100% - 6px * (var(--columns) - 1)) / var(--columns) + 6px * (var(--rows) - 1) + 12px); }
+.icons-panel :is(.icons-panel__near, .icons-panel__missing) { padding-block-end: 10px; color: #566a7b; font-size: 13px; line-height: 1.4; }
+.icons-panel .icons-panel__missing { padding-inline: 18px; }
+.icons-panel__more { width: 100%; min-height: 44px; border: 1px solid #ccd7e0; border-radius: 9px; background: transparent; color: #33475a; font-size: 13px; font-weight: 600; cursor: pointer; }
+.icons-panel__more:hover { background: #edf3fb; }
+.placement-preview--icon svg { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 839px) {
+  .icons-panel { --columns: 6; }
+  .icons-panel__reserve { --rows: var(--rows-6); }
+}
+@media (pointer: coarse) {
+  .icons-panel__mouse { display: none; }
+  .icons-panel__touch { display: inline; }
+}

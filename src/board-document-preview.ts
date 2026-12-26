@@ -1,4 +1,5 @@
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
+import { t } from './i18n/text.ts';
 
 type Source = { text?: string };
 type Box = { x: number; y: number; w: number; h: number };
@@ -16,7 +17,7 @@ function makePreview(object: Source) {
     const excerpt = content.slice(0, 180).replace(/[\uD800-\uDBFF]$/u, '');
     return { text: `${prefix}${excerpt}${content.length > 180 ? '…' : ''}`, heading: block.kind === 'heading' };
   });
-  return { title: document?.title.trim() || 'Document sans titre', text: document ? boardDocumentText(document) : '', rows };
+  return { title: document?.title.trim() || t('Document sans titre'), text: document ? boardDocumentText(document) : '', rows };
 }
 
 const previews = new WeakMap<Source, ReturnType<typeof makePreview>>();
@@ -39,7 +40,7 @@ export function layoutDocumentPreview(object: Source & Box) {
   const style = documentPreviewStyle;
   let y = clip.y + 11;
   const bottom = clip.y + clip.h;
-  lines.push({ x, y, text: 'Document', weight: 650, size: 11, color: style.type });
+  lines.push({ x, y, text: t('Document'), weight: 650, size: 11, color: style.type });
   y += 31;
   if (y > bottom) return { clip, lines };
   lines.push({ x, y, text: preview.title, weight: 700, size: 23, color: style.title });

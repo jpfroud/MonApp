@@ -1,21 +1,41 @@
-import type { BoardObject, Point } from './model';
+import { mindMapColumnGap } from './mind-map-tools/tree-layout.ts';
+import { maximumTextSize } from '../server/text-size.mjs';
+import type { BoardObject, LineTip, Point } from './model';
+import { shownFrame } from '../server/frame-appearance.mjs';
+import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
+import { shownBend, shownFigure, shownTip } from '../server/drawing-looks.mjs';
+import { figureVertices } from './figure-shapes.ts';
+import { tippedLine, type LinePath as ConnectionPath, type TipShape } from './line-tips.ts';
+import { connectedCell, connectorCells } from './connector-cells.ts';
+import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
+import { detouredRoute } from './connector-detour.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type LabelArea = Box & { center: Point; size: number; padding: number; text: string };
-type ConnectionStyle = Required<Pick<BoardObject, 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>>;
+type ConnectionStyle = Required<Pick<BoardObject, 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>>
+  & { startTip: LineTip | null; endTip: LineTip | null; dashGap: 'wide' | null };
 type CurvePoints = readonly [Point, Point, Point, Point];
-type ConnectionPath = { kind: 'polyline'; points: readonly Point[] } | { kind: 'curve'; points: CurvePoints };
 type ConnectionGeometry = {
   start: Point;
   end: Point;
+  /** Trait entier, d’un bout à l’autre. */
   path: ConnectionPath;
-  heads: Array<readonly [Point, Point, Point]>;
+  /** Le même avant la courbure choisie. */
+  base: ConnectionPath;
+  /** Ce qui se trace : un bout plein ou creux remplace la fin du trait. */
+  drawn: ConnectionPath;
+  /** Flèches et barres, tracées comme le trait. */
+  heads: Array<readonly Point[]>;
+  tips: readonly TipShape[];
   dash: number[];
   strokeWidth: number;
   bounds: Box;
   loopRight?: number;
   labelCenter?: Point;
+  bend?: Point;
+  /** Milieu propre à une route écartée ou à côtés choisis, avant tout déplacement du libellé. */
+  routeCenter?: Point;
   horizontal?: boolean;
 };
 
@@ -40,7 +60,7 @@ export function connectionPairKey(from: string, to: string) {
 export function connectionLanePair(object: BoardObject) {
   const { fromId, toId } = object;
   if (object.type !== 'connector' || object.cardDependency || object.lineAnchors !== 'outline' || !fromId || !toId
-    || fromId !== toId && object.lineRoute !== 'curve') return undefined;
+    || fromId !== toId && object.lineRoute !== 'curve' || connectorSides(object) || connectorCells(object).some(Boolean)) return undefined;
   return connectionPairKey(fromId, toId);
 }
 
@@ -80,29 +100,70 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
     linePattern: object.linePattern ?? 'solid',
     lineStartArrow: object.lineStartArrow ?? 'none',
     lineEndArrow: object.lineEndArrow ?? (object.type === 'arrow' || object.type === 'connector' ? 'arrow' : 'none'),
+    startTip: object.startTip ?? null,
+    endTip: object.endTip ?? null,
+    dashGap: object.dashGap ?? null,
   };
+}
+
+/** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise ; un tableau, parfois par une cellule. */
+export function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
+  const id = end === 'from' ? line.fromId : line.toId;
+  const node = id ? objects.get(id) : undefined;
+  const cell = node?.type === 'table' ? connectorCells(line)[end === 'from' ? 0 : 1] : undefined;
+  return node && (cell && connectedCell(node, cell) || shownFrame(node));
 }
 
 function center(object: Box) {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
 }
 
+/** Bord d’une silhouette dans cette direction depuis son centre ; le plus lointain quand elle a un creux. */
+function figureAnchor(node: Box, vertices: readonly (readonly [number, number])[], { x: dx, y: dy }: Point): Point {
+  const middle = center(node);
+  let reach = 0;
+  vertices.forEach(([ax, ay], index) => {
+    const [bx, by] = vertices[(index + 1) % vertices.length];
+    const from = { x: (ax - 0.5) * node.w, y: (ay - 0.5) * node.h };
+    const side = { x: (bx - ax) * node.w, y: (by - ay) * node.h };
+    const cross = dx * side.y - dy * side.x;
+    if (!cross) return;
+    const along = (from.x * side.y - from.y * side.x) / cross, across = (from.x * dy - from.y * dx) / cross;
+    if (along > reach && across >= 0 && across <= 1) reach = along;
+  });
+  return { x: middle.x + dx * reach, y: middle.y + dy * reach };
+}
+
 function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), symbol?: BpmnGeometry): Point {
   if (symbol) return bpmnOutlineAnchor(symbol, toward);
+  toward = rotateShapePoint(node, toward, true);
   const dx = toward.x - middle.x;
   const dy = toward.y - middle.y;
   if ((!dx && !dy) || !node.w || !node.h) return middle;
+  const figure = shownFigure(node);
+  if (figure) return rotateShapePoint(node, figureAnchor(node, figureVertices[figure], { x: dx, y: dy }));
   const xRatio = Math.abs(2 * dx / node.w);
   const yRatio = Math.abs(2 * dy / node.h);
   let extent = Math.max(xRatio, yRatio);
-  if (node.type === 'ellipse' || (node.type === 'rect' && node.shape === 'ellipse')) extent = Math.hypot(xRatio, yRatio);
+  if (node.type === 'ellipse' || ((node.type === 'rect' || node.type === 'sticky') && node.shape === 'ellipse')) extent = Math.hypot(xRatio, yRatio);
   if (node.type === 'rect' && node.shape === 'diamond') extent = xRatio + yRatio;
-  return { x: middle.x + dx / extent, y: middle.y + dy / extent };
+  return rotateShapePoint(node, { x: middle.x + dx / extent, y: middle.y + dy / extent });
+}
+
+/** Une branche de carte mentale quitte son parent par le côté tourné vers l’enfant : dans une colonne, aucune ne passe sous un nœud voisin. */
+function mindMapSideways(from: BoardObject, to: BoardObject) {
+  if (to.type !== 'rect' || to.mindMapParentId !== from.id) return undefined;
+  const sideways = Math.max(to.x - from.x - from.w, from.x - to.x - to.w);
+  const upright = Math.max(to.y - from.y - from.h, from.y - to.y - to.h);
+  const inPlace = (gap: number) => Math.abs(gap - mindMapColumnGap) < 1;
+  return sideways >= 0 && inPlace(sideways) !== inPlace(upright) ? inPlace(sideways) : sideways >= upright;
 }
 
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {
-  const from = object.fromId && objects.get(object.fromId);
-  const to = object.toId && objects.get(object.toId);
+  const from = attachedNode(object, 'from', objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
+  const sided = sidedConnectorRoute(object, from, to);
+  if (sided) return [sided.path.points[0], sided.path.points.at(-1)!];
   const outlined = object.lineAnchors === 'outline';
   const fromSymbol = outlined && from ? bpmnObjectGeometry(from) : undefined;
   const toSymbol = from === to ? fromSymbol : outlined && to ? bpmnObjectGeometry(to) : undefined;
@@ -119,7 +180,7 @@ export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<st
   const b = to ? toSymbol?.center ?? center(to) : { x: object.x + (end?.x ?? object.w), y: object.y + (end?.y ?? object.h) };
   if (!outlined) return [a, b] as const;
   if (object.lineRoute === 'elbow' || object.lineRoute === 'curve') {
-    const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    const horizontal = (from && to ? mindMapSideways(from, to) : undefined) ?? Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
     const towardB = horizontal ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
     const towardA = horizontal ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
     return [from ? outlineAnchor(from, towardB, a, fromSymbol) : a, to ? outlineAnchor(to, towardA, b, toSymbol) : b, horizontal];
@@ -198,6 +259,55 @@ function cubicPoint([a, b, c, d]: CurvePoints, t: number) {
     y: first * a.y + second * b.y + third * c.y + last * d.y };
 }
 
+/** Un angle droit s’arrondit un peu ; deux coudes proches se partagent la place. */
+const cornerRadius = 8;
+export type LineCorner = { point: Point; radius: number };
+
+/** Sommets d’un trait brisé, chacun avec son arrondi. Seuls les coudes à angle droit en ont un. */
+export function lineCorners(points: readonly Point[]): LineCorner[] {
+  return points.map((point, index) => {
+    const before = points[index - 1], after = points[index + 1];
+    if (!before || !after) return { point, radius: 0 };
+    const first = distance(before, point), second = distance(point, after);
+    const turn = (point.x - before.x) * (after.x - point.x) + (point.y - before.y) * (after.y - point.y);
+    return { point, radius: Math.abs(turn) > .01 * first * second ? 0 : Math.min(cornerRadius, first / 2, second / 2) };
+  });
+}
+
+/** Sommets du trait. Une courbe est suivie d’assez près pour que l’écart ne se voie pas. */
+function pathVertices(path: ConnectionPath): readonly Point[] {
+  return path.kind === 'polyline' ? path.points : Array.from({ length: 65 }, (_, step) => cubicPoint(path.points, step / 64));
+}
+
+/** Point du trait à cette fraction de sa longueur, comptée depuis son départ. */
+export function connectionPointAt({ path }: Pick<ConnectionGeometry, 'path'>, position: number): Point {
+  const vertices = pathVertices(path);
+  const lengths = vertices.map((point, index) => index ? distance(vertices[index - 1], point) : 0);
+  let left = Math.min(1, Math.max(0, position)) * lengths.reduce((total, length) => total + length, 0);
+  for (let index = 1; index < vertices.length; index++) {
+    if (left <= lengths[index] && lengths[index]) {
+      const from = vertices[index - 1], to = vertices[index], t = left / lengths[index];
+      return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+    }
+    left -= lengths[index];
+  }
+  return { ...vertices.at(-1)! };
+}
+
+/** Fraction de la longueur du trait la plus proche de ce point. */
+export function connectionPositionAt({ path }: Pick<ConnectionGeometry, 'path'>, point: Point): number {
+  const vertices = pathVertices(path);
+  let total = 0, nearest = Infinity, reached = 0;
+  for (let index = 1; index < vertices.length; index++) {
+    const from = vertices[index - 1], to = vertices[index], length = distance(from, to);
+    const t = length ? Math.min(1, Math.max(0, ((point.x - from.x) * (to.x - from.x) + (point.y - from.y) * (to.y - from.y)) / length ** 2)) : 0;
+    const gap = Math.hypot(point.x - (from.x + t * (to.x - from.x)), point.y - (from.y + t * (to.y - from.y)));
+    if (gap < nearest) { nearest = gap; reached = total + t * length; }
+    total += length;
+  }
+  return total ? reached / total : 0.5;
+}
+
 function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   const angle = Math.atan2(endpoint.y - neighbor.y, endpoint.x - neighbor.x);
   const length = Math.min(14, span / 3, distance(endpoint, neighbor));
@@ -205,19 +315,37 @@ function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   return [tip(angle - Math.PI / 6), endpoint, tip(angle + Math.PI / 6)] as const;
 }
 
-function strokeDash(pattern: ConnectionStyle['linePattern'], width: number) {
-  if (pattern === 'dashed') return [4 * width, 3 * width];
+function strokeDash({ linePattern: pattern, dashGap }: ConnectionStyle, width: number) {
+  if (pattern === 'dashed') return [4 * width, (dashGap === 'wide' ? 8 : 3) * width];
   // A finite short dash renders a round dot consistently with round caps.
   if (pattern === 'dotted') return [0.01, 3 * width];
   return [];
 }
 
+/** Même courbe, dont le milieu passe par la place choisie. */
+function bentPath(base: ConnectionPath, start: Point, end: Point, bend: Point): { path: ConnectionPath; middle: Point } {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const chord = connectionMidpoint(start, end);
+  const curve: CurvePoints = base.kind === 'curve' ? base.points : [start, chord, chord, end];
+  const middle = { x: chord.x + bend.x * dx - bend.y * dy, y: chord.y + bend.x * dy + bend.y * dx };
+  const natural = cubicPoint(curve, 0.5);
+  // Au milieu d’une cubique, ses deux points de contrôle comptent ensemble pour les trois quarts.
+  const moved = (point: Point) => ({ x: point.x + (middle.x - natural.x) * 4 / 3, y: point.y + (middle.y - natural.y) * 4 / 3 });
+  return { path: { kind: 'curve', points: [curve[0], moved(curve[1]), moved(curve[2]), curve[3]] }, middle };
+}
+
 export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionGeometry {
-  const from = object.fromId ? objects.get(object.fromId) : undefined;
-  const to = object.toId ? objects.get(object.toId) : undefined;
+  const from = attachedNode(object, 'from', objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
   const family = from && to && connectionLanePair(object);
   const lane = family ? connectionLanes(objects).get(object.id) : undefined;
-  const separated = lane && from && to ? separatedConnection(from, to, lane) : undefined;
+  const chosen: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)
+    ?? (lane && from && to ? separatedConnection(from, to, lane) : undefined);
+  const separated: SeparatedRoute | undefined = detouredRoute(object, from, to, objects, () => {
+    if (chosen) return chosen.path.points;
+    const [start, end, horizontal] = connectionEndpoints(object, objects);
+    return connectionPath(start, end, 'elbow', horizontal).points;
+  }) ?? chosen;
   const [start, end, horizontal] = separated
     ? [separated.path.points[0], separated.path.points.at(-1)!, undefined] : connectionEndpoints(object, objects);
   const loop = !separated && from && from === to ? from : undefined;
@@ -226,27 +354,38 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   const cached = geometryCache.get(object);
   if (cached && cached.loopRight === loopRight && cached.horizontal === horizontal
     && samePoint(cached.start, start) && samePoint(cached.end, end)
-    && (separated ? cached.labelCenter && samePoint(cached.labelCenter, separated.labelCenter) && cached.path.kind === separated.path.kind
-      && cached.path.points.length === separated.path.points.length
-      && separated.path.points.every((point, index) => samePoint(point, cached.path.points[index])) : !cached.labelCenter)) return cached;
+    && (separated ? cached.routeCenter && samePoint(cached.routeCenter, separated.labelCenter) && cached.base.kind === separated.path.kind
+      && cached.base.points.length === separated.path.points.length
+      && separated.path.points.every((point, index) => samePoint(point, cached.base.points[index])) : !cached.routeCenter)) return cached;
   const style = connectionStyle(object);
-  const path: ConnectionPath = separated?.path ?? (loopRight === undefined ? connectionPath(start, end, style.lineRoute, horizontal)
+  const base: ConnectionPath = separated?.path ?? (loopRight === undefined ? connectionPath(start, end, style.lineRoute, horizontal)
     : { kind: 'polyline', points: [start, { x: loopRight, y: start.y }, { x: loopRight, y: end.y }, end] });
   const span = distance(start, end);
+  const bend = loopRight === undefined && span ? shownBend(object) : undefined;
+  const bent = bend && bentPath(base, start, end, bend);
+  const path = bent?.path ?? base;
   const strokeWidth = object.strokeWidth ?? 2.5;
   const heads: ConnectionGeometry['heads'] = [];
+  let tips: ConnectionGeometry['tips'] = [];
+  let drawn = path;
   if (strokeWidth && span > 9) {
-    if (style.lineStartArrow === 'arrow') {
+    const startTip = shownTip(object, 'start'), endTip = shownTip(object, 'end');
+    if (style.lineStartArrow === 'arrow' && !startTip) {
       const neighbor = path.points.find(point => !samePoint(point, start));
       if (neighbor) heads.push(arrowHead(start, neighbor, span));
     }
-    if (style.lineEndArrow === 'arrow') {
+    if (style.lineEndArrow === 'arrow' && !endTip) {
       for (let index = path.points.length - 2; index >= 0; index--) {
         const neighbor = path.points[index];
         if (samePoint(neighbor, end)) continue;
         heads.push(arrowHead(end, neighbor, span));
         break;
       }
+    }
+    if (startTip || endTip) {
+      const tipped = tippedLine(path, startTip, endTip, strokeWidth, span);
+      ({ drawn, tips } = tipped);
+      heads.push(...tipped.bars);
     }
   }
   // The convex hull of a cubic also bounds the drawn stroke.
@@ -255,7 +394,7 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   let right = Math.max(...path.points.map(point => point.x));
   let top = Math.min(...path.points.map(point => point.y));
   let bottom = Math.max(...path.points.map(point => point.y));
-  for (const head of heads) {
+  for (const head of [...heads, ...tips.map(tip => tip.points)]) {
     for (const point of head) {
       left = Math.min(left, point.x);
       right = Math.max(right, point.x);
@@ -264,7 +403,8 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
     }
   }
   const geometry = {
-    start, end, path, heads, dash: strokeDash(style.linePattern, strokeWidth), strokeWidth, loopRight, horizontal, labelCenter: separated?.labelCenter,
+    start, end, path, base, drawn, heads, tips, bend, dash: strokeDash(style, strokeWidth), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
+    labelCenter: object.labelPosition === undefined ? bent?.middle ?? separated?.labelCenter : connectionPointAt({ path }, object.labelPosition),
     bounds: { x: left - margin, y: top - margin, w: right - left + 2 * margin, h: bottom - top + 2 * margin },
   };
   geometryCache.set(object, geometry);
@@ -302,15 +442,15 @@ function hitsPolyline(point: Point, path: readonly Point[], margin: number) {
 }
 
 export function connectionStrokeHit(point: Point, geometry: ConnectionGeometry, zoom: number) {
-  const { path, heads, strokeWidth } = geometry;
+  const { path, heads, tips, strokeWidth } = geometry;
   const margin = 7 / zoom + strokeWidth / 2;
   return (path.kind === 'curve' ? hitsCurve(point, path.points, margin, 0.75 / zoom) : hitsPolyline(point, path.points, margin))
-    || heads.some(head => hitsPolyline(point, head, margin));
+    || heads.some(head => hitsPolyline(point, head, margin)) || tips.some(tip => hitsPolyline(point, tip.points, margin));
 }
 
 export function connectionLabelStyle(object: BoardObject) {
   return {
-    size: Math.min(128, object.fontSize ?? connectionLabelFontSize),
+    size: Math.min(maximumTextSize, object.fontSize ?? connectionLabelFontSize),
     weight: object.fontWeight === 'bold' ? 700 : 550,
     italic: object.fontStyle === 'italic' ? 'italic' : 'normal',
     color: object.textColor ?? '#29263d',

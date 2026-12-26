@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { Member } from './model';
+import { locale, t } from './i18n/text.ts';
 
 export interface CommentMention {
   userId?: string;
@@ -10,19 +12,22 @@ export interface CommentMention {
 interface Choice { label: string; userId?: string; detail?: string }
 
 interface Props {
+  label: string;
+  placeholder: string;
   value: string;
   mentions: CommentMention[];
   members: Member[];
   allowBoard: boolean;
-  reply: boolean;
-  disabled: boolean;
+  readOnly: boolean;
   onChange: (value: string, mentions: CommentMention[]) => void;
 }
 
 const textLimit = 4000;
+const listGap = 4;
+const windowEdge = 8;
 
 function searchKey(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 }
 
 function adjustedMarks(before: string, after: string, marks: CommentMention[]) {
@@ -51,8 +56,9 @@ function mentionAt(value: string, cursor: number, marks: CommentMention[]) {
   return { start, end: cursor + remaining, query: searchKey(query.trim()) };
 }
 
-export default function CommentMentionField({ value, mentions, members, allowBoard, reply, disabled, onChange }: Props) {
+export default function CommentMentionField({ label, placeholder, value, mentions, members, allowBoard, readOnly, onChange }: Props) {
   const editor = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const activeOption = useRef<HTMLLIElement>(null);
   const pendingCursor = useRef<number | undefined>(undefined);
   const listId = useId();
@@ -68,9 +74,9 @@ export default function CommentMentionField({ value, mentions, members, allowBoa
     nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   }
   const choices: Choice[] = activeTag ? [
-    ...(allowBoard ? [{ label: 'tableau' }] : []),
+    ...(allowBoard ? [{ label: t('tableau') }] : []),
     ...matchingMembers.map(member => ({ label: member.name, userId: member.userId,
-      detail: (nameCounts.get(searchKey(member.name)) ?? 0) > 1 ? member.email || `Compte ${member.userId.slice(0, 6)}` : undefined,
+      detail: (nameCounts.get(searchKey(member.name)) ?? 0) > 1 ? member.email || t('Compte {id}', { id: member.userId.slice(0, 6) }) : undefined,
     })),
   ].filter(choice => searchKey(choice.label).includes(activeTag.query)).slice(0, 8) : [];
   const open = choices.length > 0;
@@ -84,8 +90,25 @@ export default function CommentMentionField({ value, mentions, members, allowBoa
 
   useLayoutEffect(() => { activeOption.current?.scrollIntoView({ block: 'nearest' }); }, [open, index, activeTag?.query]);
 
+  // La liste sort du volet ou de la carte, qui la couperaient, et suit le champ : au-dessus, ou au-dessous si la place manque.
+  useLayoutEffect(() => {
+    if (!open) return;
+    let frame = 0;
+    const follow = () => {
+      frame = requestAnimationFrame(follow);
+      if (!editor.current || !list.current) return;
+      const field = editor.current.getBoundingClientRect();
+      const { offsetHeight: height, style } = list.current;
+      const above = field.top - height - listGap;
+      const top = above >= windowEdge ? above : Math.min(field.bottom + listGap, window.innerHeight - height - windowEdge);
+      Object.assign(style, { left: `${field.left}px`, top: `${top}px`, width: `${field.width}px` });
+    };
+    follow();
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
   function choose(choice: Choice) {
-    if (!activeTag || disabled) return;
+    if (!activeTag || readOnly) return;
     const token = `@${choice.label}`;
     const selectionEnd = editor.current?.selectionEnd ?? activeTag.end;
     const next = `${value.slice(0, activeTag.start)}${token} ${value.slice(Math.max(activeTag.end, selectionEnd))}`;
@@ -108,8 +131,8 @@ export default function CommentMentionField({ value, mentions, members, allowBoa
   }
 
   return <div className="comment-mention-field">
-    <label><span className="sr-only">Commentaire</span><textarea
-      ref={editor} placeholder={reply ? 'Votre réponse…' : 'Écrivez un commentaire…'} maxLength={textLimit} value={value} disabled={disabled}
+    <label><span className="sr-only">{label}</span><textarea
+      ref={editor} placeholder={placeholder} rows={2} maxLength={textLimit} value={value} readOnly={readOnly} enterKeyHint="send"
       aria-autocomplete="list" aria-controls={open ? listId : undefined} aria-activedescendant={open ? `${listId}-${index}` : undefined}
       onFocus={event => { setFocused(true); setDismissed(false); setCursor(event.currentTarget.selectionStart); }}
       onBlur={() => setFocused(false)} onSelect={event => setCursor(event.currentTarget.selectionStart)} onKeyDown={keyDown}
@@ -121,11 +144,11 @@ export default function CommentMentionField({ value, mentions, members, allowBoa
         onChange(next, adjustedMarks(value, next, mentions));
       }}
     /></label>
-    {open && <ul id={listId} className="comment-mention-options" role="listbox" aria-label="Suggestions de mention">
+    {open && createPortal(<ul id={listId} ref={list} className="comment-mention-options" role="listbox" aria-label={t('Suggestions de mention')}>
       {choices.map((choice, option) => <li id={`${listId}-${option}`} key={choice.userId ?? 'board'} role="option" aria-selected={option === index} ref={option === index ? activeOption : undefined}
         onPointerDown={event => event.preventDefault()} onClick={() => choose(choice)}>
-        {choice.userId ? <>{choice.label}{choice.detail && <span>{choice.detail}</span>}</> : <><strong>@tableau</strong> <span>Tous les membres</span></>}
+        {choice.userId ? <>{choice.label}{choice.detail && <span>{choice.detail}</span>}</> : <><strong>{t('@tableau')}</strong> <span>{t('Tous les membres')}</span></>}
       </li>)}
-    </ul>}
+    </ul>, document.body)}
   </div>;
 }

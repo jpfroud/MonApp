@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ClassificationLabel } from './board-classification';
+import { t } from './i18n/text.ts';
 
 type SpaceClassification = {
   version: number;
@@ -30,7 +31,7 @@ function readClassification(value: SpaceClassification | undefined) {
     || value.labels.some(label => !label || typeof label.id !== 'string' || !label.id || typeof label.name !== 'string')
     || (value.overrideId !== null && (typeof value.overrideId !== 'string' || !levelIdPattern.test(value.overrideId)))
     || (value.organizationDefaultId !== null && !value.labels.some(label => label.id === value.organizationDefaultId))) {
-    throw new Error('La classification reçue est illisible.');
+    throw new Error(t('La classification reçue est illisible.'));
   }
   return value;
 }
@@ -69,7 +70,7 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
       setSnapshot({ classification, revision });
       setDraft(current => save || current?.id === classification.overrideId ? undefined : current);
       setNeedsRefresh(false);
-      if (save) setFeedback({ error: false, message: 'Classification par défaut enregistrée.' });
+      if (save) setFeedback({ error: false, message: t('Classification par défaut enregistrée.') });
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
@@ -80,9 +81,9 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
       } else if (!save || status === 409 || typeof status !== 'number' || status >= 500 || status === 408) {
         setNeedsRefresh(true);
       }
-      const message = status === 409 ? 'La classification a changé. Votre choix est conservé. Actualisez avant de l’enregistrer.'
+      const message = status === 409 ? t('La classification a changé. Votre choix est conservé. Actualisez avant de l’enregistrer.')
         : error instanceof Error && !(error instanceof TypeError) && !signal.aborted ? error.message
-          : 'La classification de l’espace est momentanément indisponible.';
+          : t('La classification du salon est momentanément indisponible.');
       setFeedback({ error: true, message });
     } finally {
       if (currentRequest.current === controller) {
@@ -122,35 +123,35 @@ export default function SpaceClassificationDefault({ path, request, catalogRevis
     }
     setOpen(expanded);
   }}>
-    <summary>Classification par défaut de l’espace</summary>
+    <summary>{t('Classification par défaut du salon')}</summary>
     {open && <div className="workspace-details-content" aria-busy={busy}>
       {feedback && <p className={feedback.error ? 'workspace-error' : 'workspace-help'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
-      {activity === 'read' && <p className="workspace-help" role="status">Chargement de la classification…</p>}
-      {activity === 'save' && <p className="workspace-help" role="status">Enregistrement de la classification…</p>}
-      {stale && !feedback?.error && <p className="workspace-help" role="status">Actualisez la classification de l’espace pour reprendre.{draft && ' Votre choix en cours est conservé.'}</p>}
+      {activity === 'read' && <p className="workspace-help" role="status">{t('Chargement de la classification…')}</p>}
+      {activity === 'save' && <p className="workspace-help" role="status">{t('Enregistrement de la classification…')}</p>}
+      {stale && !feedback?.error && <p className="workspace-help" role="status">{t('Actualisez la classification du salon pour reprendre.')}{draft && <>{' '}{t('Votre choix en cours est conservé.')}</>}</p>}
       {classification && <form className="stack-form" onSubmit={save}>
-        {classification.labels.length === 0 && <p className="workspace-help">Aucun niveau de classification n’est publié dans l’organisation.</p>}
-        <label className="classification-default">Niveau par défaut pour les nouveaux tableaux<select value={selection ?? ''}
+        {classification.labels.length === 0 && <p className="workspace-help">{t('Aucun niveau de classification n’est publié dans l’organisation.')}</p>}
+        <label className="classification-default">{t('Niveau par défaut pour les nouveaux tableaux')}<select value={selection ?? ''}
           disabled={busy || stale || (classification.labels.length === 0 && !unavailableOverride)} aria-describedby={hint} onChange={event => {
             const id = event.currentTarget.value || null;
             const label = classification.labels.find(item => item.id === id);
-            setDraft(id === classification.overrideId ? undefined : { id, name: label?.name ?? 'Hériter de l’organisation' });
+            setDraft(id === classification.overrideId ? undefined : { id, name: label?.name ?? t('Hériter de l’organisation') });
           }}>
-          <option value="">Hériter de l’organisation ({organizationDefault?.name ?? 'aucun niveau'})</option>
+          <option value="">{organizationDefault ? t('Hériter de l’organisation ({name})', { name: organizationDefault.name }) : t('Hériter de l’organisation (aucun niveau)')}</option>
           {classification.labels.map(label => <option key={label.id} value={label.id}>{label.name}</option>)}
-          {removedSelection && <option value={selection ?? ''} disabled>{draft ? `${draft.name} (retiré)` : 'Niveau enregistré indisponible'}</option>}
+          {removedSelection && <option value={selection ?? ''} disabled>{draft ? t('{name} (retiré)', { name: draft.name }) : t('Niveau enregistré indisponible')}</option>}
         </select></label>
         <p className="workspace-help" id={hint}>
-          {removedSelection && draft ? 'Le niveau choisi a été retiré. Choisissez un niveau publié ou annulez votre choix.'
-            : unavailableOverride ? 'Niveau enregistré indisponible. Rétablissez l’héritage ou choisissez un niveau publié.'
-              : 'Ce réglage s’applique aux nouveaux tableaux de cet espace.'}
+          {removedSelection && draft ? t('Le niveau choisi a été retiré. Choisissez un niveau publié ou annulez votre choix.')
+            : unavailableOverride ? t('Niveau enregistré indisponible. Rétablissez l’héritage ou choisissez un niveau publié.')
+              : t('Ce réglage s’applique aux nouveaux tableaux de ce salon.')}
         </p>
         <div className="workspace-actions">
-          <button type="submit" className="button button-secondary" disabled={!changed || stale || busy || removedSelection}>Enregistrer</button>
-          {draft && <button type="button" className="text-button" disabled={busy} onClick={() => setDraft(undefined)}>Annuler le choix</button>}
+          <button type="submit" className="button button-secondary" disabled={!changed || stale || busy || removedSelection}>{t('Enregistrer')}</button>
+          {draft && <button type="button" className="text-button" disabled={busy} onClick={() => setDraft(undefined)}>{t('Annuler le choix')}</button>}
         </div>
       </form>}
-      <button type="button" className="text-button" disabled={busy} onClick={() => void load()}>Actualiser</button>
+      <button type="button" className="text-button" disabled={busy} onClick={() => void load()}>{t('Actualiser')}</button>
     </div>}
   </details>;
 }

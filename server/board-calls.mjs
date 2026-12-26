@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { phrase } from './phrase.mjs';
 
 const callLimit = 32;
+/** Appels qu’une même personne tient ouverts : un seul compte ne prend pas toutes les places du service. */
+const hostedLimit = 3;
 const participantLimit = 4;
 const recentAccountsLimit = 12;
 const accountRetention = 10_000;
@@ -18,24 +21,25 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const roles = new Set(['owner', 'editor', 'commenter', 'viewer']);
 const controlTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-screen', 'call-group-screen']);
 const messages = {
-  call_invalid_request: 'La commande d’appel est invalide.',
-  call_unavailable: 'Les appels sont indisponibles sur ce tableau.',
-  call_forbidden: 'L’accès au tableau est requis pour rejoindre l’appel.',
-  call_host_required: 'Un propriétaire ou un éditeur doit ouvrir l’appel.',
-  call_active: 'Un appel est déjà ouvert sur ce tableau.',
-  call_not_active: 'Cet appel est terminé ou indisponible.',
-  call_account_joined: 'Ce compte participe déjà à l’appel dans un autre onglet.',
-  call_full: 'L’appel a atteint le nombre maximum de participants.',
-  call_capacity: 'Le service a atteint sa capacité d’appels simultanés.',
-  call_rate_limited: 'Trop de demandes d’appel. Réessayez dans un instant.',
-  call_screen_invalid: 'La commande de partage d’écran est invalide.',
-  call_screen_unavailable: 'Rejoignez un appel actif pour partager votre écran.',
-  call_screen_busy: 'Un autre participant partage déjà son écran.',
-  call_screen_rate_limited: 'Patientez avant de modifier le partage d’écran.',
-  call_signal_invalid: 'Le message de signalisation est invalide.',
-  call_signal_unavailable: 'L’appel a changé. Rejoignez-le de nouveau.',
-  call_signal_peer_unavailable: 'Ce participant ne peut plus recevoir la signalisation.',
-  call_signal_rate_limited: 'Trop de messages de signalisation. Patientez avant de réessayer.',
+  call_invalid_request: phrase('La commande d’appel est invalide.'),
+  call_unavailable: phrase('Les appels sont indisponibles sur ce tableau.'),
+  call_forbidden: phrase('L’accès au tableau est requis pour rejoindre l’appel.'),
+  call_host_required: phrase('Un propriétaire ou un éditeur doit ouvrir l’appel.'),
+  call_active: phrase('Un appel est déjà ouvert sur ce tableau.'),
+  call_not_active: phrase('Cet appel est terminé ou indisponible.'),
+  call_account_joined: phrase('Ce compte participe déjà à l’appel dans un autre onglet.'),
+  call_full: phrase('L’appel a atteint le nombre maximum de participants.'),
+  call_capacity: phrase('Le service a atteint sa capacité d’appels simultanés.'),
+  call_host_limit: phrase('Vous tenez déjà trois appels ouverts. Terminez-en un pour en lancer un autre.'),
+  call_rate_limited: phrase('Trop de demandes d’appel. Réessayez dans un instant.'),
+  call_screen_invalid: phrase('La commande de partage d’écran est invalide.'),
+  call_screen_unavailable: phrase('Rejoignez un appel actif pour partager votre écran.'),
+  call_screen_busy: phrase('Un autre participant partage déjà son écran.'),
+  call_screen_rate_limited: phrase('Patientez avant de modifier le partage d’écran.'),
+  call_signal_invalid: phrase('Le message de signalisation est invalide.'),
+  call_signal_unavailable: phrase('L’appel a changé. Rejoignez-le de nouveau.'),
+  call_signal_peer_unavailable: phrase('Ce participant ne peut plus recevoir la signalisation.'),
+  call_signal_rate_limited: phrase('Trop de messages de signalisation. Patientez avant de réessayer.'),
 };
 
 function exactKeys(value, keys) {
@@ -143,7 +147,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const key = callKey(room);
     const call = calls.get(key);
     return { type: 'call-status', active: Boolean(call && !call.pendingRelay),
-      available: !closed && !room.privateRoundActive && !groupBlocked(key) && !call?.pendingRelay,
+      available: !closed && !room.privateRoundActive && !groupBlocked(key) && !call?.pendingRelay
+        && groupRelay?.available?.() !== false,
       ...(call?.pendingRelay && { pending: true }) };
   }
 
@@ -282,7 +287,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
           stopDeadline = Math.min(stopDeadline, withdrawal.stopDeadline);
         }
         call.withdrawals?.clear();
-        const cutoff = { boardId: call.key, generation: call.id, room: call.room, relayHandle: null, attempt: null,
+        const cutoff = { boardId: call.key, generation: call.id, room: call.room, hostId: call.host?.accountId, relayHandle: null, attempt: null,
           stopDeadline, forceStop, stopStarted: false };
         generationCutoffs.set(call.key, cutoff);
         trackGenerationCutoff(cutoff, cutoffGeneration(call, cutoff, mediaWithdrawal));
@@ -367,6 +372,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     privateTransitions.set(boardId, transition);
     if (call) end(call);
     const cutoff = generationCutoffs.get(boardId);
+    if (cutoff?.stopStarted && !cutoff.attempt) void reconcileGroupCutoff(cutoff);
     if (cutoff?.attempt) transition.cutoff = cutoff;
     else if (cutoff) settlePrivateTransition(transition, false);
     else queueMicrotask(() => settlePrivateTransition(transition, !closed));
@@ -511,11 +517,18 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     }
   }
 
-  function useControl(room, time) {
+  /** Débit du tableau. Une personne qui n’anime pas l’appel n’en prend qu’une part : ses commandes répétées n’arrêtent pas celles des autres. */
+  function useControl(room, time, accountId) {
     let rate = controls.get(room);
     if (!rate) {
-      rate = createGroupAdmissions ? bucket(groupControlBurst, groupControlPerSecond, time) : bucket(12, 4, time);
+      rate = { ...(createGroupAdmissions ? bucket(groupControlBurst, groupControlPerSecond, time) : bucket(12, 4, time)), shares: new Map() };
       controls.set(room, rate);
+    }
+    if (accountId !== calls.get(callKey(room))?.host?.accountId) {
+      for (const [account, share] of rate.shares) if (time - share.time >= accountRetention) rate.shares.delete(account);
+      let share = rate.shares.get(accountId);
+      if (!share) rate.shares.set(accountId, share = bucket(rate.capacity / 2, rate.perSecond / 4, time));
+      if (!useBucket(share, time, 1)) return false;
     }
     return useBucket(rate, time, 1);
   }
@@ -542,7 +555,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const reserved = call.admissions.reserve({ accountId, sessionId: client.session.hash, socket: client });
     if (reserved.status !== 'reserved') return error(client, reserved.status);
     const { admission } = reserved;
-    if (!useControl(call.room, time)) {
+    if (!useControl(call.room, time, accountId)) {
       call.admissions.fence(admission);
       call.admissions.confirmRemoval(admission);
       return error(client, 'call_rate_limited');
@@ -610,7 +623,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
         return error(client, starts ? 'call_unavailable' : 'call_not_active');
       }
       if (existing?.client === client && (!starts || existing === call.host)) {
-        if (!useControl(room, time)) return error(client, 'call_rate_limited');
+        if (!useControl(room, time, client.session.user.id)) return error(client, 'call_rate_limited');
         return roster(call, existing);
       }
       if (existing) return error(client, 'call_account_joined');
@@ -621,12 +634,15 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
         return;
       }
       if (call.peers.size >= participantLimit) return error(client, 'call_full');
-      if (!useControl(room, time) || !addPeer(call, client, time)) return error(client, 'call_rate_limited');
+      if (!useControl(room, time, client.session.user.id) || !addPeer(call, client, time)) return error(client, 'call_rate_limited');
       return roster(call);
     }
     if (!starts) return error(client, 'call_not_active');
     if (calls.size + generationCutoffs.size >= callLimit) return error(client, 'call_capacity');
-    if (!createGroupAdmissions && !useControl(room, time)) return error(client, 'call_rate_limited');
+    // Un appel dont l’arrêt n’est pas confirmé par le relais tient encore sa place : il compte pour qui l’animait.
+    const held = [...[...calls.values()].map(({ host }) => host?.accountId), ...[...generationCutoffs.values()].map(({ hostId }) => hostId)];
+    if (held.filter(id => id === client.session.user.id).length >= hostedLimit) return error(client, 'call_host_limit');
+    if (!createGroupAdmissions && !useControl(room, time, client.session.user.id)) return error(client, 'call_rate_limited');
     const callId = randomUUID();
     call = { id: callId, key, room, peers: new Map(), screenPeerId: null, nextLease: time + leaseInterval, host: null };
     if (createGroupAdmissions) {
@@ -667,7 +683,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
 
   function screen(call, peer, active) {
     if (!active && call.screenPeerId !== peer.peerId) return;
-    if (active && !useControl(call.room, now())) return error(peer.client, 'call_screen_rate_limited');
+    if (active && !useControl(call.room, now(), peer.accountId)) return error(peer.client, 'call_screen_rate_limited');
     if (pruneMembers(call)) roster(call);
     if (!current(call) || peerFor(call, peer.client) !== peer) return;
     if (active && call.screenPeerId && call.screenPeerId !== peer.peerId) return error(peer.client, 'call_screen_busy');
@@ -744,7 +760,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       }
       return;
     }
-    if (!useControl(call.room, now())) return error(peer.client, 'call_screen_rate_limited', requestId);
+    if (!useControl(call.room, now(), peer.accountId)) return error(peer.client, 'call_screen_rate_limited', requestId);
     if (reservation) {
       if (!matches) return error(peer.client, 'call_screen_busy', requestId);
       if (reservation.phase === 'sharing') notifyScreen(call, reservation, true);
@@ -781,7 +797,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     if (!bindBoard(client)) return error(client, unavailable, requestId);
     const key = callKey(client.room);
     const call = calls.get(key);
-    if (closed || client.room.privateRoundActive) {
+    if (closed || client.room.privateRoundActive || groupRelay?.available?.() === false) {
       if (call) end(call);
       return error(client, unavailable, requestId);
     }
@@ -816,6 +832,15 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       if (!peer) return;
       remove(call, peer);
       roster(call);
+    },
+    relayUnavailable() {
+      if (!groupRelay) return;
+      for (const call of calls.values()) end(call, true);
+    },
+    relayAvailable() {
+      for (const cutoff of generationCutoffs.values()) {
+        if (cutoff.stopStarted && !cutoff.attempt) void reconcileGroupCutoff(cutoff);
+      }
     },
     pause(room) {
       const call = calls.get(callKey(room));
@@ -856,6 +881,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       privateTransitions.clear();
       for (const call of calls.values()) end(call);
     },
+    /** Un appel est en cours dans cette salle : il ne survit pas à un changement de pod (pod-relay.mjs). */
+    holds: room => calls.has(callKey(room)),
     ...(createGroupAdmissions && {
       beginPrivateTransition,
       commitPrivateTransition(handle, revalidateAndCommit) {

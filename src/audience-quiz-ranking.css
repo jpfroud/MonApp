@@ -1,0 +1,43 @@
+.audience-quiz-ranking {
+  min-width: 0;
+}
+
+.audience-quiz-ranking p {
+  margin: 0;
+}
+
+.audience-quiz-ranking > .button {
+  justify-self: start;
+}
+
+.audience-ranking-mine {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-surface);
+  overflow-wrap: anywhere;
+}
+
+.audience-quiz-ranking table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.audience-quiz-ranking caption {
+  padding-block-end: 6px;
+  text-align: start;
+}
+
+.audience-quiz-ranking :is(th, td) {
+  padding: 6px;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.audience-ranking-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

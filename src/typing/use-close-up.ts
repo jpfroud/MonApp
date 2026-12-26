@@ -1,0 +1,54 @@
+import { useEffect, useRef } from 'react';
+import type { BoardObject, Point } from '../model';
+
+type Camera = Point & { zoom: number };
+type View = {
+  /** Vue affichée, ou celle que rejoint le mouvement en cours. */
+  target: () => Camera;
+  move: (to: Camera) => void;
+  /** Doigt ou souris sur le canevas : on attend la fin du geste. */
+  touched: () => boolean;
+};
+type Room = { width: number; height: number; top: number };
+
+/** Assez près pour lire ce que l’on tape, sans remplir l’écran d’une petite note. */
+const closest = 2;
+/** Part de l’écran qui reste visible au-dessus du clavier d’un téléphone. */
+const aboveKeyboard = .52;
+const margin = 16;
+
+const same = (first: Camera, second: Camera) => Math.abs(first.x - second.x) < 1 && Math.abs(first.y - second.y) < 1
+  && Math.abs(first.zoom - second.zoom) < .001;
+
+/** Téléphone : s’approche de la note que l’on commence, puis rend la vue d’avant si personne n’y a touché entre-temps. */
+export function useCloseUp(edited: string | undefined, view: View) {
+  const latest = useRef(view);
+  latest.current = view;
+  const closeUp = useRef<{ id: string; before: Camera; camera: Camera }>(undefined);
+
+  useEffect(() => {
+    const active = closeUp.current;
+    if (!active || edited === active.id) return;
+    closeUp.current = undefined;
+    const leave = () => {
+      const { target, move } = latest.current;
+      if (same(target(), active.camera)) move(active.before);
+    };
+    if (!latest.current.touched()) { leave(); return; }
+    // Toucher le tableau termine la saisie : ce geste peut aussi déplacer la vue.
+    const controller = new AbortController();
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => {
+      controller.abort();
+      window.setTimeout(leave);
+    }, { capture: true, signal: controller.signal });
+    return () => controller.abort();
+  }, [edited]);
+
+  return (note: BoardObject, before: Camera, { width, height, top }: Room) => {
+    const highest = top + margin;
+    const lowest = height * aboveKeyboard;
+    const zoom = Math.max(before.zoom, Math.min(closest, (width - 2 * margin) / note.w, (lowest - highest) / note.h));
+    latest.current.move({ zoom, x: width / 2 - (note.x + note.w / 2) * zoom, y: (highest + lowest) / 2 - (note.y + note.h / 2) * zoom });
+    closeUp.current = { id: note.id, before, camera: latest.current.target() };
+  };
+}

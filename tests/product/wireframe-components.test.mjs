@@ -14,7 +14,7 @@ function fixtureIds() {
 }
 
 test('every wireframe creates centered native, bounded and deterministic objects', () => {
-  const expectedCounts = { desktop: 1, tablet: 1, phone: 1, button: 1, field: 1, checkbox: 2, radio: 2, tabs: 3, navigation: 3 };
+  const expectedCounts = { desktop: 1, tablet: 1, phone: 1, button: 1, field: 1, checkbox: 2, interactiveCheckbox: 1, radio: 2, tabs: 3, navigation: 3 };
   assert.deepEqual(Object.keys(wireframeKinds), Object.keys(expectedCounts));
   const parent = boardObjectInput({ id: 'parent', type: 'frame', x: -1000, y: -1000, w: 2000, h: 2000 });
 
@@ -61,7 +61,13 @@ test('screen frames are empty, controls retain editable labels and the button is
   assert.equal(boardObjectInput({ ...button, text: 'Retour' }).text, 'Retour');
   assert.doesNotThrow(() => validatePrototypeArchive([phone, boardObjectInput({ ...button, prototypeTargetId: phone.id })]));
 
-  assert.equal(wireframeObjects('checkbox', center).objects[0].type, 'rect');
+  const { objects: decorativeCheckbox } = wireframeObjects('checkbox', center);
+  assert.equal(decorativeCheckbox[0].type, 'rect');
+  assert.ok(decorativeCheckbox.every(object => !Object.hasOwn(object, 'prototypeControl')));
+  const { objects: [interactiveCheckbox] } = wireframeObjects('interactiveCheckbox', center);
+  assert.equal(interactiveCheckbox.type, 'rect');
+  assert.equal(interactiveCheckbox.prototypeControl, 'checkbox');
+  assert.equal(boardObjectInput({ ...interactiveCheckbox, text: 'Confirmer' }).text, 'Confirmer');
   assert.equal(wireframeObjects('radio', center).objects[0].type, 'ellipse');
   assert.ok(wireframeObjects('tabs', center).objects.every(object => object.type === 'rect' && object.text));
   assert.ok(wireframeObjects('navigation', center).objects.every(object => object.type === 'rect' && object.text));

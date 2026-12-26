@@ -1,0 +1,59 @@
+.dynamic-tables { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; z-index: 1; }
+.dynamic-table { --px: calc(1px / var(--table-zoom, 1)); --flat: scale(calc(1 / var(--table-zoom, 1))); position: absolute; inset: 0 auto auto 0; pointer-events: none; transform-origin: 0 0; font-size: 14px; color: #242638; }
+.dynamic-table button, .dynamic-table input { font: inherit; color: inherit; pointer-events: auto; }
+.dynamic-table button { cursor: pointer; border: 0; background: none; }
+.dynamic-table :is(button, input, .table-lanes__card):focus-visible { outline: 2px solid var(--selection, #2f66e8); outline-offset: 1px; }
+.dynamic-table svg { width: 16px; height: 16px; flex: none; }
+
+/* Le nom et les onglets gardent la même taille à tous les zooms. */
+.dynamic-table__bar { position: absolute; left: var(--bar-x, 0px); bottom: calc(100% + 26 * var(--px)); transform: var(--flat); transform-origin: 0 100%; display: flex; align-items: center; gap: 2px; padding: 2px; width: max-content; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; white-space: nowrap; pointer-events: auto; }
+.dynamic-table__name { max-width: 220px; min-height: 28px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 650 !important; border-radius: 6px; }
+input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f66e8); background: #fff; }
+.dynamic-table__tabs > [role="tablist"] { display: flex; gap: 2px; }
+.dynamic-table__tabs { display: flex; gap: 2px; padding: 0 4px; border-inline: 1px solid #e4e6ee; }
+.dynamic-table__tabs button { display: flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 8px; border-radius: 6px; }
+.dynamic-table__tabs [aria-selected="true"] { background: #e9effd; color: #1f4fc4; }
+.dynamic-table .dynamic-table__icon { display: grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border-radius: 6px; }
+.dynamic-table__bar button:hover, .dynamic-table__head button:hover { background: #eef0f6; }
+.dynamic-table[data-small] > :not(.table-lanes) { display: none; }
+
+.dynamic-table__numbers span { position: absolute; right: calc(100% + 8px); display: grid; place-items: center end; font-size: 13px; color: #5d6075; font-variant-numeric: tabular-nums; }
+.dynamic-table__numbers { position: absolute; inset: 0 auto 0 0; width: 0; }
+/* Alignées sur la première ligne du titre, qui commence en haut de la case. */
+.dynamic-table__head { position: absolute; display: flex; align-items: flex-start; padding-top: 6px; margin-left: -56px; width: 52px; }
+.dynamic-table__head > :is(button, span) { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: #5d6075; }
+.dynamic-table__head [data-sorted] { color: #1f4fc4; }
+.dynamic-table__menu, .dynamic-table__picker { position: absolute; z-index: 5; display: grid; min-width: 180px; padding: 4px; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; box-shadow: 0 6px 20px #24263826; transform: var(--flat); transform-origin: 0 0; pointer-events: auto; }
+.dynamic-table__menu { left: 0; top: calc(100% - 8px); }
+.dynamic-table__picker { max-height: 260px; overflow: auto; margin-top: calc(4 * var(--px)); }
+:is(.dynamic-table__menu, .dynamic-table__picker) button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; text-align: start; border-radius: 6px; }
+:is(.dynamic-table__menu, .dynamic-table__picker) button:is(:hover, :focus-visible), .dynamic-table__picker [aria-pressed="true"] { background: #e9effd; }
+.dynamic-table__picker input { min-height: 34px; padding: 0 8px; border: 1px solid #c9ccd8; border-radius: 6px; }
+.dynamic-table__picker small { padding: 4px 10px; color: #5d6075; }
+
+.dynamic-table__start { position: absolute; inset: 0; display: grid; place-items: center; background: #fff; border: 1px solid #c9ccd8; border-radius: 10px; }
+.dynamic-table__start > div { transform: var(--flat); width: 520px; max-width: min(520px, calc(100vw - 32px)); display: grid; gap: 12px; justify-items: center; padding: 16px; background: #fff; border-radius: 12px; pointer-events: auto; }
+.dynamic-table__start h3 { margin: 0; font-size: 18px; }
+.dynamic-table__starts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.dynamic-table__starts button { display: grid; gap: 3px; align-content: start; min-height: 68px; padding: 10px 12px; text-align: start; border: 1px solid #c9ccd8; border-radius: 10px; }
+.dynamic-table__starts button:hover { border-color: var(--selection, #2f66e8); background: #f4f7fe; }
+.dynamic-table__starts span { font-size: 13px; color: #5d6075; }
+.dynamic-table .dynamic-table__skip { min-height: 32px; padding: 0 12px; color: #1f4fc4; border-radius: 6px; }
+
+.table-lanes { position: absolute; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
+/* Une voix se pose sur le canevas : la vue la laisse passer. */
+.dynamic-tables[data-voting] .table-lanes { pointer-events: none; }
+.dynamic-table[data-receiving] .table-lanes { opacity: .55; }
+.table-lanes__lane[data-aimed] { outline: 2px solid var(--selection, #2f66e8); }
+.table-lanes[data-dragging] { overflow: visible; }
+.table-lanes__lane { flex: 1 0 200px; display: flex; flex-direction: column; gap: 8px; min-height: min-content; height: max-content; padding: 10px; background: #e9ebf3; border-radius: 8px; box-sizing: border-box; }
+.table-lanes__lane[data-over] { outline: 2px solid var(--selection, #2f66e8); }
+.table-lanes h4 { display: flex; justify-content: space-between; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.table-lanes small { color: #5d6075; }
+.table-lanes ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.table-lanes__card { display: grid; gap: 4px; padding: 10px; background: #fff; border-radius: 6px; box-shadow: 0 1px 3px #24263833; overflow-wrap: anywhere; touch-action: none; cursor: grab; }
+.table-lanes__card[data-held] { position: relative; z-index: 3; cursor: grabbing; box-shadow: 0 8px 20px #24263840; }
+.table-lanes__card strong { font-weight: 600; }
+.table-lanes__card span { font-size: 12px; color: #5d6075; }
+.table-lanes__add { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border-radius: 6px; }
+.table-lanes__add:hover { background: #dcdfea; }

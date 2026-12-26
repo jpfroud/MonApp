@@ -1,6 +1,8 @@
+import { carryFormerDrafts } from './former-database.ts';
 import { atomicLifecycleOperations, operationInput } from '../server/validation.mjs';
 import type { BoardOperation } from './model';
 import type { ProtectedBoardLocalDataKey } from './board-local-data-key';
+import { t } from './i18n/text.ts';
 
 export interface DraftEntry {
   id: string;
@@ -31,7 +33,7 @@ type SsoVersion = typeof ssoVersions[number];
 type CipherVersion = PersonalVersion | SsoVersion;
 const cipherVersions = [...personalVersions, ...ssoVersions];
 
-const databaseName = 'monapp-drafts';
+const databaseName = 'canevif-drafts';
 const storeName = 'operations';
 const keys = new Map<string, Promise<CryptoKey>>();
 const encoder = new TextEncoder();
@@ -46,11 +48,11 @@ function openDatabase() {
       store.createIndex('board', ['userId', 'boardId', 'scope']);
       store.createIndex('draft', ['userId', 'boardId', 'scope', 'id'], { unique: true });
     };
-    request.onerror = () => reject(request.error ?? new Error('Stockage local indisponible.'));
+    request.onerror = () => reject(request.error ?? new Error(t('Stockage local indisponible.')));
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => { database.close(); openingDatabase = undefined; };
-      resolve(database);
+      void carryFormerDrafts(database).then(() => resolve(database));
     };
   }).catch(error => { openingDatabase = undefined; throw error; });
   return openingDatabase;
@@ -59,13 +61,13 @@ function openDatabase() {
 // Older readers query the lanes they support. Every lane shares the IndexedDB sequence.
 function personalScope(scope: string, version: PersonalVersion) {
   if (version === 1) return scope;
-  if (version === 2) return `\u0000monapp-table-fields:${scope}`;
-  return version === 4 ? `\u0000monapp-table-formulas:${scope}` : `\u0000monapp-table-relations:${scope}`;
+  if (version === 2) return `\u0000canevif-table-fields:${scope}`;
+  return version === 4 ? `\u0000canevif-table-formulas:${scope}` : `\u0000canevif-table-relations:${scope}`;
 }
 
 function ssoPrefix(version: SsoVersion) {
-  if (version === 3) return '\u0000monapp-sso:';
-  return version === 5 ? '\u0000monapp-sso-formulas:' : '\u0000monapp-sso-relations:';
+  if (version === 3) return '\u0000canevif-sso:';
+  return version === 5 ? '\u0000canevif-sso-formulas:' : '\u0000canevif-sso-relations:';
 }
 
 function isSsoVersion(version: CipherVersion): version is SsoVersion {
@@ -93,7 +95,7 @@ function write(database: IDBDatabase, run: (store: IDBObjectStore) => void, acce
     const cleanup = () => access?.signal.removeEventListener('abort', abort);
     access?.signal.addEventListener('abort', abort, { once: true });
     transaction.oncomplete = () => { cleanup(); resolve(); };
-    transaction.onabort = () => { cleanup(); reject(access?.signal.reason ?? transaction.error ?? new Error('Écriture locale interrompue.')); };
+    transaction.onabort = () => { cleanup(); reject(access?.signal.reason ?? transaction.error ?? new Error(t('Écriture locale interrompue.'))); };
     try { run(transaction.objectStore(storeName)); }
     catch (error) { cleanup(); abort(); reject(error); }
   });
@@ -103,10 +105,10 @@ async function loadKey(userId: string) {
   const response = await fetch('/api/auth/draft-key', {
     method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000),
   });
-  if (!response.ok) throw new Error('Clé de récupération indisponible.');
+  if (!response.ok) throw new Error(t('Clé de récupération indisponible.'));
   const result: { userId?: unknown; key?: unknown } = await response.json();
   if (result.userId !== userId || typeof result.key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(result.key)) {
-    throw new Error('Clé de récupération invalide.');
+    throw new Error(t('Clé de récupération invalide.'));
   }
   const bytes = Uint8Array.from(atob(`${result.key.replaceAll('-', '+').replaceAll('_', '/')}=`), character => character.charCodeAt(0));
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -138,7 +140,7 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
 function decodeEntry(raw: string, id: string): DraftEntry {
   const value: { atomic?: unknown; operations?: unknown } = JSON.parse(raw);
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
-    throw new Error('Brouillon local invalide.');
+    throw new Error(t('Brouillon local invalide.'));
   }
   const first = value.operations[0] as { kind?: unknown } | null | undefined;
   if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
@@ -147,20 +149,13 @@ function decodeEntry(raw: string, id: string): DraftEntry {
   const operations = value.operations.map(operationInput);
   if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
     (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
-    throw new Error('Opérations locales invalides.');
+    throw new Error(t('Opérations locales invalides.'));
   }
   return { id, atomic: value.atomic, operations };
 }
 
-export async function clearBoardDrafts(userId: string, boardId: string, scope: string) {
-  const database = await openDatabase();
-  // On a confirmed scope revocation, every matching ciphertext can be deleted without opening its key.
-  const ranges = personalVersions.map(version => boardKey(userId, boardId, personalScope(scope, version)));
-  for (const version of ssoVersions) {
-    const prefix = ssoPrefix(version) + JSON.stringify([scope]).slice(0, -1) + ',';
-    ranges.push(IDBKeyRange.bound([userId, boardId, prefix], [userId, boardId, prefix + '\uffff']));
-  }
-  await write(database, store => {
+async function deleteDrafts(ranges: readonly IDBKeyRange[]) {
+  await write(await openDatabase(), store => {
     const board = store.index('board');
     for (const range of ranges) {
       const request = board.openKeyCursor(range);
@@ -172,6 +167,72 @@ export async function clearBoardDrafts(userId: string, boardId: string, scope: s
       };
     }
   });
+}
+
+/** Départ volontaire : plus aucun brouillon de ce compte pour ce tableau, quelle que soit sa portée. Un tableau de clés vient après tout texte. */
+export function forgetBoardDrafts(userId: string, boardId: string) {
+  return deleteDrafts([IDBKeyRange.bound([userId, boardId], [userId, boardId, []])]);
+}
+
+export async function clearBoardDrafts(userId: string, boardId: string, scope: string) {
+  // On a confirmed scope revocation, every matching ciphertext can be deleted without opening its key.
+  const ranges = personalVersions.map(version => boardKey(userId, boardId, personalScope(scope, version)));
+  for (const version of ssoVersions) {
+    const prefix = ssoPrefix(version) + JSON.stringify([scope]).slice(0, -1) + ',';
+    ranges.push(IDBKeyRange.bound([userId, boardId, prefix], [userId, boardId, prefix + '\uffff']));
+  }
+  await deleteDrafts(ranges);
+}
+
+/** Écrite sous un droit d’écriture que cette personne n’a plus : la portée d’un brouillon change à chaque retrait. */
+function strandedVersion(record: StoredDraft, currentScope: string | null): { version: CipherVersion; scope: string } | undefined {
+  const sso = ssoVersions.find(version => record.scope.startsWith(ssoPrefix(version)));
+  let version: CipherVersion = sso ?? 1;
+  let scope = record.scope;
+  if (sso) {
+    const [former]: unknown[] = JSON.parse(record.scope.slice(ssoPrefix(sso).length));
+    if (typeof former !== 'string') throw new Error(t('Portée locale invalide.'));
+    scope = former;
+  } else for (const candidate of personalVersions.slice(1)) {
+    const prefix = personalScope('', candidate);
+    if (record.scope.startsWith(prefix)) [version, scope] = [candidate, record.scope.slice(prefix.length)];
+  }
+  return scope === currentScope ? undefined : { version, scope };
+}
+
+/**
+ * Brouillons que plus aucun droit ne peut envoyer : page fermée hors ligne, puis droit d’écriture retiré avant la réouverture. Ils ne se
+ * renvoient jamais, ils se rendent à leur auteur. Un brouillon protégé par l’organisation perd sa clé avec le droit : il se compte seulement.
+ */
+export async function readStrandedDrafts(userId: string, boardId: string, currentScope: string | null, known: (id: string) => boolean) {
+  const database = await openDatabase();
+  const records = await new Promise<StoredDraft[]>((resolve, reject) => {
+    const request = database.transaction(storeName, 'readonly').objectStore(storeName).index('board')
+      .getAll(IDBKeyRange.bound([userId, boardId], [userId, boardId, []]));
+    request.onsuccess = () => resolve(request.result as StoredDraft[]);
+    request.onerror = () => reject(request.error ?? new Error(t('Lecture locale interrompue.')));
+  });
+  const stranded = records.sort((left, right) => left.sequence - right.sequence).flatMap(record => {
+    if (known(record.id)) return [];
+    try {
+      const origin = strandedVersion(record, currentScope);
+      return origin ? [{ record, ...origin }] : [];
+    } catch { return []; }
+  });
+  const entries: DraftEntry[] = [];
+  let unreadable = 0;
+  if (stranded.length) {
+    // Sans la clé, rien ne s’efface : la prochaine ouverture essaiera de nouveau.
+    const key = stranded.some(({ version }) => !isSsoVersion(version)) ? await draftKey(userId) : undefined;
+    for (const { record, version, scope } of stranded) {
+      if (!key || isSsoVersion(version)) { unreadable++; continue; }
+      try {
+        const additionalData = encoder.encode(JSON.stringify([version, userId, boardId, scope, record.id]));
+        entries.push(decodeEntry(decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: record.iv, additionalData }, key, record.ciphertext)), record.id));
+      } catch { unreadable++; }
+    }
+  }
+  return { entries, unreadable, forget: () => write(database, store => { for (const { record } of stranded) store.delete(record.sequence); }) };
 }
 
 export class BoardOutbox {
@@ -189,7 +250,7 @@ export class BoardOutbox {
 
   private scopeFor(version: CipherVersion) {
     if (!isSsoVersion(version)) return personalScope(this.scope, version);
-    if (!this.access) throw new Error('La clé du tableau protégé est indisponible.');
+    if (!this.access) throw new Error(t('La clé du tableau protégé est indisponible.'));
     return ssoPrefix(version) + JSON.stringify([this.scope, this.access.keyId]);
   }
 
@@ -203,7 +264,7 @@ export class BoardOutbox {
 
   private versionFor(record: DraftRecord): CipherVersion {
     const version = cipherVersions.find(version => (!isSsoVersion(version) || this.access) && record.scope === this.scopeFor(version));
-    if (version === undefined) throw new Error('Portée locale invalide.');
+    if (version === undefined) throw new Error(t('Portée locale invalide.'));
     return version;
   }
 
@@ -237,7 +298,7 @@ export class BoardOutbox {
       const transaction = this.database.transaction(storeName, 'readonly');
       const board = transaction.objectStore(storeName).index('board');
       const requests = lanes.map(scope => board.getAll(boardKey(this.userId, this.boardId, scope)));
-      transaction.onabort = () => reject(transaction.error ?? new Error('Lecture locale interrompue.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error(t('Lecture locale interrompue.')));
       transaction.oncomplete = () => resolve(requests.flatMap(request => request.result as StoredDraft[]));
     });
   }

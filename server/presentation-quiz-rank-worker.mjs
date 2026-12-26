@@ -1,6 +1,7 @@
-import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
-import { quizPublicationBatch, quizRankedRowsSql } from './presentation-quiz-publication-store.mjs';
+import { beginTransaction, openDatabase, rollbackTransaction } from './database.mjs';
+import { quizMissingSpeedPointsSql, quizPublicationBatch, quizRankedRowsSql, quizScoreUnavailable }
+  from './presentation-quiz-publication-store.mjs';
 
 if (parentPort) {
   let database;
@@ -12,19 +13,21 @@ if (parentPort) {
     reader = database = undefined;
     try { activeReader?.return?.(); }
     finally {
-      if (activeDatabase?.isTransaction) activeDatabase.exec('ROLLBACK');
+      if (activeDatabase) rollbackTransaction(activeDatabase);
       activeDatabase?.close();
     }
   }
 
   function start() {
     const { databasePath, boardId, id, attempt } = workerData;
-    database = new DatabaseSync(databasePath, { readOnly: true });
-    database.exec('PRAGMA busy_timeout = 500; BEGIN DEFERRED;');
+    database = openDatabase(databasePath, { readOnly: true });
+    database.exec('PRAGMA busy_timeout = 500');
+    beginTransaction(database, 'DEFERRED');
     const pinned = database.prepare(`SELECT 1 FROM board_presentation_quiz_publications work
       JOIN board_presentation_quizzes run ON run.board_id = work.board_id AND run.id = work.run_id
       WHERE work.board_id = ? AND work.run_id = ? AND work.attempt = ? AND work.inputs_changed = 0 AND run.status = 'draft'`);
     if (!pinned.get(boardId, id, attempt)) throw new Error('Quiz publication changed');
+    if (database.prepare(quizMissingSpeedPointsSql).get(boardId, id)) throw quizScoreUnavailable();
     reader = database.prepare(quizRankedRowsSql).iterate(boardId, id);
   }
 
@@ -44,10 +47,10 @@ if (parentPort) {
         rows.push(row.value);
       }
       parentPort.postMessage({ type: 'scores', rows, done: false });
-    } catch {
+    } catch (error) {
       try { closeReader(); }
       finally {
-        parentPort.postMessage({ type: 'failed' });
+        parentPort.postMessage({ type: error?.code === 'presentation_quiz_score_unavailable' ? 'missing_speed_points' : 'failed' });
         parentPort.close();
       }
     }

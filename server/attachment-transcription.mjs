@@ -28,9 +28,9 @@ function inside(base, path) {
 }
 
 export function transcriptionConfig(env) {
-  const manifest = env.MONAPP_TRANSCRIPTION_CONFIG;
+  const manifest = env.CANEVIF_TRANSCRIPTION_CONFIG;
   if (!manifest) return undefined;
-  if (!isAbsolute(manifest)) throw new Error('MONAPP_TRANSCRIPTION_CONFIG must point to an absolute path');
+  if (!isAbsolute(manifest)) throw new Error('CANEVIF_TRANSCRIPTION_CONFIG must point to an absolute path');
   const file = realpathSync(manifest);
   const base = dirname(file);
   if (statSync(file).size > 16_384) throw new Error('Transcription manifest exceeds the allowed size');
@@ -136,7 +136,7 @@ export function createTranscriber(config) {
     let folder;
     try {
       const bytes = readBytes();
-      folder = await mkdtemp(join(tempRoot, 'monapp-transcript-'));
+      folder = await mkdtemp(join(tempRoot, 'canevif-transcript-'));
       const movie = join(folder, mediaType === 'video/mp4' ? 'input.mp4' : 'input.webm');
       const wave = join(folder, 'audio.wav');
       const destination = join(folder, 'transcript');

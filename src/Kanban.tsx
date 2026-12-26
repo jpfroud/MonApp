@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cardFields, cardPriorities, cardPriorityLabels, cardStatuses, cardStatusLabels, type CardFields, type CardPriority, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
 import type { BoardObject, Member } from './model';
+import { locale, t } from './i18n/text.ts';
 
 export type CardUpdate = CardFields & Pick<BoardObject, 'cardAssigneeId'>;
 
 const pageSize = 24;
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
-const title = (card: BoardObject) => card.text?.trim().split('\n')[0].slice(0, 120) || 'Carte sans titre';
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
+const title = (card: BoardObject) => card.text?.trim().split('\n')[0].slice(0, 120) || t('Carte sans titre');
 
 export function CardAssigneePicker({ object, members, update, disabled, focus = false }: {
   object: BoardObject;
@@ -17,13 +18,13 @@ export function CardAssigneePicker({ object, members, update, disabled, focus = 
   focus?: boolean;
 }) {
   const select = useRef<HTMLSelectElement>(null);
-  const choices = useMemo(() => [...members].sort((a, b) => a.name.localeCompare(b.name, 'fr')), [members]);
+  const choices = useMemo(() => [...members].sort((a, b) => a.name.localeCompare(b.name, locale)), [members]);
   const current = choices.find(member => member.userId === object.cardAssigneeId);
   useEffect(() => { if (focus) select.current?.focus(); }, [focus]);
-  return <label className="card-assignee-picker">Responsable
+  return <label className="card-assignee-picker">{t('Responsable')}
     <select ref={select} value={current?.userId ?? ''} disabled={disabled}
       onChange={event => update({ cardAssigneeId: event.currentTarget.value || null })}>
-      <option value="">Sans responsable</option>
+      <option value="">{t('Sans responsable')}</option>
       {choices.map(member => <option key={member.userId} value={member.userId}>{member.name} · {member.email}</option>)}
     </select>
   </label>;
@@ -38,18 +39,18 @@ export function CardFieldsEditor({ object, update, disabled, compact = false }: 
   const { cardStatus, cardPriority, cardStartDate, cardDueDate } = cardFields(object);
   const name = title(object);
   return <fieldset className={`card-metadata${compact ? ' card-metadata-compact' : ''}`} disabled={disabled}>
-    <legend className={compact ? 'sr-only' : undefined}>Suivi de la carte</legend>
-    <label>État<select value={cardStatus} aria-label={compact ? `État de ${name}` : undefined}
+    <legend className={compact ? 'sr-only' : undefined}>{t('Suivi de la carte')}</legend>
+    <label>{t('État')}<select value={cardStatus} aria-label={compact ? t('État de {name}', { name }) : undefined}
       onChange={event => update({ cardStatus: event.currentTarget.value as CardStatus })}>
       {cardStatuses.map(value => <option key={value} value={value}>{cardStatusLabels[value]}</option>)}
     </select></label>
-    <label>Priorité<select value={cardPriority} aria-label={compact ? `Priorité de ${name}` : undefined}
+    <label>{t('Priorité')}<select value={cardPriority} aria-label={compact ? t('Priorité de {name}', { name }) : undefined}
       onChange={event => update({ cardPriority: event.currentTarget.value as CardPriority })}>
       {cardPriorities.map(value => <option key={value} value={value}>{cardPriorityLabels[value]}</option>)}
     </select></label>
-    <label>Début<input type="date" value={cardStartDate ?? ''} max={cardDueDate ?? '9999-12-31'} min="0001-01-01" aria-label={compact ? `Début de ${name}` : undefined}
+    <label>{t('Début')}<input type="date" value={cardStartDate ?? ''} max={cardDueDate ?? '9999-12-31'} min="0001-01-01" aria-label={compact ? t('Début de {name}', { name }) : undefined}
       onChange={event => update({ cardStartDate: event.currentTarget.value || null })}/></label>
-    <label>Échéance<input type="date" value={cardDueDate ?? ''} max="9999-12-31" min={cardStartDate ?? '0001-01-01'} aria-label={compact ? `Échéance de ${name}` : undefined}
+    <label>{t('Échéance')}<input type="date" value={cardDueDate ?? ''} max="9999-12-31" min={cardStartDate ?? '0001-01-01'} aria-label={compact ? t('Échéance de {name}', { name }) : undefined}
       onChange={event => update({ cardDueDate: event.currentTarget.value || null })}/></label>
   </fieldset>;
 }
@@ -59,7 +60,8 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
   members: Member[];
   canEdit: boolean;
   openCard: (id: string) => void;
-  addCard: (status: CardStatus) => void;
+  /** Absent quand l’animation a retiré les cartes. */
+  addCard?: (status: CardStatus) => void;
   update: (id: string, patch: CardUpdate) => boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -109,7 +111,7 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
   }
 
   return <div className="kanban">
-    <label className="kanban-search">Filtrer les cartes<input type="search" maxLength={120} value={query} onChange={event => {
+    <label className="kanban-search">{t('Filtrer les cartes')}<input type="search" maxLength={120} value={query} onChange={event => {
       setQuery(event.currentTarget.value);
       setPinned(null);
       setAssignmentCard(null);
@@ -137,26 +139,26 @@ export default function Kanban({ objects, members, canEdit, openCard, addCard, u
               if (!canEdit || card.locked) { event.preventDefault(); return; }
               drag.current = card.id;
               event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('application/x-monapp-card', card.id);
+              event.dataTransfer.setData('application/x-canevif-card', card.id);
             }} onDragEnd={() => { drag.current = null; }}>
             <button type="button" className="text-button kanban-card-title" ref={button => {
               if (button) cardButtons.current.set(card.id, button);
               else cardButtons.current.delete(card.id);
             }} onClick={() => openCard(card.id)}>{title(card)}</button>
-            {card.locked && <span className="kanban-lock">Verrouillée</span>}
+            {card.locked && <span className="kanban-lock">{t('Verrouillée')}</span>}
             <CardFieldsEditor compact object={card} disabled={!canEdit || Boolean(card.locked)} update={fields => patch(card, fields)}/>
             <div className="kanban-assignee">
-              <span>{name || 'Sans responsable'}</span>
-              {canAssign && <button className="text-button" type="button" aria-label={`Modifier le responsable de ${title(card)}`}
-                aria-expanded={editingAssignee} onClick={() => setAssignmentCard(editingAssignee ? null : card.id)}>Attribuer</button>}
+              <span>{name || t('Sans responsable')}</span>
+              {canAssign && <button className="text-button" type="button" aria-label={t('Modifier le responsable de {title}', { title: title(card) })}
+                aria-expanded={editingAssignee} onClick={() => setAssignmentCard(editingAssignee ? null : card.id)}>{t('Attribuer')}</button>}
             </div>
             {editingAssignee && <CardAssigneePicker object={card} members={members} update={fields => patch(card, fields)} disabled={false} focus/>}
           </article>;
           })}
-          {columns[status].length > limits[status] && <button className="text-button" type="button" onClick={() => setLimits(previous => ({ ...previous, [status]: previous[status] + pageSize }))}>Afficher les cartes suivantes</button>}
-          {!columns[status].length && <p className="kanban-empty">Aucune carte</p>}
+          {columns[status].length > limits[status] && <button className="text-button" type="button" onClick={() => setLimits(previous => ({ ...previous, [status]: previous[status] + pageSize }))}>{t('Afficher les cartes suivantes')}</button>}
+          {!columns[status].length && <p className="kanban-empty">{t('Aucune carte')}</p>}
         </div>
-        {canEdit && <button className="button button-secondary" type="button" aria-label={`Ajouter une carte · ${cardStatusLabels[status]}`} onClick={() => addCard(status)}>Ajouter une carte</button>}
+        {canEdit && addCard && <button className="button button-secondary" type="button" aria-label={t('Ajouter une carte · {status}', { status: cardStatusLabels[status] })} onClick={() => addCard(status)}>{t('Ajouter une carte')}</button>}
       </section>)}
     </div>
   </div>;

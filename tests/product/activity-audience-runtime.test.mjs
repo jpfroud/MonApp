@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
-import { startServer, temporaryDatabase } from './support.mjs';
+import { connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://atelier-recette.example.test:8443';
 const host = new URL(origin).host;
 const foreignOrigin = 'https://exterieur-recette.example.test';
-const cookieName = '__Host-monapp_activity';
+const cookieName = '__Host-canevif_activity';
 const joinPath = '/api/audience/join';
 const roundPath = '/api/audience/round';
 const sessionPath = '/api/audience/session';
 
 function withAudienceEnvironment(settings, start) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
@@ -30,8 +30,8 @@ function withAudienceEnvironment(settings, start) {
 function call(base, path, { method = 'GET', body, cookie, account, scope, ifNoneMatch, requestOrigin = origin } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Host: host, ...(requestOrigin !== null && { Origin: requestOrigin }),
-    ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
-    ...(scope && { 'X-MonApp-Activity-Session': scope }),
+    ...(cookie && { Cookie: cookie }), ...(account && { 'X-Canevif-Account': account }),
+    ...(scope && { 'X-Canevif-Activity-Session': scope }),
     ...(ifNoneMatch && { 'If-None-Match': ifNoneMatch }),
     ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) };
   return new Promise((resolve, reject) => {
@@ -82,18 +82,366 @@ function expectRoundTtl(data) {
 
 test('guest activities require a canonical HTTPS origin and secure cookies', () => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_ACTIVITY_AUDIENCE: '1' }, true],
-    [{ MONAPP_ACTIVITY_AUDIENCE: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_ACTIVITY_AUDIENCE: '1' }, true],
+    [{ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withAudienceEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
+    assert.throws(() => withAudienceEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
       /requires secure cookies and a canonical HTTPS public origin/u);
   }
+});
+
+test('guest quiz ranking cannot be enabled without the HTTPS audience', () => {
+  assert.throws(() => withAudienceEnvironment({ CANEVIF_AUDIENCE_QUIZ_RANKING: '1', CANEVIF_PUBLIC_ORIGIN: origin },
+    () => createCanevifServer({ dbPath: ':memory:', secureCookies: true })), /requires CANEVIF_ACTIVITY_AUDIENCE/u);
+});
+
+test('guest quiz ranking routes are unavailable by default even when the ordinary audience is enabled', async t => {
+  const app = await withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin },
+    () => startServer(':memory:', { secureCookies: true, staticDir: null }));
+  t.after(() => app.close());
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking'), 404);
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking', { method: 'POST', body: { consent: true } }), 404);
+  await expectStatus(call(app.url, '/api/audience/quiz-ranking?cursor=unknown'), 404);
+  const registration = await expectStatus(call(app.url, '/api/auth/register', { method: 'POST',
+    body: { name: 'Propriétaire de recette', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } }), 201);
+  const member = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const board = await expectStatus(call(app.url, '/api/boards', { ...member, method: 'POST', body: { name: 'Bac désactivé' } }), 201);
+  const path = `/api/boards/${board.data.board.id}`;
+  const state = await expectStatus(call(app.url, `${path}?metadata=1`, member), 200);
+  assert.equal(state.data.activityAudience, true);
+  assert.equal(Object.hasOwn(state.data, 'audienceQuizRanking'), false);
+  await expectStatus(call(app.url, `${path}/presentation-quiz/audience`, member), 404);
+});
+
+test('a guest quiz ranking is published separately and stays bound to its invitation after restart', { timeout: 25_000 }, async t => {
+  const database = await temporaryDatabase();
+  const start = (dbPath = database.path) => withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_AUDIENCE_QUIZ_RANKING: '1',
+    CANEVIF_PUBLIC_ORIGIN: origin }, () => startServer(dbPath, { secureCookies: true, staticDir: null }));
+  let app = await start();
+  let socket;
+  let editorSocket;
+  t.after(async () => {
+    try { await editorSocket?.close(); await socket?.close(); await app.close(); }
+    finally { await database.close(); }
+  });
+  const send = (path, options) => call(app.url, path, options);
+  const post = (path, body, options) => send(path, { ...options, method: 'POST', body });
+  const email = `${randomUUID()}@example.test`;
+  const password = `Qa-${randomUUID()}`;
+  const registration = await expectStatus(post('/api/auth/register', { name: 'Pilote de recette', email, password }), 201);
+  const owner = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const login = await expectStatus(post('/api/auth/login', { email, password }), 200);
+  const anotherSession = { ...owner, cookie: login.cookies[0].split(';', 1)[0] };
+
+  const [first, second, final] = ['Quiz 1', 'Quiz 2', 'Résultats'].map((text, index) => ({
+    id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
+  }));
+  const created = await expectStatus(post('/api/boards/import', { name: 'Classement invité', objects: [first, second, final] }, owner), 201);
+  const boardId = created.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const run = randomUUID();
+  const rankingPath = '/api/audience/quiz-ranking';
+  const metadata = await expectStatus(send(`${path}?metadata=1`, owner), 200);
+  assert.equal(metadata.data.audienceQuizRanking, true);
+
+  socket = connectBoard(app.url, boardId, owner.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+  const liveMessages = [];
+  socket.socket.on('message', data => liveMessages.push(data.toString()));
+  await socket.open;
+  const { draftScope, audienceQuizRanking } = await socket.next(message => message.type === 'snapshot');
+  assert.equal(audienceQuizRanking, true);
+  socket.send({ type: 'shared-presentation-start', draftScope });
+  let { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
+  async function select(frameId) {
+    const previous = presentation.step;
+    socket.send({ type: 'shared-presentation-frame', id: presentation.id, step: previous, draftScope, frameId });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+      && message.presentation?.frameId === frameId && message.presentation.step > previous));
+  }
+  function memberPath(suffix = '', read = false) {
+    return `${path}/presentation-quiz${suffix}?${new URLSearchParams({ presentation: presentation.id,
+      frame: presentation.frameId, step: String(presentation.step), ...(read && { run }) })}`;
+  }
+  const memberQuiz = body => expectStatus(post(memberPath(), { id: run, ...body }, owner), 200);
+  const pilot = (body, actor = owner) => body ? post(memberPath('/audience'), { id: run, ...body }, actor)
+    : send(memberPath('/audience', true), actor);
+  const activity = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+    settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+  const firstQuiz = activity('Question un');
+  const secondQuiz = activity('Question deux');
+  await memberQuiz({ action: 'create', frames: [first.id, second.id], finalFrame: final.id });
+  await memberQuiz({ action: 'open', activity: firstQuiz });
+  const { data: issued } = await expectStatus(post(`${path}/activities/audience`, { activityId: firstQuiz.id, lifetimeMinutes: 15 }, owner), 201);
+  const ordinary = await guest(false);
+  const bind = { action: 'bind', invitationId: issued.audience.id };
+  await expectStatus(pilot(bind, anotherSession), 403, 'presentation_quiz_audience_host_required');
+  assert.equal((await expectStatus(pilot(), 200)).data.canBind, true);
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'bound');
+  assert.equal((await expectStatus(send(roundPath, ordinary), 200)).data.quizRankingEnabled, true);
+
+  async function guest(linked = true) {
+    const joined = await expectStatus(post(joinPath, { code: issued.code }), 200);
+    assert.equal(joined.data.quizRankingEnabled, linked ? true : undefined);
+    return { cookie: guestCookie(joined), scope: joined.data.scope };
+  }
+  const [winner, tieA, tieB, zero, withoutBallot] = await Promise.all(Array.from({ length: 5 }, () => guest()));
+  await expectStatus(post(rankingPath, { consent: true }, { ...winner, requestOrigin: foreignOrigin }), 403, 'invalid_origin');
+  await expectStatus(post(rankingPath, { consent: false }, winner), 400);
+  const vote = (guest, quiz, value, expectedResponseVersion = 0) => expectStatus(post(roundPath,
+    { action: 'answer', id: quiz.id, value, expectedResponseVersion }, guest), 200);
+  for (const actor of [winner, tieA, tieB, zero, withoutBallot]) {
+    assert.equal((await expectStatus(post(rankingPath, { consent: true }, actor), 200)).data.state, 'joined');
+  }
+  await vote(winner, firstQuiz, 2);
+  await vote(winner, firstQuiz, 1, 1);
+  await vote(tieA, firstQuiz, 1);
+  await vote(tieB, firstQuiz, 2);
+  await vote(zero, firstQuiz, 2);
+  await vote(ordinary, firstQuiz, 1);
+  await expectStatus(post(rankingPath, { consent: true }, ordinary), 409);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: firstQuiz.id }, owner), 200);
+
+  await select(second.id);
+  await memberQuiz({ action: 'open', activity: secondQuiz });
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'PUT', body: {
+    id: issued.audience.id, expectedActivityId: firstQuiz.id, activityId: secondQuiz.id,
+  } }), 200);
+  await vote(winner, secondQuiz, 1);
+  await vote(tieB, secondQuiz, 1);
+  await vote(ordinary, secondQuiz, 1);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: secondQuiz.id }, owner), 200);
+  await select(final.id);
+  await memberQuiz({ action: 'publish' });
+  const staleFinal = memberPath('/audience');
+  await select(second.id);
+  await expectStatus(post(staleFinal, { action: 'publish', id: run }, owner), 409);
+  await select(final.id);
+  await expectStatus(pilot({ action: 'publish' }, anotherSession), 403, 'presentation_quiz_audience_host_required');
+  const stillPrivate = await expectStatus(send(rankingPath, winner), 200);
+  assert.equal(stillPrivate.data.state, 'joined');
+  assert.equal(Object.hasOwn(stillPrivate.data, 'entries'), false);
+  const ordinaryBefore = await expectStatus(send(roundPath, ordinary), 200);
+  assert.ok(ordinaryBefore.etag);
+
+  const fault = new DatabaseSync(database.path);
+  try {
+    fault.exec(`CREATE TRIGGER test_retire_grant_at_seal
+      AFTER UPDATE OF publication_key ON board_presentation_quiz_guest_cohorts
+      WHEN NEW.publication_key IS NOT NULL
+      BEGIN DELETE FROM board_activity_audiences WHERE id = NEW.grant_id; END;`);
+    await expectStatus(pilot({ action: 'publish' }), 409);
+    assert.equal((await expectStatus(send(rankingPath, winner), 200)).data.state, 'joined');
+    assert.equal(fault.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_scores').get().total, 0);
+  } finally {
+    fault.exec('DROP TRIGGER IF EXISTS test_retire_grant_at_seal');
+    fault.close();
+  }
+
+  const confirmations = await Promise.all([pilot({ action: 'publish' }), pilot({ action: 'publish' })]);
+  for (const result of confirmations) {
+    assert.equal(result.status, 200);
+    assert.equal(result.data.state, 'published');
+  }
+  const published = await expectStatus(send(rankingPath, { ...winner, ifNoneMatch: '"ancienne-projection"' }), 200);
+  assert.equal(published.etag, undefined);
+  assert.equal(published.data.state, 'published');
+  assert.deepEqual(published.data.entries.map(({ rank, points }) => [rank, points]), [[1, 2000], [2, 1000], [2, 1000], [4, 0]]);
+  assert.deepEqual(published.data.mine, published.data.entries[0]);
+  assert.equal((await expectStatus(send(rankingPath, withoutBallot), 200)).data.mine, null);
+  assert.equal(Object.hasOwn((await expectStatus(send(rankingPath, ordinary), 200)).data, 'entries'), false);
+  await expectStatus(send(rankingPath, { ...winner, scope: tieA.scope }), 401);
+  await expectStatus(send(rankingPath), 401, 'activity_audience_unavailable');
+  await expectStatus(send(rankingPath, owner), 401, 'activity_audience_unavailable');
+  const cachedOrdinary = await expectStatus(send(roundPath, { ...ordinary, ifNoneMatch: ordinaryBefore.etag }), 304);
+  assert.equal(cachedOrdinary.bytes, 0);
+  assert.equal(cachedOrdinary.etag, ordinaryBefore.etag);
+  const closed = await expectStatus(send(`${path}/activities/${secondQuiz.id}`, owner), 200);
+  assert.equal(closed.data.activity.results.responseCount, 3);
+  await expectStatus(post(`${path}/activities/${secondQuiz.id}`, {
+    format: 'notes', requestId: randomUUID(), draftScope, x: 20, y: 30,
+  }, owner), 201);
+  const history = await expectStatus(send(`${path}/activities/history`, owner), 200);
+  const scene = await expectStatus(send(`${path}/native-archive`, owner), 200);
+  const projections = JSON.stringify([ordinaryBefore.data, closed.data, history.data, scene.data]);
+  for (const { pseudonym } of published.data.entries) assert.equal(projections.includes(pseudonym), false);
+  assert.equal((await expectStatus(pilot({ action: 'publish' }), 200)).data.state, 'published');
+  await select(second.id);
+  assert.equal((await expectStatus(pilot(bind), 200)).data.state, 'published');
+  const nextRun = randomUUID();
+  await memberQuiz({ id: nextRun, action: 'create', frames: [first.id, second.id], finalFrame: final.id });
+  const otherRun = new URL(memberPath('/audience', true), app.url);
+  otherRun.searchParams.set('run', nextRun);
+  assert.equal((await expectStatus(pilot(), 200)).data.state, 'published');
+  assert.equal((await expectStatus(send(otherRun.pathname + otherRun.search, owner), 200)).data.reason, 'cohort_closed');
+  for (const { pseudonym } of published.data.entries) assert.equal(liveMessages.some(message => message.includes(pseudonym)), false);
+
+  const invite = await expectStatus(post(`${path}/invite`, { role: 'editor' }, owner), 201);
+  const editorAccount = await expectStatus(post('/api/auth/register', { name: 'Éditeur de recette',
+    email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }), 201);
+  const editor = { cookie: editorAccount.cookies[0].split(';', 1)[0], account: editorAccount.data.user.id };
+  await expectStatus(post('/api/invites/redeem', { token: invite.data.token }, editor), 200);
+  socket.send({ type: 'shared-presentation-stop', id: presentation.id, draftScope });
+  await socket.next(message => message.type === 'shared-presentation' && message.presentation === null);
+  editorSocket = connectBoard(app.url, boardId, editor.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+  const editorDraft = await editorSocket.next(message => message.type === 'snapshot');
+  editorSocket.send({ type: 'shared-presentation-start', draftScope: editorDraft.draftScope });
+  ({ presentation } = await editorSocket.next(message => message.type === 'shared-presentation' && message.presentation?.host.id === editor.account));
+  await expectStatus(pilot({ action: 'publish' }, editor), 403, 'forbidden');
+  await editorSocket.close();
+  editorSocket = undefined;
+
+  await socket.close();
+  socket = undefined;
+  await app.close();
+  app = await start();
+  assert.deepEqual((await expectStatus(send(rankingPath, winner), 200)).data.entries, published.data.entries);
+
+  const otherBoard = (await expectStatus(post('/api/boards', { name: 'Autre tableau de recette' }, owner), 201)).data.board.id;
+  const otherActivity = activity('Question hors du classement');
+  await expectStatus(post(`/api/boards/${otherBoard}/activities`, otherActivity, owner), 200);
+  const otherCode = (await expectStatus(post(`/api/boards/${otherBoard}/activities/audience`, {
+    activityId: otherActivity.id, lifetimeMinutes: 15,
+  }, owner), 201)).data.code;
+  const swapped = await expectStatus(post(joinPath, { code: otherCode }, tieA), 200);
+  const anotherScope = { cookie: guestCookie(swapped), scope: swapped.data.scope };
+  assert.ok(anotherScope.cookie !== tieA.cookie && anotherScope.scope !== tieA.scope);
+  await expectStatus(send(rankingPath, tieA), 401, 'activity_audience_unavailable');
+  assert.equal((await expectStatus(send(rankingPath, anotherScope), 200)).data.state, 'unavailable');
+  assert.deepEqual((await expectStatus(send(rankingPath, winner), 200)).data.entries, published.data.entries);
+
+  const expiredCopy = await temporaryDatabase();
+  let expiredApp;
+  try {
+    const source = new DatabaseSync(database.path, { readOnly: true });
+    try { await backup(source, expiredCopy.path); }
+    finally { source.close(); }
+    const copy = new DatabaseSync(expiredCopy.path);
+    try {
+      assert.equal(copy.prepare('UPDATE board_activity_audiences SET expires_at = created_at + 1 WHERE id = ?')
+        .run(issued.audience.id).changes, 1);
+    } finally { copy.close(); }
+    expiredApp = await start(expiredCopy.path);
+    await expectStatus(call(expiredApp.url, rankingPath, winner), 401, 'activity_audience_unavailable');
+    await expectStatus(call(expiredApp.url, rankingPath, { ...winner, method: 'POST', body: { consent: true } }), 401);
+    await expectStatus(call(expiredApp.url, roundPath, { ...ordinary, ifNoneMatch: ordinaryBefore.etag }), 401);
+    await expectStatus(call(expiredApp.url, joinPath, { method: 'POST', body: { code: issued.code } }), 404);
+  } finally {
+    try { await expiredApp?.close(); } finally { await expiredCopy.close(); }
+  }
+
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'DELETE', body: { id: issued.audience.id } }), 200);
+  await expectStatus(send(rankingPath, winner), 401, 'activity_audience_unavailable');
+});
+
+test('a guest bonus correction with the ranking disabled preserves the ballot and blocks publication on return', { timeout: 25_000 }, async t => {
+  const database = await temporaryDatabase();
+  const start = enabled => withAudienceEnvironment({ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin,
+    ...(enabled && { CANEVIF_AUDIENCE_QUIZ_RANKING: '1' }) },
+  () => startServer(database.path, { secureCookies: true, staticDir: null }));
+  let app = await start(true);
+  let socket;
+  t.after(async () => {
+    try { await socket?.close(); await app.close(); }
+    finally { await database.close(); }
+  });
+  const send = (path, options) => call(app.url, path, options);
+  const post = (path, body, options) => send(path, { ...options, method: 'POST', body });
+  const registration = await expectStatus(post('/api/auth/register', { name: 'Pilote bonus invité',
+    email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }), 201);
+  const owner = { cookie: registration.cookies[0].split(';', 1)[0], account: registration.data.user.id };
+  const [first, second, final] = ['Bonus', 'Fixe', 'Résultats'].map((text, index) => ({
+    id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
+  }));
+  const created = await expectStatus(post('/api/boards/import', { name: 'Reprise bonus invité', objects: [first, second, final] }, owner), 201);
+  const boardId = created.data.board.id;
+  const path = `/api/boards/${boardId}`;
+  const run = randomUUID();
+  const rankingPath = '/api/audience/quiz-ranking';
+  let presentation;
+  let draftScope;
+  async function startPresentation() {
+    socket = connectBoard(app.url, boardId, owner.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
+    await socket.open;
+    ({ draftScope } = await socket.next(message => message.type === 'snapshot'));
+    socket.send({ type: 'shared-presentation-start', draftScope });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0));
+  }
+  async function select(frameId) {
+    const previous = presentation.step;
+    socket.send({ type: 'shared-presentation-frame', id: presentation.id, step: previous, draftScope, frameId });
+    ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+      && message.presentation?.frameId === frameId && message.presentation.step > previous));
+  }
+  async function restart(enabled) {
+    await socket?.close();
+    socket = undefined;
+    await app.close();
+    app = await start(enabled);
+  }
+  const quiz = (body, suffix = '') => post(`${path}/presentation-quiz${suffix}?${new URLSearchParams({
+    presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+  })}`, { id: run, ...body }, owner);
+  const activity = prompt => ({ action: 'start', id: randomUUID(), kind: 'quiz', prompt,
+    settings: { options: ['Correct', 'Incorrect'], correctOption: 1 } });
+  const bonusQuiz = activity('Question bonus');
+  const fixedQuiz = activity('Question fixe');
+  await startPresentation();
+  await expectStatus(quiz({ action: 'create', frames: [first.id, second.id], finalFrame: final.id }), 200);
+  await expectStatus(quiz({ action: 'open', activity: bonusQuiz, durationSeconds: 120, speedBonus: true }), 200);
+  const { data: issued } = await expectStatus(post(`${path}/activities/audience`, { activityId: bonusQuiz.id, lifetimeMinutes: 15 }, owner), 201);
+  const joined = await expectStatus(post(joinPath, { code: issued.code }), 200);
+  const guest = { cookie: guestCookie(joined), scope: joined.data.scope };
+  assert.equal(Object.hasOwn(joined.data.activity, 'speedBonus'), false);
+  await expectStatus(quiz({ action: 'bind', invitationId: issued.audience.id }, '/audience'), 200);
+  const linked = await expectStatus(send(roundPath, guest), 200);
+  assert.equal(linked.data.quizRankingEnabled, true);
+  assert.equal(linked.data.activity.speedBonus, true);
+  assert.equal((await expectStatus(post(rankingPath, { consent: true }, guest), 200)).data.state, 'joined');
+  const answer = (value, version) => post(roundPath, { action: 'answer', id: bonusQuiz.id, value, expectedResponseVersion: version }, guest);
+  const accepted = await expectStatus(answer(1, 0), 200);
+  assert.deepEqual(accepted.data.activity.myResponse, { version: 1, value: 1 });
+  assert.equal(accepted.data.activity.speedBonus, true);
+  for (const field of ['points', 'acceptedAt', 'participantId']) assert.equal(Object.hasOwn(accepted.data.activity, field), false);
+  const proofDb = new DatabaseSync(database.path, { readOnly: true });
+  try {
+    const proof = proofDb.prepare(`SELECT json_extract(entry.value, '$[0]') AS version, json_extract(entry.value, '$[1]') AS points
+      FROM board_presentation_quiz_guest_ballot_bundles CROSS JOIN jsonb_each(payload) AS entry
+      WHERE board_id = ? AND run_id = ? AND entry.key = ?`).get(boardId, run, bonusQuiz.id);
+    assert.equal(proof?.version, 1);
+    assert.ok(proof.points >= 500 && proof.points <= 1000);
+    assert.equal(proofDb.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_ballot_speed').get().total, 0);
+  } finally { proofDb.close(); }
+
+  await restart(false);
+  await expectStatus(send(rankingPath, guest), 404);
+  const correction = await expectStatus(answer(2, 1), 200);
+  assert.deepEqual(correction.data.activity.myResponse, { version: 2, value: 2 });
+  assert.equal(Object.hasOwn(correction.data, 'quizRankingEnabled'), false);
+  assert.equal(Object.hasOwn(correction.data.activity, 'speedBonus'), false);
+  await restart(true);
+  await startPresentation();
+  assert.deepEqual((await expectStatus(answer(2, 1), 200)).data.activity.myResponse, { version: 2, value: 2 });
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: bonusQuiz.id }, owner), 200);
+  await select(second.id);
+  await expectStatus(quiz({ action: 'open', activity: fixedQuiz }), 200);
+  await expectStatus(send(`${path}/activities/audience`, { ...owner, method: 'PUT', body: {
+    id: issued.audience.id, expectedActivityId: bonusQuiz.id, activityId: fixedQuiz.id,
+  } }), 200);
+  assert.equal((await expectStatus(send(roundPath, guest), 200)).data.activity.speedBonus, false);
+  await expectStatus(post(`${path}/activities`, { action: 'close', id: fixedQuiz.id }, owner), 200);
+  await select(final.id);
+  await expectStatus(quiz({ action: 'publish' }), 200);
+  await expectStatus(quiz({ action: 'publish' }, '/audience'), 409, 'activity_audience_ranking_bonus_proof_missing');
+  const stillPrivate = await expectStatus(send(rankingPath, guest), 200);
+  assert.equal(stillPrivate.data.state, 'joined');
+  assert.equal(Object.hasOwn(stillPrivate.data, 'entries'), false);
 });
 
 test('guest activity HTTP sessions, ballots and closed aggregate remain isolated and durable', { timeout: 18_000 }, async t => {
   const database = await temporaryDatabase();
   const start = (enabled = true) => withAudienceEnvironment({
-    MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', ...(enabled && { MONAPP_ACTIVITY_AUDIENCE: '1' }),
+    CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', ...(enabled && { CANEVIF_ACTIVITY_AUDIENCE: '1' }),
   }, () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start();
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -276,7 +624,7 @@ test('guest activity HTTP sessions, ballots and closed aggregate remain isolated
 
 test('only the owner can advance a live audience from a closed activity to the next open activity on the same board', { timeout: 12_000 }, async t => {
   const database = await temporaryDatabase();
-  const start = () => withAudienceEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1' },
+  const start = () => withAudienceEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_ACTIVITY_AUDIENCE: '1' },
     () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app;
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -394,9 +742,10 @@ test('only the owner can advance a live audience from a closed activity to the n
   assert.equal((await expectStatus(send(board, reader), 200)).data.revision, revision);
 });
 
-async function organizationAudienceFixture(t) {
+async function organizationAudienceFixture(t, { ranking = false } = {}) {
   const database = await temporaryDatabase();
-  const start = () => withAudienceEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, MONAPP_ACTIVITY_AUDIENCE: '1' },
+  const start = () => withAudienceEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_ACTIVITY_AUDIENCE: '1',
+    ...(ranking && { CANEVIF_AUDIENCE_QUIZ_RANKING: '1' }) },
     () => startServer(database.path, { secureCookies: true, staticDir: null }));
   let app = await start();
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -449,9 +798,166 @@ async function organizationAudienceFixture(t) {
     finally { db.close(); }
   }
   async function restart() { await app.close(); app = await start(); }
+  const connect = (who = owner) => connectBoard(app.url, board, who.cookie, [['presentationVeil', '1']], { Host: host, Origin: origin });
   return { database, organization, organizationPath, policy, member, board, boardPath, audiencePath, spaces, send, post, put, openRound, closeRound,
-    configure, issue, join, loginAgain, modifyFixture, restart, owner: () => owner };
+    configure, issue, join, loginAgain, modifyFixture, restart, connect, owner: () => owner };
 }
+
+const rankingPath = '/api/audience/quiz-ranking';
+
+async function publishedOrganizationRanking(f) {
+  const socket = f.connect();
+  const owner = f.owner();
+  try {
+    const { draftScope } = await socket.next(message => message.type === 'snapshot');
+    const frames = ['Manche une', 'Manche deux', 'Résultats'].map((text, index) => ({
+      id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
+    }));
+    for (const object of frames) {
+      const id = randomUUID();
+      socket.send({ type: 'op', op: { id, kind: 'create', object } });
+      await socket.next(message => message.type === 'op' && message.op.id === id);
+    }
+
+    socket.send({ type: 'shared-presentation-start', draftScope });
+    let { presentation } = await socket.next(message => message.type === 'shared-presentation' && message.presentation?.step === 0);
+    const run = randomUUID();
+    const command = (body, route = '') => expectStatus(f.post(`${f.boardPath}/presentation-quiz${route}?${new URLSearchParams({
+      presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step),
+    })}`, { id: run, ...body }, owner), 200);
+    async function select(frame) {
+      const step = presentation.step;
+      socket.send({ type: 'shared-presentation-frame', id: presentation.id, step, draftScope, frameId: frame.id });
+      ({ presentation } = await socket.next(message => message.type === 'shared-presentation'
+        && message.presentation?.frameId === frame.id && message.presentation.step > step));
+    }
+    if (presentation.frameId !== frames[0].id) await select(frames[0]);
+    await command({ action: 'create', frames: frames.slice(0, 2).map(frame => frame.id), finalFrame: frames[2].id });
+    const questions = frames.slice(0, 2).map(frame => ({
+      action: 'start', id: randomUUID(), kind: 'quiz', prompt: frame.text, settings: { options: ['Correct', 'Incorrect'], correctOption: 1 },
+    }));
+    async function answer(activity, guest) {
+      await expectStatus(f.post(roundPath, { action: 'answer', id: activity.id, value: 1, expectedResponseVersion: 0 }, guest), 200);
+    }
+    await command({ action: 'open', activity: questions[0] });
+    const { data: invitation } = await expectStatus(f.issue(questions[0].id), 201);
+    const { data: bound } = await command({ action: 'bind', invitationId: invitation.audience.id }, '/audience');
+    assert.equal(bound.state, 'bound');
+    const guest = await f.join(invitation.code);
+    assert.equal((await expectStatus(f.post(rankingPath, { consent: true }, guest), 200)).data.state, 'joined');
+    await answer(questions[0], guest);
+    await f.closeRound(questions[0].id);
+    await select(frames[1]);
+    await command({ action: 'open', activity: questions[1] });
+    await expectStatus(f.put(f.audiencePath, { id: invitation.audience.id, expectedActivityId: questions[0].id,
+      activityId: questions[1].id }, owner), 200);
+    await answer(questions[1], guest);
+    await f.closeRound(questions[1].id);
+    const { etag } = await expectStatus(f.send(roundPath, guest), 200);
+    assert.ok(etag);
+    await select(frames[2]);
+    const { data: published } = await command({ action: 'publish' }, '/audience');
+    assert.equal(published.state, 'published');
+    return { run, guest, invitation, etag, lastActivityId: questions[1].id };
+  } finally { await socket.close(); }
+}
+
+test('organization changes close a published guest quiz ranking permanently', { timeout: 35_000 }, async t => {
+  const transitions = [
+    { name: 'policy disabled then enabled', change: f => expectStatus(f.configure(false, 1), 200),
+      restore: f => expectStatus(f.configure(true, 2), 200) },
+    { name: 'sponsor logs out then signs in',
+      change: f => expectStatus(f.post('/api/auth/logout', {}, f.owner()), 200), restore: f => f.loginAgain() },
+    { name: 'classification restricted then restored',
+      async prepare(f) {
+        const path = `${f.organizationPath}/classification`;
+        const labels = [{ id: 'ouvert', name: 'Ouvert', description: 'Participation permise', color: 'teal', guidelineUrl: null, restrictReplication: false },
+          { id: 'prive', name: 'Privé', description: 'Participation restreinte', color: 'red', guidelineUrl: null, restrictReplication: true }];
+        const { data: { state } } = await expectStatus(f.put(path, { expectedVersion: 0, catalog: { labels, defaultId: 'ouvert' } }, f.owner()), 200);
+        await expectStatus(f.post(`${path}/publish`, { expectedVersion: state.version }, f.owner()), 200);
+      },
+      change: f => assignClassification(f, 'prive'),
+      restore: f => assignClassification(f, 'ouvert', 'Retour à la classification de recette') },
+    { name: 'board moved to another space and back',
+      change: f => moveBoard(f, f.spaces[1]), restore: f => moveBoard(f, f.spaces[0]) },
+    { name: 'board archived then restored',
+      change: f => expectStatus(f.post(`${f.boardPath}/archive`, {}, f.owner()), 200),
+      restore: f => expectStatus(f.post(`${f.boardPath}/restore`, {}, f.owner()), 200) },
+    { name: 'ownership transferred then returned',
+      change: f => expectStatus(f.post(`${f.boardPath}/ownership`, { userId: f.member.account }, f.owner()), 200),
+      restore: f => expectStatus(f.post(`${f.boardPath}/ownership`, { userId: f.owner().account }, f.member), 200) },
+    { name: 'synthetic SSO policy enforced then lifted after restart',
+      change: f => f.modifyFixture(db => {
+        db.exec(organizationSsoPolicySchema);
+        db.prepare(`INSERT INTO organization_sso_policies(organization_id,enforced,version,issuer,profile_fingerprint,minimum_auth_time,max_auth_age_seconds)
+          VALUES (?,1,1,'https://identity.example.test',?,?,3600)`).run(f.organization, 'a'.repeat(64), 100);
+      }),
+      async restore(f) {
+        f.modifyFixture(db => db.prepare('UPDATE organization_sso_policies SET enforced = 0, version = 2 WHERE organization_id = ?').run(f.organization));
+        await f.restart();
+      } },
+  ];
+
+  async function assignClassification(f, labelId, reason) {
+    const path = `${f.boardPath}/classification`;
+    const owner = f.owner();
+    const { data: { classification } } = await expectStatus(f.send(path, owner), 200);
+    const { data: { draftScope } } = await expectStatus(f.send(f.boardPath, owner), 200);
+    await expectStatus(f.put(path, { expectedVersion: classification.version, catalogVersion: classification.catalogVersion,
+      labelId, draftScope, ...(reason && { reason }) }, owner), 200);
+  }
+
+  async function moveBoard(f, destinationSpaceId) {
+    const path = `${f.boardPath}/space-move`;
+    const owner = f.owner();
+    const { data: { draftScope } } = await expectStatus(f.send(f.boardPath, owner), 200);
+    const input = { destinationSpaceId, draftScope };
+    const { data: { preview } } = await expectStatus(f.post(`${path}/preview`, input, owner), 200);
+    const { data } = await expectStatus(f.post(path, { ...input, previewToken: preview.token }, owner), 200);
+    assert.equal(data.board.spaceId, destinationSpaceId);
+  }
+
+  for (const transition of transitions) await t.test(transition.name, async subtest => {
+    const f = await organizationAudienceFixture(subtest, { ranking: true });
+    await expectStatus(f.configure(true, 0), 200);
+    await transition.prepare?.(f);
+    const { run, guest, invitation, etag, lastActivityId } = await publishedOrganizationRanking(f);
+    const { data } = await expectStatus(f.send(rankingPath, guest), 200);
+    assert.equal(data.state, 'published');
+    assert.equal(data.entries.length, 1);
+    assert.deepEqual({ rank: data.mine.rank, points: data.mine.points }, { rank: 1, points: 2_000 });
+
+    async function assertRetired() {
+      const denied = await expectStatus(f.send(rankingPath, guest), 401, 'activity_audience_unavailable');
+      assert.equal(Object.hasOwn(denied.data, 'entries'), false);
+      await expectStatus(f.post(rankingPath, { consent: true }, guest), 401, 'activity_audience_unavailable');
+      await expectStatus(f.send(roundPath, { ...guest, ifNoneMatch: etag }), 401, 'activity_audience_unavailable');
+      await expectStatus(f.post(joinPath, { code: invitation.code }, guest), 404, 'activity_audience_unavailable');
+    }
+
+    await transition.change(f);
+    await assertRetired();
+    await transition.restore(f);
+    await assertRetired();
+    const { data: ordinary } = await expectStatus(f.send(`${f.boardPath}/activities/${lastActivityId}`, f.owner()), 200);
+    assert.equal(ordinary.activity.results.correctCount, 1);
+    assert.equal(JSON.stringify(ordinary).includes(data.mine.pseudonym), false);
+    const later = await f.openRound('Nouvelle activité ordinaire');
+    const next = (await expectStatus(f.issue(later), 201)).data;
+    const nextGuest = await f.join(next.code);
+    const replacement = await expectStatus(f.send(rankingPath, nextGuest), 200);
+    assert.equal(replacement.data.state, 'unavailable');
+    assert.equal(Object.hasOwn(replacement.data, 'entries'), false);
+    f.modifyFixture(db => {
+      const keys = [f.board, run];
+      assert.equal(db.prepare('SELECT count(*) AS total FROM board_presentation_quiz_guest_run_uses WHERE board_id = ? AND run_id = ?').get(...keys).total, 1);
+      for (const table of ['cohorts', 'enrollments', 'scores']) {
+        assert.equal(db.prepare(`SELECT count(*) AS total FROM board_presentation_quiz_guest_${table} WHERE board_id = ? AND run_id = ?`).get(...keys).total, 0);
+      }
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    });
+  });
+});
 
 test('organization activity audience requires explicit owner policy and keeps QR guests outside the board', { timeout: 20000 }, async t => {
   const f = await organizationAudienceFixture(t);

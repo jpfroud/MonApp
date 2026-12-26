@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
+import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, selectFromSearch, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';
@@ -42,7 +43,7 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     const outside = await outsideContext.newPage();
     await Promise.all([registerByApi(page, 'Noa Carte'), registerByApi(outside, 'Malo Sans accès')]);
     await page.goto('/');
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     await dialog.getByLabel('Nom du tableau', { exact: true }).fill('Arbre de décision');
     let writes = 0;
@@ -75,9 +76,14 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     expect((await outside.request.get(`/api/boards/${board.id}`)).status()).toBe(404);
     expect(writes).toBe(1);
     await button(page, 'Options du tableau').click();
+    await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
-    expect(svg.match(/<path d="[^"]+" fill="none" stroke="#438b87" stroke-width="2\.5"/gu)).toHaveLength(3);
+    // Chaque branche a sa couleur, la même dans l’export que sur le tableau.
+    const strokes = [...svg.matchAll(/<path d="[^"]+" fill="none" stroke="(#[0-9a-f]{6})" stroke-width="2\.5"/gu)].map(([, stroke]) => stroke);
+    const styles = mindMapBranchStyles(saved.objects);
+    expect(strokes.sort()).toEqual(saved.objects.filter(object => object.mindMapParentId).map(({ id }) => styles.get(id).stroke).sort());
+    expect(strokes).toHaveLength(3);
   } finally { await outsideContext.close(); }
 });
 
@@ -92,9 +98,11 @@ test('mindmap insertion is one undoable change and the remapped nodes keep nativ
     await Promise.all([open(page, id), open(reader, id)]);
     const initial = await snapshot(reader, id);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, insertionTitle)).toHaveCount(0);
-    await button(reader, 'Fermer les options').click();
+    await reader.keyboard.press('Escape');
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, insertionTitle).click();
     const dialog = page.getByRole('dialog', { name: insertionTitle, exact: true });
     await dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(diagram);
@@ -119,7 +127,7 @@ test('mindmap insertion is one undoable change and the remapped nodes keep nativ
     expect(restored.every(object => inserted.every(original => original.id !== object.id))).toBe(true);
     expect((await snapshot(reader, id)).revision).toBe(initial.revision + 12);
 
-    await page.locator('.outline-list').getByRole('button', { name: /^Atelier/u }).click();
+    await selectFromSearch(page, /^Atelier/u, { properties: true });
     const add = button(page, 'Ajouter un enfant');
     await add.focus();
     await page.keyboard.press('Space');
