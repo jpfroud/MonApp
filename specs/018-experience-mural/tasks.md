@@ -209,6 +209,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T106 Version 1.0.1 : page figée une fois sous WebKit après « Enregistrer les cellules », cause non établie ([relevé](lots/86-depot-professionnel.md#page-figée-une-fois-sous-webkit)). Si elle revient, relever la pile et le processeur du processus WebKit
 - [ ] T107 Version 1.0.1 : l’aperçu d’un objet déplacé par une autre personne se retire 80 ms après le lâcher (`settleDelay`, `src/motions/object-motions.ts`), même si l’enregistrement n’est pas arrivé : l’objet repasse alors par sa place de départ. Attendre l’enregistrement, sauf geste annulé
 - [ ] T108 Version 1.0.1 : un texte validé pendant le mode privé, mais arrivé au serveur après sa fin, s’enregistre et se montre. Joindre à l’envoi la manche en cours, et le rendre à son auteur si elle est finie. Comprendre aussi l’échec local de `connector-cells.spec.mjs:51` ([relevé](lots/86-depot-professionnel.md#saisie-et-création-rejouées-sous-charge))
+- [x] T110 [Lot 89](lots/89-premieres-mises-a-jour.md) : avis sur les premières PR de Dependabot, `jose` 6.3.1, moins de bruit, CI continue essayée en vrai
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

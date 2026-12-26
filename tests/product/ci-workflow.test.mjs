@@ -15,8 +15,11 @@ test('la CI joue toutes les parties des parcours, sous les trois moteurs', () =>
   assert.equal(weights.split(':').filter(weight => Number(weight) > 0).length, Number(total), 'chaque partie a son poids');
 });
 
-test('les passes d’une même PR partagent une file, et aucune n’annule celle en cours', () => {
-  const [, group, cancel] = workflow.match(/^concurrency:\r?\n {2}group: (.+)\r?\n {2}cancel-in-progress: (.+)$/mu);
-  assert.equal(group, 'product-${{ github.event.pull_request.number || github.run_id }}');
+test('les passes d’une même PR partagent une file, celles de Dependabot une autre, et aucune n’annule celle en cours', () => {
+  const [, group, cancel, queue] = workflow.match(/^concurrency:\r?\n {2}group: (.+)\r?\n {2}cancel-in-progress: (.+)\r?\n {2}queue: (.+)$/mu);
+  assert.equal(group, "product-${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot' || github.event.pull_request.number || github.run_id }}");
   assert.equal(cancel, 'false');
+  // L’auteur, et non le nom de la branche : n’importe quel dépôt copié peut appeler la sienne « dependabot/ ».
+  // « single » ne garde qu’une passe en attente : dans la file commune, les autres PR de Dependabot perdraient la leur.
+  assert.equal(queue, "${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'max' || 'single' }}");
 });

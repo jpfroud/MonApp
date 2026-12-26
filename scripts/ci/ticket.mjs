@@ -57,7 +57,7 @@ export function report(list, { complete, todo, run, site = `https://github.com/$
     const open = entretien.filter(({ ouvre }) => ouvre);
     points.push(...open.map(({ composant, propose }) => `${name}:retard:${clean(composant)}:${clean(propose)}`));
     if (alertes.length || open.length) {
-      if (entretien.length) rows.push(`${rows.length ? '\n' : ''}${entretien.map(({ composant, version, propose }) => `- ${clean(composant)} : ${code(version)}, ${code(propose)} est paru`).join('\n')}`);
+      if (entretien.length) rows.push(`${rows.length ? '\n' : ''}${entretien.map(({ composant, version, propose, ecarte }) => (ecarte ? `- ${clean(composant)} : mises à jour écartées dans dependabot.yml, à réexaminer depuis le ${clean(propose)}` : `- ${clean(composant)} : ${code(version)}, ${code(propose)} est paru`)).join('\n')}`);
       parts.push(`### ${controls[name]}${reading.objet ? ` · ${clean(reading.objet)}` : ''}\n\n${rows.join('\n')}`);
     }
   }

@@ -1,6 +1,8 @@
 # Seul pilote des mises à jour (ADR 0009). GitHub ne lit ce fichier que dans la branche de référence.
 # Les alertes et les correctifs de sécurité s’activent à part : docs/operations/reglages-github.md. Ils n’attendent aucun délai.
 # Seul le groupe « correctifs » peut être fusionné sans personne ; scripts/ci/correctifs.mjs refait le tri sans se fier à ces groupes.
+# « ignore » : ce qui n’est pas à proposer, avec sa raison et une date. Passé « Réexamen », le ticket de surveillance le rappelle chaque jour.
+# Sous la forme « version-update: », une faille corrigée reste proposée.
 version: 2
 multi-ecosystem-groups:
   # La même image PostgreSQL est écrite dans Compose et dans Kubernetes : une seule PR, ou les deux installations divergent.
@@ -10,8 +12,16 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
+    # Assez pour que des PR en attente n’empêchent pas les correctifs d’arriver. La CI les prend une par une (product.yml).
     open-pull-requests-limit: 10
     cooldown: { default-days: 7, semver-patch-days: 7, semver-minor-days: 14, semver-major-days: 30 }
+    ignore:
+      # Réexamen : 2027-01-31. À prendre avec LiveKit 1.14.1, une fois T103 faite : avant, un appel coupé ne se rétablirait plus.
+      - dependency-name: livekit-client
+        update-types: ['version-update:semver-patch', 'version-update:semver-minor', 'version-update:semver-major']
+      # Réexamen : 2027-03-31. Une version presque chaque semaine, qui redessine des icônes sans rien corriger ; ses correctifs restent proposés.
+      - dependency-name: lucide-react
+        update-types: ['version-update:semver-minor']
     groups:
       # Un paquet entre dans le premier groupe qui lui convient.
       reserves:
@@ -44,9 +54,14 @@ updates:
     schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
     cooldown: { default-days: 3 }
     ignore:
-      # Changer de version majeure de Node se décide avec « engines » de package.json, pas dans une image.
+      # Réexamen : 2027-10-31. Changer de version majeure de Node se décide avec « engines » de package.json, pas dans une image.
       - dependency-name: node
         update-types: ['version-update:semver-major']
+      # Réexamen : 2027-10-31. La même image, sous le nom que lui donne Dockerfile.call-relay. Sans lui, la PR nº 7 proposait Node 26.
+      - dependency-name: library/node
+        update-types: ['version-update:semver-major']
+      # Réexamen : 2027-01-31. Le relais d’appels change avec livekit-client (T103). La surveillance lit ses failles chaque jour.
+      - dependency-name: livekit/livekit-server
   - package-ecosystem: docker
     directory: /kubernetes/base
     patterns: ['*']
