@@ -72,9 +72,14 @@ test('aucune fenêtre ouverte par une commande du tableau n’a deux ascenseurs'
     await choices.getByRole('searchbox').or(choices.getByRole('textbox')).first().fill(name);
     const command = button(choices, name);
     if (!await command.count() || await command.getAttribute('aria-disabled')) continue;
+    // Un export sans fenêtre finit par un téléchargement. Recharger la page avant l’interromprait, et Firefox abandonnerait alors le rechargement.
+    const saved = /^Exporter/u.test(name) ? page.waitForEvent('download', { timeout: 30_000 }).then(() => true, () => false) : undefined;
     await command.click();
     const windows = page.locator('dialog[open], .side-panel, .tool-panel, .facilitation-window');
-    if (!await windows.first().waitFor({ timeout: 1_500 }).then(() => true, () => false)) continue;
+    if (!await windows.first().waitFor({ timeout: 1_500 }).then(() => true, () => false)) {
+      if (saved) expect(await saved, `${name} : ni fenêtre, ni téléchargement`).toBe(true);
+      continue;
+    }
     // Le contenu arrive parfois après la fenêtre.
     await page.waitForTimeout(400);
     opened.push(name);
