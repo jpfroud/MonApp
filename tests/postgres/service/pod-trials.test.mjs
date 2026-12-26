@@ -1,5 +1,5 @@
 /**
- * Épreuves à plusieurs pods (lot 44, étape D8) : cent vingt pages écrivent, un atelier est en cours, des personnes sont retirées, et rien de confirmé
+ * Épreuves à plusieurs pods : cent vingt pages écrivent, un atelier est en cours, des personnes sont retirées, et rien de confirmé
  * ne se perd ni ne se double. Serveurs complets, processus séparés, même base. La même salle sert sur un vrai cluster : tests/kubernetes/epreuves.mjs.
  */
 import assert from 'node:assert/strict';

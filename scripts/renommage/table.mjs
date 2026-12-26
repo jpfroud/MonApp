@@ -3,7 +3,7 @@
  * arrête l’outil (renommer.mjs), qui dit où il se trouve.
  */
 
-/** Variables d’environnement connues. Une variable née depuis (lots 77 et 79) s’ajoute ici après avoir décidé de son sort. */
+/** Variables d’environnement connues. Une variable née depuis s’ajoute ici après avoir décidé de son sort. */
 export const variables = `ACTION_TIMEOUT ACTIVITY_AUDIENCE AI_BASE_URL AI_CA_FILE AI_CONCURRENT AI_CONTEXT_TOKENS AI_EXTRA_BODY AI_HEADERS_FILE AI_KEY_FILE
 AI AI_LABEL AI_MODEL AI_MODELS_FILE AI_OUTPUT_TOKENS AI_PERSONAL_BOARDS AI_PERSON_PER_HOUR AI_PLAIN_HTTP_HOSTS AI_SECRETS_DIR AI_SPACE_PER_HOUR
 AI_THINKING AI_TIMEOUT_SECONDS AI_TOTAL_PER_HOUR AI_UNSUPPORTED ALL_BROWSERS AREA_TABLE AUDIENCE_QUIZ_RANKING BOARD_CALLS BOARD_DESKS

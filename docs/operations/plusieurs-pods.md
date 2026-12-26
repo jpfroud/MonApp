@@ -1,6 +1,6 @@
 # Plusieurs pods et mises à jour sans coupure
 
-> **Un seul pod reste la règle.** Plusieurs, c’est un choix de l’exploitation : une autre surcouche, des clés communes, une base plus grande. Les épreuves sont passées sur un Kubernetes jetable, **jamais sur un vrai OpenShift ni avec de vraies personnes** : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Commencer par une recette.
+> **Un seul pod reste la règle.** Plusieurs, c’est un choix de l’exploitation : une autre surcouche, des clés communes, une base plus grande. Les épreuves sont passées sur un Kubernetes jetable, **jamais sur un vrai OpenShift ni avec de vraies personnes** : [ce qui est prouvé, et ce qui ne l’est pas](../../specs/018-experience-mural/lots/44-d8-epreuves.md). Commencer par un essai.
 
 Choisir plusieurs pods pour mettre à jour sans arrêter le service, pour continuer quand un pod tombe, ou au-delà de 750 personnes en même temps. Ne pas les choisir avec les **appels de groupe** : Canevif refuse alors de démarrer.
 
@@ -78,7 +78,7 @@ Ajouter des pods sert plus de tableaux, pas un tableau plus grand : un tableau v
 
 ### Servir plus de 11 pods
 
-Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais éprouvé avec de vrais pods au-delà de 8** ; le faire d’abord en recette.
+Aucune étape de schéma ni aucun arrêt : le schéma en admet 64. **Jamais éprouvé avec de vrais pods au-delà de 8** ; le faire d’abord sur une installation d’essai.
 
 1. Vérifier que PostgreSQL suit : processeur, disque, mémoire. Il est seul à écrire.
 2. Porter `POSTGRESQL_MAX_CONNECTIONS` à 16 par pod, pods de passage compris, plus 10. Changer ce réglage redémarre PostgreSQL.

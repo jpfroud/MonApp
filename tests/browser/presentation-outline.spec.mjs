@@ -196,7 +196,7 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await chooseOutlineAction(readerPlan, note.text, 'Lire la consigne', 'keyboard');
     await expect(reading.getByRole('heading')).toBeFocused();
     await expect(reading.locator('.presentation-outline-instruction-text')).toHaveText(text);
-    // Le texte reste du texte : seule l’adresse écrite devient un lien (lot 23), qui ne dit rien de cette page au site.
+    // Le texte reste du texte : seule l’adresse écrite devient un lien, qui ne dit rien de cette page au site.
     await expect(reading.locator('b, iframe, img')).toHaveCount(0);
     const address = reading.locator('a');
     await expect(address).toHaveCount(1);

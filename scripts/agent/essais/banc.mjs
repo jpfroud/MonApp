@@ -1,4 +1,4 @@
-// Banc d'une préversion : une ou plusieurs images servent tour à tour la même base PostgreSQL, celle de compose.yaml.
+// Banc d'une version : une ou plusieurs images servent tour à tour la même base PostgreSQL, celle de compose.yaml.
 // Comptes et données inventés. Le code de sortie est 1 si une base n'est pas relue à l'identique ou si une page a planté.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -239,3 +239,6 @@ export async function stillOpen(base, { board, token, link }) {
   const seen = await call(base, 'GET', '/api/visitors/board', { headers: { Cookie: entered.cookies.map(line => line.split(';')[0]).join('; ') } });
   return read.status === 200 && entered.status === 200 && seen.status === 200 ? '' : `jeton ${answer(read)} ; lien ${answer(entered)} ; tableau du visiteur ${answer(seen)}`;
 }
+
+/** Le nom de l’image d’une version : avant la 1.0.0, « recette- » et les sept premiers caractères du commit. */
+export const tagOf = version => (/^[0-9a-f]{7}$/u.test(version) ? `recette-${version}` : version);

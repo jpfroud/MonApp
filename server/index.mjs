@@ -505,7 +505,7 @@ export function createCanevifServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   };
   let desks, live, podRelay, podRights;
-  // Le média d’un appel de groupe et ses admissions vivent dans un seul processus (lot 44, étape D6).
+  // Le média d’un appel de groupe et ses admissions vivent dans un seul processus.
   if (podSetting && groupAdapter) throw Object.assign(new Error('CANEVIF_POD_PORT : les appels de groupe ne servent pas encore à plusieurs pods.'), { code: 'pods_refused' });
   const pods = podSetting && openPods(dbPath, podSetting, { onFailed: error => onDatabaseTaken?.(error) });
   /** Les tâches de fond communes ne tournent que sur un pod. */

@@ -1,6 +1,6 @@
 // Visiteurs avec les réglages que l’installation OpenShift donne sans rien préciser, puis coupés par ses deux réglages.
 //   eval "$(scripts/agent/tls-certs.sh)"
-//   node scripts/agent/preversion-essais/visiteur-modele.mjs <image> kubernetes/exemple <dossier des captures>   (kubectl dans le PATH)
+//   node scripts/agent/essais/visiteur-modele.mjs <image> kubernetes/exemple <dossier des captures>   (kubectl dans le PATH)
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { answer, bench, note, sticky } from './banc.mjs';

@@ -1,6 +1,6 @@
 /**
  * À charger par NODE_OPTIONS=--import : les essais, le serveur, ses fils et ses processus enfants reçoivent
- * la base PostgreSQL d’essai là où ils demandent node:sqlite, et le serveur accepte un chemin de fichier à la place d’une adresse. Sert aux essais seulement (lot 44, tranche 2).
+ * la base PostgreSQL d’essai là où ils demandent node:sqlite, et le serveur accepte un chemin de fichier à la place d’une adresse. Sert aux essais seulement.
  */
 import processes from 'node:child_process';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';

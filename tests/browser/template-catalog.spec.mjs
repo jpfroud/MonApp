@@ -105,7 +105,7 @@ test('les flèches suivent les rangées et passent d’un but au suivant', async
   await button(page, 'Modèles').click();
   await expect(choice(page, delivered[0].id)).toBeAttached();
   const focused = () => page.evaluate(() => document.activeElement?.dataset.template);
-  // Sans passer par le rôle de la fenêtre : relu depuis la page, il fait tomber le Firefox des essais (lot 63).
+  // Sans passer par le rôle de la fenêtre : relu depuis la page, il fait tomber le Firefox des essais.
   const rows = await page.evaluate(() => {
     const list = [...document.querySelectorAll('[data-template]')];
     const tops = [...new Set(list.map(element => Math.round(element.getBoundingClientRect().top)))];

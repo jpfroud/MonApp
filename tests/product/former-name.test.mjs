@@ -1,4 +1,4 @@
-/** Passage de la neuvième ou de la dixième préversion à la onzième (lot 80) : ce qu’elles ont écrit se lit encore, et rien ne s’ignore en silence. */
+/** Passage des versions `aa058e7` et `4b48470` au nouveau nom : ce qu’elles ont écrit se lit encore, et rien ne s’ignore en silence. */
 import { createVisitorLinkKey } from '../../server/visitor-link-key.mjs';
 import { audienceSessionHash } from '../../server/activity-audience.mjs';
 import { createProcessKeys } from '../../server/process-keys.mjs';

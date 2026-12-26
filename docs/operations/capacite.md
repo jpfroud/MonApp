@@ -1,6 +1,6 @@
 # Ce qu’une instance supporte
 
-Mesures du lot 43, 23 décembre 2026. **Elles ne valent pas mesure sur l’OpenShift du propriétaire** : conteneur de session, 4 processeurs Intel Xeon à 2,30 GHz, 16 Gio, Node 24.24, disque local dont `fsync` prend 0,16 ms (médiane). Le serveur, le poste de mesure et la base partagent cette machine. Aucun réseau ni routeur entre eux.
+Mesures du 23 décembre 2026. **Elles ne valent pas mesure sur l’OpenShift du propriétaire** : conteneur de session, 4 processeurs Intel Xeon à 2,30 GHz, 16 Gio, Node 24.24, disque local dont `fsync` prend 0,16 ms (médiane). Le serveur, le poste de mesure et la base partagent cette machine. Aucun réseau ni routeur entre eux.
 
 > Mesuré sur SQLite, que Canevif n’emploie plus. Sur PostgreSQL, une confirmation à 120 éditeurs prend 0,1 à 0,2 s ([détail](postgresql.md)) ; les personnes connectées en même temps sont [remesurées plus bas](#un-pod-sur-postgresql), le reste est à mesurer.
 
@@ -81,7 +81,7 @@ Tableaux différents, cinq personnes par tableau, base de 45 000 comptes, 12 s p
 
 Une instance sature vers **1 000 écritures par seconde**, toutes personnes confondues. Au profil ordinaire, elle est à l’aise à 1 000 personnes connectées ; les autres lectures attendent déjà 0,4 s à 2 000 ; elle s’effondre entre 4 000 et 6 000. Un seul fil est occupé : un deuxième processeur n’y change presque rien. Un disque plus lent abaisse ce plafond.
 
-**Au-delà de 1 000 à 2 000 personnes connectées en même temps, une seule instance ne suffit plus**, selon l’usage ordinaire supposé ici. Ce qu’il faut alors relève du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Avant de retenir un chiffre pour l’OpenShift, rejouer ces mesures sur son stockage : le temps d’écriture du disque compte autant que le processeur.
+**Au-delà de 1 000 à 2 000 personnes connectées en même temps, une seule instance ne suffit plus**, selon l’usage ordinaire supposé ici. Ce qu’il faut alors relève du [service à plusieurs pods](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Avant de retenir un chiffre pour l’OpenShift, rejouer ces mesures sur son stockage : le temps d’écriture du disque compte autant que le processeur.
 
 ## Un pod sur PostgreSQL
 

@@ -1,6 +1,6 @@
 /**
- * L’ancien nom de Canevif, au seul endroit du produit où il reste (lot 80). La onzième préversion n’écrit que « canevif » ; elle lit encore ce
- * que la neuvième et la dixième ont laissé. Chaque partie dit quand la retirer. PowerShell a le même fichier : scripts/windows/ancien-nom.ps1.
+ * L’ancien nom de Canevif, au seul endroit du produit où il reste. Depuis `17b1daa`, Canevif n’écrit que « canevif » ; elle lit encore ce
+ * que `aa058e7` et `4b48470` ont laissé. Chaque partie dit quand la retirer. PowerShell a le même fichier : scripts/windows/ancien-nom.ps1.
  * Ce fichier sert aussi au navigateur : aucun module de Node ici.
  */
 
@@ -24,16 +24,16 @@ export function prefixOf(name, text) {
   return [next(name), former(name)].find(prefix => text.startsWith(prefix));
 }
 
-/** Un jeton de connecteur donné avant la onzième sert jusqu’à son terme. À retirer quand le dernier a expiré. */
+/** Un jeton de connecteur donné avant `17b1daa` sert jusqu’à son terme. À retirer quand le dernier a expiré. */
 export const eitherName = '(?:monapp|canevif)';
 
 /** Les refus levés par la base, dits au nouveau nom. */
 export const renamedRefusal = message => message.replace(/^monapp_/u, 'canevif_');
 
-/** À retirer à la treizième, comme tout ce qui suit. Une nouvelle installation ne se pose pas à côté de l’ancienne (former-installation.mjs). */
+/** À retirer plus tard, comme tout ce qui suit. Une nouvelle installation ne se pose pas à côté de l’ancienne (former-installation.mjs). */
 export const formerServices = ['monapp', 'monapp-postgres'];
 
-/** Les réglages renommés par la onzième préversion : ignorer l’ancien nom rouvrirait en silence un accès fermé. */
+/** Les réglages renommés par `17b1daa` : ignorer l’ancien nom rouvrirait en silence un accès fermé. */
 const renamedSettings = () => `ACTIVITY_AUDIENCE AI_BASE_URL AI_CA_FILE AI_CONCURRENT AI_CONTEXT_TOKENS AI_EXTRA_BODY AI_HEADERS_FILE AI_KEY_FILE AI_LABEL
 AI_MODEL AI_MODELS_FILE AI_OUTPUT_TOKENS AI_PERSONAL_BOARDS AI_PERSON_PER_HOUR AI_PLAIN_HTTP_HOSTS AI_SECRETS_DIR AI_SPACE_PER_HOUR AI_THINKING
 AI_TIMEOUT_SECONDS AI_TOTAL_PER_HOUR AI_UNSUPPORTED AUDIENCE_QUIZ_RANKING BOARD_CALLS BOARD_DESKS BOARD_GROUP_CALLS BOARD_NOTE_API BOARD_RECORDING
@@ -57,12 +57,12 @@ export function formerSettingRefusal(environment) {
 }
 
 /**
- * Un onglet d’avant la onzième nomme son compte dans un en-tête que ce serveur ne lit plus : après un changement de compte, il agirait au nom
+ * Un onglet d’avant `17b1daa` nomme son compte dans un en-tête que ce serveur ne lit plus : après un changement de compte, il agirait au nom
  * d’un autre. Il doit se recharger.
  */
 export const isFormerPage = headers => Object.keys(headers).some(name => name.startsWith('x-monapp-'));
 
-/** Un navigateur n’ajoute pas d’en-tête à une liaison en direct : une page y donne son onglet et, depuis la onzième, son nom. Une ancienne abîmerait un tableau qu’elle ne sait pas lire. */
+/** Un navigateur n’ajoute pas d’en-tête à une liaison en direct : une page y donne son onglet et, depuis `17b1daa`, son nom. Une ancienne abîmerait un tableau qu’elle ne sait pas lire. */
 export const isFormerLivePage = search => search.has('tab') && !search.has('page');
 
 const cookiesOf = header => (header ?? '').split(';').map(part => part.trim()).filter(Boolean);

@@ -7,9 +7,9 @@ const pod = 'Deployment/canevif.spec.template.spec';
 const wanted = [
   ['Les mots de passe et le certificat se fabriquent dans le cluster', /^(?:Job|Role|RoleBinding|ServiceAccount|NetworkPolicy|ConfigMap)\/canevif-cles(?:-script)?[.]/u],
   ['Les textes montés sont rangés à part et étiquetés autrement', /^ConfigMap\/canevif-postgres(?:-sauvegarde)?[.](?:metadata[.]labels|apiVersion|kind|metadata[.]name|data[.](?:sauvegarder[.]sh|canevif[.]conf))/u],
-  ['La base ne démarre pas sur une copie inachevée du passage au nouveau nom (lot 80)', /^StatefulSet\/canevif-postgres[.]spec[.]template[.]spec[.]containers\[postgres\][.]command$/u],
-  ['PostgreSQL 16.16, corrigé : l’éditeur ne le donne que sur CentOS 10 (lot 87)', /^(?:StatefulSet|CronJob)\/canevif-postgres(?:-sauvegarde)?[.].*[.]containers\[(?:postgres|sauvegarde)\][.]image$/u],
-  ['La nouvelle image note la version de ses règles de tri (lot 87) ; le reste du texte est comparé plus bas', /^ConfigMap\/canevif-postgres[.]data[.]comptes[.]sh$/u],
+  ['La base ne démarre pas sur une copie inachevée du passage au nouveau nom', /^StatefulSet\/canevif-postgres[.]spec[.]template[.]spec[.]containers\[postgres\][.]command$/u],
+  ['PostgreSQL 16.16, corrigé : l’éditeur ne le donne que sur CentOS 10', /^(?:StatefulSet|CronJob)\/canevif-postgres(?:-sauvegarde)?[.].*[.]containers\[(?:postgres|sauvegarde)\][.]image$/u],
+  ['La nouvelle image note la version de ses règles de tri ; le reste du texte est comparé plus bas', /^ConfigMap\/canevif-postgres[.]data[.]comptes[.]sh$/u],
   ['Une sauvegarde demandée à la main porte l’étiquette du service', /^CronJob\/canevif-postgres-sauvegarde[.]spec[.]jobTemplate[.]metadata[.]labels/u],
   ['Un nom par contenu remplace l’empreinte écrite sur le pod', /^StatefulSet\/canevif-postgres.*annotations[.]canevif\/reglages$/u],
   ['Un volume déjà au bon groupe n’est pas relu à chaque démarrage', new RegExp(`^${pod}[.]securityContext[.]fsGroupChangePolicy$`, 'u')],

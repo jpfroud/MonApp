@@ -38,7 +38,7 @@ if (program === 'docker') {
   else if (place === 'canevif-pods' || name === 'canevif-pods' || verb === 'apply' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) several(rest);
   else single(rest);
 }
-/** Réglages et Secrets de l’espace, tels qu’un vrai cluster les garde : ce que chaque version pose, ce qui est cité, ce qui s’efface (lot 84). */
+/** Réglages et Secrets de l’espace, tels qu’un vrai cluster les garde : ce que chaque version pose, ce qui est cité, ce qui s’efface. */
 function remains(place, rest) {
   const [verb, kind, name] = rest;
   const file = verb === 'apply' && kind === '-k' ? readFileSync(join(name, 'kustomization.yaml'), 'utf8') : '';
@@ -78,6 +78,7 @@ function remains(place, rest) {
     return false;
   }
   if (verb === 'delete' && kind === 'pod' && name === '-l') return true;
+  if (verb === 'logs' && kind === 'controle-processeur') { say(cluster.processeur || 'rien'); return true; }
   // Ce que -EffacerAncienNom lit de la base en service, puis des anciens volumes.
   const line = rest.join(' ');
   if (verb === 'exec' && line.includes('pg_controldata')) { say(`copie=${there.nee ?? 1800000100}\nDatabase system identifier:           7723521651232981024`); return true; }
@@ -102,8 +103,9 @@ function renamed(place, rest) {
   const running = there.bases ??= [];
   if (verb === 'get' && kind === 'pod') {
     if (name.startsWith('copie-')) say({ status: { phase: cluster.copieRatee || cluster.arretSale && name === `copie-${cluster.formerName}-postgres` ? 'Failed' : 'Succeeded' } });
+    else if (name === 'controle-processeur') say({ status: { phase: cluster.processeur ? 'Failed' : 'Succeeded' } });
     else if (name.startsWith('controle-')) say({ status: { phase: cluster.incomplet === name.slice('controle-'.length) ? 'Failed' : 'Succeeded' } });
-    else say(running.includes(name.replace(/-0$/u, '')) && { metadata: { name } });
+    else say(running.includes(name.replace(/-0$/u, '')) && { metadata: { name }, spec: { nodeName: 'noeud-de-la-base' } });
     return true;
   }
   // Le compteur d’écritures de chaque base, qui suit ses données d’un volume à l’autre.
@@ -125,6 +127,7 @@ function renamed(place, rest) {
   if (kind === '-f') {
     const object = JSON.parse(readFileSync(name, 'utf8'));
     if (object.kind === 'PersistentVolumeClaim') there.volumes.push(object.metadata.name);
+    else if (object.metadata.name === 'controle-processeur') { there.noeud = object.spec.nodeName ?? ''; }
     else {
       const [from, to] = object.spec.volumes.map(volume => volume.persistentVolumeClaim.claimName);
       if (!to) return true; // Lecture seule : le contrôle d’un volume.
@@ -149,7 +152,7 @@ function renamed(place, rest) {
   save(); // Posée, même si le cluster refuse ensuite l’application.
   return false;
 }
-function containers(name, version) { return { template: { spec: { securityContext: {}, containers: [{ name, image: `canevif:recette-${version}` }] } } }; }
+function containers(name, version) { return { template: { spec: { securityContext: {}, containers: [{ name, image: `canevif:${/^[0-9a-f]{7}$/u.test(version) ? 'recette-' : ''}${version}` }] } } }; }
 function several([verb, kind, name, ...more]) {
   const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
   const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`canevif-${group.version}-${group.rang += 1}`); };
@@ -162,7 +165,7 @@ function several([verb, kind, name, ...more]) {
     if (more[0] === '-l') { if (cluster.schemaRate) group.rate = true; else group.schema = true; }
     else {
       if (!group.schema) fail('pods posés avant leur schéma');
-      Object.assign(group, { famille: cluster.famille, version: /newTag: recette-(\w+)/u.exec(text)[1], port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), noms: [], attendre: 1 });
+      Object.assign(group, { famille: cluster.famille, version: /newTag: (?:recette-)?([\w.]+)/u.exec(text)[1], port: Number(/https:\/\/localhost:(\d+)/u.exec(text)[1]), noms: [], attendre: 1 });
       fresh();
     }
   } else if (verb === 'delete' && kind === 'job') Object.assign(group, name === 'canevif-cles' ? { schema: false, rate: false } : {});

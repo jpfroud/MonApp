@@ -10,7 +10,7 @@ const gate = 'server/database.mjs';
 
 /** Ce code s’exécute dans une autre image, publiée avant la porte ou abîmée exprès : il ne peut pas l’importer. */
 const elsewhere = new Map([
-  ['scripts/agent/preversion-essais/retour-general.mjs', ['le module SQLite']],
+  ['scripts/agent/essais/retour-general.mjs', ['le module SQLite']],
 ]);
 
 /** Le traducteur lit le mot « begin » des déclencheurs ; il ne reçoit aucune connexion et n’exécute rien. */
@@ -68,7 +68,7 @@ test('the gate check recognizes each way around it', () => {
   ]) assert.ok(bypassesIn(source).length, source);
   for (const source of [
     'CREATE TRIGGER t AFTER INSERT ON a\n    BEGIN ${dirty} END;', "db.exec('ROLLBACK TO queued_write')", "db.exec('SAVEPOINT queued_write')",
-    '// retenu jusqu’au COMMIT.', 'process.env.PREVERSION_COMMIT',
+    '// retenu jusqu’au COMMIT.', 'process.env.VERSION_COMMIT',
   ]) assert.deepEqual(bypassesIn(source), [], source);
 });
 

@@ -1,4 +1,4 @@
-/** scripts/passage-ancien-nom.sh effacer : ce qui part, et tout ce qui l’empêche (lot 84). Le cluster est imité par un kubectl qui note ses ordres. */
+/** scripts/passage-ancien-nom.sh effacer : ce qui part, et tout ce qui l’empêche. Le cluster est imité par un kubectl qui note ses ordres. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

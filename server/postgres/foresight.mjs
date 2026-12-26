@@ -1,5 +1,5 @@
 /**
- * Prévoit les lectures d’une méthode du stockage, pour qu’elles partent ensemble (lot 44, étape A).
+ * Prévoit les lectures d’une méthode du stockage, pour qu’elles partent ensemble.
  *
  * Chaque appel laisse un plan : la requête, et d’où vient chacune de ses valeurs — un argument de la méthode (« 2.objectId »),
  * un champ de chaque élément d’une liste, ou une colonne d’une lecture précédente. L’appel suivant remplit ce plan avec ses propres valeurs.

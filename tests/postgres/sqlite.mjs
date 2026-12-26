@@ -1,5 +1,5 @@
 /**
- * DatabaseSync au-dessus de PostgreSQL, pour jouer la suite du produit sans toucher ni au serveur ni aux essais (lot 44, tranche 2).
+ * DatabaseSync au-dessus de PostgreSQL, pour jouer la suite du produit sans toucher ni au serveur ni aux essais.
  *
  * Les requêtes, les transactions et leur groupement sont ceux du service (server/postgres/connection.mjs). Le pont ajoute ce que les essais
  * demandent en plus : créer, copier et migrer des bases, changer le schéma, régler l’horloge. L’« ombre » est ici propre à chaque base :

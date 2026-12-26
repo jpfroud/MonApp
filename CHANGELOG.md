@@ -2,7 +2,7 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.0 · pas encore publiée
+## 1.0.0 · 26 décembre 2026
 
 Première version numérotée.
 
@@ -17,9 +17,10 @@ Première version numérotée.
 
 ### Exploiter
 
-- Installation par Docker Compose, par deux scripts Windows, ou par Kustomize sur Kubernetes et OpenShift.
+- **Une seule ligne à coller sous Windows**, pour installer ou mettre à jour, avec Docker ou Kubernetes. Sinon, Docker Compose, ou Kustomize sur Kubernetes et OpenShift.
+- **`-MettreAJour` suit les versions numérotées**, publiées et contrôlées. Celui d’une version d’avant ne voit pas la 1.0.0 : prendre la ligne à coller.
 - PostgreSQL 16.16 est la seule base. Un ou plusieurs pods.
-- **Un processeur x86-64-v3, avec AVX2, est nécessaire** : [comment le vérifier avant de mettre à jour](docs/operations/postgresql.md#processeur-nécessaire).
+- **Un processeur x86-64-v3, avec AVX2, est nécessaire** : les scripts Windows le vérifient avant d’arrêter la version en place. [Le vérifier ailleurs](docs/operations/postgresql.md#processeur-nécessaire).
 - Node.js 24.24.0.
 - Une mise à jour retire seule les restes de l’ancien nom. `-EffacerAncienNom` efface aussi, sur demande, les anciens volumes.
 - Arrêt mesuré pour la mise à jour de PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods.
@@ -30,4 +31,4 @@ Première version numérotée.
 
 - Canevif est placé dans le domaine public, par The Unlicense.
 
-Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les publications d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/MonApp/releases).
+Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/MonApp/releases).

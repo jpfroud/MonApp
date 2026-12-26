@@ -39,7 +39,7 @@ const { values } = parseArgs({ options: {
   'prepare-only': { type: 'boolean', default: false },
   /** Pods qui servent ce tableau pendant la charge, les personnes réparties entre eux ; le premier le tient. CANEVIF_KEYS donne leurs clés communes. */
   pods: { type: 'string', default: '1' },
-  output: { type: 'string', default: '.local/recette-charge.json' },
+  output: { type: 'string', default: '.local/essai-charge.json' },
 } });
 
 function integer(value, min, max, label) {
@@ -92,9 +92,9 @@ async function isolatedServer(path, podEnv) {
 async function createFixture(url, dbPath) {
   // The synchronous SQLite seed can outlast the HTTP connection's idle lifetime.
   const setupHeaders = { Connection: 'close' };
-  const owner = await account(url, 'Responsable de la recette', { headers: setupHeaders });
+  const owner = await account(url, 'Responsable de l’essai', { headers: setupHeaders });
   const response = await request(url, '/api/boards', {
-    cookie: owner.cookie, method: 'POST', headers: setupHeaders, body: { name: 'Recette collaborative' },
+    cookie: owner.cookie, method: 'POST', headers: setupHeaders, body: { name: 'Essai collaboratif' },
   });
   const boardId = response.data.board.id;
   const path = `/api/boards/${boardId}`;
@@ -118,7 +118,7 @@ async function createFixture(url, dbPath) {
     service = await isolatedServer(dbPath);
     url = service.url;
   }
-  console.log(`${objects} objets persistés. Création des ${clients} comptes de recette.`);
+  console.log(`${objects} objets persistés. Création des ${clients} comptes d’essai.`);
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, index) => account(url, `Éditeur ${batch + index + 1}`)));
@@ -416,7 +416,7 @@ async function play() {
     assert.equal(version.objectCount, objects);
     assert.ok(version.revision > objects && version.revision < before.data.revision, 'La version doit capturer une révision intermédiaire.');
     const restored = await request(service.url, `${path}/versions/${version.id}`, {
-      cookie: owner.cookie, method: 'POST', body: { name: 'Restauration de recette' },
+      cookie: owner.cookie, method: 'POST', body: { name: 'Restauration d’essai' },
     });
     assert.equal(restored.status, 201);
     const copy = await request(service.url, `/api/boards/${restored.data.board.id}`, { cookie: owner.cookie });

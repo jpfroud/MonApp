@@ -1,5 +1,5 @@
-// Ce qui reste de l’ancien nom après le passage, sur un vrai cluster jetable (lot 84). Échoue si un objet non prévu le porte encore.
-//   KUBECONFIG=… node scripts/agent/preversion-essais/reste-ancien-nom.mjs <dossier> <dossier de la dixième> [un | pods] [<dossier de la onzième>]
+// Ce qui reste de l’ancien nom après le passage, sur un vrai cluster jetable. Échoue si un objet non prévu le porte encore.
+//   KUBECONFIG=… node scripts/agent/essais/reste-ancien-nom.mjs <dossier> <dossier de la dixième> [un | pods] [<dossier de la onzième>]
 // Même préparation que script-kubernetes.mjs. Avec la onzième : l’installation y passe d’abord, comme celle qui l’a déjà, puis reçoit la version à juger.
 // SCRIPT=linux : le passage, le retour et l’effacement se font par passage-ancien-nom.sh, comme sur un cluster d’organisation.
 // Ensuite : retour et reprise, effacement refusé, effacement accepté, plus aucun objet à l’ancien nom, données intactes. Rien de Windows.
@@ -108,7 +108,7 @@ kind: Kustomization
 namespace: ${space}
 resources: [../nouvelle/kubernetes/overlays/docker-desktop${several ? '-plusieurs-pods' : ''}]
 components: [../nouvelle/kubernetes/components/adresse]
-images: [{ name: canevif, newName: canevif, newTag: recette-${/recette-(\w+)'/u.exec(readFileSync(join(current, 'canevif.ps1'), 'utf8'))[1]} }]
+images: [{ name: canevif, newName: canevif, newTag: ${/'canevif:([\w.-]+)'/u.exec(readFileSync(join(current, 'canevif.ps1'), 'utf8'))[1]} }]
 configMapGenerator:
   - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://localhost:${port}'] }
 patches:

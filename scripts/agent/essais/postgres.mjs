@@ -1,5 +1,5 @@
 // L'image sur un vrai PostgreSQL, avec les fichiers Compose du paquet : base vide, puis séance à deux.
-//   node scripts/agent/preversion-essais/postgres.mjs <image> <dossier de compose.yaml> <dossier des captures>
+//   node scripts/agent/essais/postgres.mjs <image> <dossier de compose.yaml> <dossier des captures>
 // scripts/check-compose-postgres.sh couvre la liaison chiffrée, le second service refusé, la coupure et la sauvegarde.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +22,7 @@ try {
   check('PostgreSQL, base vide : prêt', await ready());
   note('moteur', sql('SHOW server_version'));
   for (const widths of [['1440', '390'], ['390', '1440']]) {
-    const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/agent/preversion-essais/deux-langues.mjs', image, `${out}/${widths[0]}`, ...widths], { encoding: 'utf8', env: { ...env, CANEVIF_ADRESSE: base } });
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/agent/essais/deux-langues.mjs', image, `${out}/${widths[0]}`, ...widths], { encoding: 'utf8', env: { ...env, CANEVIF_ADRESSE: base } });
     check(`séance à deux, ${widths.join(' et ')} px`, status === 0, stdout + stderr);
   }
   check('les tableaux sont dans PostgreSQL', Number(sql('SELECT count(*) FROM boards')) >= 2);

@@ -52,7 +52,7 @@ for (const browsers of arms) {
 
 const summary = {
   build, clients: 120, objects: 5000, seconds, executionOrder: arms,
-  caveat: 'Les deux scénarios utilisent le même poste et le même build, dans deux exécutions successives. La comparaison ne représente pas une recette distribuée.',
+  caveat: 'Les deux scénarios utilisent le même poste et le même build, dans deux exécutions successives. La comparaison ne représente pas un essai distribué.',
   results,
 };
 const reportPath = join(output, 'comparaison.json');

@@ -265,7 +265,7 @@ PostgreSQL 16.16 vient de CentOS 10, qui demande un processeur **x86-64-v3** : I
 oc exec canevif-postgres-0 -- bash -c 'for f in avx2 bmi1 bmi2 f16c fma abm movbe; do grep -qw $f /proc/cpuinfo || echo "manque : $f"; done; echo vérifié'
 ```
 
-Si quelque chose manque, garder la version en place, ou placer la base sur un autre nœud. Avec Docker, la mise à jour s’arrête d’elle-même et le dit : relancer la version d’avant, les données n’ont pas changé.
+Si quelque chose manque, garder la version en place, ou placer la base sur un autre nœud. Sous Windows, `canevif.ps1` et `canevif-kubernetes.ps1` le vérifient avant d’arrêter la version en place, et le disent.
 
 ## Quand quelque chose ne va pas
 
@@ -282,7 +282,7 @@ Si quelque chose manque, garder la version en place, ou placer la base sur un au
 - **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
 - **Changer un mot de passe** : modifier le Secret, redémarrer `canevif-postgres`, puis `canevif`.
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
-- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/`, `compose.yaml` et `scripts/passage-ancien-nom.sh` ; un essai vérifie qu’elles restent égales. La surveillance quotidienne signale une image plus récente. Avant de la livrer, jouer `scripts/agent/preversion-essais/changement-postgres.mjs`, qui compare chaque table et relit chaque index. Une version majeure demande une sauvegarde puis une restauration.
+- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/`, `compose.yaml` et `scripts/passage-ancien-nom.sh` ; un essai vérifie qu’elles restent égales. La surveillance quotidienne signale une image plus récente. Avant de la livrer, jouer `scripts/agent/essais/changement-postgres.mjs`, qui compare chaque table et relit chaque index. Une version majeure demande une sauvegarde puis une restauration.
 - **Copie interne des images** : depuis la 16.16, le nom est `quay.io/sclorg/postgresql-16-c10s`. Une surcouche qui remplace `postgresql-16-c9s` sous `images` ne remplace plus rien : y changer le nom.
 
 ## Changer le schéma

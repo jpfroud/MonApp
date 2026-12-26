@@ -26,7 +26,7 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votre accord sur ce qui lui est envoyé.
 
 - **Recherche d’images et de GIF sur le web.** Aujourd’hui, on dépose ou on colle les siens.
-- **IA** : livrée, absente tant qu’aucun serveur n’est branché. Idées, résumés, cartes, compte rendu. Le texte choisi, ou celui de tout le tableau, part vers le serveur que vous réglez. [Brancher une IA](../operations/ia-installation.md), ou [l’essayer sur un PC](../operations/guide-preversion.md#avec-une-ia-compatible-openai).
+- **IA** : livrée, absente tant qu’aucun serveur n’est branché. Idées, résumés, cartes, compte rendu. Le texte choisi, ou celui de tout le tableau, part vers le serveur que vous réglez. [Brancher une IA](../operations/ia-installation.md), ou [l’essayer sur un PC](../operations/installation.md#avec-une-ia-compatible-openai).
 - **Courriels** : invitations et rappels. Aujourd’hui, on envoie soi-même le lien.
 - **Aperçu des liens et des documents Word, Excel, PowerPoint.** Le serveur devrait lire des sites extérieurs ou installer un convertisseur.
 - **Intégrations** (messageries, suivi de tâches, fichiers en ligne) : mises de côté, comme vous l’avez demandé.

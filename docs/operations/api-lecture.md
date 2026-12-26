@@ -29,7 +29,7 @@ Les droits, la classification, l’expiration et le retrait du jeton sont revér
 
 ## Reprendre la lecture de l’audit d’une organisation
 
-Le candidat R4 propose `GET /api/organizations/{orgId}/audit/changes`. Les essais locaux couvrent le rejeu, la rétention, les droits et la reprise depuis T269. [Recette du journal](../interne/journal-des-essais.md#reprise-de-la-lecture-du-journal)
+Le candidat R4 propose `GET /api/organizations/{orgId}/audit/changes`. Les essais locaux couvrent le rejeu, la rétention, les droits et la reprise depuis T269. [Vérification du journal](../interne/journal-des-essais.md#reprise-de-la-lecture-du-journal)
 
 Utilisez une session de propriétaire active, son en-tête unique `X-Canevif-Account` égal à l’identifiant du compte connecté et, lorsque l’organisation l’exige, une preuve SSO fraîche. Le service vérifie ces droits à chaque ouverture et chaque page. Les réponses privées portent `Cache-Control: no-store`.
 

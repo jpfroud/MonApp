@@ -1,6 +1,6 @@
 // Lien visiteur sous connexion obligatoire, de bout en bout, avec la vraie image et les commandes du guide.
 //   eval "$(scripts/agent/tls-certs.sh)"
-//   node scripts/agent/preversion-essais/visiteur-sso.mjs <image> <dossier des captures>
+//   node scripts/agent/essais/visiteur-sso.mjs <image> <dossier des captures>
 // Seul le fournisseur d'identité est imité ; il connecte toute personne qui passe par lui.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

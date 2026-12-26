@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Passe une installation de la neuvième ou de la dixième préversion aux ressources nommées « canevif » (lot 80), et sait revenir.
+# Passe une installation de la version `aa058e7` ou `4b48470` aux ressources nommées « canevif », et sait revenir.
 #   KUBECTL=oc scripts/passage-ancien-nom.sh verifier <surcouche>        ne change rien ; dit ce qui empêche, et la durée probable
 #   KUBECTL=oc scripts/passage-ancien-nom.sh passer   <surcouche>        une seule coupure, mesurée
 #   KUBECTL=oc scripts/passage-ancien-nom.sh revenir  [--donnees-du-passage]
@@ -8,7 +8,7 @@
 # <surcouche> : le dossier kustomize de l’exploitation, déjà passé aux nouveaux noms. Demande jq ; les commandes suivent CONTEXTE s’il est donné.
 # Sauf « effacer », l’ancienne installation reste entière : volumes lus seulement, jamais effacés. Aucun secret n’est affiché ni passé en argument.
 # Interrompu, même brutalement : « revenir » remet l’ancienne version en service depuis n’importe quelle étape.
-# Version de retrait : treizième préversion.
+# À retirer quand plus aucune installation ne porte l’ancien nom.
 set -euo pipefail
 
 dire() { printf '%s\n' "$*"; }
@@ -60,7 +60,7 @@ passage_docker() {
   [ -n "$ancien" ] || arreter "aucun ancien service Canevif dans le projet Compose « $projet »."
   case $action in
     verifier | passer)
-      compose config --services | grep -qx canevif || arreter 'ces fichiers Compose ne sont pas ceux de la onzième préversion.'
+      compose config --services | grep -qx canevif || arreter 'ces fichiers Compose ne sont pas ceux d’une version au nouveau nom.'
       for nom in data cles; do
         docker volume inspect "${projet}_monapp-$nom" > /dev/null 2>&1 || arreter "volume ${projet}_monapp-$nom introuvable."
         # « docker compose up » lancé sans passage est refusé, mais laisse des volumes vides : ceux-là conviennent.
@@ -134,7 +134,7 @@ effacer_docker() {
 }
 compte_du_jour="SELECT (SELECT count(*) FROM users) || ' compte(s), ' || (SELECT count(*) FROM boards) || ' tableau(x)'"
 accord_effacer() {
-  dire 'À LIRE : aucune copie n’en est gardée, et revenir à la dixième préversion ne sera plus possible. Ce qui n’a été écrit que dans l’ancienne version disparaît aussi.'
+  dire 'À LIRE : aucune copie n’en est gardée, et revenir à une version d’avant le changement de nom ne sera plus possible. Ce qui n’a été écrit que dans l’ancienne version disparaît aussi.'
   local reponse=''; read -r -p 'Taper EFFACER pour continuer : ' reponse || true; [ "$reponse" = EFFACER ] || arreter 'rien n’a été effacé.'
 }
 
@@ -225,7 +225,7 @@ verifier() {
     case $(etat etape) in copie | ouverture | demarrage | rendu | reprise) arreter 'un passage a été interrompu ici : lancer d’abord « revenir », qui remet l’ancienne version en service.' ;; esac
   fi
   a deployment monapp || arreter "aucune ancienne installation dans « $espace »."
-  [ "$(jq '[.[] | select(.kind == "Deployment" and .metadata.name == "canevif")] | length' <<< "$objets")" = 1 ] || arreter 'cette surcouche n’est pas celle de la onzième préversion.'
+  [ "$(jq '[.[] | select(.kind == "Deployment" and .metadata.name == "canevif")] | length' <<< "$objets")" = 1 ] || arreter 'cette surcouche n’est pas celle d’une version au nouveau nom, `17b1daa` ou plus récente.'
   ! a deployment canevif || arreter 'une installation au nouveau nom existe déjà ici.'
   [ "$(taille_de deployment monapp)" -ge 1 ] || arreter 'l’ancienne application est à zéro pod : la remettre en service d’abord.'
   for ligne in 'create persistentvolumeclaims' 'create jobs' 'create networkpolicies' 'create secrets' 'create configmaps' 'delete services' 'delete deployments' 'delete horizontalpodautoscalers' 'delete statefulsets' 'patch cronjobs' 'delete cronjobs' 'delete ingresses' 'create deployments' 'create statefulsets' 'create services' 'create pods --subresource=exec' 'patch deployments --subresource=scale' 'patch statefulsets --subresource=scale'; do

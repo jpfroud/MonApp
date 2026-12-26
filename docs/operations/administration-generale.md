@@ -20,7 +20,7 @@ node server/manage-accounts.mjs administrator --email <adresse> --add
 
 Elle trouve « Administration générale » en bas de la colonne de gauche de l’accueil, dans le menu de son compte et dans celui des espaces, après avoir rechargé la page. « Administration de l’espace », juste à côté, ne règle que l’espace ouvert. Dix personnes au plus. Si un espace impose la connexion de l’organisation, il faut aussi s’être connecté par elle : la commande le signale.
 
-Sur un PC Windows, `canevif.ps1` du paquet d’essai installe ce contrat et demande qui désigner : voir le [guide](guide-preversion.md#essayer-sur-un-pc-windows-avec-docker).
+Sur un PC Windows, `canevif.ps1` installe ce contrat et demande qui désigner : voir le [guide](installation.md#windows-avec-docker).
 
 ## Commandes de l’exploitation
 
@@ -70,4 +70,4 @@ Sous une image antérieure, pour lever une suspension, lancer `--reactivate` ave
 
 - « Dernière connexion » est celle de la plus récente session encore ouverte : Canevif ne garde pas les sessions fermées.
 - Une personne désignée peut suspendre un propriétaire puis, sept jours après, confier l’espace à quelqu’un avec qui elle s’entend. Les deux gestes sont au journal ; rien ne l’empêche.
-- Une migration de base de données (lot 44) devra reprendre ces tables et leurs déclencheurs.
+- Une migration de base de données devra reprendre ces tables et leurs déclencheurs.

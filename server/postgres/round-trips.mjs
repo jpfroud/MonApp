@@ -1,5 +1,5 @@
 /**
- * Moins d’allers-retours vers la base, sans changer une requête ni l’ordre des écritures (lot 44, étape A).
+ * Moins d’allers-retours vers la base, sans changer une requête ni l’ordre des écritures.
  *
  * Dans une transaction :
  * — BEGIN et les écritures attendent, puis partent avec la première lecture ou avec COMMIT ;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Canevif sur PostgreSQL derrière HTTPS, visiteurs et administration générale compris : scripts/agent/preversion-essais/https-postgres.sh <image>
+# Canevif sur PostgreSQL derrière HTTPS, visiteurs et administration générale compris : scripts/agent/essais/https-postgres.sh <image>
 # Les mêmes promesses que canevif.ps1, avec Compose. Tout est synthétique et disparaît à la fin.
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"

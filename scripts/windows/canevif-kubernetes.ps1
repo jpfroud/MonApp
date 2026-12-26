@@ -1,15 +1,15 @@
 ﻿<#
-Canevif @COURT@ sur le Kubernetes de Docker Desktop. Une seconde façon de l'essayer, à côté de canevif.ps1 : ses données sont à part,
+Canevif @NUMERO@ sur le Kubernetes de Docker Desktop. Une seconde façon de l'essayer, à côté de canevif.ps1 : ses données sont à part,
 et rien de l'installation faite par canevif.ps1 n'est lu ni touché. Depuis le dossier du ZIP :
 
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1               installer, ou mettre à jour depuis ce dossier
-  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour  télécharger la dernière préversion publiée, et l'installer
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -MettreAJour  télécharger la dernière version publiée, et l'installer
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Port 8444    sur un autre port, si 8443 est pris
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr   confier l'administration générale à ce compte
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Retour       revenir à la version d'avant, et inversement
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Desinstaller retirer Canevif du cluster en gardant ses données
-  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom   effacer les volumes d'avant la onzième préversion, après accord :
-                                                                                       plus de retour à la dixième
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom   effacer les volumes laissés par l'ancien nom de l'application, après accord :
+                                                                                       plus de retour aux versions qui le portaient
 
 Plusieurs pods, pour voir Canevif continuer quand l'un d'eux tombe. Encore une installation à part, avec ses propres données. Chaque commande
 ci-dessus la concerne si l'on y ajoute -PlusieursPods :
@@ -48,12 +48,14 @@ if ($MettreAJour) {
 }
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
-$version = '@COURT@'
+$version = '@NUMERO@'
 $commit = '@COMMIT@'
-$image = "canevif:recette-$version"
+# Le nom de l'image d'une version. Avant la 1.0.0 : « recette- » et les sept premiers caractères du commit. Un retour en a encore besoin.
+function Etiquette-De([string]$une) { if ($une -cmatch '^[0-9a-f]{7}$') { return "recette-$une" } else { return $une } }
+$image = "canevif:$(Etiquette-De $version)"
 $archive = 'canevif-linux-amd64.tar'
 $espace = if ($PlusieursPods) { 'canevif-pods' } else { 'canevif' }
-# Le début du nom des objets d'une installation. Avant la onzième préversion : $ancienNom.
+# Le début du nom des objets d'une installation. Avant le changement de nom : $ancienNom.
 $nouveauNom = 'canevif'
 $option = if ($PlusieursPods) { ' -PlusieursPods' } else { '' }
 # Le dossier du ZIP peut partir : ce qui sert au retour est gardé ici.
@@ -173,12 +175,12 @@ function Version-De([string]$nom) { return $nom -replace '-\d+$', '' }
 function Ecrire-Installation([string]$nom, [int]$port, [string]$quittee) {
   $surcouche = 'docker-desktop'
   $pieces = '../kubernetes/components/adresse'
-  $images = "{ name: canevif, newName: canevif, newTag: recette-$(Version-De $nom) }"
+  $images = "{ name: canevif, newName: canevif, newTag: $(Etiquette-De (Version-De $nom)) }"
   if ($PlusieursPods) {
     $surcouche = 'docker-desktop-plusieurs-pods'
     if ($quittee -and (Version-De $quittee) -ne (Version-De $nom) -and (Famille-De $quittee) -eq $nouveauNom) {
       $pieces = "../kubernetes/components/version-precedente, $pieces"
-      $images += ", { name: canevif-precedent, newName: canevif, newTag: recette-$(Version-De $quittee) }"
+      $images += ", { name: canevif-precedent, newName: canevif, newTag: $(Etiquette-De (Version-De $quittee)) }"
     }
   }
   Ecrire-Fichier (Join-Path (Dossier-De $nom) 'kustomization.yaml') @"
@@ -325,6 +327,41 @@ function Jouer-Sur-Volumes([string]$nom, $pod, [string]$outil, [string]$commande
   # Un échec garde son pod, pour qui veut le lire ; l'essai suivant l'efface.
   if ($phase -eq 'Succeeded') { Kube @('-n', $espace, 'delete', 'pod', $nom, '--wait=true') | Out-Null }
   return @{ phase = $phase; journal = $journal }
+}
+# La nouvelle image de PostgreSQL demande un processeur x86-64-v3 : elle seule sait s'il convient. Un pod court la lance, sur le nœud de la base,
+# avant tout arrêt. Son téléchargement se fait donc aussi pendant que la version en place sert.
+function Verifier-Processeur([string]$nom) {
+  if (-not (Kube-Objet @('get', 'namespace', $espace))) { Kube @('create', 'namespace', $espace) | Out-Null }
+  $prevus = @((Kube @('apply', '-k', (Dossier-De $nom), '--dry-run=client', '-o', 'json') | ConvertFrom-Json).items)
+  $pod = @($prevus | Where-Object { $_.kind -eq 'StatefulSet' })[0].spec.template.spec
+  $spec = @{ restartPolicy = 'Never'; automountServiceAccountToken = $false; enableServiceLinks = $false; securityContext = $pod.securityContext
+    containers = @(@{ name = 'controle'; image = $pod.containers[0].image; command = @('true')
+        securityContext = @{ allowPrivilegeEscalation = $false; readOnlyRootFilesystem = $true; capabilities = @{ drop = @('ALL') } } }) }
+  $base = Kube-Objet @('-n', $espace, 'get', 'pod', "$(Famille-En-Place)-postgres-0")
+  $noeud = Champ (Champ $base 'spec') 'nodeName'
+  if ($noeud) { $spec.nodeName = $noeud }
+  $essai = 'controle-processeur'
+  Kube @('-n', $espace, 'delete', 'pod', $essai, '--ignore-not-found', '--wait=true') | Out-Null
+  Kube-Poser @{ apiVersion = 'v1'; kind = 'Pod'; metadata = @{ name = $essai; labels = @{ 'app.kubernetes.io/name' = 'canevif-copie' } }; spec = $spec }
+  $fin = (Get-Date).AddMinutes(15)
+  $bloquee = $null
+  $raison = ''
+  while ($true) {
+    $statut = Champ (Kube-Objet @('-n', $espace, 'get', 'pod', $essai)) 'status'
+    $phase = "$(Champ $statut 'phase')"
+    if (@('Succeeded', 'Failed') -contains $phase) { break }
+    $raison = ''
+    foreach ($conteneur in @(Champ $statut 'containerStatuses')) { $raison = "$(Champ (Champ (Champ $conteneur 'state') 'waiting') 'reason')" }
+    # Une image introuvable se retente seule un moment ; au-delà, attendre ne sert plus.
+    if (@('ErrImagePull', 'ImagePullBackOff') -notcontains $raison) { $bloquee = $null } elseif (-not $bloquee) { $bloquee = Get-Date }
+    if ((Get-Date) -gt $fin -or ($bloquee -and ((Get-Date) - $bloquee).TotalMinutes -gt 3)) { break }
+    Start-Sleep -Seconds 1
+  }
+  $journal = if ($phase -eq 'Failed') { Kube @('-n', $espace, 'logs', $essai, '--tail=5') -Tolerer } else { '' }
+  Kube @('-n', $espace, 'delete', 'pod', $essai, '--ignore-not-found', '--wait=true') | Out-Null
+  if ($phase -eq 'Succeeded') { return }
+  if ($journal -match 'x86-64-v3') { throw 'Le processeur de ce cluster est trop ancien pour cette version : PostgreSQL 16.16 demande AVX2 (x86-64-v3 : Intel Core depuis 2013, AMD depuis 2015). La version en place n''a pas été touchée.' }
+  throw "PostgreSQL ne se lance pas dans ce cluster$(if ($raison -and $raison -ne '0') { " : $raison" }). La version en place n'a pas été touchée. Vérifier l'accès à Internet, puis recommencer. $journal"
 }
 # Le volume de la base de $nom est-il entier ? Une copie coupée y laisse une marque, posée avant de rien déplacer. Sans réponse sûre, une erreur.
 function Base-Entiere([string]$nom) {
@@ -608,13 +645,13 @@ function Pose-Dans([string]$espace) {
   $famille = Famille-En-Place
   $PlusieursPods = $espace -eq 'canevif-pods'
   $images = @((Kube-Objet @('-n', $espace, 'get', 'deployment', $famille)).spec.template.spec.containers | Where-Object { $_.name -eq $famille } | ForEach-Object { $_.image })
-  if ("$images" -notmatch '^(docker\.io/(library/)?)?canevif:recette-([0-9a-f]{7})$') { throw "La version installée dans l'espace « $espace » est inconnue : $images. Rien n'a été fait." }
-  return @{ espace = $espace; version = $Matches[3]; sert = (Sert $famille) }
+  if ("$images" -notmatch '^(docker\.io/(library/)?)?canevif:(recette-([0-9a-f]{7})|\d+\.\d+\.\d+)$') { throw "La version installée dans l'espace « $espace » est inconnue : $images. Rien n'a été fait." }
+  return @{ espace = $espace; version = ($Matches[3] -creplace '^recette-', ''); sert = (Sert $famille) }
 }
 function Chercher-MiseAJour {
   $espaces = if ($PlusieursPods) { @('canevif-pods') } else { @('canevif', 'canevif-pods') }
   $posees = @($espaces | ForEach-Object { Pose-Dans $_ })
-  if (-not $posees.Count) { throw 'Canevif n''est pas installé dans ce cluster. L''installer d''abord, sans -MettreAJour.' }
+  if (-not $posees.Count) { $script:absent = $true; throw 'Canevif n''est pas installé dans ce cluster. L''installer d''abord, sans -MettreAJour.' }
   $choisie = $posees[(Choisir @($posees | ForEach-Object { if ($_.espace -eq 'canevif-pods') { "Kubernetes à plusieurs pods, $($_.version)" } else { "Kubernetes à un pod, $($_.version)" } }))]
   if ($choisie.espace -eq 'canevif-pods') { $script:optionsSuivantes += '-PlusieursPods' }
   if ($Contexte -ne 'docker-desktop') { $script:optionsSuivantes += @('-Contexte', $Contexte) }
@@ -647,7 +684,9 @@ function Installer {
   # Une première installation coupée n'a encore ni base ni données : la reprendre, sans attendre une sauvegarde impossible.
   if ($enPlace -and (Donnees-Chez) -eq (Famille-En-Place) -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
   elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Les autres installations de ce PC gardent les leurs.' }
-  Dire 'Installation. La première fois, l''image de PostgreSQL se télécharge : cela peut prendre quelques minutes…'
+  Dire 'Préparation de PostgreSQL. La première fois, son image se télécharge…'
+  Verifier-Processeur $nom
+  Dire 'Installation : cela peut prendre quelques minutes…'
   # Avant de poser : si le script est coupé ici, la même commande reprend, et -Retour connaît déjà la version d'avant.
   $quittee = $etat.actuelle
   $plusAvant = $etat.avant
@@ -720,6 +759,7 @@ $code = 0
 # Pour -MettreAJour : le dossier de la version à installer, une fois téléchargée et vérifiée, et les options de l'installation en place.
 $suivante = ''
 $script:optionsSuivantes = @()
+$script:absent = $false
 try {
   try { $tenu = $verrou.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $tenu = $true }
   if (-not $tenu) { throw 'Ce script tourne déjà dans une autre fenêtre.' }
@@ -734,7 +774,7 @@ try {
     Dire "Administration générale confiée à : $(Kube @('-n', $espace, 'exec', "deployment/$(Famille-En-Place)", '-c', (Famille-En-Place), '--', 'node', 'server/manage-accounts.mjs', 'administrator', '--email', $Administrateur, '--add'))"
     Dire 'Recharger la page : « Administration générale » apparaît dans la colonne de gauche de l''accueil.'
   } else { Installer }
-} catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }
+} catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = $(if ($script:absent) { 3 } else { 1 }) } # 3 : rien à mettre à jour, voir mise-a-jour.ps1.
 finally { if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
 if ($suivante -and -not $code) {
   try { Installer-MiseAJour $suivante 'canevif-kubernetes.ps1' $script:optionsSuivantes; $code = $LASTEXITCODE }

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, presentTogether, registerByApi, sharingView } from './support.mjs';
 import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
-// Défauts trouvés en jouant la recette à trois (lot 61) : ce que chacun voit au même moment, et ce qui reste après un accident.
+// Défauts trouvés en jouant la recette à trois : ce que chacun voit au même moment, et ce qui reste après un accident.
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
 

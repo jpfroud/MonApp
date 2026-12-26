@@ -1,6 +1,6 @@
 // Joue scripts/windows/canevif.ps1 pour de vrai, avec un docker imité : décisions, refus, copies, reprises, état gardé.
 //   node --test tests/windows/canevif.mjs        POWERSHELL=powershell pour Windows PowerShell 5.1, pwsh sinon
-// Avec un vrai Docker, sous Linux : scripts/agent/preversion-essais/script-windows.mjs.
+// Avec un vrai Docker, sous Linux : scripts/agent/essais/script-windows.mjs.
 import { sealedName as formerName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,7 +15,8 @@ import { fakePublication, pastedCommand, placeUpdater } from './fausse-publicati
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif ps-')); // Une espace dans le chemin, comme chez beaucoup de monde.
 const bin = join(root, 'bin'), windows = process.platform === 'win32';
-const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40) };
+// Deux versions d’avant la 1.0.0, nommées par leur commit, puis deux versions numérotées.
+const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), '1.0.0': 'c'.repeat(40), '1.0.1': 'd'.repeat(40) };
 let profile, publication, count = 0;
 
 const fake = () => JSON.parse(readFileSync(join(bin, 'docker.json'), 'utf8'));
@@ -24,7 +25,7 @@ const write = text => { const all = fake(); all.base.ecrits.push(text); change(a
 const calls = () => (existsSync(join(bin, 'journal.jsonl')) ? readFileSync(join(bin, 'journal.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).join(' ')) : []);
 const home = () => join(profile, 'Canevif');
 const state = () => JSON.parse(readFileSync(join(home(), 'etat.json'), 'utf8'));
-const serves = () => (fake().ancien?.sert ? 'ancien' : fake().canevif?.sert ? fake().canevif.image.split('-').at(-1) : '');
+const serves = () => (fake().ancien?.sert ? 'ancien' : fake().canevif?.sert ? fake().canevif.image.split(':').at(-1) : '');
 
 // Le PowerShell 7 qui lance ces essais en CI cacherait à Windows PowerShell 5.1 ses propres modules ; une fenêtre ouverte par une personne les a.
 const shellEnvironment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^psmodulepath$/iu.test(name)));
@@ -58,7 +59,7 @@ before(async () => {
     cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
     placeUpdater(publication, repository, folder);
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
-    writeFileSync(join(folder, 'canevif.ps1'), script.replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit));
+    writeFileSync(join(folder, 'canevif.ps1'), script.replaceAll('@NUMERO@', version).replaceAll('@COMMIT@', commit));
     writeFileSync(join(folder, 'SHA256SUMS'), ['canevif-linux-amd64.tar', ...files].map(name => `${createHash('sha256').update(readFileSync(join(folder, name))).digest('hex')}  ${name}\n`).join(''));
   }
 });
@@ -69,7 +70,7 @@ beforeEach(() => {
   profile = windows ? process.env.LOCALAPPDATA : join(root, `profil-${count += 1}`);
   mkdirSync(profile, { recursive: true });
   rmSync(home(), { recursive: true, force: true });
-  writeFileSync(join(bin, 'docker.json'), JSON.stringify({ commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])),
+  writeFileSync(join(bin, 'docker.json'), JSON.stringify({ commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:${version}`, commit])),
     formerName, volumes: {}, base: null, copies: {}, canevif: null, postgres: null, ancien: null }));
 });
 
@@ -268,7 +269,7 @@ test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -Eff
   assert.equal(state().avant.startsWith('aaaaaaa'), true, 'un refus garde le retour');
 
   const said = await succeeds('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
-  assert.match(said, /dixième préversion[^]*ne sera plus possible[^]*Effacé/u);
+  assert.match(said, /changement de nom ne sera plus possible[^]*Effacé/u);
   assert.deepEqual([old(), Object.keys(fake().volumes).sort(), serves()], [[], ['canevif-cles', 'canevif-data'], 'bbbbbbb']);
   assert.deepEqual(calls().filter(call => call.startsWith('volume rm')), [`volume rm canevif-app_${both[1]} canevif-app_${both[0]}`]);
   assert.ok(!calls().some(call => /\bvolume prune|down\b|--force/u.test(call)));
@@ -283,28 +284,33 @@ const loaded = () => calls().some(call => /^load\b|\bup\b/u.test(call));
 const beside = () => readdirSync(root).filter(name => name.startsWith('canevif-')).sort();
 const publishBoth = () => {
   publication.clear();
-  // Dans le désordre, comme GitHub ; la plus récente n’a pas été contrôlée.
-  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
-  publication.publish('ccccccc', '2026-12-27T10:00:00Z', undefined, '**Version non contrôlée**, prise dans le développement en cours.');
-  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
+  // Dans le désordre, comme GitHub. Ni une version non contrôlée, ni une préversion, ni un ancien nom ne se prend, même plus récents.
+  publication.publish('1.0.0', '2026-12-28T10:00:00Z');
+  publication.publish('1.0.1', '2026-12-26T10:00:00Z', join(root, '1.0.1'));
+  publication.publish('1.0.2', '2026-12-29T10:00:00Z', undefined, { body: 'Non contrôlée.' });
+  publication.publish('1.0.3', '2026-12-29T10:00:00Z', undefined, { prerelease: true });
+  publication.publish('1.0.4-rc.1', '2026-12-29T10:00:00Z');
+  publication.releases.push({ ...publication.releases[0], tag_name: 'recette-canevif-fffffff' }, { ...publication.releases[0], tag_name: 'v1.0.5', draft: true });
   for (const name of beside()) rmSync(join(root, name), { recursive: true, force: true });
 };
 
 test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau coupé, rien ne s’installe ni ne reste', async () => {
   publishBoth();
-  assert.match(await fails('aaaaaaa', update), /n'est pas installé/u);
-  await succeeds('aaaaaaa');
-  const zip = 'recette-canevif-bbbbbbb/canevif-essai-bbbbbbb.zip', sums = 'recette-canevif-bbbbbbb/SHA256-TELECHARGEMENTS.txt';
+  const none = await play('1.0.0', update);
+  assert.equal(none.code, 3, 'rien à mettre à jour');
+  assert.match(none.output, /n'est pas installé/u);
+  await succeeds('1.0.0');
+  const zip = 'v1.0.1/canevif-1.0.1.zip', sums = 'v1.0.1/SHA256SUMS.txt';
   const { [zip]: data, [sums]: sum } = publication.files;
   const stops = async reason => {
-    assert.match(await fails('aaaaaaa', update), reason);
+    assert.match(await fails('1.0.0', update), reason);
     assert.ok(!loaded(), 'rien n’est lancé');
-    assert.deepEqual([serves(), beside()], ['aaaaaaa', []]);
+    assert.deepEqual([serves(), beside()], ['1.0.0', []]);
   };
   publication.files[zip] = Buffer.concat([data, Buffer.from('ajout')]);
   await stops(/sa somme diffère/u);
   publication.files[zip] = data;
-  publication.files[sums] = sum.replace('bbbbbbb', 'aaaaaaa');
+  publication.files[sums] = sum.replace('1.0.1', '1.0.0');
   await stops(/n'est pas publiée/u);
   delete publication.files[sums];
   await stops(/404/u);
@@ -312,18 +318,15 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
   publication.elsewhere = 'http://203.0.113.7/ailleurs';
   await stops(/Adresse refusée : http:\/\/203\.0\.113\.7/u);
   publication.elsewhere = '';
-  publication.history = ['bbbbbbb'];
-  await stops(/compare\/aaaaaaa\.\.\.bbbbbbb[^]*404/u);
-  publication.history = ['aaaaaaa', 'bbbbbbb'];
   // Sans la marque d’une version contrôlée, page vide comprise, rien n’est pris.
   const { releases } = publication;
-  for (const body of ['', null, 'Préversion.']) {
+  for (const body of ['', null, 'Version.']) {
     publication.releases = releases.map(release => ({ ...release, body }));
-    await stops(/Aucune préversion contrôlée/u);
+    await stops(/Aucune version contrôlée/u);
   }
   publication.releases = releases;
   // Réseau coupé : plus personne n’écoute à cette adresse.
-  const script = join(root, 'aaaaaaa', 'mise-a-jour.ps1'), good = readFileSync(script);
+  const script = join(root, '1.0.0', 'mise-a-jour.ps1'), good = readFileSync(script);
   writeFileSync(script, good.toString().replaceAll(new URL(publication.base).port, '1'));
   await stops(/Vérifier l'accès à Internet/u);
   writeFileSync(script, good);
@@ -331,67 +334,120 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
 
 test('-MettreAJour installe la dernière contrôlée avec les mêmes réglages, sans toucher un dossier déjà là, puis se dit à jour', async () => {
   publishBoth();
-  await succeeds('aaaaaaa', ['-Inscription', 'fermee', '-Port', '9443']);
+  await succeeds('1.0.0', ['-Inscription', 'fermee', '-Port', '9443']);
   // Un dossier incomplet, avec un fichier de la personne.
-  mkdirSync(join(root, 'canevif-bbbbbbb'));
-  writeFileSync(join(root, 'canevif-bbbbbbb', 'cle-ia.txt'), 'essai');
-  const output = await succeeds('aaaaaaa', update);
-  assert.match(output, /aaaaaaa est installée ; bbbbbbb est publiée[^]*Canevif bbbbbbb est prêt : https:\/\/localhost:9443/u);
+  mkdirSync(join(root, 'canevif-1.0.1'));
+  writeFileSync(join(root, 'canevif-1.0.1', 'cle-ia.txt'), 'essai');
+  const output = await succeeds('1.0.0', update);
+  assert.match(output, /1\.0\.0 est installée ; 1\.0\.1 est publiée[^]*Canevif 1\.0\.1 est prêt : https:\/\/localhost:9443/u);
   assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
-  assert.deepEqual(beside(), ['canevif-bbbbbbb', 'canevif-bbbbbbb-2'], 'ZIP effacé, dossiers gardés');
-  assert.deepEqual(readdirSync(join(root, 'canevif-bbbbbbb')), ['cle-ia.txt']);
+  assert.deepEqual(beside(), ['canevif-1.0.1', 'canevif-1.0.1-2'], 'ZIP effacé, dossiers gardés');
+  assert.deepEqual(readdirSync(join(root, 'canevif-1.0.1')), ['cle-ia.txt']);
 
   publication.asked = [];
-  assert.match(await succeeds('aaaaaaa', update), /déjà à jour : bbbbbbb/u);
+  assert.match(await succeeds('1.0.0', update), /déjà à jour : 1\.0\.1/u);
   assert.ok(!loaded());
   assert.equal(publication.asked.length, 1, 'rien n’est téléchargé');
 
   // Un dossier entier ressert ; une version plus récente que la dernière contrôlée reste en place.
-  await succeeds('bbbbbbb', ['-Retour']);
-  await succeeds('aaaaaaa', update);
-  assert.deepEqual([serves(), beside()], ['bbbbbbb', ['canevif-bbbbbbb', 'canevif-bbbbbbb-2']]);
+  await succeeds('1.0.1', ['-Retour']);
+  assert.equal(serves(), '1.0.0');
+  await succeeds('1.0.0', update);
+  assert.deepEqual([serves(), beside()], ['1.0.1', ['canevif-1.0.1', 'canevif-1.0.1-2']]);
   // Plus ancienne, mais mise en ligne après : elle ne remplace pas celle en place.
-  publication.releases.find(({ tag_name: tag }) => tag.endsWith('bbbbbbb')).body = '**Version non contrôlée**';
-  publication.releases.find(({ tag_name: tag }) => tag.endsWith('aaaaaaa')).published_at = '2026-12-28T10:00:00Z';
-  assert.match(await succeeds('aaaaaaa', update), /plus récente que la dernière/u);
+  publication.releases.find(({ tag_name: tag }) => tag === 'v1.0.1').body = '**Version non contrôlée**';
+  assert.match(await succeeds('1.0.0', update), /plus récente que la dernière/u);
   assert.ok(!loaded());
-  assert.equal(serves(), 'bbbbbbb');
+  assert.equal(serves(), '1.0.1');
 
   // Un ZIP d’un autre contenu, déjà là : il n’est ni employé, ni changé.
   publishBoth();
-  await succeeds('bbbbbbb', ['-Retour']);
-  const own = join(root, 'canevif-essai-bbbbbbb.zip');
+  await succeeds('1.0.1', ['-Retour']);
+  const own = join(root, 'canevif-1.0.1.zip');
   writeFileSync(own, 'à moi');
-  await succeeds('aaaaaaa', update);
+  await succeeds('1.0.0', update);
   assert.equal(readFileSync(own, 'utf8'), 'à moi');
-  assert.deepEqual([serves(), beside()], ['bbbbbbb', ['canevif-bbbbbbb', 'canevif-essai-bbbbbbb.zip']]);
+  assert.deepEqual([serves(), beside()], ['1.0.1', ['canevif-1.0.1', 'canevif-1.0.1.zip']]);
   rmSync(own);
 });
 
-test('la commande à coller du guide vérifie, puis reconnaît l’installation en place', async () => {
+test('-MettreAJour range les numéros comme des nombres, après toute version d’avant la 1.0.0', async () => {
   publishBoth();
+  // La 1.0.10 vient après la 1.0.9, et toutes deux après la 1.0.1.
+  for (const version of ['1.0.9', '1.0.10', '1.0.2']) publication.publish(version, '2026-12-20T10:00:00Z');
+  await succeeds('aaaaaaa');
+  assert.match(await fails('aaaaaaa', update), /aaaaaaa est installée ; 1\.0\.10 est publiée/u);
+  assert.equal(serves(), 'aaaaaaa');
+  publishBoth();
+  await succeeds('aaaaaaa', update);
+  assert.equal(serves(), '1.0.1');
+  await succeeds('1.0.1', ['-Retour']);
+  assert.equal(serves(), 'aaaaaaa');
+});
+
+test('un processeur trop ancien pour PostgreSQL : dit avant tout arrêt, et rien ne change', async () => {
+  await succeeds('aaaaaaa');
+  const before = state();
+  change({ processeur: 'Fatal glibc error: CPU does not support x86-64-v3' });
+  assert.match(await fails('1.0.0'), /processeur de ce PC est trop ancien[^]*AVX2[^]*Rien n'a changé/u);
+  assert.deepEqual([serves(), state()], ['aaaaaaa', before]);
+  assert.ok(!calls().some(call => /\bstop\b|\bup\b/u.test(call)), 'la version en place n’a pas été arrêtée');
+  change({ processeur: 'autre panne' });
+  assert.match(await fails('1.0.0'), /ne se lance pas sur ce PC[^]*autre panne/u);
+  change({ processeur: '' });
+  await succeeds('1.0.0');
+  assert.equal(serves(), '1.0.0');
+});
+
+test('la commande à coller vérifie, reconnaît l’installation en place, ou propose d’installer', async () => {
+  const place = join(root, 'canevif-colle');
+  const paste = input => play('1.0.1', [], input, 'coller.ps1');
+  const ready = () => { publication.clear(); publication.publish('1.0.1', '2026-12-26T10:00:00Z', join(root, '1.0.1'), { installer: place, repository }); };
+  ready();
   // Laissé sur la machine de CI par les essais de Kubernetes : la question se poserait.
   rmSync(join(profile, 'Canevif-Kubernetes'), { recursive: true, force: true });
   await succeeds('aaaaaaa');
-  const place = join(root, 'canevif-colle'), pasted = pastedCommand(repository, publication, 'bbbbbbb', place);
-  writeFileSync(join(root, 'bbbbbbb', 'coller.ps1'), `\uFEFF${pasted}\n`);
-  const sums = 'recette-canevif-bbbbbbb/SHA256-TELECHARGEMENTS.txt', good = publication.files[sums];
+  writeFileSync(join(root, '1.0.1', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication)}\n`);
+  const sums = 'v1.0.1/SHA256SUMS.txt', good = publication.files[sums];
   publication.files[sums] = good.replace(/^./u, digit => (digit === '0' ? '1' : '0'));
-  const refused = await play('bbbbbbb', [], '', 'coller.ps1');
+  const refused = await paste('');
   assert.notEqual(refused.code, 0);
   assert.match(refused.output, /Somme absente ou fausse/u);
   // Une redirection vers un autre protocole que celui de l’adresse n’est pas suivie.
-  publication.elsewhere = 'https://127.0.0.1:1/ailleurs';
-  assert.match((await play('bbbbbbb', [], '', 'coller.ps1')).output, /rien n a ete lance/u);
-  publication.elsewhere = '';
+  const installer = publication.files['v1.0.1/installer.ps1'];
+  publication.files['v1.0.1/SHA256SUMS.txt'] = good;
+  assert.ok(installer.includes("--proto-redir '=http'"));
+  delete publication.files['v1.0.1/canevif-1.0.1.zip'];
+  assert.match((await paste('')).output, /rien n a ete lance/u);
   assert.equal(serves(), 'aaaaaaa');
   assert.ok(!existsSync(place));
-  publication.files[sums] = good;
-  const done = await play('bbbbbbb', [], '', 'coller.ps1');
+  ready();
+  const done = await paste('');
   assert.equal(done.code, 0, done.output);
-  assert.equal(serves(), 'bbbbbbb', done.output);
-  assert.deepEqual(readdirSync(join(place, 'Canevif')), ['canevif-bbbbbbb']);
-  rmSync(join(root, 'bbbbbbb', 'coller.ps1'));
+  assert.equal(serves(), '1.0.1', done.output);
+  assert.deepEqual(readdirSync(join(place, 'Canevif')), ['canevif-1.0.1']);
+
+  // Collée de nouveau : à jour, dans un dossier de plus, sans toucher au premier.
+  const again = await paste('');
+  assert.match(again.output, /déjà à jour : 1\.0\.1/u);
+  assert.deepEqual(readdirSync(join(place, 'Canevif')).sort(), ['canevif-1.0.1', 'canevif-1.0.1-2']);
+
+  // Un PC sans Canevif : rien sans réponse, puis Docker.
+  rmSync(home(), { recursive: true, force: true });
+  change({ volumes: {}, base: null, copies: {}, canevif: null, postgres: null });
+  const asked = await paste('\n');
+  assert.notEqual(asked.code, 0);
+  assert.match(asked.output, /Aucun Canevif à mettre à jour[^]*1\. Avec Docker[^]*3\. [^]*plusieurs pods[^]*Rien n'a été fait/u);
+  assert.equal(serves(), '');
+  // Un premier essai raté laisse un état vide : la même ligne propose encore d’installer.
+  change({ abimee: '1.0.1' });
+  assert.notEqual((await paste('1\n')).code, 0);
+  assert.deepEqual([serves(), state().actuelle], ['', '']);
+  change({ abimee: '' });
+  const fresh = await paste('1\n\n');
+  assert.equal(fresh.code, 0, fresh.output);
+  assert.equal(serves(), '1.0.1', fresh.output);
+  rmSync(join(root, '1.0.1', 'coller.ps1'));
 });
 
 test('le script livré : seuls hôtes permis, marque d’une version contrôlée, lecture en UTF-8', () => {
@@ -400,6 +456,8 @@ test('le script livré : seuls hôtes permis, marque d’une version contrôlée
   for (const good of ['https://api.github.com/repos/a', 'https://github.com/a', 'https://release-assets.githubusercontent.com/a?b=c']) assert.match(good, allowed);
   for (const bad of ['http://github.com/', 'https://github.com.evil.test/', 'https://github.com@evil.test/', 'https://evil.test/?https://github.com/', 'https://a.b.githubusercontent.com.evil.test/', 'https://github.com:8443/', 'file:///github.com/']) assert.doesNotMatch(bad, allowed);
   const marker = /\$marqueControlee = '([^']+)'/u.exec(updater)[1];
-  assert.ok(readFileSync(join(repository, 'scripts/agent/bouton/preparer.mjs'), 'utf8').includes(`if (controlled) page += '\\n\\n${marker}'`));
+  assert.ok(readFileSync(join(repository, 'scripts/agent/bouton/preparer.mjs'), 'utf8').includes(`page += '\\n\\n${marker}'`));
+  // Lu par « irm … | iex » : ni marque, ni accent, que Windows PowerShell 5.1 lirait mal.
+  assert.ok(readFileSync(join(repository, 'scripts/windows/installer.ps1')).every(byte => byte < 0x80));
   for (const name of ['mise-a-jour.ps1', 'canevif.ps1', 'ancien-nom.ps1']) assert.deepEqual([...readFileSync(join(repository, 'scripts/windows', name)).subarray(0, 3)], [0xef, 0xbb, 0xbf], name);
 });

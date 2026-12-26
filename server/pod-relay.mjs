@@ -1,5 +1,5 @@
 /**
- * Relais entre pods (lot 44, étape D4 ; ADR-0007). Un tableau ouvert appartient à un seul pod (pods.mjs) ; une page peut arriver sur un autre,
+ * Relais entre pods (ADR-0007). Un tableau ouvert appartient à un seul pod (pods.mjs) ; une page peut arriver sur un autre,
  * qui transporte alors sa demande ou sa liaison en direct jusqu’au pod du tableau, par le port interne CANEVIF_POD_PORT.
  *
  * — Ce port n’écoute que sur l’adresse du pod et ne parle qu’en TLS 1.2 à clé partagée (ECDHE-PSK) : sans la clé commune aux pods, la poignée

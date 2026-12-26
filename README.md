@@ -32,17 +32,23 @@ L’interface est en français et en anglais, sur ordinateur et sur téléphone.
 
 ## Essayer
 
-| Vous avez | Commande | Adresse |
-|---|---|---|
-| **Docker**, sous Linux x86-64 | `docker compose up --build` | <http://127.0.0.1:4173> |
-| **Windows** et Docker Desktop | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` | <https://localhost:8443> |
-| **Kubernetes** de Docker Desktop, sous Windows | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` | <https://localhost:8443> |
+**Sous Windows**, avec Docker Desktop démarré. Ouvrez PowerShell et collez :
 
-- La première se lance dans une copie de ce dépôt : `git clone https://github.com/jpfroud/MonApp.git canevif`, puis `cd canevif`.
-- Les deux autres se lancent dans le dossier du ZIP d’une [version publiée](https://github.com/jpfroud/MonApp/releases), une fois extrait.
-- Pour la troisième, activez d’abord Kubernetes dans les réglages de Docker Desktop.
+```powershell
+irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+```
 
-Sous Windows, le navigateur signale un certificat inconnu : il est fabriqué sur votre PC. Créez ensuite un compte. PostgreSQL est fourni, et les données restent après un arrêt.
+La commande télécharge la [dernière version](https://github.com/jpfroud/MonApp/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
+
+**Sous Linux x86-64**, avec Docker :
+
+```bash
+git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build
+```
+
+Canevif s’ouvre sur <http://127.0.0.1:4173>.
+
+Sous Windows, le navigateur signale un certificat inconnu : il est fabriqué sur votre PC. Créez ensuite un compte. PostgreSQL est fourni, et les données restent après un arrêt. [Guide d’installation, de mise à jour et de retour](docs/operations/installation.md)
 
 ## Déployer
 
@@ -82,13 +88,13 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; installation et mise à jour sur le Kubernetes de Docker Desktop, sous Windows, essayées par une personne.
+**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, `17b1daa`, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.0, pas encore.
 
 **Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
 
 **À faire avant un usage réel** : une relecture de sécurité par une personne, et l’acceptation des [risques qui restent](docs/security/threat-model.md) par qui exploite le service. Les relectures faites jusqu’ici l’ont été par des agents d’IA. La traduction anglaise n’a pas été relue par une personne anglophone.
 
-**Faille connue** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Aucune langue installée dans l’image ne l’active. [Détail et échéance](docs/security/controls.md).
+**Faille connue** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Les fichiers où elle se trouve sont retirés de l’image. [Détail et échéance](docs/security/controls.md).
 
 **À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
 

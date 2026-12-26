@@ -1,5 +1,5 @@
-// Une mise à jour qui échoue, sur un vrai cluster jetable : ce qui a été confirmé pendant l’échec doit suivre, ou le script le dire (lot 83).
-//   KUBECONFIG=… node scripts/agent/preversion-essais/passage-rate.mjs <dossier> <dossier de la dixième> <essai> [pods]
+// Une mise à jour qui échoue, sur un vrai cluster jetable : ce qui a été confirmé pendant l’échec doit suivre, ou le script le dire.
+//   KUBECONFIG=… node scripts/agent/essais/passage-rate.mjs <dossier> <dossier de la dixième> <essai> [pods]
 // Même préparation que script-kubernetes.mjs, un seul essai à la fois par cluster. Vrais ZIP, vraies images ; rien de Windows. Les essais :
 //   servi       la nouvelle version sert, des écritures sont confirmées, puis elle tombe (un pod) ou n’est jamais jugée prête (plusieurs) : tout revient
 //   sauvegarde  la sauvegarde d’avant la mise à jour échoue : rien ne change ; puis celle d’avant le retour
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sealedName } from '../../../server/former-name.mjs';
-import { call, docker, handOut, note, sticky, stillOpen } from './banc.mjs';
+import { call, docker, handOut, note, sticky, stillOpen, tagOf } from './banc.mjs';
 
 const [files, oldFiles, trial, mode] = process.argv.slice(2);
 const several = mode === 'pods', space = several ? 'canevif-pods' : 'canevif', port = Number(process.env.PORT_ESSAI ?? (several ? 8445 : 8444));
@@ -80,7 +80,7 @@ const missing = async list => { const lost = []; for (const { id, name } of list
 const until = async (what, right, limit = 400) => { let last; const end = Date.now() + limit * 1000; while (Date.now() < end) { try { if (await right()) return true; } catch (error) { last = error; } await delay(500); } check(what, false, `jamais arrivé ; ${last?.message ?? ''}`); return false; };
 const ready = async () => (await call(base, 'GET', '/api/ready')).status === 200;
 const version = () => quiet('-n', space, 'get', 'deployment', family(), '--ignore-not-found', '-o', 'jsonpath={.spec.template.spec.containers[0].image}');
-const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
+const short = from => /canevif-(?:essai-)?([\w.]+)\.zip/u.exec(readdirSync(from).join(' '))[1];
 const volumes = () => quiet('-n', space, 'get', 'pvc', '-o', 'jsonpath={range .items[*]}{.metadata.name}={.metadata.uid} {end}');
 /** L’ancienne version sert, avec tout ce qui a été confirmé, et ce qui a été retiré le reste. */
 async function whole(label, list, { from = oldFiles, given = [], closed = [] } = {}) {
@@ -209,7 +209,7 @@ kind: Kustomization
 namespace: ${space}
 resources: [../nouvelle/kubernetes/overlays/docker-desktop${several ? '-plusieurs-pods' : ''}]
 components: [../nouvelle/kubernetes/components/adresse]
-images: [{ name: canevif, newName: canevif, newTag: recette-${short(files)} }]
+images: [{ name: canevif, newName: canevif, newTag: ${tagOf(short(files))} }]
 configMapGenerator:
   - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://localhost:${port}'] }
 patches:

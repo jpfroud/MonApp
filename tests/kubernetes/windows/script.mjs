@@ -16,7 +16,7 @@ import { fakePublication, pastedCommand, placeUpdater } from '../../windows/faus
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif-ps-'));
 const bin = join(root, 'bin'), windows = process.platform === 'win32';
-const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), ccccccc: 'c'.repeat(40) };
+const versions = { aaaaaaa: 'a'.repeat(40), bbbbbbb: 'b'.repeat(40), ccccccc: 'c'.repeat(40), '1.0.0': 'd'.repeat(40), '1.0.1': 'e'.repeat(40) };
 const uid = '11111111-2222-3333-4444-555555555555';
 let port, server, profile, publication, count = 0;
 let typed = '\n\n'; // La démonstration attend deux fois Entrée.
@@ -57,7 +57,7 @@ before(async () => {
     cpSync(join(repository, 'scripts/windows/ancien-nom.ps1'), join(folder, 'ancien-nom.ps1'));
     placeUpdater(publication, repository, folder);
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
-    writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit)
+    writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@NUMERO@', version).replaceAll('@COMMIT@', commit)
       .replace('AddMinutes($minutes)', 'AddSeconds(4)')); // La base muette de l’essai ne répondra jamais.
     const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
     writeFileSync(join(folder, 'SHA256SUMS'), files.map(path => `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${relative(folder, path).split(sep).join('/')}\n`).join(''));
@@ -81,7 +81,7 @@ beforeEach(async () => {
   mkdirSync(profile, { recursive: true });
   rmSync(join(profile, 'Canevif-Kubernetes'), { recursive: true, force: true });
   writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ server: 'https://127.0.0.1:6443', docker: 'npipe:////./pipe/dockerDesktopLinuxEngine', uid, formerName, pose: null,
-    commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:recette-${version}`, commit])) }));
+    commits: Object.fromEntries(Object.entries(versions).map(([version, commit]) => [`canevif:${version.includes('.') ? '' : 'recette-'}${version}`, commit])) }));
 });
 
 test('un autre cluster, ou un Docker distant, est refusé sans rien changer', async () => {
@@ -582,10 +582,10 @@ test('-EffacerAncienNom : refuse au moindre doute, demande un accord exact, puis
 
 test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods, et n’en crée pas une autre', async () => {
   publication.clear();
-  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
-  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
+  publication.publish('1.0.1', '2026-12-26T10:00:00Z', join(root, '1.0.1'));
+  publication.publish('1.0.0', '2026-12-25T10:00:00Z');
   const none = await play('aaaaaaa', '-MettreAJour');
-  assert.equal(none.code, 1);
+  assert.equal(none.code, 3, 'rien à mettre à jour');
   assert.match(none.output, /n'est pas installé/u);
 
   const opening = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
@@ -593,10 +593,10 @@ test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods
   await opening;
   const done = await play('aaaaaaa', '-MettreAJour');
   assert.equal(done.code, 0, done.output);
-  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
+  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['1.0.1', port, null], done.output);
   const same = await play('aaaaaaa', '-MettreAJour');
   assert.equal(same.code, 0, same.output);
-  assert.match(same.output, /déjà à jour : bbbbbbb/u);
+  assert.match(same.output, /déjà à jour : 1\.0\.1/u);
   assert.ok(!did('apply') && !did('load'));
 
   // Deux installations : la question se pose, et rien ne change sans réponse.
@@ -605,23 +605,23 @@ test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods
   assert.equal(placed.code, 0, placed.output);
   const asked = await play('aaaaaaa', '-MettreAJour');
   assert.equal(asked.code, 1);
-  assert.match(asked.output, /1\. Kubernetes à un pod, aaaaaaa[^]*2\. Kubernetes à plusieurs pods, bbbbbbb[^]*Rien n'a été fait/u);
+  assert.match(asked.output, /1\. Kubernetes à un pod, aaaaaaa[^]*2\. Kubernetes à plusieurs pods, 1\.0\.1[^]*Rien n'a été fait/u);
   assert.match((await play('aaaaaaa', '-MettreAJour', '-PlusieursPods')).output, /déjà à jour/u);
   change({ pose: { ...cluster().pose, marque: 'autre' }, pods: { ...cluster().pods, version: '' } });
   assert.match((await play('aaaaaaa', '-MettreAJour')).output, /n'a pas installé/u);
-  rmSync(join(root, 'canevif-bbbbbbb'), { recursive: true, force: true });
+  rmSync(join(root, 'canevif-1.0.1'), { recursive: true, force: true });
 });
 
-test('la commande à coller du guide met à jour l’installation à plusieurs pods, et aucune autre', async () => {
+test('la commande à coller met à jour l’installation à plusieurs pods, et aucune autre', async () => {
+  const place = join(root, 'colle');
   publication.clear();
-  publication.publish('aaaaaaa', '2026-12-25T10:00:00Z');
-  publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));
+  publication.publish('1.0.1', '2026-12-26T10:00:00Z', join(root, '1.0.1'), { installer: place, repository });
   const opening = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
   assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
   await opening;
-  const place = join(root, 'colle'), sums = 'recette-canevif-bbbbbbb/SHA256-TELECHARGEMENTS.txt', good = publication.files[sums];
+  const sums = 'v1.0.1/SHA256SUMS.txt', good = publication.files[sums];
   // Sa marque d’ordre des octets : Windows PowerShell 5.1 lirait mal un fichier sans elle. Collée, la commande n’en a pas besoin.
-  writeFileSync(join(root, 'aaaaaaa', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication, 'bbbbbbb', place)}\n`);
+  writeFileSync(join(root, 'aaaaaaa', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication)}\n`);
   publication.files[sums] = good.replace(/^./u, digit => (digit === '0' ? '1' : '0'));
   const refused = await run('aaaaaaa', 'coller.ps1');
   assert.notEqual(refused.code, 0);
@@ -630,6 +630,45 @@ test('la commande à coller du guide met à jour l’installation à plusieurs p
   publication.files[sums] = good;
   const done = await run('aaaaaaa', 'coller.ps1');
   assert.equal(done.code, 0, done.output);
-  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['bbbbbbb', port, null], done.output);
+  assert.deepEqual([cluster().pods.version, cluster().pods.port, cluster().pose], ['1.0.1', port, null], done.output);
+  // Retirée, il ne reste que son état : la même ligne propose d’installer, et reprend.
+  await close();
+  assert.equal((await play('1.0.1', '-PlusieursPods', '-Desinstaller')).code, 0);
+  const returning = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  typed = '3\n';
+  const again = await run('aaaaaaa', 'coller.ps1');
+  typed = '\n\n';
+  assert.equal(again.code, 0, again.output);
+  await returning;
+  assert.match(again.output, /Aucun Canevif à mettre à jour/u);
+  assert.equal(cluster().pods.version, '1.0.1');
   rmSync(join(root, 'aaaaaaa', 'coller.ps1'));
+});
+
+test('un processeur trop ancien pour PostgreSQL : dit avant de toucher à la version en place, sur le nœud de sa base', async () => {
+  const first = (async () => { while (!cluster().pods?.version) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  assert.equal((await play('aaaaaaa', '-Port', String(port), '-PlusieursPods')).code, 0);
+  await first;
+  await close();
+  const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  assert.equal((await install('aaaaaaa')).code, 0);
+  await opening;
+  for (const options of [[], ['-PlusieursPods']]) {
+    change({ processeur: 'Fatal glibc error: CPU does not support x86-64-v3' });
+    const before = state(), { pose, pods } = cluster();
+    const { code, output } = await play('1.0.0', ...options);
+    assert.equal(code, 1, output);
+    assert.match(output, /processeur de ce cluster est trop ancien[^]*n'a pas été touchée/u);
+    assert.deepEqual([state(), cluster().pose, cluster().pods.version], [before, pose, pods.version]);
+    assert.ok(!calls().some(call => call.includes('apply') && call.includes('-k') && !call.includes('--dry-run=client')), 'rien n’est posé');
+    assert.equal(cluster().espaces[options.length ? 'canevif-pods' : 'canevif'].noeud, 'noeud-de-la-base');
+    change({ processeur: '' });
+  }
+  const done = await play('1.0.0');
+  assert.equal(done.code, 0, done.output);
+  assert.equal(cluster().pose.version, `1.0.0-${port}`);
+  // Le retour repose l’image sous son nom d’avant la 1.0.0.
+  assert.equal((await play('1.0.0', '-Retour')).code, 0);
+  assert.match(readFileSync(join(profile, 'Canevif-Kubernetes', uid, `aaaaaaa-${port}`, 'installation', 'kustomization.yaml'), 'utf8'), /newTag: recette-aaaaaaa/u);
+  assert.match(readFileSync(join(profile, 'Canevif-Kubernetes', uid, `1.0.0-${port}`, 'installation', 'kustomization.yaml'), 'utf8'), /newTag: 1\.0\.0 /u);
 });

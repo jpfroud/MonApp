@@ -1,4 +1,4 @@
-/** scripts/passage-ancien-nom.sh : la nouvelle version ne répond pas. Ce qu’elle a pu recevoir décide du retour (lot 83). */
+/** scripts/passage-ancien-nom.sh : la nouvelle version ne répond pas. Ce qu’elle a pu recevoir décide du retour. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

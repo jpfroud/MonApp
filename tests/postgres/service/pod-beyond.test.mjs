@@ -1,4 +1,4 @@
-/** Ce qui touche un second tableau, ou l’annonce depuis un autre pod que le sien (lot 44, étape D6). */
+/** Ce qui touche un second tableau, ou l’annonce depuis un autre pod que le sien. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';

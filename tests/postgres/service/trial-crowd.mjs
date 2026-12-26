@@ -1,5 +1,5 @@
 /**
- * Une salle pleine pendant qu’on malmène les pods (lot 44, étape D8) : cent vingt pages écrivent sur un tableau, un atelier est en cours sur deux autres,
+ * Une salle pleine pendant qu’on malmène les pods : cent vingt pages écrivent sur un tableau, un atelier est en cours sur deux autres,
  * des personnes sont retirées. Ne connaît que des adresses : des processus sur ce poste (pod-trials.test.mjs) ou un vrai cluster (tests/kubernetes/epreuves.mjs).
  *
  * Ce qui se vérifie : une écriture confirmée reste, une seule fois ; après la réponse à un retrait, la personne ne reçoit plus rien d’écrit ensuite et

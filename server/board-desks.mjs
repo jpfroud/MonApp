@@ -1,6 +1,6 @@
 /**
  * Les postes : plusieurs fils, chacun avec sa connexion, jouent le travail des tableaux pendant que le fil principal parle aux personnes
- * (lot 44, étape C). `run(boardId, name, args, done, kind, front)` joue un travail de desk-work.mjs et rend sa réponse à `done(error, value, stale)` :
+ *. `run(boardId, name, args, done, kind, front)` joue un travail de desk-work.mjs et rend sa réponse à `done(error, value, stale)` :
  * — « write » : les écritures d’un tableau passent une à une, dans l’ordre donné ; `done` de l’une précède le départ de la suivante ;
  * — « read » : à sa place dans la même file, plusieurs à la fois, jamais pendant une écriture du tableau ;
  *   `front`, depuis un `done`, fait passer une suite avant ce qui attendait derrière lui ;

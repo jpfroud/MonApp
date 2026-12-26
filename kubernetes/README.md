@@ -13,7 +13,7 @@ Une base commune, et des surcouches qui n’écrivent que les différences. `kub
 
 ## Docker Desktop, sous Windows
 
-Dans Docker Desktop : Settings, Kubernetes, « Enable Kubernetes ». Puis, depuis le dossier du ZIP :
+Dans Docker Desktop : Settings, Kubernetes, « Enable Kubernetes ». Puis coller la [ligne d’installation](../README.md#essayer) et choisir Kubernetes. Les commandes de cette page se lancent ensuite depuis le dossier `Canevif\canevif-1.0.0` de votre compte :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 |---|---|
 | Un autre port, si 8443 est pris par l’installation de `canevif.ps1` | `-Port 8444` |
 | Confier l’administration générale à un compte déjà créé | `-Administrateur moi@exemple.fr` |
-| Mettre à jour | Rien : la même commande, depuis le nouveau ZIP. La base est d’abord sauvegardée |
+| Mettre à jour | `-MettreAJour`. La base est d’abord sauvegardée |
 | Revenir à la version d’avant, et inversement | `-Retour`. Les données restent celles d’aujourd’hui |
 | Retirer Canevif en gardant ses données | `-Desinstaller`. Relancer sans option les reprend |
 
@@ -66,12 +66,12 @@ Regarder d’abord où sont les données :
 oc -n canevif get statefulset/canevif-postgres --ignore-not-found
 ```
 
-**Aucune réponse** : elles sont dans SQLite. C’est le cas de la septième préversion, et de la huitième installée d’après son guide. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `canevif-data`, et l’ancien manifeste le rouvrirait.
+**Aucune réponse** : elles sont dans SQLite. C’est le cas de `52b40a9`, installée d’après son guide, et des versions plus anciennes. **Elles ne se reprennent pas.** Installer dans un projet neuf, à une autre adresse, et garder l’ancienne installation pour les relire. Poser la nouvelle par-dessus donnerait un Canevif vide ; l’ancien fichier resterait dans le volume `canevif-data`, et l’ancien manifeste le rouvrirait.
 
-**Une réponse** : la huitième a été installée avec PostgreSQL, son option. Elle se met à jour sur place :
+**Une réponse** : `52b40a9` a été installée avec PostgreSQL, son option. Elle se met à jour sur place :
 
 1. Sauvegarder : [commandes](../docs/operations/postgresql.md#sauvegarder-et-restaurer).
-2. Ajouter le mot de passe du compte de sauvegarde, que la huitième n’avait pas. Sans lui, PostgreSQL ne démarre pas.
+2. Ajouter le mot de passe du compte de sauvegarde, que `52b40a9` n’avait pas. Sans lui, PostgreSQL ne démarre pas.
    ```bash
    (set -o pipefail; openssl rand -hex 32 | tr -d '\n' | base64 -w0 | sed 's/.*/{"data":{"backup-password":"&"}}/' \
      | oc -n canevif patch secret canevif-base --type merge --patch-file /dev/stdin)
@@ -123,7 +123,7 @@ patches:
 - `livekit.yaml`, dans `canevif-relais`, est un **objet JSON** : `"port": 7880`, `"bind_addresses": ["127.0.0.1"]`, et les mêmes clés que `canevif-appels`. Avec `appels-reprise`, sans clés.
 - Quatre identités sont écrites : `12021:12001` pour Canevif, `12020:12000` pour le relais, `12000` pour le volume. Un projet OpenShift en admet d’autres : les changer **ensemble**, par un patch. Si l’accès du projet impose un espace d’identités propre au pod, y ajouter `hostUsers: false`.
 - Le Secret du relais absent n’empêche pas les tableaux de s’ouvrir : seuls les appels manquent. Les ports média se publient à part.
-- Si le relais perd son superviseur, remplacer le pod. [Recette des appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
+- Si le relais perd son superviseur, remplacer le pod. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
 
 ## Plusieurs pods sur Docker Desktop
 

@@ -8,7 +8,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 import { accepted, create as added, sticky, visitorWorkshop } from '../support/visitor-guests.mjs';
 
 /**
- * Plafonds d’appels à la base, par geste, tels que PostgreSQL les ferait (lot 44, étape A). Un appel est un aller-retour attendu.
+ * Plafonds d’appels à la base, par geste, tels que PostgreSQL les ferait. Un appel est un aller-retour attendu.
  * Les tâches de fond du serveur s’ajoutent au hasard : on retient le meilleur de trois passages, le premier apprenant les lectures.
  */
 const ceilings = {

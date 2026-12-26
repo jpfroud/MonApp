@@ -1,5 +1,5 @@
 /**
- * Dit si une écriture peut changer le résultat d’une lecture déjà faite, d’après le seul texte des deux requêtes (lot 44, étape A).
+ * Dit si une écriture peut changer le résultat d’une lecture déjà faite, d’après le seul texte des deux requêtes.
  * Toujours prudent : ce que l’analyse ne reconnaît pas compte pour « oui ».
  *
  * Deux requêtes sont étrangères quand elles ne nomment aucune table commune, déclencheurs et suppressions en cascade compris,

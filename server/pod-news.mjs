@@ -1,5 +1,5 @@
 /**
- * Annonces entre pods (lot 44, étape D1).
+ * Annonces entre pods.
  *
  * Écrire : `store.tellPods(kind, subject, detail)`, dans la transaction du changement. L’annonce existe si et seulement si le changement est
  * enregistré. Elle porte des identifiants, jamais un contenu, un nom, une adresse ni un jeton : chaque pod relit lui-même ce qu’elle désigne.

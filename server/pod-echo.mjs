@@ -1,5 +1,5 @@
 /**
- * Indications données depuis une route qui n’est pas celle d’un tableau (lot 44, étape D6 ; ADR-0007) : réglage d’un espace, nom d’une personne,
+ * Indications données depuis une route qui n’est pas celle d’un tableau (ADR-0007) : réglage d’un espace, nom d’une personne,
  * étiquette posée par une analyse de fond. Le pod qui les donne ne voit que ses propres salles ; ce module les redonne dans les autres pods.
  *
  * L’annonce ne porte que des identifiants : chaque pod relit en base ce que ses pages doivent voir. Elle part après le changement : si le pod

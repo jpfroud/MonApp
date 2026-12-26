@@ -1,5 +1,5 @@
-﻿# L'ancien nom de Canevif, au seul endroit où les scripts Windows le gardent (lot 80) : ils passent une installation d'avant la onzième
-# préversion au nouveau nom, et savent y revenir. À retirer à la treizième. Le serveur a le même fichier : server/former-name.mjs.
+﻿# L'ancien nom de Canevif, au seul endroit où les scripts Windows le gardent : ils passent une installation qui le porte encore au nouveau
+# nom, et savent y revenir. Le serveur a le même fichier : server/former-name.mjs.
 $ancienNom = 'monapp'
 $ancienDossier = '/var/lib/monapp'
 $ancienneOrigine = 'MONAPP_PUBLIC_ORIGIN'
@@ -45,7 +45,7 @@ sync
 echo 'Copie faite.'
 '@
 
-# --- Ce que le passage laisse derrière lui (lot 84) --------------------------------------------------------------------------------------------
+# --- Ce que le passage laisse derrière lui --------------------------------------------------------------------------------------------
 # Deux listes fermées. Ce qui ne sert plus part seul, une fois Canevif en service. Ce qui contient des données ne part qu'avec -EffacerAncienNom.
 
 # Écrits avant toute demande d'accord. $perdu : ce que contiennent les volumes. Rend la main seulement si la personne tape le mot exact.
@@ -55,13 +55,13 @@ function Accorder-Effacement([string[]]$noms, [string]$perdu, [string]$servi) {
   Dire 'À LIRE : ceci sera effacé pour toujours, sans copie :'
   foreach ($nom in $noms) { Dire "  $nom" }
   Dire $perdu
-  Dire 'Ensuite, revenir à une version d''avant le changement de nom, comme la dixième préversion, ne sera plus possible. Vos données d''aujourd''hui ne sont pas touchées.'
+  Dire 'Ensuite, revenir à une version d''avant le changement de nom ne sera plus possible. Vos données d''aujourd''hui ne sont pas touchées.'
   if ("$(Read-Host 'Taper EFFACER pour continuer')" -cne 'EFFACER') { throw 'Rien n''a été effacé.' }
 }
 # La version d'avant porte l'ancien nom : -Retour ne la propose plus. Avant d'effacer : une coupure ne laisse pas un retour promis à moitié.
 function Oublier-Ancienne($etat, [bool]$ancienne) { if ($ancienne) { $etat.avant = ''; Ecrire-Etat $etat } }
 
-# Kubernetes. Les seuls volumes que les versions d'avant la onzième ont créés.
+# Kubernetes. Les seuls volumes que les versions d'avant 17b1daa ont créés.
 $anciensVolumes = @('data', 'postgres', 'postgres-sauvegarde' | ForEach-Object { "$ancienNom-$_" })
 $anciensProgrammes = @('', '-schema', '-postgres', '-postgres-sauvegarde' | ForEach-Object { "$ancienNom$_" })
 function Note-De-Lespace([string]$nom) {

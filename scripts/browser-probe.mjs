@@ -18,7 +18,7 @@ export async function loadRemoteProbes(path) {
     throw new Error('Le fichier de sondes doit contenir un JSON lisible.');
   }
   if (!validPort(data?.fixturePort) || !Array.isArray(data.probes) || !data.probes.length || data.probes.length > maxRemoteBrowserPages) {
-    throw new Error(`Le fichier de sondes doit définir un port de recette et de 1 à ${maxRemoteBrowserPages} sondes.`);
+    throw new Error(`Le fichier de sondes doit définir un port d’essai et de 1 à ${maxRemoteBrowserPages} sondes.`);
   }
   const names = new Set();
   const ports = new Set([data.fixturePort]);
@@ -61,7 +61,7 @@ export async function loadPhysicalProbeManifest(path, probes) {
     }
     hosts.add(host.toLowerCase());
   }
-  if (remaining.size) throw new Error('Le manifeste doit couvrir toutes les sondes de la recette.');
+  if (remaining.size) throw new Error('Le manifeste doit couvrir toutes les sondes de l’essai.');
 
   return { sha256: createHash('sha256').update(bytes).digest('hex'), declaredHostCount: hosts.size };
 }

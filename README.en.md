@@ -32,17 +32,23 @@ The interface comes in English and French, on computers and phones.
 
 ## Try it
 
-| You have | Command | Address |
-|---|---|---|
-| **Docker** on x86-64 Linux | `docker compose up --build` | <http://127.0.0.1:4173> |
-| **Windows** and Docker Desktop | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1` | <https://localhost:8443> |
-| Docker Desktop’s **Kubernetes**, on Windows | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1` | <https://localhost:8443> |
+**On Windows**, with Docker Desktop running. Open PowerShell and paste:
 
-- Run the first one in a copy of this repository: `git clone https://github.com/jpfroud/MonApp.git canevif`, then `cd canevif`.
-- Run the other two in the extracted ZIP folder of a [published release](https://github.com/jpfroud/MonApp/releases). The Windows scripts speak French.
-- For the third one, first enable Kubernetes in Docker Desktop’s settings.
+```powershell
+irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+```
 
-On Windows, the browser warns about an unknown certificate: it is made on your PC. Then create an account. PostgreSQL is included, and your data survives a stop.
+It downloads the [latest version](https://github.com/jpfroud/MonApp/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. The Windows scripts speak French. [Read the script](scripts/windows/installer.ps1)
+
+**On x86-64 Linux**, with Docker:
+
+```bash
+git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build
+```
+
+Canevif opens at <http://127.0.0.1:4173>.
+
+On Windows, the browser warns about an unknown certificate: it is made on your PC. Then create an account. PostgreSQL is included, and your data survives a stop. [Install, update and roll back](docs/operations/installation.md) (in French)
 
 ## Deploy
 
@@ -82,13 +88,13 @@ Found a vulnerability? Follow [SECURITY.md](SECURITY.md#english) and do not open
 
 **Checked automatically**: user journeys in Chromium, Firefox and WebKit; the server on a real PostgreSQL 16; the image and Docker setup on Linux; manifests accepted by a real Kubernetes API; the scripts on real Windows, with Docker and Kubernetes simulated.
 
-**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; installation and update on Docker Desktop’s Kubernetes, on Windows, tried by one person.
+**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, `17b1daa`, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.0 yet.
 
 **Never tried**: a real OpenShift, a multi-node cluster, a real Safari or phone, a screen reader, a real identity provider, a real AI model.
 
 **To do before real use**: a security review by a person, and acceptance of the [remaining risks](docs/security/threat-model.md) by whoever runs the service. Reviews so far were done by AI agents. No native English speaker has reviewed the English translation.
 
-**Known vulnerability**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. No locale installed in the image triggers it. [Details and deadline](docs/security/controls.md) (in French).
+**Known vulnerability**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. The files that contain it are removed from the image. [Details and deadline](docs/security/controls.md) (in French).
 
 **Good to know**: an [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) processor is required (Intel Core since 2013, AMD since 2015, with AVX2), so no Apple Silicon or ARM; no automatic PostgreSQL failover; group calls need a single pod; no email is sent; uploaded files are not scanned for viruses.
 

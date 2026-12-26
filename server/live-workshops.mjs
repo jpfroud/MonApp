@@ -1,5 +1,5 @@
 /**
- * Ce qui, d’un atelier, ne vivait que dans la mémoire du processus qui tient le tableau (lot 44, étape D5) : la présentation commune, les
+ * Ce qui, d’un atelier, ne vivait que dans la mémoire du processus qui tient le tableau : la présentation commune, les
  * sous-groupes, la vue retenue et les curseurs masqués. Le pod suivant, ou le même après un redémarrage, reprend l’atelier d’ici.
  *
  * Jamais de contenu privé : la manche privée, les votes et le minuteur ont leurs propres tables, et n’en sortent que par leurs règles.

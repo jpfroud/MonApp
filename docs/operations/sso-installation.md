@@ -35,7 +35,7 @@ Le secret du client reste dans le coffre de l’organisation. Le faire livrer pa
 
 ## 2. Déployer sur OpenShift ou Kubernetes
 
-Partir du dossier `kubernetes` de la **même préversion** que l’image. L’équipe d’exploitation crée dans le projet le Secret Opaque `canevif-oidc`, avec la clé **client-secret**, à part des manifestes. Puis, dans [votre copie de `kubernetes/exemple/`](../../kubernetes/README.md#openshift) :
+Partir du dossier `kubernetes` de la **même version** que l’image. L’équipe d’exploitation crée dans le projet le Secret Opaque `canevif-oidc`, avec la clé **client-secret**, à part des manifestes. Puis, dans [votre copie de `kubernetes/exemple/`](../../kubernetes/README.md#openshift) :
 
 ```yaml
 components:
@@ -64,7 +64,7 @@ La clé se monte en lecture seule dans `/run/secrets/canevif-oidc/client-secret`
 
 ## 3. Déployer avec Docker Compose
 
-Charger l’image de la préversion et vérifier son identifiant avec le reçu. Utiliser une version récente de Compose qui gère [la suppression de la construction héritée avec `!reset`](https://docs.docker.com/reference/compose-file/merge/). L’instance écoute sur `127.0.0.1:4173`. Prévoir un proxy HTTPS sur cet hôte. Conserver le nom du projet Compose existant si une instance doit retrouver son volume. Pour un essai isolé, choisir un nom dédié.
+Charger l’image de la version et vérifier son identifiant avec le reçu. Utiliser une version récente de Compose qui gère [la suppression de la construction héritée avec `!reset`](https://docs.docker.com/reference/compose-file/merge/). L’instance écoute sur `127.0.0.1:4173`. Prévoir un proxy HTTPS sur cet hôte. Conserver le nom du projet Compose existant si une instance doit retrouver son volume. Pour un essai isolé, choisir un nom dédié.
 
 Dans Bash, exporter `CANEVIF_IMAGE` avec le tag local chargé, `CANEVIF_PUBLIC_ORIGIN`, `CANEVIF_OIDC_ISSUER`, `CANEVIF_OIDC_CLIENT_ID` et `CANEVIF_OIDC_SECRET_PATH`. Cette dernière variable est le **chemin absolu** du fichier fourni par le coffre sur l’hôte. Vérifier aussi sa cible réelle hors dépôt et hors contexte de construction. Elle doit être lisible par l’UID 1000 ou son groupe 0 et protégée des autres utilisateurs. Le [secret Compose](https://docs.docker.com/compose/how-tos/use-secrets/) est monté dans `/run/secrets/canevif-oidc`.
 

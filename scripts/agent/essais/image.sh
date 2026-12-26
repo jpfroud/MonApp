@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Contrôle l'image d'une préversion : démarrage sans privilège, base, sauvegarde, IA et SSO avec Compose, contenu et failles.
-#   TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/preversion-essais/image.sh <dossier produit par preversion.sh>
-# À lire à la fin : une langue installée, un secret, ou une faille haute ou critique absente de docs/security/controls.md arrête la préversion.
+# Contrôle l'image d'une version : démarrage sans privilège, base, sauvegarde, IA et SSO avec Compose, contenu et failles.
+#   TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/essais/image.sh <dossier produit par paquet.sh>
+# À lire à la fin : une langue installée, un secret, ou une faille haute ou critique absente de docs/security/controls.md arrête la version.
 set -uo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 folder=$(realpath "$1") archive=$folder/paquet/canevif-linux-amd64.tar logs=$folder/essais status=0

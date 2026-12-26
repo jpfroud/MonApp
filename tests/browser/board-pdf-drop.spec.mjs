@@ -171,7 +171,7 @@ test('several PDFs sit side by side, an address stays a card, readers and drops 
     expect(await fixture.files()).toEqual([]);
     expect(await fixture.scene()).toEqual(before);
 
-    // L’adresse d’un PDF n’en est pas un : elle devient une carte (lot 23), sans fichier ni téléchargement.
+    // L’adresse d’un PDF n’en est pas un : elle devient une carte, sans fichier ni téléchargement.
     const outside = [];
     owner.on('request', request => { if (new URL(request.url()).hostname === 'example.test') outside.push(request.url()); });
     expect((await drag(ownerCanvas, { kind: 'url' })).handled).toBe(true);

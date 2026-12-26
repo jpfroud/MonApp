@@ -18,14 +18,14 @@ const labelKey = 'com.canevif.qa.run';
 const label = labelKey + '=' + token;
 const publicOrigin = new URL('https://canevif.example.test');
 const dataPath = '/var/lib/canevif';
-/** La base et ses clés viennent de compose.yaml, lancé sous le nom de cette recette ; Canevif, lui, démarre d’ici sous plusieurs comptes. */
+/** La base et ses clés viennent de compose.yaml, lancé sous le nom de cet essai ; Canevif, lui, démarre d’ici sous plusieurs comptes. */
 const databaseAddress = 'postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=' + dataPath;
 const tmpfs = '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777';
 const users = [12001, 12002, 12003];
 const resources = [];
 const interruption = new AbortController();
 let dockerEnvironment = process.env;
-function interrupt() { interruption.abort(new Error('Recette conteneur interrompue.')); }
+function interrupt() { interruption.abort(new Error('Essai du conteneur interrompu.')); }
 process.once('SIGINT', interrupt);
 process.once('SIGTERM', interrupt);
 
@@ -54,7 +54,7 @@ async function pinLocalEngine() {
     ? process.env.DOCKER_HOST
     : await docker(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context]);
   assert.ok(/^unix:\/\/\/[^?#\r\n]+$/u.test(endpoint) || /^npipe:\/\/\/\/\.\/pipe\/[a-z0-9._-]+$/iu.test(endpoint),
-    'La recette exige un daemon Docker local accessible par socket Unix ou canal nommé Windows.');
+    'L’essai exige un daemon Docker local accessible par socket Unix ou canal nommé Windows.');
   dockerEnvironment = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !['DOCKER_CONTEXT', 'DOCKER_HOST'].includes(key.toUpperCase()))),
     DOCKER_HOST: endpoint,
@@ -84,14 +84,14 @@ async function cleanupResources() {
       const info = await inspect(kind, name, options);
       if (info === null) continue;
       const owner = (kind === 'container' ? info.Config?.Labels : info.Labels)?.[labelKey];
-      if (owner !== token) throw new Error('Ressource non créée par cette recette : ' + name);
+      if (owner !== token) throw new Error('Ressource non créée par cet essai : ' + name);
       const target = kind === 'container' ? info.Id : name;
       const flags = kind === 'container' ? ['--force'] : [];
       await docker([kind, 'rm', ...flags, target], options);
     } catch (error) { failures.push(error); }
   }
   await compose('down', '--volumes', '--timeout', '10').catch(error => failures.push(error));
-  if (failures.length) throw new AggregateError(failures, 'Nettoyage incomplet des ressources de recette ' + namespace);
+  if (failures.length) throw new AggregateError(failures, 'Nettoyage incomplet des ressources d’essai ' + namespace);
 }
 
 async function volume(suffix) {
@@ -124,7 +124,7 @@ function http(port, path, { method = 'GET', body, cookie, host = publicOrigin.ho
       let size = 0;
       response.on('data', chunk => {
         size += chunk.length;
-        if (size > 512 * 1024) response.destroy(new Error('Réponse de recette trop volumineuse.'));
+        if (size > 512 * 1024) response.destroy(new Error('Réponse d’essai trop volumineuse.'));
         else chunks.push(chunk);
       });
       response.on('error', reject);
@@ -291,13 +291,13 @@ try {
   assert.match(document.headers['content-type'] ?? '', /^text\/html\b/u);
 
   const account = await http(first.port, '/api/auth/register', {
-    method: 'POST', body: { name: 'Compte de recette', email: 'fixture-' + token + '@example.test', password: 'Qa-' + randomUUID() },
+    method: 'POST', body: { name: 'Compte d’essai', email: 'fixture-' + token + '@example.test', password: 'Qa-' + randomUUID() },
   });
   assert.equal(account.status, 201);
   const session = account.headers['set-cookie']?.find(value => value.startsWith('canevif_session='));
   assert.ok(session && /; Secure(?:;|$)/u.test(session) && /; HttpOnly(?:;|$)/u.test(session), 'Cookie sécurisé requis.');
   const cookie = session.split(';')[0];
-  const board = await http(first.port, '/api/boards', { method: 'POST', cookie, body: { name: 'Tableau de recette Docker' } });
+  const board = await http(first.port, '/api/boards', { method: 'POST', cookie, body: { name: 'Tableau d’essai Docker' } });
   assert.equal(board.status, 201);
   const { board: { id: boardId } } = JSON.parse(board.text);
   assert.match(boardId, /^[a-f0-9-]{36}$/u);

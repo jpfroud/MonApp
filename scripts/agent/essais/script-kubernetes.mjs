@@ -1,5 +1,5 @@
 // Éprouve canevif-kubernetes.ps1 dans un vrai PowerShell 7 sous Linux, sur un cluster kind jetable qui se présente comme celui de Docker Desktop.
-//   KUBECONFIG=… node scripts/agent/preversion-essais/script-kubernetes.mjs <dossier des quatre fichiers> <dossier d’une version plus ancienne> [pods]
+//   KUBECONFIG=… node scripts/agent/essais/script-kubernetes.mjs <dossier des cinq fichiers> <dossier d’une version plus ancienne> [pods]
 // Avant : kind create cluster --name bureau, contexte renommé docker-desktop, image de PostgreSQL copiée dans le nœud ; docker, kubectl et pwsh dans le PATH.
 // Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
 // la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, docker, handOut, note, sticky, stillOpen } from './banc.mjs';
+import { call, docker, handOut, note, sticky, stillOpen, tagOf } from './banc.mjs';
 import { publishHere } from './publication.mjs';
 
 const [files, oldFiles, mode] = process.argv.slice(2);
@@ -26,10 +26,13 @@ const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${
 const work = mkdtempSync(join(tmpdir(), 'canevif-kube-'));
 const unpack = (from, to) => { mkdirSync(join(work, to)); execFileSync('unzip', ['-q', join(from, readdirSync(from).find(name => name.endsWith('.zip'))), '-d', join(work, to)]); return join(work, to); };
 const current = unpack(files, 'nouvelle version'), older = unpack(oldFiles, 'ancienne');
-const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
+const short = from => /canevif-(?:essai-)?([\w.]+)\.zip/u.exec(readdirSync(from).join(' '))[1];
 
 // Depuis une version d’avant la onzième, tout change de nom : une coupure est permise, et chacun se reconnecte.
 const passage = readFileSync(join(older, 'canevif-kubernetes.ps1'), 'utf8').includes(`${sealedName}-postgres`) && sealedName !== 'canevif';
+// Quand l’image de PostgreSQL change, sa base redémarre : à plusieurs pods, une coupure de moins de 30 s est alors attendue, et elle seule.
+const database = folder => /postgresql-16-c\d+s@sha256:[0-9a-f]{64}/u.exec(readFileSync(join(folder, 'compose.yaml'), 'utf8'))[0];
+const renewed = database(current) !== database(older);
 const named = () => passage && !kube('-n', space, 'get', 'deployment', 'canevif', '--ignore-not-found', '-o', 'name') ? sealedName : 'canevif';
 
 // Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
@@ -67,7 +70,7 @@ const run = (folder, args, input = '') => new Promise(resolve => {
 const base = `https://localhost:${port}`;
 
 /** Rien ne sort de ce poste : la commande du guide et -MettreAJour lisent des versions servies d’ici. */
-const site = await publishHere({ files, folder: current, older: short(oldFiles), version: short(files), work });
+const site = await publishHere({ files, folder: current, version: short(files), work });
 const paste = () => { writeFileSync(join(work, 'colle.ps1'), site.command); return run(site.home, [join(work, 'colle.ps1')]); };
 const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
 let headers;
@@ -82,7 +85,7 @@ const sql = text => kube('-n', space, 'exec', `${named()}-postgres-0`, '-c', 'po
 const added = () => sql("SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? sql("SELECT string_agg(name, ' ' ORDER BY name) FROM cv_steps") : 'aucune';
 // Un pod qui s’arrête ne sert déjà plus : le Service l’a quitté.
 const serves = from => servesVersion(short(from));
-const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${version}`)); };
+const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`canevif:${tagOf(version)}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
   const start = performance.now(), made = [], why = {}, no = error => { refused += 1; const reason = `à ${((performance.now() - start) / 1000).toFixed(1)} s, ${error.message}`.slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
@@ -91,9 +94,9 @@ async function during(action) {
   const result = await action();
   over = true;
   await Promise.all([reading, writing]);
-  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus${refused && refused < 10 ? ` ; refus : ${JSON.stringify(why)}` : ''}`, refused };
+  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus${refused && refused < 10 ? ` ; refus : ${JSON.stringify(why)}` : ''}`, refused, longest };
 }
-const calm = ({ refused }) => !several || passage || refused === 0;
+const calm = ({ refused, longest }) => !several || passage || (renewed ? longest < 30_000 : refused === 0);
 /** Au changement de nom, toute session d’avant est fermée : y compris, après un retour, celle qu’avait ouverte la même version. */
 const left = [];
 const reconnected = async () => {

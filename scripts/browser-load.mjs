@@ -24,7 +24,7 @@ const { values } = parseArgs({ options: {
   'browser-processes': { type: 'string' },
   objects: { type: 'string', default: '5000' },
   seconds: { type: 'string', default: '30' },
-  output: { type: 'string', default: '.local/recette-navigateurs.json' },
+  output: { type: 'string', default: '.local/essai-navigateurs.json' },
   'ui-edits': { type: 'boolean', default: false },
   'chromium-gpu': { type: 'boolean', default: false },
   'remote-probes': { type: 'string' },
@@ -48,7 +48,7 @@ if (values.help) {
 --objects N             Objets persistés au départ, 5 000 par défaut.
 --seconds N             Durée de la charge, 30 secondes par défaut, jusqu’à 1200 avec sondes.
 --dist CHEMIN           Dossier du build de production, dist par défaut.
---output FICHIER        Rapport JSON, .local/recette-navigateurs.json par défaut.
+--output FICHIER        Rapport JSON, .local/essai-navigateurs.json par défaut.
 --ui-edits              Éditions Chromium par le champ de position et la file durable.
 --chromium-gpu          Chromium complet en mode sans interface avec --enable-gpu.
 --remote-probes FICHIER Sondes Chromium accessibles en boucle locale, directement ou via SSH.
@@ -630,7 +630,7 @@ async function fixture(url, dbPath) {
   const store = createStore(dbPath);
   try {
     const { draftScope } = store.snapshot(boardId, owner.id, { metadataOnly: true });
-    assert.ok(draftScope, 'Le responsable doit pouvoir initialiser le tableau de recette.');
+    assert.ok(draftScope, 'Le responsable doit pouvoir initialiser le tableau d’essai.');
     for (const object of objects) {
       store.applyOperation(boardId, owner.id, { id: randomUUID(), kind: 'create', object }, draftScope);
     }
@@ -642,7 +642,7 @@ async function fixture(url, dbPath) {
     actors.push(...guests);
   }
   grantEditors(dbPath, boardId, owner, actors.slice(1));
-  assert.equal(new Set(actors.map(({ id }) => id)).size, clients, 'Les comptes éditeurs de recette doivent être distincts.');
+  assert.equal(new Set(actors.map(({ id }) => id)).size, clients, 'Les comptes éditeurs d’essai doivent être distincts.');
   const targets = objects.sort((left, right) => Math.abs(left.x) + Math.abs(left.y) - Math.abs(right.x) - Math.abs(right.y))
     .slice(0, clients).map(({ id, x, y }) => ({ id, x, y }));
   return { owner, path, boardId, actors, targets };
@@ -857,7 +857,7 @@ function browserTopology(instances) {
     hostCount: null,
     physicalPlacementVerified: false,
     physicalPlacementManifest,
-    description: 'La recette de déploiement doit confirmer le placement physique à partir du manifeste. Les identifiants de processus Chromium identifient les instances sur chaque sonde.',
+    description: 'L’essai de déploiement doit confirmer le placement physique à partir du manifeste. Les identifiants de processus Chromium identifient les instances sur chaque sonde.',
   };
   const browserPids = distribution.flatMap((instance) => instance.browserPids);
   const gpuPids = distribution.flatMap((instance) => instance.gpuPids);
@@ -1108,7 +1108,7 @@ async function run() {
     assert.equal(report.integrity.playwrightPageErrors.length, 0);
     assert.ok(buildUnchanged, 'Le build a changé pendant la mesure.');
     assert.ok(!trace?.error, trace?.error);
-    assert.ok(Object.values(report.thresholds).every(Boolean), 'Au moins un seuil de la recette navigateur est dépassé.');
+    assert.ok(Object.values(report.thresholds).every(Boolean), 'Au moins un seuil de l’essai navigateur est dépassé.');
   } finally {
     if (clock) clearInterval(clock);
     for (const peer of protocol) peer.close();

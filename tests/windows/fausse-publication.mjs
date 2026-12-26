@@ -1,6 +1,6 @@
-// Une fausse page de préversions, sur ce poste, pour les essais de -MettreAJour : liste, sommes et ZIP, servis comme GitHub, redirection comprise.
+// Une fausse page de versions, sur ce poste, pour les essais de -MettreAJour : liste, sommes et ZIP, servis comme GitHub, redirection comprise.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, sep } from 'node:path';
 import { crc32 } from 'node:zlib';
@@ -35,15 +35,13 @@ function zip(folder) {
 }
 
 export async function fakePublication() {
-  const place = { releases: [], files: {}, asked: [], elsewhere: '', history: [] };
+  const place = { releases: [], files: {}, asked: [], elsewhere: '' };
   const server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url, 'http://localhost');
     place.asked.push(pathname);
     if (pathname === `/repos${depot}/releases`) return response.end(JSON.stringify(searchParams.get('page') === '1' ? place.releases : []));
-    if (pathname.startsWith(`/repos${depot}/compare/`)) {
-      const [from, to] = pathname.split('/').at(-1).split('...').map(version => place.history.indexOf(version));
-      return from < 0 || to < 0 ? response.writeHead(404).end() : response.end(JSON.stringify({ status: to > from ? 'ahead' : to < from ? 'behind' : 'identical' }));
-    }
+    // Comme GitHub : la version marquée « dernière », jamais une préversion.
+    if (pathname === `${depot}/releases/latest/download/installer.ps1` && place.latest) return response.writeHead(302, { Location: `${depot}/releases/download/v${place.latest}/installer.ps1` }).end();
     if (pathname.startsWith(`${depot}/releases/download/`) && place.files[pathname.split('/').slice(-2).join('/')]) {
       return response.writeHead(302, { Location: place.elsewhere || `/fichiers/${pathname.split('/').slice(-2).join('/')}` }).end();
     }
@@ -64,15 +62,18 @@ export async function fakePublication() {
       }
       return text;
     },
-    publish(version, date, folder, body = 'Préversion.\n\n<!-- canevif:controlee -->') {
-      place.releases.push({ tag_name: `recette-canevif-${version}`, draft: false, prerelease: true, published_at: date, body });
+    /** Seule une version numérotée, contrôlée et rangée hors des préversions peut être prise. `installer` : le dossier où la commande à coller doit poser Canevif. */
+    publish(version, date, folder, { body = 'Version.\n\n<!-- canevif:controlee -->', prerelease = false, installer, repository } = {}) {
+      place.releases.push({ tag_name: `v${version}`, draft: false, prerelease, published_at: date, body });
       if (!folder) return;
-      const name = `canevif-essai-${version}.zip`, data = zip(folder);
-      place.files[`recette-canevif-${version}/${name}`] = data;
-      place.files[`recette-canevif-${version}/SHA256-TELECHARGEMENTS.txt`] = `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;
+      const name = `canevif-${version}.zip`, data = zip(folder);
+      place.files[`v${version}/${name}`] = data;
+      place.files[`v${version}/SHA256SUMS.txt`] = `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;
+      if (!installer) return;
+      place.latest = version;
+      place.files[`v${version}/installer.ps1`] = towards(readFileSync(join(repository, 'scripts/windows/installer.ps1'), 'utf8').replaceAll('@NUMERO@', version), base, installer);
     },
-    /** `history` : l’ordre des commits, du plus ancien au plus récent. */
-    clear(history = ['aaaaaaa', 'bbbbbbb', 'ccccccc']) { Object.assign(place, { releases: [], files: {}, asked: [], elsewhere: '', history }); },
+    clear() { Object.assign(place, { releases: [], files: {}, asked: [], elsewhere: '', latest: '' }); },
     close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
   });
 }
@@ -80,17 +81,22 @@ export async function fakePublication() {
 export const placeUpdater = (publication, repository, folder) =>
   writeFileSync(join(folder, 'mise-a-jour.ps1'), publication.script(readFileSync(join(repository, 'scripts/windows/mise-a-jour.ps1'), 'utf8')));
 
-/** La ligne à coller d’un guide ou d’une page, version comprise. */
-export const commandIn = text => /^& \{ .+ \}$/mu.exec(text)?.[0].replace(/\$v = '[0-9a-f]{7}'/u, "$v = '@COURT@'");
-/** La même, tournée vers la fausse publication et vers un dossier de l’essai. */
-export function towards(command, publication, version, place) {
-  const curl = process.platform === 'win32' ? 'curl.exe' : 'curl', shell = process.env.POWERSHELL ?? 'pwsh';
-  return command.replaceAll('@COURT@', version).replace('https://github.com', publication.base).replace('; powershell ', `; ${shell} `).replace('$HOME', `'${place}'`).replaceAll("'=https'", "'=http'").replaceAll('curl.exe', curl);
+/** La ligne à coller d’un document : elle lit installer.ps1, qui fait le reste. */
+export const commandIn = text => /^irm https:\/\/github\.com\/jpfroud\/MonApp\/releases\/latest\/download\/installer\.ps1 \| iex$/mu.exec(text)?.[0];
+/** installer.ps1, tourné vers la fausse publication et vers un dossier de l’essai. */
+export function towards(source, base, place) {
+  let text = source;
+  // Une adresse, un dossier : introuvables, l’essai irait sur le vrai GitHub ou dans le vrai dossier de la personne.
+  for (const [from, to] of [['$source = "https://github.com', `$source = "${base}`], ['Join-Path $HOME ', `Join-Path '${place}' `]]) {
+    if (text.split(from).length !== 2) throw new Error(`introuvable : ${from}`);
+    text = text.replace(from, () => to);
+  }
+  return text.replaceAll("'=https'", "'=http'").replaceAll('curl.exe', process.platform === 'win32' ? 'curl.exe' : 'curl');
 }
-export function pastedCommand(repository, publication, version, place) {
-  // Au gel, le guide et la page « suivante » remplacent les autres.
-  const read = name => readFileSync([`${name}-suivante.md`, `${name}.md`].map(file => join(repository, 'docs/operations', file)).find(existsSync), 'utf8');
-  const command = commandIn(read('guide-preversion'));
-  if (!command || commandIn(read('page-preversion')) !== command) throw new Error('la page et le guide ne donnent pas la même commande');
-  return towards(command, publication, version, place);
+/** La même commande partout où une personne peut la lire. */
+export function pastedCommand(repository, publication) {
+  const commands = new Set(['README.md', 'README.en.md', 'docs/operations/installation.md', 'docs/operations/publication/page.md'].map(file => commandIn(readFileSync(join(repository, file), 'utf8'))));
+  const [command] = commands;
+  if (commands.size !== 1 || !command) throw new Error('les documents ne donnent pas tous la même commande à coller');
+  return command.replace('https://github.com', publication.base);
 }

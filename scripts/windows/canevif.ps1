@@ -1,21 +1,21 @@
 ﻿<#
-Canevif @COURT@ sur un PC Windows, avec Docker Desktop. Depuis le dossier du ZIP :
+Canevif @NUMERO@ sur un PC Windows, avec Docker Desktop. Depuis le dossier du ZIP :
 
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1                  installer, ou mettre à jour depuis ce dossier
-  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour     télécharger la dernière préversion publiée, et l'installer
+  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -MettreAJour     télécharger la dernière version publiée, et l'installer
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour          revenir à l'installation d'avant, et inversement
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Administrer     désigner une personne qui administre tout Canevif
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder     copier les données sur ce PC
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau NOM-DU-PC   ouvrir aussi aux autres PC du réseau, sous ce nom ou cette adresse ;
                                                                           -Reseau localhost referme
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee   ne plus laisser créer de compte ; ouverte rouvre
-  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom   effacer les volumes d'avant la onzième préversion, après accord :
-                                                                          plus de retour à la dixième
+  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom   effacer les volumes laissés par l'ancien nom de l'application, après accord :
+                                                                          plus de retour aux versions qui le portaient
 
 Les données sont dans PostgreSQL, dans les volumes Docker « canevif-app_… ». Une installation d'avant PostgreSQL garde les siennes dans
 « canevif-donnees » : elles ne sont ni reprises, ni modifiées. Aucune commande d'ici ne supprime un volume
 dont Canevif se sert.
-Le reste, IA, réseau, certificat : GUIDE-ESSAI-BASCULE.md.
+Le reste, IA, réseau, certificat : GUIDE.md.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Installer')]
 param(
@@ -55,12 +55,12 @@ if ($MettreAJour) {
 # Les textes de Docker et de Canevif arrivent en UTF-8.
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
-$version = '@COURT@'
-$image = 'canevif:recette-@COURT@'
+$version = '@NUMERO@'
+$image = 'canevif:@NUMERO@'
 $commit = '@COMMIT@'
 # Pas « canevif-postgres » : ce projet était un essai à part, avec ses propres données.
 $projet = 'canevif-app'
-# Le service de Canevif dans Compose, et le début du nom de ses volumes. Avant la onzième préversion : $ancienNom.
+# Le service de Canevif dans Compose, et le début du nom de ses volumes. Avant le changement de nom : $ancienNom.
 $nouveauNom = 'canevif'
 # Installation d'avant PostgreSQL : elle reste sur ce PC, arrêtée, sous ses noms d'origine.
 $ancien = 'canevif'
@@ -389,6 +389,14 @@ function Copier-Donnees([string]$cote, [string]$quand) {
 }
 function Effacer-Archives([string]$cote, [string[]]$noms) { foreach ($nom in $noms) { if ($nom) { Compose $cote @('exec', '-T', 'postgres', 'rm', '-f', "/sauvegardes/$nom") -Tolerer | Out-Null } } }
 
+# La nouvelle image de PostgreSQL demande un processeur x86-64-v3 : elle seule sait s'il convient. À jouer avant tout arrêt.
+function Verifier-Processeur([string]$cote) {
+  $essai = Docker-Lancer @('run', '--rm', '--network', 'none', '--entrypoint', 'true', (Outil-De $cote)) -Tolerer -Tout
+  if ($LASTEXITCODE -eq 0) { return }
+  if ($essai -match 'x86-64-v3') { throw 'Le processeur de ce PC est trop ancien pour cette version : PostgreSQL 16.16 demande AVX2 (x86-64-v3 : Intel Core depuis 2013, AMD depuis 2015). Rien n''a changé.' }
+  throw "PostgreSQL ne se lance pas sur ce PC. Rien n'a changé. $essai"
+}
+
 # La première copie d'une opération est celle d'avant tout changement : reprise après une coupure, l'opération la garde.
 function Garder-Archive($etat, [string]$nom) {
   $script:archives += $nom
@@ -479,6 +487,7 @@ function Installer {
     Ranger $etat
     throw 'L''image de PostgreSQL n''a pas pu être téléchargée. Rien n''a changé. Vérifier l''accès à Internet, puis recommencer.'
   }
+  try { Verifier-Processeur $neuf } catch { Ranger $etat; throw }
 
   $etat.encours = $neuf
   Commencer $etat
@@ -614,6 +623,7 @@ function Remettre($etat) {
 $script:codeDeSortie = 0
 # Le dossier de la version à installer, une fois téléchargée et vérifiée.
 $suivante = ''
+$absent = $false
 $script:portDonne = $PSBoundParameters.ContainsKey('Port')
 $script:inscriptionDonnee = $PSBoundParameters.ContainsKey('Inscription')
 # L'état à remettre tant que l'opération n'a pas abouti.
@@ -635,7 +645,7 @@ try {
     if ($Administrer) { Designer $etat.actuelle $Adresse } else { Effacer-Archives $etat.actuelle @(Copier-Donnees $etat.actuelle 'sauvegarde') }
   } elseif ($MettreAJour) {
     $etat = Lire-Etat
-    if (-not $etat.actuelle -and -not $etat.encours) { throw 'Canevif n''est pas installé sur ce PC. L''installer d''abord, sans option.' }
+    if (-not $etat.actuelle -and -not $etat.encours) { $absent = $true; throw 'Canevif n''est pas installé sur ce PC. L''installer d''abord, sans option.' }
     if ($etat.actuelle -eq 'ancien') { throw 'L''ancienne version est en service. Relancer canevif.ps1 sans option : il explique ce que deviennent vos données.' }
     $installee = "$(@($etat.actuelle, $etat.encours | Where-Object { $_ })[0])" -replace '-.*$', ''
     $suivante = Preparer-MiseAJour $installee (-not $etat.encours -and (En-Service))
@@ -644,7 +654,8 @@ try {
     elseif ($etat.encours) { throw 'Une mise à jour ou un retour a été interrompu. Relancer canevif.ps1 sans option, depuis le dossier de la version voulue.' }
   } elseif ($Retour) { Revenir } elseif ($EffacerAncienNom) { Effacer-Docker } else { Installer }
 } catch {
-  $script:codeDeSortie = 1
+  # 3 : rien à mettre à jour. mise-a-jour.ps1, lancé seul, propose alors d'installer.
+  $script:codeDeSortie = $(if ($absent) { 3 } else { 1 })
   Dire ''
   Dire "ARRÊT : $($_.Exception.Message)"
 } finally {

@@ -6,7 +6,7 @@ Décision appliquée le 2026-11-29 pour la première version de Canevif. La réa
 
 ## Choix
 
-Utiliser React, Canvas 2D et une synchronisation WebSocket ordonnée côté serveur avec Node.js 24 et SQLite WAL. Garder le déploiement local mono-instance pendant la recette. La première implémentation utilise un modèle d’objets indépendant du moteur graphique.
+Utiliser React, Canvas 2D et une synchronisation WebSocket ordonnée côté serveur avec Node.js 24 et SQLite WAL. Garder le déploiement local mono-instance pendant la vérification. La première implémentation utilise un modèle d’objets indépendant du moteur graphique.
 
 ## Compromis
 
@@ -16,4 +16,4 @@ Canvas 2D permet de dessiner des primitives et du texte avec le runtime du navig
 
 Les critères portent sur le rendu navigateur, la permission cliente et serveur, la convergence sous charge et la récupération d’une base. Les preuves et les seuils ouverts sont conservés avec le résultat. Les tests de la version locale guident tout changement ultérieur du moteur ou du stockage.
 
-[Architecture](../architecture/overview.md) · [Recette](../interne/journal-des-essais.md)
+[Architecture](../architecture/overview.md) · [Vérification](../interne/journal-des-essais.md)

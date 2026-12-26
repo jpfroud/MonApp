@@ -1,5 +1,5 @@
-﻿# Met Canevif à jour depuis les préversions publiées de ce dépôt (lot 77). Lu par canevif.ps1 et canevif-kubernetes.ps1 pour -MettreAJour.
-# Lancé seul, par la commande à coller du guide, il reconnaît ce qui est installé sur ce PC et relance le bon script.
+﻿# Met Canevif à jour depuis les versions publiées de ce dépôt. Lu par canevif.ps1 et canevif-kubernetes.ps1 pour -MettreAJour.
+# Lancé seul, par installer.ps1, il reconnaît ce qui est installé sur ce PC et relance le bon script. Sans Canevif, il propose de l'installer.
 # Rien n'est lancé avant que la somme publiée du ZIP soit vérifiée. Aucun réglage ne change ni le dépôt, ni les hôtes.
 $depot = 'jpfroud/MonApp'
 $hoteApi = 'https://api.github.com'
@@ -53,19 +53,25 @@ function Lire-Json([string]$adresse) {
     try { return ([IO.File]::ReadAllText($fichier) | ConvertFrom-Json) } catch { throw "La réponse de GitHub est illisible. Rien n'a été installé." }
   } finally { Remove-Item -LiteralPath $fichier -Force -ErrorAction SilentlyContinue }
 }
-# La dernière préversion contrôlée mise en ligne. GitHub ne les donne pas dans l'ordre des dates.
-function Derniere-Preversion {
+# L'ordre des versions est celui de leurs numéros. Avant la 1.0.0, une version portait les sept premiers caractères de son commit.
+function Rang-De([string]$numero) {
+  if ($numero -cmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { return [version]$numero }
+  if ($numero -cmatch '^[0-9a-f]{7}$') { return [version]'0.0.0' }
+  throw "La version installée est inconnue : $numero. Rien n'a été installé."
+}
+# La plus récente des versions contrôlées mises en ligne. Une préversion ou une page sans la marque n'est jamais prise.
+function Derniere-Version {
   $trouvees = @()
   for ($page = 1; $page -le 50; $page++) {
     $lues = @(Lire-Json "$hoteApi/repos/$depot/releases?per_page=30&page=$page" | ForEach-Object { $_ })
     foreach ($une in $lues) {
-      if ($une.draft -or "$($une.tag_name)" -cnotmatch '^recette-canevif-([0-9a-f]{7})$') { continue }
-      $court = $Matches[1]
-      if ("$($une.body)".Contains($marqueControlee)) { $trouvees += New-Object PSObject -Property @{ version = $court; date = ([datetime]$une.published_at).ToUniversalTime() } }
+      if ($une.draft -or $une.prerelease -or "$($une.tag_name)" -cnotmatch '^v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { continue }
+      $numero = $Matches[1]
+      if ("$($une.body)".Contains($marqueControlee)) { $trouvees += New-Object PSObject -Property @{ version = $numero; rang = (Rang-De $numero); date = ([datetime]$une.published_at).ToUniversalTime() } }
     }
     if ($lues.Count -lt 30) { break }
   }
-  return @($trouvees | Sort-Object -Property date -Descending | Select-Object -First 1)
+  return @($trouvees | Sort-Object -Property rang -Descending | Select-Object -First 1)
 }
 
 # Le dossier contient-il exactement ce que dit le ZIP vérifié ? Ce que la personne y a ajouté, comme cle-ia.txt, ne compte pas.
@@ -90,12 +96,12 @@ function Recuperer-Version([string]$nouvelle) {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $lieu = Split-Path -Parent $PSScriptRoot
   if (-not $lieu) { $lieu = $PSScriptRoot }
-  $nom = "canevif-essai-$nouvelle.zip"
+  $nom = "canevif-$nouvelle.zip"
   $zip = Join-Path $lieu $nom
-  $source = "$hoteSite/$depot/releases/download/recette-canevif-$nouvelle"
+  $source = "$hoteSite/$depot/releases/download/v$nouvelle"
   $sommes = [IO.Path]::GetTempFileName()
   try {
-    Telecharger "$source/SHA256-TELECHARGEMENTS.txt" $sommes
+    Telecharger "$source/SHA256SUMS.txt" $sommes
     $lignes = @([IO.File]::ReadAllLines($sommes) | Where-Object { $_ -cmatch "^[0-9a-f]{64}  $([regex]::Escape($nom))`$" })
   } finally { Remove-Item -LiteralPath $sommes -Force -ErrorAction SilentlyContinue }
   if ($lignes.Count -ne 1) { throw "La somme de $nom n'est pas publiée. Rien n'a été installé." }
@@ -129,16 +135,14 @@ function Recuperer-Version([string]$nouvelle) {
 
 # Rend le dossier de la version à installer, ou rien si Canevif est à jour. $installee : la version en place. $sert : elle est entière et répond.
 function Preparer-MiseAJour([string]$installee, [bool]$sert) {
-  Dire 'Recherche de la dernière préversion publiée…'
-  $derniere = @(Derniere-Preversion)[0]
-  if (-not $derniere) { throw 'Aucune préversion contrôlée n''est publiée. Rien n''a été installé.' }
+  Dire 'Recherche de la dernière version publiée…'
+  $enPlace = Rang-De $installee
+  $derniere = @(Derniere-Version)[0]
+  if (-not $derniere) { throw 'Aucune version contrôlée n''est publiée. Rien n''a été installé.' }
   if ($installee -eq $derniere.version) {
     if ($sert) { Dire "Canevif est déjà à jour : $installee, publiée le $($derniere.date.ToString('dd/MM/yyyy'))."; return }
   } else {
-    # L'ordre vient de l'histoire du dépôt : une version plus ancienne peut être mise en ligne après une plus récente.
-    $lien = "$((Lire-Json "$hoteApi/repos/$depot/compare/$installee...$($derniere.version)?per_page=1&page=2").status)"
-    if ($lien -ceq 'behind') { Dire "Canevif $installee est plus récente que la dernière préversion contrôlée, $($derniere.version). Rien n'a changé."; return }
-    if ($lien -cne 'ahead') { throw "Impossible de savoir si $($derniere.version) est plus récente que la version installée, $installee. Rien n'a été installé." }
+    if ($enPlace -gt $derniere.rang) { Dire "Canevif $installee est plus récente que la dernière version publiée, $($derniere.version). Rien n'a changé."; return }
     Dire "Canevif $installee est installée ; $($derniere.version) est publiée."
   }
   if ($version -eq $derniere.version) { return $PSScriptRoot }
@@ -159,12 +163,12 @@ function Installer-MiseAJour([string]$dossier, [string]$nomScript, [string[]]$op
   if ($LASTEXITCODE -ne 0) { Dire "Pour recommencer sans télécharger de nouveau : $nomScript, dans ce même dossier, sans -MettreAJour$(if ($options) { " et avec $($options -join ' ')" })." }
 }
 # Pose la question seulement s'il y a plusieurs réponses. Rend le rang, à partir de 0.
-function Choisir([string[]]$choix) {
+function Choisir([string[]]$choix, [string]$question = 'Plusieurs installations de Canevif sont sur ce PC. Laquelle mettre à jour ?') {
   if ($choix.Count -eq 1) { return 0 }
-  Dire 'Plusieurs installations de Canevif sont sur ce PC. Laquelle mettre à jour ?'
+  Dire $question
   for ($i = 0; $i -lt $choix.Count; $i++) { Dire "  $($i + 1). $($choix[$i])" }
   $reponse = "$(Read-Host 'Numéro')".Trim()
-  if ($reponse -notmatch '^[1-9]$' -or [int]$reponse -gt $choix.Count) { throw 'Aucune installation choisie. Rien n''a été fait.' }
+  if ($reponse -notmatch '^[1-9]$' -or [int]$reponse -gt $choix.Count) { throw 'Aucun numéro choisi. Rien n''a été fait.' }
   return [int]$reponse - 1
 }
 
@@ -180,8 +184,17 @@ try {
   if (Test-Path -LiteralPath (Join-Path (Join-Path $profil 'Canevif') 'etat.json')) { $installations += New-Object PSObject -Property @{ nom = 'Avec Docker'; script = 'canevif.ps1' } }
   $clusters = Join-Path $profil 'Canevif-Kubernetes'
   if ((Test-Path -LiteralPath $clusters) -and @(Get-ChildItem -LiteralPath $clusters -Recurse -Filter 'etat.json').Count) { $installations += New-Object PSObject -Property @{ nom = 'Avec Kubernetes'; script = 'canevif-kubernetes.ps1' } }
-  if (-not $installations.Count) { throw "Canevif n'est pas installé sur ce PC. Pour l'installer : GUIDE-ESSAI-BASCULE.md, dans $PSScriptRoot." }
-  $choisie = $installations[(Choisir @($installations | ForEach-Object { $_.nom }))]
-  Lancer-Script (Join-Path $PSScriptRoot $choisie.script) @('-MettreAJour')
+  if ($installations.Count) {
+    $choisie = $installations[(Choisir @($installations | ForEach-Object { $_.nom }))]
+    Lancer-Script (Join-Path $PSScriptRoot $choisie.script) @('-MettreAJour')
+    # 3 : il ne reste que la trace d'une installation ratée ou retirée. Installer reprend les données, s'il y en a.
+    if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }
+  }
+  $facons = @(
+    @{ nom = 'Avec Docker, le plus simple'; script = 'canevif.ps1'; options = @() }
+    @{ nom = 'Avec le Kubernetes de Docker Desktop, un pod'; script = 'canevif-kubernetes.ps1'; options = @() }
+    @{ nom = 'Avec le Kubernetes de Docker Desktop, plusieurs pods'; script = 'canevif-kubernetes.ps1'; options = @('-PlusieursPods') })
+  $facon = $facons[(Choisir @($facons | ForEach-Object { $_.nom }) 'Aucun Canevif à mettre à jour sur ce PC. Comment l''installer ?')]
+  Lancer-Script (Join-Path $PSScriptRoot $facon.script) $facon.options
   exit $LASTEXITCODE
 } catch { Dire "ARRÊT : $($_.Exception.Message)"; exit 1 }

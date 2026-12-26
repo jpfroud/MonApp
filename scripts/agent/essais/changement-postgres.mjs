@@ -1,5 +1,5 @@
 // Changement d'image de PostgreSQL, puis retour, sur une installation jetable : rien ne se perd et chaque index de texte reste juste.
-//   SITE=http://127.0.0.1:4173 SQL='docker compose -p essai exec -T postgres' MONTER='…' REVENIR='…' node scripts/agent/preversion-essais/changement-postgres.mjs
+//   SITE=http://127.0.0.1:4173 SQL='docker compose -p essai exec -T postgres' MONTER='…' REVENIR='…' node scripts/agent/essais/changement-postgres.mjs
 // SQL ouvre un terminal dans le conteneur de PostgreSQL ; MONTER et REVENIR changent de version et attendent qu'elle serve. Jamais sur de vraies données.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

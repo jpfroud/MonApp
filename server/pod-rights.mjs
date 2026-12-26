@@ -1,5 +1,5 @@
 /**
- * Les droits entre pods (lot 44, étape D3). Écrire est déjà sûr sans rien ici : chaque écriture relit session, compte et droits sous les verrous de
+ * Les droits entre pods. Écrire est déjà sûr sans rien ici : chaque écriture relit session, compte et droits sous les verrous de
  * sa transaction, communs à tous les pods. Ce fichier s’occupe de ce qu’un pod garde ouvert et de ce qu’il envoie.
  *
  * La règle : la réponse à un retrait ne part qu’une fois ce retrait appliqué partout.

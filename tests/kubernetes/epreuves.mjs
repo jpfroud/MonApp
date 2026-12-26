@@ -1,5 +1,5 @@
 /**
- * Épreuves à plusieurs pods sur un vrai Kubernetes, avec la vraie image et la vraie base partagée (lot 44, étape D8) : cent vingt pages écrivent, un atelier est
+ * Épreuves à plusieurs pods sur un vrai Kubernetes, avec la vraie image et la vraie base partagée : cent vingt pages écrivent, un atelier est
  * en cours, et l’on retire, tue, fige, isole des pods, redémarre la base, met à jour puis revient. La salle est celle de tests/postgres/service/trial-crowd.mjs.
  *   tests/kubernetes/epreuves.sh prépare un cluster jetable et lance ce fichier. Jamais ailleurs que sur un cluster jetable : il tue des pods et leur base.
  * Réglages : CANEVIF_URL, EPREUVES_NOEUD (conteneur du nœud kind), EPREUVES_VERSIONS (dossiers Kustomize de la version suivante, puis de la première), EPREUVES_ADRESSES (« 172.18.0 », préfixe des postes).

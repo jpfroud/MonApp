@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Joue les commandes OpenShift du guide d'une préversion, dans l'ordre, sur les fichiers de son ZIP.
-#   scripts/agent/preversion-essais/guide.sh <dossier des quatre fichiers>
+# Joue les commandes OpenShift du guide d'une version, dans l'ordre, sur les fichiers de son ZIP.
+#   scripts/agent/essais/guide.sh <dossier des cinq fichiers>
 # Seuls les blocs « bash » sont joués : écrire en « sh » une boucle sans fin ou une commande qui attend une valeur.
 # oc, skopeo et curl sont imités : ni cluster ni registre. Le manifeste final est rendu pour de vrai par kubectl (KUBECTL), puis relu ici.
 set -euo pipefail
@@ -11,10 +11,10 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin" "$WORK/essai"
 cat > "$WORK/bin/oc" <<'OC'
 #!/usr/bin/env bash
-[ "$1" != -n ] || { [ "$2" = "$PROJET_ESSAI" ] || { echo "Mauvais projet : $2" >&2; exit 9; }; shift 2; }
+[ "$1" != -n ] || { [ "$2" = "$PROJET" ] || { echo "Mauvais projet : $2" >&2; exit 9; }; shift 2; }
 case "$1 $2" in
-  'whoami --show-server') echo https://api.recette.example.test:6443;;
-  'project -q') echo "$PROJET_ESSAI";;
+  'whoami --show-server') echo https://api.essai.example.test:6443;;
+  'project -q') echo "$PROJET";;
   'kustomize kubernetes/chez-nous') "$KUBECTL" kustomize "$2";;
   'apply -k') "$KUBECTL" kustomize "$3" > "$WORK/applique.yaml"; [ "${4:-}" = --dry-run=server ] || touch "$WORK/pose";;
   'rollout status') ;;
@@ -48,14 +48,14 @@ PY
 printf '#!/usr/bin/env bash\necho ready\n' > "$WORK/bin/curl"
 chmod +x "$WORK"/bin/{oc,skopeo,curl}
 
-cp "$files"/{canevif-essai-*.zip,GUIDE-ESSAI-BASCULE.md,SBOM-CANEVIF.cdx.json,SHA256-TELECHARGEMENTS.txt} "$WORK/essai"
-python3 -I - "$WORK/essai/GUIDE-ESSAI-BASCULE.md" > "$WORK/commandes.sh" <<'PY'
+cp "$files"/{canevif-*.zip,installer.ps1,GUIDE.md,SBOM-CANEVIF.cdx.json,SHA256SUMS.txt} "$WORK/essai"
+python3 -I - "$WORK/essai/GUIDE.md" > "$WORK/commandes.sh" <<'PY'
 import re, sys, textwrap
 print('\n'.join(textwrap.dedent(block) for block in re.findall(r'^ *```bash\n(.*?)^ *```', open(sys.argv[1], encoding='utf8').read(), re.S | re.M)))
 PY
 
 cd "$WORK/essai"
-export PROJET_ESSAI=recette IMAGE_REPOSITORY=registre.example.test/recette/canevif ROUTE_HOST=canevif.example.test
+export PROJET=essai IMAGE_REPOSITORY=registre.example.test/essai/canevif ROUTE_HOST=canevif.example.test
 PATH="$WORK/bin:$PATH" bash "$WORK/commandes.sh" 2>&1 | tee "$WORK/sortie.txt"
 expected=$(grep -v '^verifier()' "$WORK/commandes.sh" | grep -cE "echo 'Vérifié'|^verifier ")
 verified=$(grep -cx 'Vérifié' "$WORK/sortie.txt" || true)

@@ -1,5 +1,5 @@
 /**
- * Pour qui le serveur écrit en ce moment (lot 44, étape D3) : { userId, sessionHash }, ou undefined.
+ * Pour qui le serveur écrit en ce moment : { userId, sessionHash }, ou undefined.
  *
  * Chaque transaction qui écrit pour quelqu’un fait relire par PostgreSQL, sous ses verrous et sans aller-retour de plus, que cette session
  * est toujours ouverte et ce compte actif (postgres/connection.mjs). Fermer une session ou suspendre un compte prend le verrou unique : cela

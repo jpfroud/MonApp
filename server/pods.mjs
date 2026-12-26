@@ -1,5 +1,5 @@
 /**
- * Plusieurs pods sur une même base (lot 44, étape D1 ; ADR-0007). Un tableau ouvert appartient à un seul pod.
+ * Plusieurs pods sur une même base (ADR-0007). Un tableau ouvert appartient à un seul pod.
  *
  * Le pod porte un bail de 5 s, renouvelé toutes les 1,5 s par un fil à part (postgres/pod-heart.mjs). Un tableau appartient à un pod sous un numéro qui ne
  * revient jamais en arrière, et seulement tant que ce pod vit. Deux gardes, et la première suffit :

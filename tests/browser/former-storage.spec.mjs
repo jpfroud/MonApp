@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openAtStartView, registerByApi } from './support.mjs';
 
-// Ce que la neuvième et la dixième préversion ont laissé dans ce navigateur (lot 80), remis ici sous ses anciens noms.
+// Ce que `aa058e7` et `4b48470` ont laissé dans ce navigateur, remis ici sous ses anciens noms.
 test.use({ serviceWorkers: 'block' });
 
 const field = page => page.locator('.canevif-canvas__editor');

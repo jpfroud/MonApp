@@ -1,4 +1,4 @@
-/** Ne pas servir à côté d’une installation à l’ancien nom (lot 80) : les deux écriraient dans la même base, ou celle-ci servirait une copie périmée. À retirer à la treizième. */
+/** Ne pas servir à côté d’une installation à l’ancien nom : les deux écriraient dans la même base, ou celle-ci servirait une copie périmée. À retirer quand plus aucune installation ne le porte. */
 import { lookup } from 'node:dns/promises';
 import { formerServices } from './former-name.mjs';
 

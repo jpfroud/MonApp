@@ -1,5 +1,5 @@
 /**
- * Sous-groupes repris après une longue coupure, sur deux vrais pods (lot 44, étape D6). La page revient au bout de 4 min 50 sur le premier pod ; l’autre doit
+ * Sous-groupes repris après une longue coupure, sur deux vrais pods. La page revient au bout de 4 min 50 sur le premier pod ; l’autre doit
  * encore refuser l’archive du tableau, même après le ménage des lignes oubliées. Le temps ne s’attend pas : la ligne est vieillie en base.
  *   tests/kubernetes/epreuves.sh prepare && node tests/kubernetes/sous-groupes.mjs     (cluster jetable seulement)
  */

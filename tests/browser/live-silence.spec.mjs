@@ -1,4 +1,4 @@
-/** Un pod figé garde ses liaisons ouvertes et ne dit plus rien (lot 44, étape D8) : la page s’en va d’elle-même, et ne perd ni ne double rien. */
+/** Un pod figé garde ses liaisons ouvertes et ne dit plus rien : la page s’en va d’elle-même, et ne perd ni ne double rien. */
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 

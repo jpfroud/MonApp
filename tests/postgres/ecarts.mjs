@@ -1,5 +1,5 @@
 /**
- * Essais du produit qui ne passent pas sur PostgreSQL, nommés et motivés (lot 44, tranche 2). Rien n’est ignoré : ils sont joués,
+ * Essais du produit qui ne passent pas sur PostgreSQL, nommés et motivés. Rien n’est ignoré : ils sont joués,
  * et report.mjs signale tout échec hors de cette liste comme tout essai de la liste qui passe.
  */
 const reasons = [ // Motif, trace attendue dans l’erreur, essais.

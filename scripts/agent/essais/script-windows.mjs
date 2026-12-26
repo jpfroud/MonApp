@@ -1,13 +1,13 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
-//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises|versions|ancien-nom> [<dossier d’une version plus ancienne>]
+//   node scripts/agent/essais/script-windows.mjs <dossier des cinq fichiers> <neuf|suite|pannes|coupures|remises|versions|ancien-nom> [<dossier d’une version plus ancienne>]
 // « versions » demande aussi pwsh et curl dans le PATH : la commande du guide y est collée telle quelle, vers des versions servies d’ici.
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
 // puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
 // une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
-// « ancien-nom », depuis la dixième préversion : tout conteneur ou volume qui garde l’ancien nom est prévu, puis l’effacement avec accord n’en laisse
-// aucun ; ensuite la même chose par passage-ancien-nom.sh. Demande pwsh et jq (lot 84).
+// « ancien-nom », depuis `4b48470` : tout conteneur ou volume qui garde l’ancien nom est prévu, puis l’effacement avec accord n’en laisse
+// aucun ; ensuite la même chose par passage-ancien-nom.sh. Demande pwsh et jq.
 // pour les autres modes, la version plus ancienne est sur SQLite.
 import { sealedName } from '../../../server/former-name.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -51,7 +51,7 @@ texte="$*"; echo "$rang \${texte##*reglages.json }" >> ${work}/journal
 [ "$rang" != "$PANNE" ] || { echo "panne d'essai" >&2; exit 1; }
 # L'image est déjà chargée : ne pas relire 90 Mo à chaque essai.
 if [ "$1" = load ] && [ -n "$DEJA" ]; then code=0; else "$vrai" "$@"; code=$?; fi
-if [ -n "$ETAPE" ] && [ "$CANEVIF_IMAGE" = "canevif:recette-$ETAPE" ]; then case "$*" in *' migrate '*) "$vrai" exec canevif-app-postgres-1 psql -q canevif -c "INSERT INTO cv_schema (name, digest) VALUES ('0099-essai', 'x')" ;; esac; fi
+if [ -n "$ETAPE" ] && [ "$CANEVIF_IMAGE" = "canevif:$ETAPE" ]; then case "$*" in *' migrate '*) "$vrai" exec canevif-app-postgres-1 psql -q canevif -c "INSERT INTO cv_schema (name, digest) VALUES ('0099-essai', 'x')" ;; esac; fi
 # Le fichier d'état ne peut plus s'écrire dès que la version sert.
 if [ -n "$FIGE" ]; then case "$*" in *' up '*' 240') mkdir -p "$XDG_DATA_HOME/Canevif/etat.json.neuf" ;; esac; fi
 [ "$rang" != "$COUPURE" ] || kill -9 $PPID
@@ -80,12 +80,12 @@ const playHere = (folder, script, ...args) => spoken('pwsh', ['-NoProfile', '-Fi
 function another(short, broken) {
   const folder = join(work, short), commit = short.padEnd(40, '0');
   cpSync(current, folder, { recursive: true });
-  const before = /\$image = '(canevif:recette-\w+)'/u.exec(readFileSync(join(current, 'canevif.ps1'), 'utf8'))[1];
+  const before = /\$image = '(canevif:[\w.-]+)'/u.exec(readFileSync(join(current, 'canevif.ps1'), 'utf8'))[1];
   mkdirSync(join(work, `${short}-image`));
   writeFileSync(join(work, `${short}-image/index.mjs`), "console.error('version abîmée'); process.exit(1);\n");
   writeFileSync(join(work, `${short}-image/Dockerfile`), `FROM ${before}\nLABEL org.opencontainers.image.revision=${commit}\n${broken ? 'COPY index.mjs /opt/canevif/server/index.mjs\n' : ''}`);
-  docker('build', '-q', '-t', `canevif:recette-${short}`, join(work, `${short}-image`));
-  const script = readFileSync(join(folder, 'canevif.ps1'), 'utf8').replaceAll(before.split('-').at(-1), short).replace(/\$commit = '[0-9a-f]{40}'/u, `$commit = '${commit}'`);
+  docker('build', '-q', '-t', `canevif:${short}`, join(work, `${short}-image`));
+  const script = readFileSync(join(folder, 'canevif.ps1'), 'utf8').replaceAll(before.split(':').at(-1), short).replace(/\$commit = '[0-9a-f]{40}'/u, `$commit = '${commit}'`);
   writeFileSync(join(folder, 'canevif.ps1'), script);
   return folder;
 }
@@ -126,7 +126,7 @@ const folders = () => existsSync(join(work, 'profil/Canevif')) ? readdirSync(joi
 const copies = () => existsSync(join(work, 'profil/Canevif/copies')) ? readdirSync(join(work, 'profil/Canevif/copies')) : [];
 const tidy = () => { const { actuelle, avant, encours } = state(); return !encours && folders().every(name => [actuelle, avant].includes(name)); };
 /** L’empreinte du fichier SQLite : cette version ne le lit ni ne l’écrit. */
-const image = folder => /\$image = '(canevif:recette-\w+)'/u.exec(readFileSync(join(folder, 'canevif.ps1'), 'utf8'))[1];
+const image = folder => /\$image = '(canevif:[\w.-]+)'/u.exec(readFileSync(join(folder, 'canevif.ps1'), 'utf8'))[1];
 const untouched = () => docker('run', '--rm', '--network', 'none', '-v', 'canevif-donnees:/d:ro', '--entrypoint', 'node', image(current), '-p', `const f=require('node:fs');f.readdirSync('/d').filter(n=>n.startsWith('${sealedName}.sqlite')&&!/-shm$|https/.test(n)).map(n=>n+require('node:crypto').createHash('sha256').update(f.readFileSync('/d/'+n)).digest('hex')).join()`);
 function clean() {
   for (const id of mine()) remove('rm', '--force', '--volumes', id);
@@ -304,7 +304,7 @@ try {
     const given = [await handOut(secure, before.who.headers, before.board)];
     const open = async when => { const seen = []; for (const one of given) seen.push(await stillOpen(secure, one)); check(`${when} : jetons et liens visiteurs d’avant ouvrent encore`, seen.every(text => !text), seen.join('\n')); };
     const from = stages(), few = added();
-    const version = image(current).split('-').at(-1), site = await publishHere({ files, folder: current, older: image(older).split('-').at(-1), version, work });
+    const version = image(current).split(':').at(-1), site = await publishHere({ files, folder: current, version, work });
     writeFileSync(join(work, 'colle.ps1'), site.command);
     site.spoil(true);
     const refused = await playHere(site.home, join(work, 'colle.ps1'));
@@ -328,7 +328,7 @@ try {
     check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && served() === image(current), same.text);
     site.publishNext();
     const onward = await playHere(site.placed, join(site.placed, 'canevif.ps1'), '-MettreAJour');
-    check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:recette-${site.next}` && await finds(after) && tidy(), onward.text);
+    check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:${site.next}` && await finds(after) && tidy(), onward.text);
     await open('version suivante');
     await site.close();
   } else if (mode === 'ancien-nom') {
@@ -464,6 +464,6 @@ try {
   }
 } finally {
   clean();
-  for (const short of ['1111111', '2222222']) remove('rmi', `canevif:recette-${short}`);
+  for (const short of ['1111111', '2222222']) remove('rmi', `canevif:${short}`);
   rmSync(work, { recursive: true, force: true });
 }

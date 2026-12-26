@@ -1,5 +1,5 @@
 // Joue les blocs « powershell » du guide, dans l'ordre, dans un vrai PowerShell 7 sous Linux relié au Docker de la machine.
-//   node scripts/agent/preversion-essais/guide-windows.mjs <dossier des quatre fichiers> <image d’avant PostgreSQL>
+//   node scripts/agent/essais/guide-windows.mjs <dossier des cinq fichiers> <image d’avant PostgreSQL>
 // Une installation d'avant PostgreSQL est d'abord en place. L'IA est imitée. Ne dit rien de Windows ni de Docker Desktop.
 import { sealedName } from '../../../server/former-name.mjs';
 import { execFile, execFileSync } from 'node:child_process';
@@ -23,7 +23,7 @@ const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${
 const plain = 'http://localhost:4173', secure = 'https://localhost:8443';
 const plugins = '/usr/libexec/docker/cli-plugins';
 const work = mkdtempSync(join(tmpdir(), 'canevif-windows-'));
-const blocks = [...readFileSync(join(files, 'GUIDE-ESSAI-BASCULE.md'), 'utf8').matchAll(/```powershell\n([\s\S]+?)```/gu)].map(([, block]) => block)
+const blocks = [...readFileSync(join(files, 'GUIDE.md'), 'utf8').matchAll(/```powershell\n([\s\S]+?)```/gu)].map(([, block]) => block)
   // Ceux de Kubernetes se jouent à part : tests/kubernetes/windows/script.mjs.
   .filter(block => !block.includes('canevif-kubernetes.ps1'));
 const ready = async base => { for (let tries = 0; tries < 80; tries += 1) { try { if ((await call(base, 'GET', '/api/ready')).status === 200) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
@@ -53,7 +53,7 @@ try {
   execFileSync('cp', [execFileSync('which', ['docker'], { encoding: 'utf8' }).trim(), join(work, 'docker')]);
   const [install, back, save, network, shut, close, key, address, assistant, verify, ...others] = blocks.map(linux);
   check('dix blocs dans le guide', verify && !others.length, blocks.length);
-  const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('canevif-essai-', 'canevif-').replace('.zip', ''));
+  const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('.zip', ''));
   const inside = script => `Set-Location '${folder}'\n${script}`;
   const ports = () => docker('port', 'canevif-app-canevif-1');
 

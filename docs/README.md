@@ -8,9 +8,9 @@
 
 ## Installer
 
-- [Essayer en une commande](../README.md#essayer)
+- [Installer en une commande](../README.md#essayer)
 - [Kubernetes, OpenShift et Docker Desktop](../kubernetes/README.md)
-- [Guide détaillé d’installation et de mise à jour](operations/guide-preversion.md)
+- [Guide détaillé d’installation et de mise à jour](operations/installation.md)
 - [Connexion d’entreprise](operations/sso-installation.md) · [IA](operations/ia-installation.md)
 
 ## Exploiter
@@ -28,7 +28,8 @@
 - [Architecture](architecture/overview.md) · [Décisions techniques](adr/)
 - [Lire des tableaux par l’API](operations/api-lecture.md)
 - [Textes et traductions](engineering/langues.md) · [Glossaire anglais](engineering/glossaire-anglais.md)
-- [Contrat de la CI](engineering/ci-contract.md)
+- [Contrat de la CI](engineering/ci-contract.md) · [Parcours de vérification à la main](quality/parcours-de-verification.md)
+- [Publier une version](operations/publier-une-version.md)
 
 ## Sécurité et licences
 

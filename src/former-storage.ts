@@ -1,7 +1,7 @@
 import { formerStorage } from '../server/former-name.mjs';
 
 /**
- * Ce que l’ancienne version a laissé dans ce navigateur (lot 80), repris à chaque ouverture : un ancien onglet peut encore y écrire. À retirer à
+ * Ce que l’ancienne version a laissé dans ce navigateur, repris à chaque ouverture : un ancien onglet peut encore y écrire. À retirer à
  * la treizième. À importer avant tout module qui lit un stockage.
  */
 const renamed = (key: string) => key.replace(formerStorage.key, 'canevif');

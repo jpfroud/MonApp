@@ -1,17 +1,17 @@
 # Passer aux ressources nommées « canevif »
 
-**Vaut à partir de la onzième préversion, `17b1daa`.** Jusqu’à la dixième, les pods, volumes et services s’appellent `monapp`. La onzième les nomme `canevif`. Kubernetes et Docker ne savent pas renommer un volume : `scripts/passage-ancien-nom.sh` le copie, vérifie la copie, puis démarre la nouvelle version.
+**Vaut pour qui vient de `4b48470` ou d’avant.** Jusqu’à elle, les pods, volumes et services s’appellent `monapp`. Depuis `17b1daa`, ils s’appellent `canevif`. Kubernetes et Docker ne savent pas renommer un volume : `scripts/passage-ancien-nom.sh` le copie, vérifie la copie, puis démarre la nouvelle version.
 
 | Gardé | Changé |
 |---|---|
 | Comptes, mots de passe, tableaux, versions, liens visiteurs, jetons de connecteur, sauvegardes, clés | Tout le monde se reconnecte une fois |
 | Les anciens volumes, jamais modifiés ; effacés seulement [si vous le demandez](#effacer-ce-qui-reste-de-lancien-nom) | Les réglages `MONAPP_*` deviennent `CANEVIF_*` ; un ancien nom oublié empêche le démarrage et le message donne le nouveau |
 
-Une seule coupure, le temps de la copie. Les mises à jour suivantes n’en ont pas besoin. Une version plus ancienne que la neuvième passe d’abord par la dixième.
+Une seule coupure, le temps de la copie. Les mises à jour suivantes n’en ont pas besoin. `52b40a9` et avant : aucune reprise, les données n’étaient pas dans PostgreSQL.
 
 ## Docker
 
-Avec les fichiers de la onzième et le `.env` aux nouveaux noms, dans le même dossier de projet :
+Avec les fichiers de la nouvelle version et le `.env` aux nouveaux noms, dans le même dossier de projet :
 
 ```bash
 scripts/passage-ancien-nom.sh docker verifier
@@ -73,7 +73,7 @@ Avec Docker, c’est la même base : rien n’est perdu, mais l’adresse d’un
 
 Un texte pas encore envoyé, gardé par le navigateur, n’est pas retrouvé par l’ancienne version : laisser chacun se reconnecter à la nouvelle avant de revenir.
 
-Revenir à la dixième, pas à la neuvième : celle-ci afficherait en texte brut les tableaux et graphiques modifiés depuis.
+Revenir à `4b48470`, pas à `aa058e7` : celle-ci afficherait en texte brut les tableaux et graphiques modifiés depuis.
 
 ## Effacer ce qui reste de l’ancien nom
 
@@ -81,7 +81,7 @@ Revenir à la dixième, pas à la neuvième : celle-ci afficherait en texte brut
 
 ### Ce qui part seul, sous Windows
 
-**À partir de la préversion qui suit `17b1daa`.** Dès qu’une mise à jour ou un retour a réussi, le script retire ce qui ne sert plus à rien, et le dit. Si vous avez déjà la onzième, cela se fait à votre prochaine mise à jour.
+**À partir de la 1.0.0.** Dès qu’une mise à jour ou un retour a réussi, le script retire ce qui ne sert plus à rien, et le dit. Depuis `17b1daa`, cela se fait en passant à la 1.0.0.
 
 | Installation | Part seul | Reste |
 |---|---|---|
@@ -94,7 +94,7 @@ Revenir à la dixième, pas à la neuvième : celle-ci afficherait en texte brut
 
 Avec Kubernetes, les anciens volumes contiennent tous les comptes, tous les tableaux et les sauvegardes du jour du passage. Avec Docker, ils gardent un mot de passe et une clé ; vos tableaux n’y sont pas.
 
-**Après cela, revenir à la dixième préversion n’est plus possible.** Attendre d’être sûr de la nouvelle version.
+**Après cela, revenir à `4b48470` n’est plus possible.** Attendre d’être sûr de la nouvelle version.
 
 | Installation | Commande |
 |---|---|

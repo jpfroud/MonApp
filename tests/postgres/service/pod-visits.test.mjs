@@ -1,4 +1,4 @@
-/** Visites et public d’une activité devant deux pods : mêmes droits et mêmes limites que devant un seul (lot 44, étape D6). */
+/** Visites et public d’une activité devant deux pods : mêmes droits et mêmes limites que devant un seul. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';

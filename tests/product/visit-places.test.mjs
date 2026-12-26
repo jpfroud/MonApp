@@ -1,4 +1,4 @@
-/** Chercher le tableau d’une visite ne fait pas attendre la base à chaque demande (lot 44, étape D6). */
+/** Chercher le tableau d’une visite ne fait pas attendre la base à chaque demande. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createVisitPlaces } from '../../server/visit-places.mjs';

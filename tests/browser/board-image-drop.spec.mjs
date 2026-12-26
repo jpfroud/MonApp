@@ -287,7 +287,7 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
       expect(result.handled).toBe(true);
       expect(result.decodes).toBe(0);
     }
-    // Une adresse lâchée devient une carte (lot 23), mais ni pour un lecteur, ni hors du tableau.
+    // Une adresse lâchée devient une carte, mais ni pour un lecteur, ni hors du tableau.
     expect((await drag(readerCanvas, 'drop', 'urls', center)).handled).toBe(true);
     expect((await drag(ownerCanvas, 'drop', 'urls', { x: 0.92, y: 0.47 })).handled).toBe(true);
     const outside = await drag(ownerCanvas, 'drop', 'image', { x: 0.92, y: 0.47 });

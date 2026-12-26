@@ -21,7 +21,7 @@ const finish = (text = '', code = 0) => {
 };
 // Sous Windows, cmd.exe relaie ces appels : il couperait un argument sans espace, donc sans guillemets, à ces caractères.
 if (args.some(arg => /[|&<>]/u.test(arg) && !/\s/u.test(arg))) { process.stderr.write('argument coupé par cmd.exe\n'); process.exit(1); }
-const versionOf = image => image.split('-').at(-1);
+const versionOf = image => image.split(':').at(-1);
 
 function compose(rest) {
   if (rest[0] === 'version') return finish('2.40.0');
@@ -94,7 +94,8 @@ else if (verb === 'volume') {
   const name = /canevif-app_([\w-]+)/u.exec(args.at(-1))[1];
   if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
   if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) ? name : '');
-} else if (verb === 'run') {
+} else if (verb === 'run' && args.at(-2) === 'true') finish(all.processeur ?? '', all.processeur ? 127 : 0);
+else if (verb === 'run') {
   // La comparaison de deux volumes : ce que l’un a et que l’autre n’a pas.
   if (line.includes('/comparer.sh')) {
     const [from, to] = ['de', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}:ro`, 'u').exec(line)[1]]);

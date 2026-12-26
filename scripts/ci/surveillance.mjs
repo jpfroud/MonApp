@@ -1,5 +1,5 @@
 // Joue un contrôle de la surveillance quotidienne et écrit son relevé. Ne modifie rien, n’envoie rien de Canevif au-dehors.
-//   node scripts/ci/surveillance.mjs <dependances|secrets|statique|image|preversion|appels|postgresql|outils> <relevé.json>
+//   node scripts/ci/surveillance.mjs <dependances|secrets|statique|image|publiee|appels|postgresql|outils> <relevé.json>
 // Lancé par .github/workflows/surveillance.yml. Un contrôle qui n’a pas pu se jouer sort en erreur, sans relevé : le ticket le dit.
 // Le dépôt est public : un défaut du code de Canevif, ou un secret, n’est ni décrit ni compté, ni ici ni dans les journaux.
 import { spawnSync } from 'node:child_process';
@@ -70,6 +70,7 @@ async function program(name, version) {
   if (!(await ask({ node: '20.0.0', postgresql: '16.0.0' }[name])).vulns?.length) failed(`OSV ne connaît plus ${name}`);
   return osvFlaws(await ask(version), name, version);
 }
+export const nodeFlaws = version => program('node', version);
 const merged = (...parts) => ({ alerts: parts.flatMap(part => part.alerts), moindres: parts.reduce((sum, part) => sum + part.moindres, 0), accordees: parts.reduce((sum, part) => sum + (part.accordees ?? 0), 0) });
 
 function trivyScan(archive) {
@@ -139,7 +140,7 @@ const controls = {
   image: () => image(build('Dockerfile', 'production'), { label: JSON.parse(read('package.json')).version }),
   // Relais d’appels, facultatif : LiveKit y est ajouté tel quel.
   appels: () => image(build('Dockerfile.call-relay'), { kind: 'gobinary' }, '/usr/local/bin/node'),
-  async preversion() {
+  async publiee() {
     const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
     const releases = JSON.parse(run('gh', ['api', `repos/${repository}/releases?per_page=100`]).stdout)
       .filter(release => !release.draft).sort((a, b) => b.published_at.localeCompare(a.published_at));
@@ -147,8 +148,12 @@ const controls = {
     // La plus récente, quel que soit son nom : si son paquet a changé de forme, le contrôle échoue au lieu d’en lire une ancienne.
     const [{ tag_name: tag, assets }] = releases, zip = assets.map(file => file.name).find(name => /^canevif[\w.-]*\.zip$/u.test(name)) ?? failed(`paquet introuvable dans ${tag}`);
     const asset = async name => Buffer.from(await (await fetched((assets.find(file => file.name === name) ?? failed(`${name} manque à ${tag}`)).browser_download_url)).arrayBuffer());
-    const [content, sums] = [await asset(zip), String(await asset('SHA256-TELECHARGEMENTS.txt'))];
+    const [content, sums] = [await asset(zip), String(await asset(assets.map(file => file.name).find(name => /^SHA256(?:SUMS|-TELECHARGEMENTS)\.txt$/u.test(name)) ?? failed(`sommes introuvables dans ${tag}`)))];
     if (!sums.split('\n').includes(`${createHash('sha256').update(content).digest('hex')}  ${zip}`)) failed(`${zip} ne correspond pas à son empreinte`);
+    // Le script que lit la ligne à coller s’exécute seul : lui aussi doit être celui qui a été publié.
+    if (/^v\d/u.test(tag)) for (const { name } of assets.filter(file => ![zip, 'SHA256SUMS.txt'].includes(file.name))) {
+      if (!sums.split('\n').includes(`${createHash('sha256').update(await asset(name)).digest('hex')}  ${name}`)) failed(`${name} ne correspond pas à son empreinte`);
+    }
     writeFileSync(join(work, zip), content);
     const inside = run('unzip', ['-Z1', join(work, zip)]).stdout.split('\n').find(name => name.endsWith('canevif-linux-amd64.tar')) ?? failed('image absente du paquet');
     run('unzip', ['-qj', join(work, zip), inside, '-d', work]);

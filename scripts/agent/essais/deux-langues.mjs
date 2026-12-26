@@ -1,6 +1,6 @@
 // Séance à deux sur l'image : Camille lit Canevif en français, Ana en anglais, sans rien régler. Une visite et un changement de langue la terminent.
 //   eval "$(scripts/agent/tls-certs.sh)"
-//   node scripts/agent/preversion-essais/deux-langues.mjs <image> <dossier des captures> <largeur de Camille> <largeur d'Ana>
+//   node scripts/agent/essais/deux-langues.mjs <image> <dossier des captures> <largeur de Camille> <largeur d'Ana>
 // Les captures se regardent : ce programme ne juge que les faits, et le français resté dans une page anglaise.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
