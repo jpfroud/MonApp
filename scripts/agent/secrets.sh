@@ -2,6 +2,7 @@
 # Détection de secrets, avec l'outil et la version de la CI : à lancer après « git commit », avant « git push ».
 #   scripts/agent/secrets.sh            lit les commits que la branche distante n'a pas encore
 #   scripts/agent/secrets.sh --tout     relit tout l'historique, comme la CI
+#   scripts/agent/secrets.sh --ci       pareil, sans dire où : les journaux de la CI sont publics
 # Une alerte arrivée dans l'historique partagé y reste : corriger avant de pousser. Pour un essai, tirer le mot de passe au sort.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,5 +14,6 @@ if [ ! -x "$outil/gitleaks" ]; then
   echo "$empreinte  $outil/archive.tar.gz" | sha256sum --check --quiet
   tar -xzf "$outil/archive.tar.gz" -C "$outil" gitleaks
 fi
+if [ "${1:-}" = --ci ]; then exec "$outil/gitleaks" git --redact --no-banner .; fi
 if [ "${1:-}" = --tout ]; then exec "$outil/gitleaks" git --redact --verbose --no-banner .; fi
 exec "$outil/gitleaks" git --redact --verbose --no-banner --log-opts='HEAD --not --remotes=origin' .

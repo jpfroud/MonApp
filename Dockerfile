@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG CANEVIF_NODE_IMAGE=node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+ARG CANEVIF_NODE_IMAGE=node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
 ARG CANEVIF_RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13@sha256:aab9cf53da97798026be648b5437aedac7ea65ef03cdc43b2a5f362e07f4f603
 
@@ -33,7 +33,7 @@ RUN pnpm list --prod --depth Infinity --json > /tmp/canevif-dependencies.json \
 
 RUN mkdir -p /var/lib/canevif && chgrp 0 /var/lib/canevif && chmod 2770 /var/lib/canevif
 
-FROM gcr.io/distroless/cc-debian13@sha256:183a1ca2168a459d8579d0cbaa83b70e85a574616c44bee6f923f740f945756c AS cc
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS cc
 
 FROM ${CANEVIF_RUNTIME_IMAGE} AS production
 WORKDIR /opt/canevif

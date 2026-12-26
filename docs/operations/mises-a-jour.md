@@ -1,0 +1,50 @@
+# Mises à jour et surveillance
+
+Sans effet tant que les [réglages GitHub](reglages-github.md) ne sont pas faits. Choix et raisons : [ADR 0009](../adr/0009-mises-a-jour-et-surveillance.md).
+
+## Ce qui tourne
+
+| Quand | Quoi | Où |
+|---|---|---|
+| Chaque PR | Tous les contrôles, résumés par `CI Success` | `product.yml` |
+| Chaque jour | Failles et retards, même sans commit | `surveillance.yml` |
+| Le samedi | Passe complète : trois navigateurs, serveur, Kubernetes, Windows | `product.yml` |
+| Le lundi | Mises à jour proposées par Dependabot | `dependabot.yml` |
+| Après chaque CI verte d’une PR de Dependabot | Fusion des correctifs | `fusion-correctifs.yml` |
+
+GitHub arrête les flux planifiés d’un dépôt public resté 60 jours sans activité. Ils se relancent dans l’onglet **Actions**.
+
+## Ce qui se fusionne seul
+
+Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
+
+| Reste à une personne | Pourquoi |
+|---|---|
+| Mineures et majeures, même cachées dans un groupe | Elles peuvent changer un comportement |
+| `jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, appels |
+| Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
+| Tout cas douteux ou illisible | Pas de fusion sans certitude |
+
+Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité n’attend pas.
+
+La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoir pourquoi une PR attend : **Actions**, **Fusion automatique des correctifs**, dernière passe. **Pour tout arrêter** : au même endroit, menu **…**, **Disable workflow**.
+
+## Le ticket de surveillance
+
+Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, se met à jour chaque jour, et se ferme quand tous les contrôles ont été joués sans rien trouver. Un commentaire prévient s’il y a du nouveau.
+
+- Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
+- Un défaut du code de Canevif, ou un secret, est seulement compté : le ticket est public.
+- **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
+- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version exacte acceptée. Aujourd’hui, seul EXC-02 est dans ce cas ([registre](../security/controls.md#exceptions)).
+
+| Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
+|---|---|---|
+| Dépendances | Tout le verrou, dépendances des dépendances comprises | |
+| Secrets | Tout l’historique | |
+| Analyse du code | `server` et `src`, avec Semgrep | |
+| Image reconstruite, dernière préversion, relais d’appels | Système, paquets et programme Node de l’image exacte | |
+| Base de données | PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : aucun outil gratuit ne lit les failles de CentOS Stream 9 |
+| Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
+
+Rejouer un contrôle : `node scripts/ci/surveillance.mjs <contrôle> releve.json`. État des réglages : `node scripts/ci/reglages.mjs`.

@@ -1,0 +1,97 @@
+// Rassemble les relevés de la surveillance dans UN ticket : ouvert, mis à jour, puis fermé quand tout est réglé.
+//   node scripts/ci/ticket.mjs <dossier des relevés> [--a-blanc]
+// Le dépôt est public. Une faille d’un composant du commerce est nommée, comme dans les bases publiques ; un défaut du code
+// de Canevif ou un secret est seulement compté. Les relevés sont relus ici champ par champ : aucun texte libre ne passe.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { api, branchPath, pages, repository } from './github.mjs';
+import { settings } from './reglages.mjs';
+
+export const controls = {
+  dependances: 'Dépendances du code', secrets: 'Secrets dans l’historique', statique: 'Analyse du code', image: 'Image reconstruite aujourd’hui',
+  preversion: 'Dernière préversion publiée', appels: 'Relais d’appels, facultatif', postgresql: 'Base de données', outils: 'Outils de la CI',
+};
+const marker = '<!-- canevif:surveillance -->', title = 'Surveillance : des points demandent une action';
+const hidden = { secrets: 'secret possible', statique: 'défaut possible dans le code' };
+const clean = (value, limit = 60) => String(value ?? '').replace(/[^\p{L}\p{N} .,:+~/@<>=()-]/gu, '').replace(/@(?=\p{L})/gu, '@\u200b').slice(0, limit);
+const code = value => (clean(value) ? `\`${clean(value)}\`` : '–');
+
+export function readings(folder, day) {
+  return Object.keys(controls).map(name => {
+    const path = join(folder, `${name}.json`);
+    try {
+      const reading = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+      if (reading?.controle === name && Array.isArray(reading.alertes) && reading.jour === day) return { name, reading };
+    } catch { /* Un relevé illisible vaut un contrôle non joué. */ }
+    return { name, reading: null };
+  });
+}
+
+/** Le contenu du ticket, et la liste de ses points : c’est elle qui dit s’il y a du nouveau. */
+export function report(list, { lastRun, todo, run, site = `https://github.com/${repository}` }) {
+  const points = [], parts = [];
+  for (const { name, reading } of list) {
+    if (!reading) { points.push(`${name}:non-joue`); parts.push(`### ${controls[name]}\n\n**Contrôle non joué** : rien ne prouve que tout va bien. La passe donne la raison.`); continue; }
+    const rows = [], { alertes, entretien = [] } = reading;
+    if (hidden[name] && alertes.length) {
+      points.push(`${name}:${alertes.length}`);
+      rows.push(`**${alertes.length} ${hidden[name]}.** Le détail n’est pas écrit ici, car ce ticket est public. Une session le retrouve avec \`${name === 'secrets' ? 'scripts/agent/secrets.sh --tout' : 'scripts/ci/semgrep.sh'}\`.`);
+    } else if (alertes.length) {
+      points.push(...alertes.map(({ id, composant }) => `${name}:${clean(id)}:${clean(composant)}`));
+      rows.push('| Faille | Gravité | Composant | Corrigée dans |\n|---|---|---|---|', ...alertes.slice(0, 60).map(({ id, gravite, composant, version, corrige }) =>
+        `| ${clean(id)} | ${gravite === 'CRITICAL' ? '**critique**' : 'haute'} | ${code(`${composant} ${version ?? ''}`.trim())} | ${corrige ? code(corrige) : 'pas encore'} |`));
+      if (alertes.length > 60) rows.push(`\nEt ${alertes.length - 60} autres, dans le relevé de la passe.`);
+    }
+    const open = entretien.filter(({ ouvre }) => ouvre);
+    points.push(...open.map(({ composant, propose }) => `${name}:retard:${clean(composant)}:${clean(propose)}`));
+    if (alertes.length || open.length) {
+      if (entretien.length) rows.push(`${rows.length ? '\n' : ''}${entretien.map(({ composant, version, propose }) => `- ${clean(composant)} : ${code(version)}, ${code(propose)} est paru`).join('\n')}`);
+      parts.push(`### ${controls[name]}${reading.objet ? ` · ${clean(reading.objet)}` : ''}\n\n${rows.join('\n')}`);
+    }
+  }
+  if (lastRun && lastRun.conclusion !== 'success') {
+    points.push('passe-complete');
+    parts.push(`### Passe complète de la branche de référence\n\n[La dernière](${site}/actions/runs/${Number(lastRun.id)}) n’est pas verte : quelque chose s’est cassé.`);
+  }
+  if (todo.length) {
+    points.push(...todo.map(({ nom }) => `reglage:${nom}`));
+    parts.push(`### Réglages GitHub à faire\n\n${todo.map(({ nom, lien }) => `- [${nom}](${lien})`).join('\n')}\n\nPas à pas : [réglages GitHub](${site}/blob/HEAD/docs/operations/reglages-github.md).`);
+  }
+  const body = `${marker}\n<!-- points:${Buffer.from(JSON.stringify(points.sort())).toString('base64')} -->\nCe ticket s’écrit seul chaque jour et se ferme quand tout est réglé. Seules les failles hautes et critiques y sont.\n\n${parts.join('\n\n')}\n\n---\n[Passe du jour](${site}/actions/runs/${Number(run)}) · [Règles](${site}/blob/HEAD/docs/operations/mises-a-jour.md)\n`;
+  return { points, body };
+}
+export const pointsOf = body => {
+  try { return JSON.parse(Buffer.from(body.match(/<!-- points:([A-Za-z0-9+/=]+) -->/u)[1], 'base64').toString()); } catch { return []; }
+};
+
+/** Ouvre, met à jour, commente ou ferme. Un commentaire prévient ; une simple mise à jour, non. */
+export function settle({ points, body }, call = api, list = pages) {
+  // Une PR est aussi un « issue » pour l’API. Le marqueur seul ne suffit pas : n’importe qui peut l’écrire.
+  const ours = list('issues?state=open&creator=github-actions%5Bbot%5D', answer => answer, call)
+    .filter(issue => !issue.pull_request && issue.user?.login === 'github-actions[bot]' && issue.body?.includes(marker)).sort((a, b) => a.number - b.number);
+  const [issue] = ours;
+  if (!points.length) {
+    for (const { number } of ours) {
+      call(`issues/${number}/comments`, { method: 'POST', body: { body: 'Tout est réglé : les contrôles du jour ont tous été joués et ne trouvent plus rien.' } });
+      call(`issues/${number}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
+    }
+    return issue ? 'fermé' : 'rien à signaler';
+  }
+  if (!issue) { call('issues', { method: 'POST', body: { title, body } }); return 'ouvert'; }
+  const known = new Set(pointsOf(issue.body)), added = points.filter(point => !known.has(point));
+  if (body !== issue.body) call(`issues/${issue.number}`, { method: 'PATCH', body: { title, body } });
+  if (added.length) call(`issues/${issue.number}/comments`, { method: 'POST', body: { body: `${added.length} point(s) nouveau(x) aujourd’hui. La liste ci-dessus est à jour.` } });
+  return added.length ? 'complété' : 'mis à jour';
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [, , folder, dry] = process.argv;
+  const day = (process.env.SURVEILLANCE_JOUR ? new Date(process.env.SURVEILLANCE_JOUR) : new Date()).toISOString().slice(0, 10);
+  const branch = api('').default_branch;
+  // Une PR venue d’ailleurs peut porter une branche du même nom : seules comptent les passes de ce dépôt, hors PR.
+  const lastRun = api(`actions/workflows/product.yml/runs?branch=${branchPath(branch)}&status=completed&per_page=50`).workflow_runs
+    .filter(pass => ['schedule', 'push', 'workflow_dispatch'].includes(pass.event) && pass.head_repository?.full_name?.toLowerCase() === repository.toLowerCase()).sort((a, b) => b.id - a.id)[0];
+  const result = report(readings(folder, day), { lastRun, todo: settings().filter(({ etat }) => etat === 'à faire'), run: process.env.GITHUB_RUN_ID ?? 0 });
+  console.log(dry === '--a-blanc' ? (result.points.length ? result.body : 'Rien à signaler.') : `Ticket : ${settle(result)}, ${result.points.length} point(s).`);
+}

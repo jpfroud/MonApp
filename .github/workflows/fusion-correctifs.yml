@@ -1,0 +1,71 @@
+name: Fusion automatique des correctifs
+# Fusionne les correctifs x.y.Z de Dependabot quand toute la CI est verte sur leur commit exact. Règles : docs/operations/mises-a-jour.md.
+# Éteint tant que la branche de référence n’exige pas « CI Success ». GitHub ne lance ce flux que depuis cette branche.
+# Ce flux peut écrire : il ne récupère que le code de la branche de référence, jamais celui d’une PR, et ne lit rien de l’événement
+# qui le réveille. Pas de pull_request_target. Pour tout arrêter : Actions, ce flux, « Disable workflow ».
+on:
+  workflow_run:
+    workflows: [Canevif product checks]
+    types: [completed]
+    branches: ['dependabot/npm_and_yarn/**']
+  # Rattrape un réveil perdu, ou une PR restée prête après une autre.
+  schedule:
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: fusion-correctifs
+  cancel-in-progress: false
+jobs:
+  choisir:
+    name: Choisir, sans pouvoir écrire
+    # Lancé à la main depuis une autre branche, il ne jouerait pas le code relu.
+    if: github.ref_name == github.event.repository.default_branch || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+    outputs:
+      numero: ${{ steps.choisir.outputs.numero }}
+      commit: ${{ steps.choisir.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: choisir
+        run: node scripts/ci/fusion.mjs choisir
+        env:
+          GH_TOKEN: ${{ github.token }}
+  fusionner:
+    name: Revérifier, fusionner, relancer la CI
+    needs: choisir
+    if: needs.choisir.outputs.numero != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write # Relancer la CI de la branche : la fusion faite par ce jeton ne la lance pas.
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: node scripts/ci/fusion.mjs fusionner "$NUMERO" "$COMMIT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ needs.choisir.outputs.numero }}
+          COMMIT: ${{ needs.choisir.outputs.commit }}

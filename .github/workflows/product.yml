@@ -3,6 +3,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Passe complète du samedi, pour voir ce qui casse sans commit. GitHub ne la lance que depuis la branche par défaut.
+  # Son résultat est repris par le ticket de surveillance.yml.
+  schedule:
+    - cron: '23 1 * * 6'
   workflow_dispatch:
 permissions:
   contents: read
@@ -105,9 +109,9 @@ jobs:
           done
           sha256sum --check --strict "$manifest"
           diff -u <({ cut -c67- "$manifest"; echo "$manifest"; } | LC_ALL=C sort) <(find . -type f -printf '%P\n' | LC_ALL=C sort)
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.0.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: runtime-package/package.json
@@ -227,59 +231,9 @@ jobs:
       - uses: ./.github/actions/setup-canevif
       - run: pnpm audit --audit-level high
       - name: Analyse statique
-        run: |
-          python3 -m venv "$RUNNER_TEMP/semgrep"
-          "$RUNNER_TEMP/semgrep/bin/pip" install 'semgrep==1.187.0'
-          report="$RUNNER_TEMP/semgrep-canevif.json"
-          status=0
-          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
-            --strict --error --timeout 30 --json --output "$report" server src || status=$?
-          python3 - "$report" "$status" <<'PY'
-          import json
-          from pathlib import Path, PurePosixPath
-          import sys
-
-          try:
-              report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          except (OSError, UnicodeError, json.JSONDecodeError):
-              sys.exit("Rapport Semgrep illisible ou absent.")
-          if not isinstance(report, dict) or report.get("version") != "1.187.0":
-              sys.exit("Format ou version du rapport Semgrep inattendu.")
-          findings, errors = report.get("results"), report.get("errors")
-          paths = report.get("paths")
-          scanned = paths.get("scanned") if isinstance(paths, dict) else None
-          if not all(isinstance(value, list) for value in (findings, errors, scanned)):
-              sys.exit("Rapport Semgrep incomplet.")
-          if not all(isinstance(path, str) for path in scanned):
-              sys.exit("Cibles Semgrep invalides.")
-          roots = set()
-          for target in scanned:
-              path = PurePosixPath(target)
-              if path.is_absolute():
-                  try:
-                      path = path.relative_to(Path.cwd().as_posix())
-                  except ValueError:
-                      sys.exit("Une cible Semgrep sort du projet.")
-              if len(path.parts) < 2 or ".." in path.parts:
-                  sys.exit("Une cible Semgrep ne désigne pas un fichier du projet.")
-              roots.add(path.parts[0])
-          print(f"Semgrep : {len(scanned)} fichiers analysés, {len(findings)} alertes, {len(errors)} erreurs.")
-          for error in errors[:5]:
-              if isinstance(error, dict):
-                  print(f"Erreur de scan {error.get('type')!r} dans {error.get('path')!r}.")
-          if not {"server", "src"}.issubset(roots) or int(sys.argv[2]) or findings or errors:
-              sys.exit("Analyse Semgrep incomplète ou signalement bloquant.")
-          PY
+        run: scripts/ci/semgrep.sh
       - name: Détection de secrets avec résultats masqués
-        shell: bash
-        run: |
-          scanner="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$scanner"
-          # Une panne passagère de GitHub se reprend ; une panne durable fait échouer le contrôle après une demi-minute.
-          curl --fail --retry 5 --silent --show-error --location 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' --output "$scanner/archive.tar.gz"
-          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$scanner/archive.tar.gz" | sha256sum -c
-          tar -xzf "$scanner/archive.tar.gz" -C "$scanner" gitleaks
-          "$scanner/gitleaks" git --redact --no-banner .
+        run: scripts/agent/secrets.sh --ci
   linux-container:
     uses: ./.github/workflows/container.yml
   kubernetes:

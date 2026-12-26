@@ -6,13 +6,12 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { accepted, trivy as pinned } from './accord.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const branch = 'codex/canevif-suite-v3';
 const choices = { 'Dernière préversion contrôlée': true, 'Dernier état du développement, non contrôlé': false };
-// EXC-02, docs/security/controls.md : la seule faille haute acceptée, tant que Debian ne la corrige pas et jusqu’à cette date comprise.
-const accepted = { id: 'CVE-2026-146838', name: 'libc6', version: '2.41-12+deb13u6', until: '2027-01-21' };
-const trivy = process.env.TRIVY_IMAGE || 'aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c';
+const trivy = process.env.TRIVY_IMAGE || pinned;
 const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
 const site = `https://github.com/${repository}`;
 

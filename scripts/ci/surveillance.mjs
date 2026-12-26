@@ -1,0 +1,184 @@
+// Joue un contrôle de la surveillance quotidienne et écrit son relevé. Ne modifie rien, n’envoie rien de Canevif au-dehors.
+//   node scripts/ci/surveillance.mjs <dependances|secrets|statique|image|preversion|appels|postgresql|outils> <relevé.json>
+// Lancé par .github/workflows/surveillance.yml. Un contrôle qui n’a pas pu se jouer sort en erreur, sans relevé : le ticket le dit.
+// Le dépôt est public : un défaut du code de Canevif est compté, jamais décrit, ni ici ni dans les journaux.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { accepted, trivy } from '../agent/bouton/accord.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const read = path => readFileSync(join(root, path), 'utf8');
+const today = (process.env.SURVEILLANCE_JOUR ? new Date(process.env.SURVEILLANCE_JOUR) : new Date()).toISOString().slice(0, 10);
+const work = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'surveillance-'));
+const cache = resolve(process.env.TRIVY_CACHE || join(work, 'trivy'));
+const grave = severity => ['HIGH', 'CRITICAL'].includes(severity);
+const failed = message => { throw new Error(message); };
+
+function run(command, args, { codes = [0], quiet = false, ...options } = {}) {
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 15 * 60_000, stdio: ['ignore', 'pipe', quiet ? 'pipe' : 'inherit'], ...options });
+  if (result.error || !codes.includes(result.status)) failed(`${command} ${args[0]} : ${result.error?.message ?? `code ${result.status}`}`);
+  return result;
+}
+async function fetched(url, options) {
+  for (let turn = 1; ; turn += 1) {
+    try {
+      const answer = await fetch(url, { signal: AbortSignal.timeout(120_000), ...options });
+      if (answer.ok) return answer;
+      throw new Error(`réponse ${answer.status}`);
+    } catch (error) {
+      if (turn === 3) throw new Error(`${new URL(url).hostname} : ${error.message}`, { cause: error });
+      await new Promise(done => { setTimeout(done, turn * 5000); });
+    }
+  }
+}
+
+/** Failles relevées par Trivy, accord EXC-02 retiré tant qu’il couvre exactement ce qui est trouvé. */
+export function trivyFlaws(scan, day) {
+  const results = scan.Results ?? [];
+  // Une image lue de travers donnerait un relevé vide, qui passerait pour une image saine.
+  if (!results.some(result => result.Class === 'os-pkgs')) throw new Error('le système de l’image n’a pas été lu');
+  const covered = flaw => flaw.VulnerabilityID === accepted.id && flaw.Severity === 'HIGH' && flaw.PkgName === accepted.name
+    && flaw.InstalledVersion === accepted.version && !flaw.FixedVersion && day <= accepted.until;
+  const flaws = results.flatMap(result => result.Vulnerabilities ?? []);
+  const alerts = flaws.filter(flaw => grave(flaw.Severity) && !covered(flaw))
+    .map(flaw => ({ id: flaw.VulnerabilityID, composant: flaw.PkgName, version: flaw.InstalledVersion, gravite: flaw.Severity, corrige: flaw.FixedVersion || null }));
+  if (results.some(result => result.Secrets?.length)) alerts.push({ id: 'secret-image', composant: 'image', gravite: 'CRITICAL' });
+  return { alerts, moindres: flaws.filter(flaw => !grave(flaw.Severity)).length, accordees: flaws.filter(covered).length };
+}
+
+/** Failles d’un programme que Trivy ne reconnaît pas dans l’image : Node et PostgreSQL y sont des fichiers, pas des paquets lisibles. */
+export function osvFlaws(answer, name, version) {
+  if (answer.next_page_token) throw new Error('réponse OSV incomplète');
+  const major = version.split('.')[0];
+  const flaws = (answer.vulns ?? []).filter(flaw => !flaw.withdrawn).map(flaw => ({
+    id: flaw.aliases?.find(alias => alias.startsWith('CVE-')) ?? flaw.id, composant: name, version,
+    // Une gravité absente ou inconnue compte comme haute : elle demande un regard.
+    gravite: { low: 'LOW', medium: 'MEDIUM', moderate: 'MEDIUM', high: 'HIGH', critical: 'CRITICAL' }[String(flaw.database_specific?.severity).toLowerCase()] ?? 'HIGH',
+    corrige: flaw.affected?.flatMap(({ ranges = [] }) => ranges.flatMap(({ events = [] }) => events.map(event => event.fixed))).find(fixed => fixed?.split('.')[0] === major) ?? null,
+  }));
+  return { alerts: flaws.filter(flaw => grave(flaw.gravite)), moindres: flaws.filter(flaw => !grave(flaw.gravite)).length };
+}
+async function program(name, version) {
+  const query = { package: { name, ecosystem: 'Bitnami' } };
+  const ask = async asked => (await fetched('https://api.osv.dev/v1/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...query, version: asked }) })).json();
+  // Témoin : une base muette, ou un nom changé, ne doit pas passer pour « aucune faille ».
+  if (!(await ask({ node: '20.0.0', postgresql: '16.0.0' }[name])).vulns?.length) failed(`OSV ne connaît plus ${name}`);
+  return osvFlaws(await ask(version), name, version);
+}
+const merged = (...parts) => ({ alerts: parts.flatMap(part => part.alerts), moindres: parts.reduce((sum, part) => sum + part.moindres, 0), accordees: parts.reduce((sum, part) => sum + (part.accordees ?? 0), 0) });
+
+function trivyScan(archive) {
+  mkdirSync(cache, { recursive: true });
+  const mount = ['--volume', `${cache}:/cache`];
+  if (!process.env.TRIVY_BASE_PRETE) run('docker', ['run', '--rm', ...mount, trivy, 'image', '--cache-dir', '/cache', '--download-db-only', '--quiet']);
+  return JSON.parse(run('docker', ['run', '--rm', '--network', 'none', '--volume', `${archive}:/image.tar:ro`, ...mount, trivy, 'image', '--cache-dir', '/cache', '--offline-scan', '--skip-db-update',
+    '--skip-java-db-update', '--skip-version-check', '--quiet', '--scanners', 'vuln,secret', '--format', 'json', '--input', '/image.tar']).stdout);
+}
+const inImage = (image, command, ...args) => run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', command, image, ...args]).stdout.trim();
+const nodeOf = (image, command = 'node') => inImage(image, command, '--version').match(/^v(\d+\.\d+\.\d+)$/u)?.[1] ?? failed('version de Node illisible');
+async function image(name, command) {
+  const archive = join(work, 'image.tar');
+  run('docker', ['save', '--output', archive, name]);
+  return merged(trivyFlaws(trivyScan(archive), today), await program('node', nodeOf(name, command)));
+}
+function build(file, target) {
+  const name = process.env.SURVEILLANCE_IMAGE || 'canevif:surveillance';
+  if (!process.env.SURVEILLANCE_IMAGE) run('docker', ['build', '--pull', '--no-cache', '--quiet', '--file', file, ...(target ? ['--target', target] : []), '--tag', name, '.']);
+  return name;
+}
+const semver = text => text.split('.').map(Number);
+const newer = (a, b) => { const [x, y] = [semver(a), semver(b)], at = x.findIndex((part, index) => part !== y[index]); return at >= 0 && x[at] > y[at]; };
+/** Un outil figé se signale quand il manque deux versions mineures, ou une majeure. */
+export const late = (current, latest) => newer(latest, current) && (semver(latest)[0] > semver(current)[0] || semver(latest)[1] - semver(current)[1] >= 2);
+
+const controls = {
+  dependances() {
+    const { stdout } = run('pnpm', ['audit', '--json'], { codes: [0, 1] });
+    const report = JSON.parse(stdout);
+    if (!report.advisories || !report.metadata?.vulnerabilities) failed('relevé de pnpm audit inattendu');
+    const flaws = Object.values(report.advisories).map(flaw => ({ id: flaw.cves?.[0] ?? flaw.github_advisory_id ?? `npm-${flaw.id}`, composant: flaw.module_name,
+      version: flaw.findings?.[0]?.version, gravite: flaw.severity.toUpperCase(), corrige: flaw.patched_versions === '<0.0.0' ? null : flaw.patched_versions }));
+    const total = Object.values(report.metadata.vulnerabilities).reduce((sum, count) => sum + count, 0);
+    if (total && !flaws.length) failed('relevé de pnpm audit incomplet');
+    return { alerts: flaws.filter(flaw => grave(flaw.gravite)), moindres: flaws.filter(flaw => !grave(flaw.gravite)).length };
+  },
+  secrets() {
+    const { status, stdout, stderr } = run('scripts/agent/secrets.sh', ['--ci'], { codes: [0, 1], quiet: true });
+    const text = stdout + stderr, count = Number(text.match(/leaks found: (\d+)/u)?.[1] ?? 0);
+    if (status ? !count : !text.includes('no leaks found')) failed('Gitleaks n’a pas rendu de verdict');
+    return { alerts: Array.from({ length: count }, (_, index) => ({ id: `secret-${index + 1}`, composant: 'dépôt', gravite: 'CRITICAL' })), moindres: 0 };
+  },
+  statique() {
+    const report = join(work, 'semgrep.json');
+    const { status, stdout } = run('scripts/ci/semgrep.sh', [report], { codes: [0, 1], quiet: true });
+    const [, count, errors] = stdout.match(/^Semgrep : \d+ fichiers analysés, (\d+) alertes, (\d+) erreurs\.$/mu) ?? failed('Semgrep n’a pas rendu de verdict');
+    if (Number(errors) || (status && !Number(count))) failed('analyse Semgrep incomplète');
+    return { alerts: Array.from({ length: Number(count) }, (_, index) => ({ id: `code-${index + 1}`, composant: 'code', gravite: 'HIGH' })), moindres: 0 };
+  },
+  image: () => image(build('Dockerfile', 'production')),
+  // Relais d’appels, facultatif : LiveKit y est ajouté tel quel.
+  appels: () => image(build('Dockerfile.call-relay'), '/usr/local/bin/node'),
+  async preversion() {
+    const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
+    const releases = JSON.parse(run('gh', ['api', `repos/${repository}/releases?per_page=100`]).stdout)
+      .filter(release => !release.draft && /^recette-canevif-[0-9a-f]{7}$/u.test(release.tag_name)).sort((a, b) => b.published_at.localeCompare(a.published_at));
+    if (!releases[0]) failed('aucune préversion publiée');
+    const [{ tag_name: tag, assets }] = releases, zip = `canevif-essai-${tag.slice(-7)}.zip`;
+    const asset = async name => Buffer.from(await (await fetched((assets.find(file => file.name === name) ?? failed(`${name} manque à ${tag}`)).browser_download_url)).arrayBuffer());
+    const [content, sums] = [await asset(zip), String(await asset('SHA256-TELECHARGEMENTS.txt'))];
+    if (!sums.split('\n').includes(`${createHash('sha256').update(content).digest('hex')}  ${zip}`)) failed(`${zip} ne correspond pas à son empreinte`);
+    writeFileSync(join(work, zip), content);
+    const inside = run('unzip', ['-Z1', join(work, zip)]).stdout.split('\n').find(name => name.endsWith('canevif-linux-amd64.tar')) ?? failed('image absente du paquet');
+    run('unzip', ['-qj', join(work, zip), inside, '-d', work]);
+    const archive = join(work, 'canevif-linux-amd64.tar');
+    const loaded = run('docker', ['load', '--quiet', '--input', archive]).stdout.match(/^Loaded image(?: ID)?: (\S+)$/mu)?.[1] ?? failed('image illisible');
+    return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today), await program('node', nodeOf(loaded))) };
+  },
+  async postgresql() {
+    const [pinned, name, digest] = read('compose.yaml').match(/(quay\.io\/sclorg\/postgresql-16-c9s)@(sha256:[0-9a-f]{64})/u) ?? failed('image PostgreSQL introuvable dans compose.yaml');
+    const version = inImage(pinned, 'postgres', '--version').match(/ (\d+\.\d+)(?: |$)/u)?.[1] ?? failed('version de PostgreSQL illisible');
+    const latest = run('docker', ['buildx', 'imagetools', 'inspect', `${name}:latest`, '--format', '{{.Manifest.Digest}}']).stdout.trim();
+    if (!/^sha256:[0-9a-f]{64}$/u.test(latest)) failed('empreinte du registre illisible');
+    return { objet: `PostgreSQL ${version}`, ...await program('postgresql', `${version}.0`),
+      // Trivy ne connaît pas les failles de CentOS Stream : le système de cette image n’est PAS contrôlé. Reste à suivre ses reconstructions.
+      limite: 'Seul PostgreSQL est contrôlé. Aucun outil gratuit ne lit les failles du système de cette image (CentOS Stream 9).',
+      entretien: latest === digest ? [] : [{ composant: 'image PostgreSQL', version: digest.slice(7, 19), propose: latest.slice(7, 19), ouvre: true }] };
+  },
+  async outils() {
+    const tags = (url, prefix = 'v') => run('git', ['ls-remote', '--tags', '--refs', url]).stdout.split('\n')
+      .map(line => line.split(`refs/tags/${prefix}`)[1]).filter(tag => /^\d+\.\d+\.\d+$/u.test(tag ?? '')).reduce((best, tag) => (newer(tag, best) ? tag : best), '0.0.0');
+    const pnpm = JSON.parse(read('package.json')).packageManager.match(/^pnpm@(\d+)\.\d+\.\d+/u);
+    const node = read('.github/actions/setup-canevif/action.yml').match(/node-version: (\S+)/u)[1];
+    const nodes = await (await fetched('https://nodejs.org/dist/index.json')).json();
+    const line = nodes.filter(({ version }) => version.startsWith(`v${node.split('.')[0]}.`));
+    const pins = [
+      ['Gitleaks', read('scripts/agent/secrets.sh').match(/^version=(\S+)/mu)[1], tags('https://github.com/gitleaks/gitleaks')],
+      ['Trivy', read('scripts/agent/bouton/accord.mjs').match(/^export const trivy = .*\/\/ (\S+)$/mu)[1], tags('https://github.com/aquasecurity/trivy')],
+      ['pnpm', pnpm[0].slice(5), (await (await fetched('https://registry.npmjs.org/-/package/pnpm/dist-tags')).json())[`latest-${pnpm[1]}`]],
+      ['Node de la CI', node, line[0].version.slice(1)],
+    ];
+    if (pins.some(pin => !pin.every(Boolean) || !/^\d+\.\d+\.\d+$/u.test(pin[2]) || pin[2] === '0.0.0')) failed('version d’un outil illisible');
+    const missed = line.some(({ version, security }) => security && newer(version.slice(1), node));
+    return { alerts: [], moindres: 0, entretien: pins.filter(([, version, propose]) => newer(propose, version))
+      .map(([composant, version, propose]) => ({ composant, version, propose, ouvre: late(version, propose) || (composant === 'Node de la CI' && missed) })) };
+  },
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [, , name, out] = process.argv;
+  if (!Object.hasOwn(controls, name) || !out) { console.error('Usage : surveillance.mjs <contrôle> <relevé.json>'); process.exit(2); }
+  try {
+    const { alerts, ...rest } = await controls[name]();
+    // Plusieurs paquets peuvent porter la même faille : une ligne par faille et par composant.
+    const alertes = [...new Map(alerts.map(alert => [`${alert.id} ${alert.composant}`, alert])).values()];
+    writeFileSync(out, JSON.stringify({ controle: name, jour: today, alertes, ...rest }, null, 2));
+    console.log(`${name} : ${alertes.length} alerte(s) haute(s) ou critique(s), ${rest.moindres} moindre(s), ${rest.accordees ?? 0} couverte(s) par un accord, ${rest.entretien?.length ?? 0} mise(s) à jour.`);
+  } catch (error) {
+    console.error(`::error::${name} n’a pas pu être joué : ${error.message}`);
+    process.exit(1);
+  }
+}

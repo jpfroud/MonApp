@@ -1,0 +1,94 @@
+name: Surveillance quotidienne
+# Cherche chaque jour, même sans commit, les failles nouvelles et les retards. Un seul ticket : ouvert, mis à jour, puis fermé quand tout est réglé.
+# Règles et lecture du ticket : docs/operations/mises-a-jour.md. GitHub ne lance ce flux que depuis la branche de référence.
+# Sur une PR qui le modifie, il se joue sans ticket. Une alerte ne rend pas la passe rouge ; un contrôle non joué, si.
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/surveillance.yml
+      - .github/outils/**
+      - scripts/ci/**
+      - scripts/agent/secrets.sh
+      - scripts/agent/bouton/accord.mjs
+permissions: {}
+concurrency:
+  group: surveillance-${{ github.event.pull_request.number || 'jour' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  controler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        controle: [dependances, secrets, statique, image, preversion, appels, postgresql, outils]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # La recherche de secrets lit tout l’historique.
+          fetch-depth: ${{ matrix.controle == 'secrets' && '0' || '1' }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-canevif
+      - run: node scripts/ci/surveillance.mjs "$CONTROLE" "$RUNNER_TEMP/$CONTROLE.json"
+        env:
+          CONTROLE: ${{ matrix.controle }}
+          GH_TOKEN: ${{ matrix.controle == 'preversion' && github.token || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: releve-${{ matrix.controle }}
+          path: ${{ runner.temp }}/${{ matrix.controle }}.json
+          if-no-files-found: error
+          retention-days: 30
+  apercu:
+    name: Aperçu, sans ticket
+    needs: controler
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: releve-*
+          path: ${{ runner.temp }}/releves
+          merge-multiple: true
+      - run: node scripts/ci/ticket.mjs "$RUNNER_TEMP/releves" --a-blanc >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  ticket:
+    name: Tenir le ticket
+    needs: controler
+    # Lancé à la main depuis une autre branche, il ne touche pas au ticket.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: releve-*
+          path: ${{ runner.temp }}/releves
+          merge-multiple: true
+      - run: node scripts/ci/ticket.mjs "$RUNNER_TEMP/releves"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Réglages GitHub
+        run: (node scripts/ci/reglages.mjs || true) >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

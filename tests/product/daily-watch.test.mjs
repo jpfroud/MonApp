@@ -1,0 +1,131 @@
+// Surveillance quotidienne : ce qu’elle retient, ce que dit son ticket, et les règles que tous les flux GitHub doivent garder.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { accepted } from '../../scripts/agent/bouton/accord.mjs';
+import { settings } from '../../scripts/ci/reglages.mjs';
+import { late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
+import { controls, readings, report, settle } from '../../scripts/ci/ticket.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
+const day = '2026-12-26', context = { todo: [], run: 1 };
+
+test('l’accord EXC-02 ne couvre que sa faille, sa version, et jusqu’à sa date', () => {
+  const flaw = { VulnerabilityID: accepted.id, PkgName: accepted.name, InstalledVersion: accepted.version, Severity: 'HIGH' };
+  const count = (change, when = day) => trivyFlaws({ Results: [{ Class: 'os-pkgs', Vulnerabilities: [{ ...flaw, ...change }] }] }, when).alerts.length;
+  assert.equal(count({}), 0);
+  assert.equal(count({}, accepted.until), 0);
+  assert.equal(count({}, '2027-01-22'), 1, 'accord terminé');
+  for (const change of [{ FixedVersion: '9' }, { Severity: 'CRITICAL' }, { PkgName: 'libc-bin' }, { InstalledVersion: '1' }, { VulnerabilityID: 'CVE-1' }]) assert.equal(count(change), 1, JSON.stringify(change));
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 janvier 2027')), 'le registre dit la même chose');
+  assert.throws(() => trivyFlaws({ Results: [] }, day), /n’a pas été lu/u);
+});
+
+test('une faille de Node sans gravité connue compte comme haute', () => {
+  const flaw = (severity, fixed) => ({ id: 'BIT-1', aliases: ['CVE-2'], database_specific: { severity }, affected: [{ ranges: [{ events: [{ introduced: '0' }, { fixed: '22.9.0' }, { fixed }] }] }] });
+  assert.deepEqual(osvFlaws({ vulns: [flaw('High', '24.24.0'), flaw('Low', '24.24.0')] }, 'node', '24.23.0'), { alerts: [{ id: 'CVE-2', composant: 'node', version: '24.23.0', gravite: 'HIGH', corrige: '24.24.0' }], moindres: 1 });
+  assert.equal(osvFlaws({ vulns: [flaw(undefined, '24.24.0')] }, 'node', '24.23.0').alerts.length, 1);
+  assert.throws(() => osvFlaws({ vulns: [], next_page_token: 'x' }, 'node', '24.23.0'));
+  assert.deepEqual([late('1.2.3', '1.3.9'), late('1.2.3', '1.4.0'), late('1.2.3', '2.0.0'), late('1.9.0', '1.2.0')], [false, true, true, false]);
+});
+
+const clean = () => Object.keys(controls).map(name => ({ name, reading: { controle: name, jour: day, alertes: [], moindres: 0 } }));
+const withAlerts = (name, alertes) => clean().map(item => (item.name === name ? { ...item, reading: { ...item.reading, alertes } } : item));
+
+test('un relevé absent, illisible ou de la veille compte comme un contrôle non joué', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'canevif-releves-'));
+  try {
+    const write = (name, value) => writeFileSync(join(folder, `${name}.json`), value);
+    for (const { name, reading } of clean()) write(name, JSON.stringify(reading));
+    assert.deepEqual(report(readings(folder, day), context).points, []);
+    rmSync(join(folder, 'image.json')); write('secrets', 'abîmé'); write('statique', JSON.stringify({ controle: 'statique', jour: '2026-12-25', alertes: [] }));
+    assert.deepEqual(report(readings(folder, day), context).points, ['image:non-joue', 'secrets:non-joue', 'statique:non-joue']);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('le ticket public compte les défauts de Canevif sans les décrire, et neutralise les textes', () => {
+  const { body } = report(withAlerts('statique', [{ id: 'server/secret.mjs:12', composant: 'injection', gravite: 'HIGH' }]), context);
+  assert.match(body, /1 défaut possible dans le code/u);
+  assert.doesNotMatch(body, /secret\.mjs|injection/u);
+  const trapped = report(withAlerts('dependances', [{ id: 'CVE-1', composant: '@jpfroud](https://x.invalid) | <img src=x> \n# Titre', version: '1`', gravite: 'HIGH', corrige: null }]), context).body;
+  assert.doesNotMatch(trapped, /\]\(https:\/\/x|\n# Titre|<img src=x> *\n|@jpfroud/u);
+});
+
+function tracker(issues = []) {
+  const calls = [], call = (path, { method = 'GET', body } = {}) => { if (method === 'GET') return issues; calls.push([method, path, body]); return null; };
+  return { calls, play: result => settle(result, call, (path, pick, get) => get(path)) };
+}
+const issue = (body, change = {}) => ({ number: 9, user: { login: 'github-actions[bot]' }, body, ...change });
+
+test('un seul ticket : ouvert, mis à jour, complété, puis fermé seulement quand tout a été joué et réglé', () => {
+  const one = report(withAlerts('dependances', [{ id: 'CVE-1', composant: 'a', gravite: 'HIGH' }]), context);
+  const two = report(withAlerts('dependances', [{ id: 'CVE-1', composant: 'a', gravite: 'HIGH' }, { id: 'CVE-2', composant: 'b', gravite: 'HIGH' }]), context);
+  let turn = tracker();
+  assert.equal(turn.play(one), 'ouvert');
+  assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['POST issues']);
+  turn = tracker([issue(one.body)]);
+  assert.equal(turn.play(one), 'mis à jour');
+  assert.deepEqual(turn.calls, [], 'rien de nouveau, rien d’écrit');
+  assert.equal(turn.play(two), 'complété');
+  assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['PATCH issues/9', 'POST issues/9/comments']);
+  turn = tracker([issue(one.body)]);
+  assert.equal(turn.play(report(clean().map(item => (item.name === 'image' ? { ...item, reading: null } : item)), context)), 'complété', 'un contrôle non joué garde le ticket ouvert');
+  assert.ok(turn.calls.every(([, , body]) => body.state !== 'closed'));
+  turn = tracker([issue(one.body)]);
+  assert.equal(turn.play(report(clean(), context)), 'fermé');
+  assert.equal(turn.calls.at(-1)[2].state, 'closed');
+  // Le ticket d’une autre personne, ou une PR, n’est jamais touché, même avec le marqueur.
+  turn = tracker([issue(one.body, { user: { login: 'quelquun' } }), issue(one.body, { pull_request: {} })]);
+  assert.equal(turn.play(report(clean(), context)), 'rien à signaler');
+  assert.deepEqual(turn.calls, []);
+});
+
+test('une passe complète rouge et un réglage absent sont signalés, un réglage illisible non', () => {
+  assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'failure' } }).points, ['passe-complete']);
+  assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'success' } }).points, []);
+  const rule = JSON.parse(read('docs/operations/regle-main.json'));
+  const state = (rules, extra = {}) => settings(path => ({ '': { default_branch: 'main', ...extra }, 'rules/branches/main': rules, 'vulnerability-alerts': false })[path]).map(({ etat }) => etat);
+  assert.deepEqual(state(rule.rules), ['en place', 'en place', 'en place', ...Array(4).fill('illisible')], 'la règle à importer suffit');
+  assert.deepEqual(state([]).slice(0, 3), ['en place', 'à faire', 'à faire']);
+  assert.deepEqual(state(rule.rules, { security_and_analysis: { secret_scanning: { status: 'enabled' } } }).slice(3), ['à faire', 'illisible', 'en place', 'illisible']);
+  assert.deepEqual([rule.enforcement, rule.bypass_actors, rule.conditions.ref_name.include], ['active', [], ['~DEFAULT_BRANCH']]);
+});
+
+test('les flux GitHub : actions figées, droits déclarés, aucun code de PR avec des droits', () => {
+  const folder = '.github/workflows', flows = readdirSync(join(root, folder)).map(name => [name, read(`${folder}/${name}`)]);
+  const pinned = new Map();
+  for (const [name, text] of [...flows, ['setup-canevif', read('.github/actions/setup-canevif/action.yml')]]) {
+    for (const [, used, note] of text.matchAll(/^\s*-? *uses: (\S+)(?: # (.+))?$/gmu)) {
+      if (used.startsWith('./') || used.startsWith('jpfroud/MonApp/')) continue;
+      assert.match(used, /@[0-9a-f]{40}$/u, `${name} : ${used}`);
+      assert.match(note ?? '', /^v\d+\.\d+\.\d+$/u, `${name} : ${used}`);
+      assert.equal(pinned.get(used) ?? note, note, `${used} : deux versions annoncées`);
+      pinned.set(used, note);
+    }
+    assert.doesNotMatch(text, /^ *pull_request_target:/mu, name);
+    if (name !== 'setup-canevif') assert.match(text, /^permissions:/mu, name);
+  }
+  const merge = read(`${folder}/fusion-correctifs.yml`);
+  assert.doesNotMatch(merge, /github\.event\.(?!repository\.default_branch)/u, 'rien de l’événement n’est lu');
+  assert.doesNotMatch(merge, /pnpm|npm install|setup-canevif|cache@/u, 'aucun paquet installé, aucun cache');
+  assert.equal([...merge.matchAll(/ref: (.+)$/gmu)].every(([, ref]) => ref === '${{ github.sha }}'), true);
+  assert.doesNotMatch(merge.slice(0, merge.indexOf('\n  fusionner:')), /: write/u, 'le choix ne peut rien écrire');
+  const daily = read(`${folder}/surveillance.yml`);
+  assert.equal(daily.match(/: write/gu).length, 1);
+  const [, matrix] = daily.match(/controle: \[(.+)\]/u);
+  assert.deepEqual(matrix.split(', '), Object.keys(controls), 'chaque contrôle joué a sa place dans le ticket');
+});
+
+test('les outils figés à plusieurs endroits portent la même version', () => {
+  const pnpm = JSON.parse(read('package.json')).packageManager;
+  for (const path of ['Dockerfile', '.github/workflows/container.yml']) assert.ok(read(path).includes(`--global ${pnpm} `), path);
+  const nodes = ['.github/actions/setup-canevif/action.yml', '.github/workflows/product.yml', '.github/workflows/fusion-correctifs.yml'].flatMap(path => [...read(path).matchAll(/node-version: (\S+)/gu)].map(match => match[1]));
+  assert.equal(new Set(nodes).size, 1, nodes.join(' '));
+  const image = path => read(path).match(/node:24-trixie-slim@sha256:([0-9a-f]{64})/u)[1];
+  assert.equal(image('Dockerfile'), image('Dockerfile.call-relay'));
+  const base = path => read(path).match(/postgresql-16-c9s@sha256:([0-9a-f]{64})/u)[1];
+  for (const path of ['cles', 'postgres', 'sauvegarde']) assert.equal(base(`kubernetes/base/${path}.yaml`), base('compose.yaml'), path);
+});
