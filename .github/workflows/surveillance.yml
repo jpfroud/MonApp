@@ -12,7 +12,7 @@ on:
       - .github/outils/**
       - scripts/ci/**
       - scripts/agent/secrets.sh
-      - scripts/agent/bouton/accord.mjs
+      - scripts/agent/bouton/accord*
 permissions: {}
 concurrency:
   group: surveillance-${{ github.event.pull_request.number || 'jour' }}
