@@ -29,7 +29,7 @@
 - **T104** : passage coupé à `demarrage`, clé des visiteurs refaite par l’ancienne version, copie sans date sur certains disques. Ils demandent un vrai cluster.
 - Une cellule quittée puis refusée pour un conflit, hors mode privé, garde son texte dans un message qui s’efface.
 - Limite des modifications groupées (`rate_limited`) : encore comptée à la lecture après un arrêt du serveur.
-- Écritures HTTP parties pendant une manche et reçues après elle : pas arrêtées, par exemple la cellule d’une copie liée (`store.mjs`, `applySyncedTableEdit` et voisines). Défaut d’avant ce lot.
+- Écritures HTTP parties pendant une manche et reçues après elle : pas arrêtées, par exemple la cellule d’une copie liée. Défaut d’avant ce lot.
 - Un stockage local déjà bloqué à l’ouverture laisse l’édition fermée sans message. Défaut d’avant ce lot.
 
 ## Décisions prises en autonomie
