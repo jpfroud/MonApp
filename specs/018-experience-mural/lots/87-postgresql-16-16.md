@@ -92,6 +92,16 @@ Trivy ne lit pas CentOS Stream. Grype, base du 26 décembre 2026, si, mais compa
 
 **Retirer ces paquets ?** Pas sans fabriquer, publier et surveiller notre propre image : ils font partie de celle de l’éditeur, qui n’a pas de variante réduite. PostgreSQL a besoin des quatre premiers. Racine en lecture seule, aucun privilège, aucune sortie réseau : les autres dorment.
 
+### Accord proposé, pas donné
+
+Brouillon pour le registre. **Rien n’est accepté tant que le propriétaire n’a pas répondu par écrit.**
+
+| ID | Risque | Portée | Mitigation | Approbateur | Fin |
+|---|---|---|---|---|---|
+| **EXC-07, en attente d’accord** | Les 17 failles du tableau ci-dessus, et elles seules : 16 hautes, une critique (CVE-2026-144304) | `quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96` seulement ; une autre empreinte demande un nouveau relevé | Compte sans droits, racine en lecture seule, aucun privilège, aucune sortie réseau, seul Canevif joint la base. Prendre l’image reconstruite dès qu’un correctif y entre | En attente | À fixer par le propriétaire |
+
+**Une image à nous ?** Techniquement simple, une étape qui retire `vim`, `pip`, `cryptsetup-libs`, `dbus`, `expat` et `sqlite-libs` avec Python et `dnf` qui les emploient : 9 failles sur 17 partiraient, la critique comprise. Resteraient les 8 des quatre paquets que PostgreSQL charge. Il faudrait la publier et la reconstruire à chaque correctif. Pas essayé.
+
 ## Relecture
 
 Données et sécurité, indépendante, en lecture seule : aucun point bloquant, trois importants, corrigés sans nouvelle relecture (reprise d’une installation coupée, contrôle du tri contourné par une fonction, exigence du processeur absente du guide). Une relecture de sécurité par une personne reste à faire.
