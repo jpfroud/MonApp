@@ -850,11 +850,21 @@ test('les voix suivent un objet déplacé, restent lisibles de loin et pendant u
     const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
     await expect(closing).toContainText(warning);
     await expect(closing).not.toContainText('des votes à placer');
+    // Les totaux remplacent ses propres voix par une pastille neuve : elle doit être en place dès qu’elle existe.
+    await owner.evaluate(id => {
+      const states = globalThis.markStates = [];
+      new MutationObserver(records => {
+        if (!records.some(({ addedNodes }) => [...addedNodes].some(node => node instanceof Element && node.matches('.canvas-vote-marks, .canvas-vote-mark')))) return;
+        const found = document.querySelector(`[data-testid="canvas-vote-mark"][data-object-id="${id}"]`);
+        if (found) states.push({ hidden: found.hidden, placed: found.style.transform !== '' });
+      }).observe(document.body, { childList: true, subtree: true });
+    }, home.id);
     await button(closing, 'Terminer').click();
     await button(owner.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
+    await expect.poll(() => owner.evaluate(() => globalThis.markStates)).toEqual([{ hidden: false, placed: true }]);
 
     const badge = mark(owner, home);
-    // Fermer les résultats redessine la pastille : sous Firefox, elle n’a parfois pas encore de place.
+    // Les totaux se lisent après la fin du vote : la pastille peut arriver une fois la page fermée.
     await expect(badge).toBeVisible();
     const before = await badge.boundingBox();
     const from = { x: before.x + before.width / 2 - 60, y: before.y + before.height / 2 + 30 };

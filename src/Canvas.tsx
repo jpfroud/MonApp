@@ -5210,6 +5210,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else current.current.onDraftKept?.(active.value);
   }, []);
 
+  // Une pastille naît cachée : la placer avant de peindre, sans attendre l’image suivante.
+  useLayoutEffect(() => { positionVoteMarks(viewport.current); }, [props.voteMarks]);
   useLayoutEffect(() => {
     requestDraw(false);
   }, [props.voteMarks, props.objectLinks]);
