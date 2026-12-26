@@ -3,6 +3,7 @@ import { errorName } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -348,6 +349,9 @@ async function fileInfo(path) {
   }
 }
 
+/** Le fichier et la réponse se ferment ensemble, envoi fini ou interrompu. */
+function sendFile(path, response) { pipeline(createReadStream(path), response, () => {}); }
+
 async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies, previousRoot } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
@@ -380,7 +384,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
     'Cache-Control': /[/\\]assets[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   if (request.method === 'HEAD') response.end();
-  else createReadStream(path).on('error', () => response.destroy()).pipe(response);
+  else sendFile(path, response);
 }
 
 export function createCanevifServer({
@@ -828,7 +832,7 @@ export function createCanevifServer({
         'Content-Type': 'text/html; charset=utf-8', 'Content-Length': info.size, 'Cache-Control': 'no-store',
       });
       if (method === 'HEAD') return response.end();
-      return createReadStream(entry).on('error', () => response.destroy()).pipe(response);
+      return sendFile(entry, response);
     }
     const audiencePage = /^\/participer\/?$/u.test(path);
     const visitorPage = /^\/visiteur\/?$/u.test(path);
