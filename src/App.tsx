@@ -3038,6 +3038,8 @@ interface SyncState {
   elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
   createdRevisions: Map<string, number>;
+  /** Objets retirés pendant cette visite : l’un d’eux peut revenir par l’historique. */
+  removed: Set<string>;
   sent: Set<string>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
@@ -5214,7 +5216,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -7009,11 +7011,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         delay = Math.min(delay * 2, 8000);
       }
 
+      /** Objets que cette page remet sur le tableau, chacun avec la révision de son retour. */
+      function returnedObjects(entries: readonly { op: BoardOperation; revision: number }[]) {
+        return entries.flatMap(({ op, revision }) => op.kind === 'create' && state.pending.has(op.id) && state.removed.has(op.object.id) ? [{ id: op.object.id, revision }] : []);
+      }
+
+      /** Les étapes qu’il reste à annuler ou à rétablir visent ces objets depuis leur retour : le serveur les croirait destinées aux objets retirés. */
+      function followReturned(returned: readonly { id: string; revision: number }[]) {
+        const revision = returned.at(-1)?.revision;
+        if (revision === undefined) return;
+        for (const { revision: created } of returned) state.lockHistory.confirmReturn(created, created);
+        const content = { created: new Map(returned.map(({ id, revision: created }) => [id, created])), series: state.pictogramSeries };
+        setUndoHistory(history => followPlacement(history, returned, content, revision));
+        setRedoHistory(history => followPlacement(history, returned, content, revision));
+      }
+
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
         tableTextFormat?: BoardCellTextFormat | null, textBackground?: string | null, authorId?: string) {
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
+          if (operation.kind === 'delete') state.removed.add(objectId);
           if (authorId !== undefined && authorId !== user.id) {
             state.others.touch(objectId, revision);
             keepLaterChange(state, operation, false);
@@ -7639,10 +7657,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                   { retainAttempt: !confirmed });
               }
               confirmRecovery(data.op, data.revision);
+              const returned = returnedObjects([data]);
               finishPending(state, data.op.id, data.revision);
+              followReturned(returned);
             }
             break;
           case 'ops':
+            const returned = returnedObjects(data.operations.filter(entry => entry.userId === user.id));
             for (const entry of data.operations) {
               commit(entry.op, entry.revision, entry.tableFields && { ...entry.tableFields,
                 ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat, entry.tableTextFormat, entry.textBackground, entry.userId);
@@ -7651,6 +7672,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 finishPending(state, entry.op.id, entry.revision);
               }
             }
+            followReturned(returned);
             break;
           case 'ack': {
             const cellWrite = state.richCellWrite;
@@ -12508,6 +12530,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
         const originals = new Map(replayed.flatMap((operation, index) => operation.kind === 'create' && pair[index] ? [[pair[index].id, operation.object.id] as const] : []));
         operations = (areaGestures.current ? placeInAreas(pair) : pair).map(object => creationOperation(object, originals));
+        copies = new Map([...originals].map(([id, original]) => [original, id]));
       } catch (error) { setNotice(errorText(error)); return; }
     } else if (creationBatch) {
       const objects = replayed.map(operation => operation.object);
@@ -12535,7 +12558,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       setRedoHistory(history => {
         const remaining = remainingRedoAfterCreation(history, entry, operations, revision);
-        return copies ? followCopies(remaining, copies) : remaining;
+        if (!copies || revision === undefined) return copies ? followCopies(remaining, copies) : remaining;
+        return followPlacement(remaining, [...copies.values()].map(id => ({ id })), { created: sync.createdRevisions, series: new Map() }, revision, copies);
       });
       setUndoHistory(history => [...history, redone].sort(historyRank).slice(-50));
     };

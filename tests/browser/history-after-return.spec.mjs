@@ -1,0 +1,66 @@
+// Un objet retiré puis remis par l’historique garde ses autres étapes : les annuler ou les rétablir ne sont pas refusés.
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
+
+test.use({ viewport: { width: 1300, height: 840 } });
+
+async function boardWith(page, objects) {
+  await registerByApi(page, 'Anne Retour');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Retours', objects } })).json();
+  await openAtStartView(page, board.id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  return { center: [box.x + box.width / 2, box.y + box.height / 2], objects: async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects };
+}
+
+const press = async (page, keys, ready = undoReady) => { await ready(page); await page.keyboard.press(keys); };
+
+test('un post-it écrit en gras, annulé jusqu’au tableau vide puis rétabli, retrouve son texte', async ({ page }) => {
+  const { center, objects } = await boardWith(page, []);
+  const texts = async () => (await objects()).map(({ text = '' }) => text);
+  await page.mouse.dblclick(...center);
+  await page.keyboard.insertText('Première idée');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première idée']);
+  await press(page, 'Control+z');
+  await expect.poll(texts).toEqual(['']);
+  await press(page, 'Control+z');
+  await expect.poll(texts).toEqual([]);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(texts).toEqual(['']);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(texts).toEqual(['Première idée']);
+});
+
+for (const [name, object, change] of [
+  ['un texte rétréci', { type: 'text', w: 220, h: 36, text: 'Ici, un texte' }, page => page.getByRole('button', { name: 'Réduire la taille du texte', exact: true }).click()],
+  ['deux post-it déplacés', { type: 'sticky', w: 160, h: 160, text: 'Ici' }, async (page, [x, y]) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 140, y + 91, { steps: 5 });
+    await page.mouse.up();
+  }],
+  ['deux post-it verrouillés puis libérés', { type: 'sticky', w: 160, h: 160, text: 'Ici' }, async page => {
+    await page.keyboard.press('Control+Shift+l');
+    await undoReady(page);
+    await page.keyboard.press('Control+Shift+l');
+  }],
+]) test(`${name}, puis supprimés, reviennent et tout s’annule encore`, async ({ page }) => {
+  const { center, objects } = await boardWith(page, (name.startsWith('deux') ? [0, 200.3] : [0]).map(dx => ({ id: randomUUID(), ...object, x: -80.25 + dx, y: -40.5 })));
+  const state = async () => (await objects()).map(({ x, y, w, h, fontSize = 23, locked = false }) => [x, y, w, h, fontSize, locked]).sort(([a], [b]) => a - b);
+  const start = await state();
+  await page.mouse.click(...center);
+  await page.keyboard.press('Control+a');
+  await change(page, center);
+  await undoReady(page);
+  await page.waitForTimeout(400);
+  const changed = await state();
+  await page.keyboard.press('Delete');
+  await expect.poll(state).toEqual([]);
+  await press(page, 'Control+z');
+  await expect.poll(state).toEqual(changed);
+  for (let left = name.includes('verrouillés') ? 2 : 1; left > 0; left--) { await press(page, 'Control+z'); await page.waitForTimeout(300); }
+  await expect.poll(state).toEqual(start);
+});
