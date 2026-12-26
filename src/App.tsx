@@ -3825,7 +3825,7 @@ function interruptedDrafts(state: SyncState, recovered: DraftEntry[]) {
     const id = batchId ?? operation.id;
     if (available.has(id)) continue;
     const batch = batchId ? state.pendingBatches.get(batchId) : undefined;
-    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation] });
+    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation], privateRound: state.privateWrites.has(operation.id) });
     available.add(id);
   }
   return drafts;

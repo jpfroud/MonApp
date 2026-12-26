@@ -13,7 +13,8 @@
 | T108 · Cellule écrite en privé, arrivée après la fin, montrée à tous | Rien ne disait qu’elle datait de la manche | `late-private-writing.spec.mjs` et `.test.mjs` |
 | Le texte refusé en privé repartait de lui-même, jusqu’à trois fois : il pouvait se montrer après la manche | Reprise automatique d’un tableau, sans regarder la raison du refus | Même parcours |
 | Cellule refusée puis corrigée : « modifiée par quelqu’un d’autre », à tort | Elle se rouvrait sur le contenu refusé, pas encore remplacé à l’écran | Même parcours |
-| Page figée sans fin en créant une zone autour d’objets de largeur fractionnaire | `reach` (`frame-layout.ts`) retirait un excès trop petit pour changer la longueur | `area-gesture.test.mjs` : sans fin sur la 1.0.0 |
+| **Page figée sans fin par un simple clic droit**, ou en choisissant plusieurs objets, quand leur place ou leur taille est fractionnaire | `reach` (`frame-layout.ts`) retirait un excès trop petit pour changer la longueur. Déplacer ou dessiner à un zoom autre que 100 % donne de telles places | `context-menu-fraction.spec.mjs`, `area-gesture.test.mjs` : sans fin sur la 1.0.0 |
+| `workshops-resumed` : « un curseur masqué s’est montré » | L’essai, pas le produit : il cherchait « 4321 » dans tout le message, identifiants tirés au sort compris | Il lit les champs de place ; il échoue 4 fois sur 4 si la fuite est simulée |
 | Un stockage local bloqué retenait l’envoi pour toujours, sans message | L’envoi attendait le brouillon local sans limite ; il part maintenant après 3 s, avec l’avertissement habituel | `late-private-writing.spec.mjs` |
 | T104, deux points sur cinq, et la même garde sous Kubernetes | Étiquette des volumes non exigée ; clés vides prises pour identiques | `former-erase.test.mjs`, scripts Windows imités (CI) |
 | T103, partie serveur | `last_pong_timestamp` refusé à la reprise d’un appel | `board-call-signal.test.mjs` |
@@ -28,20 +29,25 @@
 - **T104** : passage coupé à `demarrage`, clé des visiteurs refaite par l’ancienne version, copie sans date sur certains disques. Ils demandent un vrai cluster.
 - Une cellule quittée puis refusée pour un conflit, hors mode privé, garde son texte dans un message qui s’efface.
 - Limite des modifications groupées (`rate_limited`) : encore comptée à la lecture après un arrêt du serveur.
-- Écritures HTTP parties pendant une manche et reçues après elle : non suivies.
+- Écritures HTTP parties pendant une manche et reçues après elle : pas arrêtées, par exemple la cellule d’une copie liée (`store.mjs`, `applySyncedTableEdit` et voisines). Défaut d’avant ce lot.
+- Un stockage local déjà bloqué à l’ouverture laisse l’édition fermée sans message. Défaut d’avant ce lot.
 
 ## Décisions prises en autonomie
 
 | Choix | Autres options | Raison, retour en arrière |
 |---|---|---|
-| Un texte privé arrivé trop tard est refusé et revient à son auteur : dans sa cellule, ou dans la fenêtre des textes refusés s’il l’a quittée | L’enregistrer en le masquant | Même retour que pendant la manche ; rien de perdu, rien de montré sans son accord. Champ `privateRound`, `latePrivateWriting` |
+| Un texte privé arrivé trop tard est refusé et revient à son auteur : dans sa cellule, ou dans la fenêtre des textes refusés s’il l’a quittée | L’enregistrer en le masquant | Même retour que pendant la manche ; rien de perdu, rien de montré sans son accord. Champ `privateRound` ; la base applique alors ses propres règles de la manche (`writtenInPrivate`) |
 | La marque est gardée dans le brouillon chiffré | En mémoire seulement | Un rechargement la perdait, et le texte se montrait |
 | Une place lâchée se garde 5 s au plus | Sans limite | Un enregistrement refusé ne laisse pas un objet au mauvais endroit |
 | Après un arrêt, chacun retrouve le débit de sa durée, oublié au bout de 10 s | Relever la limite de 120 par seconde | Un flot sans arrêt est toujours coupé |
 
-## Relecture
+## Page figée au clic droit : portée
 
-`enterprise-security-reviewer`, une fois, avant les corrections ci-dessus : aucun bloquant, trois importants (marque perdue au rechargement, fusion de document non marquée, volumes Kubernetes sans étiquette) et trois mineurs, tous corrigés depuis. Pas de seconde relecture. **Une relecture humaine reste à faire.**
+Reproduit sur `fac3cc08`, sous Chromium et WebKit. Par simulation, environ 0,2 % des places de post-it et 1 % des tailles dessinées, par axe. L’enregistré est intact et le tableau s’ouvre ailleurs. Recharger n’a pas abouti dans l’essai ; fermer l’onglet et rouvrir marche sous Chromium. Sans rapport avec T106, dont le tableau est à des places entières, menu fermé.
+
+## Relectures
+
+`enterprise-security-reviewer`, deux agents différents. Première : trois importants et trois mineurs, corrigés. Seconde, sur les corrections : aucun bloquant ; création portant un texte privé, marque perdue quand la clé d’un tableau protégé se renouvelle, refus ancien qui faisait reculer un déplacement valide, liste sans borne chez les visiteurs, image ou dessin refait : corrigés, sans troisième relecture. Restent les deux défauts d’avant ce lot cités plus haut. **Une relecture humaine reste à faire.**
 
 ## Au gel
 

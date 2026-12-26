@@ -615,7 +615,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         for (const { id, values } of started) motions.set(id, values);
         for (const [id, values] of moved) motions.set(id, values);
       }
-      if (settled) board.keptMotions.clear();
+      for (const id of board.keptMotions) if (![...board.clients].some(({ presence }) => presence.motions?.has(id))) board.keptMotions.delete(id);
       return settled;
     },
     /**

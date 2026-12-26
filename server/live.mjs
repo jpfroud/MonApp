@@ -15,7 +15,7 @@ import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createObjectMotions, motionInput } from './object-motions.mjs';
 import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
 import { createLivePace, quickInterval } from './live-pace.mjs';
-import { latePrivateWriting, writesLate } from './private-writing.mjs';
+import { latePrivateWriting } from './private-writing.mjs';
 import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
@@ -1527,7 +1527,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!canEdit(client.role)) return;
     // Une place refusée ne se garde pas : l’objet revient chez les autres comme chez son auteur.
     const refused = input.kept && client.refusedWrite;
-    if (input.kept) client.refusedWrite = false;
+    // Un refus d’avant ce geste ne dit rien de lui.
+    if (input.kept || input.ids) client.refusedWrite = false;
     moveObjects(client.room, client.session.user.id, client, refused ? { ...input, kept: undefined } : input, byteLength, at);
   }
 
@@ -2153,7 +2154,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
     const room = client.room;
-    if (!canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
+    if (client.fromPrivateRound || !canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
       room.breakoutSession || !store.mayGroupCanvasOperation(operation)) return false;
     // Seul l’objet dit s’il accepte un envoi groupé. La transaction le vérifie ; ici, on ne le relit que s’il a déjà refusé.
     if (room.writtenAlone.has(operation.objectId)) {
@@ -2313,7 +2314,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
       }
-      const late = input.privateRound === true && !client.room.privateRoundActive && writesLate(input);
+      client.fromPrivateRound = input.privateRound === true;
       delete input.privateRound;
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
@@ -2323,7 +2324,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
         || input.type === colorBatchType) {
         batchId = identifier(input.id);
-        if (late) throw latePrivateWriting();
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
         return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind, richCopyKind);
@@ -2340,7 +2340,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw invalid('Message inconnu.');
       }
       if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
-      if (late) throw latePrivateWriting(richCell ? 'rich_cell_private_workshop' : undefined);
       if (diagramMove) {
         requireEditor(client);
         const scope = writeScope(client, identifier(input.draftScope));
@@ -2462,6 +2461,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
    */
   function writeApart(client, method, args, publish, { opId, batchId, front = false }) {
     const { room, session } = client;
+    const fromPrivateRound = !front && client.fromPrivateRound;
     if (!front) {
       // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
       pushWrites(room, true);
@@ -2478,7 +2478,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];
     };
-    desks.run(client.boardId, 'command', depart, (failure, result) => {
+    desks.run(client.boardId, fromPrivateRound ? 'privateCommand' : 'command', depart, (failure, result) => {
       room.alone--;
       client.apart--;
       // La page est partie et une autre a rouvert le tableau entre-temps : cette écriture se publie à ceux qui y sont.
@@ -2486,7 +2486,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Un objet rétabli ou déplacé peut ramener une étape masquée.
       client.room.uncovered = false;
       try {
-        if (failure) throw failure;
+        if (failure) throw fromPrivateRound && !client.room.privateRoundActive ? latePrivateWriting(failure) : failure;
         publish(result);
       } catch (error) { sendOperationError(client, error, opId, batchId); }
       if (client.writingSince !== undefined) client.writingTime += Math.max(0, Date.now() - client.writingSince);

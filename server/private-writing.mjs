@@ -36,15 +36,10 @@ export function writtenByCreation(object, removed) {
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.');
 
-/** Écrit pendant une manche, arrivé après elle : son auteur le croyait caché. À lui de choisir s’il se montre. */
-export const latePrivateWriting = (code = 'text_private_workshop') => new RequestError(409, code,
-  'Le mode privé est terminé : ce texte, écrit pendant qu’il durait, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.');
-
-/** Un message que sa page a marqué « écrit en privé » donne-t-il un texte à lire ? */
-export const writesLate = ({ type, op, operations = [op] }) => type === 'op-rich-cell' || type === 'op-rich-text'
-  || Array.isArray(operations) && operations.some(item => item?.kind === 'update' && item.patch
-    // Un changement de style joint parfois le contenu tel que sa page l’a lu : il ne donne rien de nouveau à lire.
-    && writtenByUpdate({ text: item.expectedText, tableFields: item.expectedTableFields?.fields }, item.patch));
+const refusals = new Set(['text_private_workshop', 'sticky_private_workshop', 'rich_cell_private_workshop']);
+/** Écrit pendant une manche, arrivé après elle : son auteur le croyait caché. Même refus, dit au passé ; à lui de choisir s’il se montre. */
+export const latePrivateWriting = error => refusals.has(error.code) ? new RequestError(409, error.code,
+  'Le mode privé est terminé : ce texte, écrit pendant qu’il durait, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.') : error;
 
 export const preparedPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : vos notes préparées restent privées. Révélez-les quand il sera terminé.');
