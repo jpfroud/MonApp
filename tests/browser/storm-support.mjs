@@ -155,12 +155,19 @@ export function pageProbe() {
     };
     requestAnimationFrame(tick);
   };
+  // Où est allée chaque touche : un champ, un champ en lecture seule, ou le tableau.
+  storm.keys = [];
+  addEventListener('keydown', event => {
+    const { target } = event;
+    storm.keys.push([Date.now(), event.key, target.dataset?.testid ?? target.tagName, target.readOnly === true, target.value?.slice(-12)]);
+    if (storm.keys.length > 4000) storm.keys.splice(0, 2000);
+  }, true);
   const seen = new Map();
   const listen = () => {
-    for (const node of document.querySelectorAll('[role="status"], [role="alert"], [role="alertdialog"], .toast, textarea:not([data-testid="canvas-text-editor"])')) {
+    for (const node of document.querySelectorAll('[role="status"], [role="alert"], [role="alertdialog"], .toast, textarea:not([data-testid^="canvas-"])')) {
       if (node.id === 'connection-status') continue;
       const text = (node.value ?? node.textContent).trim();
-      if (text && seen.get(node) !== text) said.push([Date.now(), text.slice(0, 300)]);
+      if (text && seen.get(node) !== text) said.push([Date.now(), `${node.tagName === 'TEXTAREA' ? 'RENDU : ' : ''}${text}`.slice(0, 600)]);
       seen.set(node, text);
     }
   };

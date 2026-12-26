@@ -2,21 +2,26 @@
 import { expect } from '@playwright/test';
 
 const canvasOf = page => page.getByTestId('board-canvas');
-const editorOf = page => page.getByTestId('canvas-text-editor');
 const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
 
-export async function enter(person, board) {
+export async function enter(person, board, again = false) {
   const { page } = person;
   if (person.visitor) {
-    await page.goto(person.address);
+    for (let left = 8; ; left--) try { if (again) await page.reload({ timeout: 60_000 }); else await page.goto(person.address, { timeout: 60_000 }); break; } catch (error) { if (!left) throw error; await page.waitForTimeout(1500); }
     const door = page.getByRole('button', { name: 'Entrer en visiteur', exact: true });
     await expect(door.or(canvasOf(page))).toBeVisible({ timeout: 60_000 });
     if (await door.isVisible()) {
       await page.getByLabel('Votre nom (facultatif)').fill(person.name).catch(() => {});
       await door.click();
     }
-  } else await page.goto(`/?board=${board}`);
-  await expect(canvasOf(page)).toBeVisible({ timeout: 60_000 });
+  } else {
+    // Le serveur peut manquer à cet instant : une personne recharge.
+    for (let left = 8; ; left--) try { await page.goto(`/?board=${board}`, { timeout: 60_000 }); break; } catch (error) { if (!left) throw error; await page.waitForTimeout(1500); }
+  }
+  // Une ouverture qui n’aboutit pas propose de réessayer : la personne le fait.
+  const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
+  for (const limit = Date.now() + 60_000; !await canvasOf(page).isVisible() && Date.now() < limit; await page.waitForTimeout(500)) if (await retry.isVisible()) await retry.click().catch(() => {});
+  await expect(canvasOf(page)).toBeVisible();
   await expect(live(page)).toBeAttached({ timeout: 60_000 });
   await page.evaluate(() => window.storm.watch());
 }
@@ -77,16 +82,19 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
 
   /** Ce que la page a relevé disparaît avec elle : à prendre avant chaque rechargement. */
   async function collect(person) {
-    const seen = await within(person.page.evaluate(() => ({ scene: window.storm.scene, said: window.storm.said, painted: window.storm.log, start: performance.timeOrigin })), 10_000, 'relevé')
+    const seen = await within(person.page.evaluate(() => ({ scene: window.storm.scene, said: window.storm.said, painted: window.storm.log, keys: window.storm.keys, start: performance.timeOrigin })), 10_000, 'relevé')
       .catch(error => note(person.name, 'mute', { text: String(error).slice(0, 200) }));
     if (!seen) return;
     logs[person.name].scene.push(seen.scene.map(([at, ...rest]) => [at - start, ...rest]));
     logs[person.name].painted.push(seen.painted.map(([at, ...rest]) => [Math.round(at + seen.start - start), ...rest]));
+    (logs[person.name].keys ??= []).push(...seen.keys.map(([at, ...rest]) => [at - start, ...rest]));
     said[person.name].push(...seen.said.map(([at, text]) => [at - start, text]));
   }
 
   async function act(person, dice) {
     const { page, name } = person;
+    const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
+    if (!await canvasOf(page).isVisible() && await retry.isVisible()) { await retry.click(); return note(name, 'retried'); }
     const box = await canvasOf(page).boundingBox();
     if (!box) return note(name, 'nothing', { why: 'pas de tableau' });
     const at = (x, y) => [box.x + box.width / 2 + (x - person.view.x) * person.view.zoom, box.y + box.height / 2 + (y - person.view.y) * person.view.zoom];
@@ -98,8 +106,10 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const target = reachable.length ? dice.pick(reachable) : undefined;
     const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5 });
     const mark = () => `${name[0].toLowerCase()}${++marks}`;
+    /** Le champ est ouvert et reçoit les touches ; un champ laissé ouvert ailleurs ne compte pas. */
+    const opened = () => page.waitForFunction(() => document.activeElement?.dataset?.testid === 'canvas-text-editor' && !document.activeElement.readOnly, undefined, { timeout: 2500 }).then(() => true, () => false);
     const type = async () => {
-      if (!await editorOf(page).waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) return undefined;
+      if (!await opened()) return undefined;
       const text = mark();
       await page.keyboard.press('Control+End');
       await page.keyboard.type(` ${text}`, { delay: dice.pick([0, 20, 90]) });
@@ -112,7 +122,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       const place = [dice.between(-430, 430), dice.between(-210, 210)];
       if (all.some(object => covers(object, place)) || !inside(at(...place))) return note(name, 'nothing', { why: 'place prise' });
       await page.mouse.dblclick(...at(...place));
-      if (!await editorOf(page).waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) return note(name, 'create', { place, refused: true });
+      if (!await opened()) return note(name, 'create', { place, refused: true });
       const text = `§${mark()}`;
       await page.keyboard.type(text, { delay: dice.pick([0, 20]) });
       await page.keyboard.press('Escape');
@@ -178,11 +188,14 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
         setTimeout(() => { person.line.down = false; void person.context.setOffline(false).catch(() => {}); }, length);
       }
       if (accident === 'reload') {
-        note(person.name, 'reload');
+        // La page prévient qu’une modification attend encore : la personne reste, puis réessaiera.
+        const warned = await within(person.page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))), 10_000, 'départ').catch(() => false);
+        note(person.name, warned ? 'stayed' : 'reload');
+        if (warned) continue;
         await collect(person);
         person.line.down = false;
         await person.context.setOffline(false);
-        await enter(person, board).catch(error => note(person.name, 'closed', { text: String(error).slice(0, 300) }));
+        await enter(person, board, true).catch(error => note(person.name, 'closed', { text: String(error).slice(0, 300) }));
       }
       if (accident === 'asleep') {
         note(person.name, 'asleep');
@@ -238,7 +251,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
   for (const person of people) {
     await collect(person);
     // Un texte rendu à son auteur n’est pas perdu : il est dans un champ de la page.
-    person.kept = await person.page.evaluate(() => [...document.querySelectorAll('textarea:not([data-testid="canvas-text-editor"]), input, [role="dialog"], [role="alert"], [role="status"]')].map(node => node.value ?? node.textContent).join('\n')).catch(() => '');
+    person.kept = await person.page.evaluate(() => [...document.querySelectorAll('textarea:not([data-testid^="canvas-"]), [role="dialog"]')].map(node => node.value ?? node.textContent).join('\n')).catch(() => '');
   }
   return { journal, frames, logs, said, different, shown };
 }
@@ -262,6 +275,7 @@ function difference(shown, saved) {
   return gaps;
 }
 
+const holds = (text, mark) => new RegExp(`(?:^|[\\s§"])${mark}(?:$|[\\s"\\\\])`, 'u').test(text);
 const words = text => new Set(String(text ?? '').split(/\s+/u).filter(Boolean));
 
 export function judge({ people, result, history, stored, initial }) {
@@ -319,7 +333,13 @@ export function judge({ people, result, history, stored, initial }) {
     const full = kind === 'create' ? `§${mark}` : mark;
     if (written.has(full)) { kept++; continue; }
     const person = people.find(({ name }) => name === who);
-    const told = person.kept.includes(mark) || result.said[who].some(([, text]) => text.includes(mark));
+    // Un champ de la page qui rend un texte, et non une annonce de l’objet choisi, qui montre aussi ce qui n’est pas encore enregistré.
+    const told = holds(person.kept, mark) || result.said[who].some(([, text]) => text.startsWith('RENDU') && holds(text, mark));
+    // La fenêtre qui rend un texte s’est ouverte entre deux lettres : le début y est.
+    if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && /(?:^|\s)\S$/u.test(text) && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
+    const undone = result.journal.some(other => other.who === who && other.kind === 'undo' && other.at >= at);
+    const sent = result.frames[who].some(([, way, ...rest]) => ['>', 'post'].includes(way) && holds(JSON.stringify(rest), mark));
+    if (!told && undone && !sent && !person.visitor) { notes.push(`« ${full} » de ${who} annulé avant son envoi`); continue; }
     const later = result.said[who].filter(([time]) => time > at - 4000 && time < at + 20_000).map(([, text]) => text);
     (told ? notes : problems).push(`« ${full} » de ${who} (${kind}, ${at} ms) jamais enregistré${told ? ', rendu à son auteur' : ` ; la page a dit : ${JSON.stringify(later)}`}`);
   }
